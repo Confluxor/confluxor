@@ -11,109 +11,225 @@ return await MainAsync(args);
 
 static async Task<int> MainAsync(string[] args)
 {
-    const string usage = "confluxor local [--profile NAME] [--owner bootstrap] [--json] [command] | confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> [--issuer-ca <issuer-ca.pem>] | issuer-check <public-registration.json> [--issuer-ca <issuer-ca.pem>] | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
     if (args is ["--version"])
     {
         var version = typeof(EngineerClient).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
         Console.WriteLine(version?.InformationalVersion ?? "unknown");
         return 0;
     }
-    if (args is ["help" or "--help" or "-h"] or [])
+    if (args is [] or ["help" or "--help" or "-h"]) return CommandHelp.Show([], Console.Out);
+    var leadingHelp = args[0] == "help";
+    if (leadingHelp) args = args[1..];
+    const string emptyLoopbackCaGuidance = "Supply a nonempty PEM path after --loopback-ca.";
+
+    string? ManagementCaHelpError(string? path, bool complete)
     {
-        Console.WriteLine(usage);
-        Console.WriteLine("Commands: bootstrap status; bootstrap personal-workspace OPERATION OWNER DISPLAY_NAME; platform capabilities|configuration|observability|infrastructure|runtime|queue|trust|incidents|providers|finance|governance|governance-rules|governance-decisions|governance-exceptions|telemetry-deliveries|quality|drift; platform allocation metered|prepaid [create OP VERSION TO AMOUNT | transfer OP VERSION FROM TO AMOUNT | reverse OP VERSION SOURCE]; platform qualification start|status OPERATION; platform credentials; platform credential REF; platform validate-credential OPERATION REF VERSION RECEIPT; platform verify-credential-custody OPERATION REF VERSION RECEIPT; platform create-workspace OPERATION GRANT_SHA256 DISPLAY_NAME; platform recovery-receipt WORKSPACE JOB RECEIPT EXPECTED_VERSION; platform billing-reconcile WORKSPACE JOB RECEIPT EXPECTED_VERSION; platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING; platform models PROVIDER; platform telemetry-profile; platform telemetry-profile stage|activate|rollback OP EXPECTED_VERSION INVENTORY GENERATION_OR_SOURCE_VERSION; platform models-receipt PROVIDER; platform model-qualification PROVIDER; platform execution; platform execution declare OP VERSION INVENTORY BASE TARGET; platform execution activate OP VERSION INVENTORY BASE TARGET DECLARATION SOURCE; platform routing; platform routing declare OP VERSION INVENTORY BASE TARGET; platform routing activate OP VERSION INVENTORY BASE TARGET DECLARATION SOURCE; platform provider-registration; platform provider-registration declare OP VERSION INVENTORY BASE PROVIDER ACTION TARGET; platform provider-registration activate OP VERSION INVENTORY BASE PROVIDER ACTION TARGET DECLARATION SOURCE; platform provider-config; platform provider-config input-limits [set OP REV PROVIDER WORDS BYTES]; platform provider-config plan VERSION INVENTORY GENERATION; platform provider-config stage OP VERSION INVENTORY GENERATION PLAN; platform provider-config activate|rollback OP VERSION INVENTORY SOURCE; platform engineering generations; platform engineering stage|activate|rollback OP EXPECTED_VERSION INVENTORY_SHA256 GENERATION_OR_SOURCE_VERSION; platform lifecycle; platform stage OP EXPECTED_VERSION BASE_REVISION ADMISSION DISPATCH PUBLICATION [DISABLED_PROVIDER...]; platform activate|rollback OP EXPECTED_VERSION BASE_REVISION SOURCE_VERSION; platform plan REVISION ADMISSION DISPATCH PUBLICATION [DISABLED_PROVIDER...], using enabled or disabled for each switch; workspace routing-policy; workspace restrict-routing OPERATION EXPECTED_REVISION INSTALLATION_SHA256 MAX_FALLBACKS PROVIDERS_CSV_OR_DASH FUNDING_CSV_OR_DASH [MODEL_REF...]; workspace governance-delegation PRINCIPAL RULE; workspace set-governance-delegation PRINCIPAL RULE OPERATION EXPECTED_REVISION GRANT_SHA256 POLICY_VERSION POLICY_SHA256 active|withdrawn [EXPIRES_UTC]; workspace governance-evidence RULE POLICY_VERSION; workspace list [--after UUID] [--limit N]; workspace UUID; workspace settings; workspace providers; workspace provider-input-limits OP REV INSTALLATION_SHA256 EFFECTIVE_PROVIDERS_CSV_OR_DASH [PROVIDER WORDS BYTES]...; workspace delegated-providers; workspace provider-delegation PRINCIPAL; workspace change-provider-delegation OPERATION PRINCIPAL EXPECTED_REVISION GRANT_SHA256 active|withdrawn [EXPIRES_UTC]; workspace restrict-providers OPERATION EXPECTED_REVISION INSTALLATION_SHA256 [PROVIDER...]; workspace allowance OPERATION FUNDING LIMIT_USD OPENING_CONSUMED_USD; workspace rename OPERATION EXPECTED_REVISION POLICY_SHA256 DISPLAY_NAME; project list [--after UUID] [--limit N]; project create personal|shared NAME OPERATION; project members|profiles PROJECT [--after UUID] [--limit N]; project set-member PROJECT PRINCIPAL grant|revoke EXPECTED_REVISION OPERATION; project save-profile PROJECT new|PROFILE EXPECTED_REVISION NAME POLICY OPERATION; task list|show UUID; source status|sync|reconcile CONNECTION CONTAINER; run intent PROJECT PROFILE PROFILE_REVISION Analyze|Assist|Build OPERATION prompt FILE | task TASK REVISION; run capture-source OPERATION EXPECTED_RUN; run execute-intent OPERATION; run review-intent OPERATION; run export-intent OPERATION; run apply-intent OPERATION DIGEST; run start TASK RUN Analyze|Assist|Build; run cancel TASK RUN; run show TASK RUN; run output TASK RUN; run graph TASK RUN; observe execution|financial|self-financial|quality|providers FROM UNTIL (UTC dates, up to 31 days); observe run TASK RUN [CURSOR]; observe exception-history WORKSPACE GRANT [CURSOR]; observe run-governance TASK RUN [--after REQUEST] [--limit 1..25]; observe run-unresolved TASK RUN; observe run-incidents TASK RUN; observe run-provider-evidence TASK RUN; observe incidents|policies; observe incident RULE; observe policy RULE AFTER_VERSION; observe ack RULE REVISION; run history TASK; run history TASK RUN [--after-version VERSION] [--limit 1..100]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; recovery list [--after JOB] [--limit N]; recovery resolve JOB DISPATCH VERSION; candidate show|manifest|approve TASK RUN; candidate publish|reconcile TASK RUN DIGEST; report self|self-financial|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Use platform governance --before CURSOR for earlier retained decisions. Approval requires interactive login.");
-        return 0;
+        if (path is null) return null;
+        if (path.Length == 0) return emptyLoopbackCaGuidance;
+        // Help checks path syntax only; it must not open the file or resolve the path.
+        return complete && !Path.IsPathFullyQualified(path)
+            ? "Supply an absolute PEM path after --loopback-ca." : null;
     }
+
+    int UsageFailure(string guidance, string[] target, bool machineJson = false, bool? launcher = false)
+    {
+        // Compatibility payload for ordinary launcher failures. Keep explanations
+        // and contextual syntax separate, and do not emit a payload for help.
+        const string legacyUsage = "confluxor local [--profile NAME] [--owner bootstrap] [--json] [command] | confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> [--issuer-ca <issuer-ca.pem>] | issuer-check <public-registration.json> [--issuer-ca <issuer-ca.pem>] | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
+        var exit = leadingHelp ? 2 : Failure(legacyUsage, machineJson);
+        Console.Error.WriteLine(guidance);
+        CommandHelp.Hint(target, [], launcher);
+        return exit;
+    }
+
+    var json = false;
+    string[] topic = [];
     try
     {
-        if (args is ["local", .. var local]) return await RunLocalAccountAsync(local);
+        if (args is ["local", .. var local]) return await RunLocalAccountAsync(local, leadingHelp);
         string? loopbackCa = null;
         if (args is ["--loopback-ca", var ca, "--origin" or "login" or "local-login", ..])
         {
             loopbackCa = ca;
             args = args[2..];
         }
-        if (args is ["login" or "issuer-check", var path, .. var issuerTrust] &&
-            issuerTrust is ([] or ["--issuer-ca", _]))
+        if (args is ["login" or "issuer-check" or "local-login", ..])
         {
-            if (args[0] == "login" && (Console.IsInputRedirected || Console.IsOutputRedirected))
-                return Failure("Interactive login requires a terminal.");
-            var registration = ReadRegistration(path);
-            using var issuerRoot = issuerTrust.Length == 0 ? null : PrivateHttps.ReadIssuerAnchor(issuerTrust[1]);
-            var signIn = new PublicClientSignIn(registration.Identity);
-            if (args[0] == "issuer-check")
+            topic = [args[0]];
+            if (CommandHelp.Handle(args, leadingHelp, [], launcher: true,
+                prerequisite: (target, complete) => ManagementCaHelpError(loopbackCa, complete) ??
+                    (complete && target is ["local-login", ..] && loopbackCa is null
+                        ? "Supply --loopback-ca before local-login." : null)) is { } launcherHelp)
+                return launcherHelp;
+            if (args is ["login" or "issuer-check", var path, .. var issuerTrust] &&
+                issuerTrust is ([] or ["--issuer-ca", _]))
             {
-                await signIn.VerifyIssuerAsync(issuerRoot, CancellationToken.None);
-                Console.WriteLine("Issuer discovery verified.");
-                return 0;
+                if (args[0] == "login" && (Console.IsInputRedirected || Console.IsOutputRedirected))
+                    return LaunchFailure("Interactive login requires a terminal.", topic, launcher: true);
+                var registration = ReadRegistration(path);
+                using var issuerRoot = issuerTrust.Length == 0 ? null : PrivateHttps.ReadIssuerAnchor(issuerTrust[1]);
+                var signIn = new PublicClientSignIn(registration.Identity);
+                if (args[0] == "issuer-check")
+                {
+                    await signIn.VerifyIssuerAsync(issuerRoot, CancellationToken.None);
+                    Console.WriteLine("Issuer discovery verified.");
+                    return 0;
+                }
+                using var apiRoot = loopbackCa is null ? null : ReadLoopbackTrust(registration.Origin, loopbackCa);
+                using var interactiveHttp = CreateManagementClient(apiRoot);
+                var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out, privateLoopback: apiRoot is not null);
+                client.SignIn(await signIn.SignInAsync(issuerRoot, CancellationToken.None));
+                return await CommandHelp.RunSessionAsync(client, localAccount: false,
+                    canExportOverPrivateLoopback: apiRoot is not null && registration.Origin.IsLoopback);
             }
-            using var apiRoot = loopbackCa is null ? null : ReadLoopbackTrust(registration.Origin, loopbackCa);
-            using var interactiveHttp = CreateManagementClient(apiRoot);
-            var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out, privateLoopback: apiRoot is not null);
-            client.SignIn(await signIn.SignInAsync(issuerRoot, CancellationToken.None));
-            return await RunSessionAsync(client);
+            if (args is ["local-login", var address, .. var owner])
+            {
+                if (Console.IsInputRedirected || Console.IsOutputRedirected)
+                    return LaunchFailure("Interactive login requires a terminal.", topic, launcher: true);
+                if (loopbackCa is null || !Uri.TryCreate(address, UriKind.Absolute, out var localOrigin) ||
+                    !EngineerClient.ValidOrigin(localOrigin) || localOrigin.Host != "127.0.0.1" ||
+                    owner is not ([] or ["--owner", "bootstrap" or "exception"]))
+                    return UsageFailure("Use --loopback-ca with the approved CA and HTTPS loopback origin.", topic, launcher: true);
+                using var apiRoot = ReadLoopbackTrust(localOrigin, loopbackCa);
+                using var proofHttp = CreateLoopbackClient(apiRoot, TimeSpan.FromMinutes(2));
+                using var interactiveHttp = CreateLoopbackClient(apiRoot, EngineerClient.ExtendedOperationDeadline);
+                var endpoint = new Uri(localOrigin, "/api/v1/local-identity");
+                var client = new EngineerClient(interactiveHttp, localOrigin, Console.Out, privateLoopback: true);
+                var localToken = await LocalSignInAsync(proofHttp, endpoint, owner.Length == 0 ? "session" : owner[1]);
+                try
+                {
+                    client.SignIn(localToken);
+                    return await CommandHelp.RunSessionAsync(client, localAccount: false,
+                        canExportOverPrivateLoopback: localOrigin.IsLoopback);
+                }
+                finally
+                {
+                    client.Logout();
+                    await EndLocalSessionAsync(interactiveHttp, endpoint, localToken);
+                }
+            }
+            return UsageFailure("Supply the required arguments in the order shown.", topic, launcher: true);
         }
-        if (args is ["local-login", var address, .. var owner])
+        if (args is not ["--origin", _, ..])
         {
-            if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
-            if (loopbackCa is null || !Uri.TryCreate(address, UriKind.Absolute, out var localOrigin) ||
-                !EngineerClient.ValidOrigin(localOrigin) || localOrigin.Host != "127.0.0.1" ||
-                owner is not ([] or ["--owner", "bootstrap" or "exception"]))
-                return Failure(usage);
-            using var apiRoot = ReadLoopbackTrust(localOrigin, loopbackCa);
-            using var proofHttp = CreateLoopbackClient(apiRoot, TimeSpan.FromMinutes(2));
-            using var interactiveHttp = CreateLoopbackClient(apiRoot, EngineerClient.ExtendedOperationDeadline);
-            var endpoint = new Uri(localOrigin, "/api/v1/local-identity");
-            var client = new EngineerClient(interactiveHttp, localOrigin, Console.Out, privateLoopback: true);
-            var localToken = await LocalSignInAsync(proofHttp, endpoint, owner.Length == 0 ? "session" : owner[1]);
-            try
-            {
-                client.SignIn(localToken);
-                return await RunSessionAsync(client);
-            }
-            finally
-            {
-                client.Logout();
-                await EndLocalSessionAsync(interactiveHttp, endpoint, localToken);
-            }
+            const string guidance = "Choose local, interactive login, or managed --origin with --token-stdin.";
+            var target = CommandHelp.AfterMisplacedLauncherOptions(args, local: false);
+            var help = target.Length == args.Length
+                ? CommandHelp.Handle(args, leadingHelp, [], launcher: null)
+                : CommandHelp.MalformedLauncherHelp(target, leadingHelp, [], guidance, launcher: null);
+            return help ?? UsageFailure(guidance, target, launcher: null);
         }
-        var scoped = args is ["--origin", _, "--workspace", _, "--token-stdin", ..];
-        var commandIndex = scoped ? 5 : 3;
-        if ((!scoped && args is not ["--origin", _, "--token-stdin", ..]) || args.Length <= commandIndex ||
-            !Uri.TryCreate(args[1], UriKind.Absolute, out var origin) || !EngineerClient.ValidOrigin(origin) || !Console.IsInputRedirected)
-            return Failure(usage, args.Contains("--json", StringComparer.Ordinal));
-        var json = args[commandIndex] == "--json";
+        var scoped = args is ["--origin", _, "--workspace", _, ..];
+        var tokenIndex = scoped ? 4 : 2;
+        var commandIndex = tokenIndex + 1;
+        var validOrigin = Uri.TryCreate(args[1], UriKind.Absolute, out var origin) && EngineerClient.ValidOrigin(origin);
+        if (!leadingHelp && args.Length == tokenIndex + 1 && CommandHelp.Marker(args[tokenIndex]) && validOrigin &&
+            (!scoped || Guid.TryParseExact(args[3], "D", out var helpWorkspace) && helpWorkspace != Guid.Empty))
+        {
+            if (loopbackCa is not { Length: 0 }) return CommandHelp.Show([], Console.Out);
+            Console.Error.WriteLine(emptyLoopbackCaGuidance);
+            CommandHelp.Show([], Console.Error);
+            return 2;
+        }
+        if (args.Length <= tokenIndex || args[tokenIndex] != "--token-stdin")
+        {
+            const string guidance = "Managed commands require --token-stdin before the command.";
+            var target = CommandHelp.AfterMisplacedLauncherOptions(
+                args.Length > tokenIndex ? args[tokenIndex..] : [], local: false);
+            return CommandHelp.MalformedLauncherHelp(target, leadingHelp, [], guidance)
+                ?? UsageFailure(guidance, target);
+        }
+        json = args.Length > commandIndex && args[commandIndex] == "--json";
         var commandArgs = args[(commandIndex + (json ? 1 : 0))..];
-        if (!scoped && !EngineerClient.AllowsWorkspaceFreeCommand(commandArgs, includeTrailingOptions: true))
-            return Failure(usage, json);
+        const string invalidOriginGuidance = "Supply a valid HTTPS origin without an application path.";
+        var workspace = Guid.Empty;
+        var validWorkspace = !scoped || Guid.TryParseExact(args[3], "D", out workspace) && workspace != Guid.Empty;
+        const string invalidWorkspaceGuidance = "Supply a nonempty workspace UUID from workspace list.";
+        if (leadingHelp && commandArgs.Length == 0)
+            return UsageFailure(!validOrigin ? invalidOriginGuidance : !validWorkspace ? invalidWorkspaceGuidance :
+                loopbackCa is { Length: 0 } ? emptyLoopbackCaGuidance : "Supply a command after --token-stdin and any --json flag.", commandArgs);
+        // Verify the context only after identifying a help request. A marker
+        // consumed as an operand must not change normal error precedence.
+        var recoveryTarget = CommandHelp.AfterMisplacedLauncherOptions(commandArgs, local: false);
+        topic = recoveryTarget; // Diagnostics only; validate and dispatch the original tail.
+        var misplacedOptions = recoveryTarget.Length != commandArgs.Length;
+        if (misplacedOptions && CommandHelp.MalformedLauncherHelp(recoveryTarget, leadingHelp, [],
+            "Place managed launcher flags before the command in the order shown.") is { } malformedHelp)
+            return malformedHelp;
+        if (!misplacedOptions && CommandHelp.Handle(commandArgs, leadingHelp, [], prerequisite: (target, complete) =>
+        {
+            if (!validOrigin) return invalidOriginGuidance;
+            if (!validWorkspace) return invalidWorkspaceGuidance;
+            if (ManagementCaHelpError(loopbackCa, complete) is { } caError) return caError;
+            if (!complete) return null;
+            if (target is ["exit"]) return CommandHelp.ExitSessionOnlyGuidance;
+            if (!scoped && !EngineerClient.AllowsWorkspaceFreeCommand(target, includeTrailingOptions: true))
+                return "This managed command needs --workspace UUID before --token-stdin. Find an ID with workspace list.";
+            if (target is ["candidate", "approve", ..] or ["run", "apply-intent", ..] or ["report", "outcome", ..])
+                return $"Run {target[0]} {target[1]} inside a terminal session opened with local, login or local-login, not as a managed one-shot command.";
+            // Match ReadLoopbackTrust: localhost and IPv6 loopback are not supported.
+            var ipv4Loopback = origin!.Host == "127.0.0.1";
+            if (target is ["run", "export-intent", ..] && (!ipv4Loopback || loopbackCa is null))
+                return CommandHelp.ManagedExportPrerequisite;
+            if (loopbackCa is not null && !ipv4Loopback)
+                return "Use --loopback-ca PEM only with the approved private HTTPS loopback management origin on 127.0.0.1.";
+            return null;
+        }) is { } managedHelp) return managedHelp;
+        if (!validOrigin)
+            return UsageFailure(invalidOriginGuidance, topic, json);
+        if (commandArgs.Length == 0 || !Console.IsInputRedirected)
+            return UsageFailure("Supply a command and redirect the authorized credential to stdin.", topic, json);
+        if (CommandHelp.Check(commandArgs) is { } badCommand)
+            return CommandHelp.Reject(badCommand, topic, [], json);
         if (commandArgs is ["candidate", "approve", ..])
         {
             if (json) Console.WriteLine("{\"version\":1,\"status\":\"interactive-approval-required\",\"httpStatus\":403,\"data\":null}");
             else Console.Error.WriteLine("Publication approval requires an interactive login session.");
+            CommandHelp.Hint(topic, []);
             return 5;
         }
+        if (commandArgs is ["run", "apply-intent", ..] or ["report", "outcome", ..])
+            return CommandHelp.Reject(commandArgs[0] == "run" ? "interactive-approval-required" : "interactive-outcome-confirmation-required", commandArgs, [], json);
+        if (!scoped && !EngineerClient.AllowsWorkspaceFreeCommand(commandArgs, includeTrailingOptions: true))
+            return UsageFailure("This managed command needs --workspace UUID before --token-stdin. Find an ID with workspace list.", topic, json);
+        if (!validWorkspace) return CommandHelp.ManagedWorkspaceDenied(topic, json, malformed: true);
         // Never prompt for or accept credentials on the argument vector/environment.
-        using var rootCertificate = loopbackCa is null ? null : ReadLoopbackTrust(origin, loopbackCa);
+        using var rootCertificate = loopbackCa is null ? null : ReadLoopbackTrust(origin!, loopbackCa);
         using var http = CreateManagementClient(rootCertificate);
         var token = await ReadTokenAsync().WaitAsync(TimeSpan.FromSeconds(15));
-        if (token is null) return Failure("Credential input unavailable.", json);
-        var machine = new EngineerClient(http, origin, Console.Out, privateLoopback: rootCertificate is not null);
+        if (token is null)
+        {
+            const string message = "Credential input unavailable.";
+            var exit = Failure(message, json);
+            if (json) Console.Error.WriteLine(message);
+            Console.Error.WriteLine("Supply an authorized credential on redirected stdin, not in the argument list.");
+            Console.Error.WriteLine("Managed syntax: confluxor --origin HTTPS_ORIGIN [--workspace UUID] --token-stdin [--json] COMMAND");
+            CommandHelp.Hint(topic, []);
+            return exit;
+        }
+        var machine = new EngineerClient(http, origin!, Console.Out, privateLoopback: rootCertificate is not null);
         machine.SignIn(token);
         // Workspace membership is validated before any requested command. Its response is not cached.
-        if (scoped && (!Guid.TryParseExact(args[3], "D", out var workspace) || !await machine.SelectWorkspaceAsync(workspace)))
-        {
-            if (json) Console.WriteLine("{\"version\":1,\"status\":\"workspace-denied\",\"httpStatus\":0,\"data\":null}");
-            else Console.Error.WriteLine("Workspace selection denied; no command was sent.");
-            return 5;
-        }
-        return await machine.ExecuteAsync(commandArgs, true, json);
+        if (scoped && await CommandHelp.SelectManagedWorkspaceAsync(machine, workspace, topic, json) is { } workspaceFailure)
+            return workspaceFailure;
+        return await CommandHelp.ExecuteOneShotAsync(machine, commandArgs, json, local: false,
+            managedPrivateLoopback: rootCertificate is not null && origin!.IsLoopback);
     }
     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
         CryptographicException or ArgumentException or InvalidOperationException or HttpRequestException or OperationCanceledException or TimeoutException or KeyNotFoundException or FormatException)
-    { return Failure("Client operation failed. No credential or protocol details were logged.", args.Contains("--json", StringComparer.Ordinal)); }
+    { return LaunchFailure("Client operation failed. No credential or protocol details were logged.", topic, json,
+        launcher: topic is ["login" or "local-login" or "issuer-check"] ? true : false); }
+
 }
 
-static async Task<int> RunLocalAccountAsync(string[] args)
+static int LaunchFailure(string message, string[] topic, bool json = false, bool local = false, bool? launcher = false)
+{
+    var code = Failure(message, json);
+    CommandHelp.Hint(topic, local ? ["local"] : [], launcher);
+    return code;
+}
+
+static async Task<int> RunLocalAccountAsync(string[] args, bool leadingHelp)
 {
     string? name = null;
     if (args is ["--profile", var selected, .. var remaining])
@@ -129,43 +245,103 @@ static async Task<int> RunLocalAccountAsync(string[] args)
     }
     var json = args is ["--json", ..];
     if (json) args = args[1..];
-    if (args is ["--profile" or "--owner", ..] || (json && args.Length == 0))
-        return Failure("Choose the local profile and command explicitly.", json);
+    var diagnosticArgs = args;
+    var misplacedOptions = args is ["--profile" or "--owner" or "--json", ..];
+    if (misplacedOptions)
+    {
+        const string guidance = "Choose the local profile and command explicitly.";
+        diagnosticArgs = CommandHelp.AfterMisplacedLauncherOptions(args, local: true);
+        if (CommandHelp.MalformedLauncherHelp(diagnosticArgs, leadingHelp, ["local"], guidance) is { } malformedHelp)
+            return malformedHelp;
+        if (args[0] != "--json") return LaunchFailure(guidance, diagnosticArgs, json, local: true);
+        // The launcher consumes only the first --json. Leave the duplicate in
+        // the command tail so preflight still checks suffixes before command shape.
+    }
+    if (json && args.Length == 0)
+    {
+        if (!leadingHelp)
+            return LaunchFailure("Choose the local profile and command explicitly.", [], json, local: true);
+        Console.Error.WriteLine("Supply a local command after --json.");
+        CommandHelp.Hint([], ["local"]);
+        return 2;
+    }
+    if (!misplacedOptions && CommandHelp.Handle(args, leadingHelp, ["local"], prerequisite: (target, complete) =>
+    {
+        if (name is not null &&
+            (name.Length is < 1 or > 32 || name == "default" || !char.IsAsciiLetterLower(name[0]) ||
+             !char.IsAsciiLetterOrDigit(name[^1]) || name.Contains("--", StringComparison.Ordinal) ||
+             name.Any(c => !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-'))))
+            return "Supply a valid named local profile, or omit --profile for the default.";
+        if (complete && target is ["exit"]) return CommandHelp.ExitSessionOnlyGuidance;
+        if (complete && ConfirmationStatus(target) is not null)
+            return $"Run {target[0]} {target[1]} inside a terminal session opened with local, login or local-login, not as a local one-shot command.";
+        if (complete && purpose != "bootstrap" && target is ["bootstrap", "personal-workspace", ..])
+            return "Local bootstrap personal-workspace requires --owner bootstrap before the command. If you are not already authorized, follow the approved onboarding procedure (#42) or contact your deployment administrator.";
+        if (complete && purpose == "bootstrap" && CommandHelp.NeedsSelectedWorkspace(target))
+            return CommandHelp.BootstrapWorkspaceGuidance;
+        return null;
+    }) is { } help) return help;
+    if (args.Length == 0 && Console.IsInputRedirected)
+        return LaunchFailure("Supply a local command or use a terminal for the command shell.", [], local: true);
+    if (args.Length > 0 && CommandHelp.Check(args) is { } badCommand)
+        return CommandHelp.Reject(badCommand, diagnosticArgs, ["local"], json);
+    if (ConfirmationStatus(args) is { } confirmationStatus)
+        return CommandHelp.Reject(confirmationStatus, args, ["local"], json);
 
-    var profile = LocalAccountProfile.Read(name);
-    using var anchor = X509Certificate2.CreateFromPem(profile.Anchor);
-    using var proofHttp = CreateLoopbackClient(anchor, TimeSpan.FromSeconds(10));
-    using var apiHttp = CreateLoopbackClient(anchor, EngineerClient.ExtendedOperationDeadline);
-    var endpoint = new Uri(profile.Origin, "/api/v1/local-identity");
-    var bearer = await LocalSignInAsync(proofHttp, endpoint, purpose, profile.Proof);
-    var client = new EngineerClient(apiHttp, profile.Origin, Console.Out, privateLoopback: true);
+    static string? ConfirmationStatus(string[] command) => command switch
+    {
+        ["candidate", "approve", ..] or ["run", "apply-intent", ..] => "interactive-approval-required",
+        ["report", "outcome", ..] => "interactive-outcome-confirmation-required",
+        _ => null
+    };
+
     try
     {
-        client.SignIn(bearer);
-        if (purpose == "session")
+        var profile = LocalAccountProfile.Read(name);
+        using var anchor = X509Certificate2.CreateFromPem(profile.Anchor);
+        using var proofHttp = CreateLoopbackClient(anchor, TimeSpan.FromSeconds(10));
+        using var apiHttp = CreateLoopbackClient(anchor, EngineerClient.ExtendedOperationDeadline);
+        var endpoint = new Uri(profile.Origin, "/api/v1/local-identity");
+        var bearer = await LocalSignInAsync(proofHttp, endpoint, purpose, profile.Proof);
+        var client = new EngineerClient(apiHttp, profile.Origin, Console.Out, privateLoopback: true);
+        try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(profile.Origin, "/api/v1/session/workspaces?limit=1"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-            using var reply = await proofHttp.SendAsync(request);
-            reply.EnsureSuccessStatusCode();
-            using var page = JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync());
-            if (page.RootElement.TryGetProperty("defaultPersonalWorkspace", out var personal) && personal.ValueKind == JsonValueKind.String &&
-                Guid.TryParseExact(personal.GetString(), "D", out var workspace) &&
-                !await client.SelectWorkspaceAsync(workspace))
-                return Failure("The personal workspace is no longer authorized.", json);
+            client.SignIn(bearer);
+            if (purpose == "session")
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(profile.Origin, "/api/v1/session/workspaces?limit=1"));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+                using var reply = await proofHttp.SendAsync(request);
+                reply.EnsureSuccessStatusCode();
+                using var page = JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync());
+                if (await CommandHelp.SelectLocalDefaultWorkspaceAsync(client, page.RootElement, args,
+                    message => Failure(message, json)) is { } workspaceFailure)
+                    return workspaceFailure;
+            }
+            if (args.Length == 0) return await CommandHelp.RunSessionAsync(client, localAccount: true,
+                canExportOverPrivateLoopback: profile.Origin.IsLoopback);
+            return await CommandHelp.ExecuteOneShotAsync(client, args, json, local: true, managedPrivateLoopback: false,
+                bootstrapOwner: purpose == "bootstrap");
         }
-
-        if (args.Length == 0)
-            return Console.IsInputRedirected ? Failure("Supply a local command or use a terminal for the command shell.") :
-                await RunSessionAsync(client, localAccount: true);
-        return await client.ExecuteAsync(args, machine: true, json: json);
+        finally
+        {
+            client.Logout();
+            await EndLocalSessionAsync(apiHttp, endpoint, bearer);
+        }
     }
-    finally
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
+        CryptographicException or ArgumentException or InvalidOperationException or HttpRequestException or OperationCanceledException or TimeoutException or KeyNotFoundException or FormatException)
     {
-        client.Logout();
-        await EndLocalSessionAsync(apiHttp, endpoint, bearer);
+        var exit = Failure("Client operation failed. No credential or protocol details were logged.", json);
+        Console.Error.WriteLine("Check that the selected profile is prepared and its Worker is running.");
+        CommandHelp.Hint(args, ["local"]);
+        return exit;
     }
 }
+
+// The original session loop is in the read-only suffix of this file. All
+// interactive launchers now use the help-aware loop in CommandHelp instead.
+#pragma warning disable CS8321
 
 static async Task<int> RunSessionAsync(EngineerClient client, bool localAccount = false)
 {
