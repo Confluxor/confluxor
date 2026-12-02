@@ -1,0 +1,26 @@
+{
+  "ordinaryUsageAllowed": false,
+  "rateLimits": {
+    "limitId": "codex",
+    "primary": { "usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1796250000 },
+    "secondary": { "usedPercent": 35, "windowDurationMins": 10080 },
+    "credits": { "balance": "1234567890.123456789012345678", "hasCredits": true, "unlimited": false },
+    "spendControlReached": true,
+    "individualLimit": { "limit": "100", "used": "80", "remainingPercent": 20, "resetsAt": 1796250000 }
+  },
+  "rateLimitsByLimitId": {
+    "codex": { "limitId": "codex", "primary": { "usedPercent": 100 } },
+    "example-model": {
+      "limitId": "example-model",
+      "normalModelSlug": "fixture-visible",
+      "primary": { "usedPercent": 24 }
+    }
+  },
+  "rateLimitResetCredits": {
+    "availableCount": 2,
+    "credits": [
+      { "id": "fixture-reset-credit", "resetType": "codexRateLimits", "status": "available",
+        "grantedAt": 1796150000, "expiresAt": 1796350000 }
+    ]
+  }
+}

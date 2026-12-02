@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "id": "entry-next",
+      "model": "fixture-next",
+      "displayName": "Next Model",
+      "description": "Synthetic next model",
+      "defaultReasoningEffort": "future-effort",
+      "supportedReasoningEfforts": [{ "reasoningEffort": "future-effort", "description": "A new value" }],
+      "hidden": false,
+      "isDefault": false
+    }
+  ],
+  "nextCursor": null
+}
