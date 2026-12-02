@@ -1,16 +1,47 @@
 # Configuration
 
-[config/providers.json](../config/providers.json) is a scaffold. It lists disabled providers, unset models, zero daily and monthly paid caps, and a concurrency setting. The Worker does not load those values as provider, scheduling or spending policy. No live provider is wired into the Worker.
+## Worker and provider enablement
 
-The [Codex library options](../src/Orchestrator.Providers.Codex/CodexOptions.cs) are set by the caller. `ExecutablePath` defaults to `codex` on PATH and accepts an absolute path to a trusted executable. Default timeouts are 30 seconds for discovery requests, 10 minutes for execution and 3 seconds for shutdown. An execution request can override its execution timeout. Pass an actual working directory, a discovered model and supported reasoning effort. Use the default read-only sandbox unless workspace writes are required.
+[Worker settings](../src/Orchestrator.Worker/appsettings.json) configure .NET host logging. The heartbeat worker has no database, provider or scheduling composition. [config/providers.json](../config/providers.json) is a scaffold with `maxConcurrentJobs: 2`, zero daily and monthly paid caps and disabled Codex, OpenAI and Bedrock entries with unset models. Edits to that file have no runtime effect.
 
-For a deliberate future Codex session, use ChatGPT sign-in through the CLI:
+A library caller registers provider capabilities and an explicit enablement flag with the [provider registry](../src/Orchestrator.Core/ProviderRegistry.cs). The coordinator requires a selected enabled provider and a compatible execution mode. Its optional persistence dependency requires a stable non-empty invocation UUID and a previously registered task.
+
+## Execution and spending
+
+| Contract | Defaults and enforcement |
+| --- | --- |
+| `ExecutionAuthorisation` | No allowed modes or task access grants by default. A workspace root limits exact read and write grants. The working directory must be within the effective workspace boundary, where specified, and the runtime must be able to enforce the scope. |
+| `SpendingAuthorisation` | `SubscriptionInference`, `AdditionalUsageCredits`, `MonetaryApiSpending`, `PaidFallback`, `FastTier` and `PriorityTier` default to false. A monetary evaluation needs an explicit ceiling and known cost. The coordinator denies monetary dispatch pending atomic enforcement. |
+| `BudgetPolicy` | Subscription reserve 5%, maximum quota evidence age 60 seconds, spend-control status required, secondary window optional and maximum attempts 1. Optional duration, token and credit ceilings are caller supplied. |
+| Credit controls | `RequireNoUsageCreditConsumption` requests confirmed prevention. Codex cannot establish it. Account credit use, quota-reset redemption and monetary API credits are distinct. The budget engine rejects redemption even with a grant. |
+| Execution modes | `PureInference` for native tool-free calls and `AgentExecution` for managed agents and delegated runtimes. Codex supports delegated `AgentExecution` only. |
+
+See [execution policy](implementation/07.3-execution-policy.md), [budget policy](implementation/07.4-budget-policy.md) and the [Core contracts](../src/Orchestrator.Core/BudgetContracts.cs).
+
+## Codex
+
+[CodexOptions](../src/Orchestrator.Providers.Codex/CodexOptions.cs) defaults to the `codex` executable on PATH. A trusted absolute path may be supplied by the caller. Discovery requests time out after 30 seconds, agent execution after 10 minutes and shutdown after 3 seconds by default. An execution request may set its own execution timeout. The coordinated smoke CLI uses 120 seconds for execution and a 210-second coordination deadline. Callers should use an existing working directory and a supported model and reasoning effort from discovery. The adapter uses the default service tier and requests disabled fast and ultrafast modes. [Provider reference](providers/codex.md)
+
+For operator-authorised live discovery, sign in through the Codex CLI using ChatGPT and keep its authentication state outside the checkout.
 
 ```bash
 codex login
 codex login status
 ```
 
-Sign-in is optional for offline verification. CLI state belongs in its supported credential store, outside the checkout. Use `bash scripts/doctor.sh` for a pass/fail login check when sharing results. The legacy `config/*.local` executable pointers are private local artifacts. The Phase 5 scripts resolve executables from PATH. OpenAI API and AWS credentials are unnecessary for these phases.
+Auth and quota discovery can expose account data. Keep command output private and use sanitised summaries for evidence.
 
-[Codex provider details](providers/codex.md) and [security guidance](../SECURITY.md).
+## PostgreSQL
+
+[PostgreSqlConnectionOptions](../src/Orchestrator.Persistence.PostgreSql/PostgreSqlConnectionOptions.cs) binds each purpose to a specific database and login. [PostgreSqlConnectionSource](../src/Orchestrator.Persistence.PostgreSql/PostgreSqlConnectionSource.cs) owns one reusable Npgsql pool per configured purpose.
+
+| Purpose | Database | Login | Default max pool | Role limit |
+| --- | --- | --- | ---: | ---: |
+| `ProductionRuntime` | `engineering_orchestrator` | `orchestrator_app` | 10 | 20 |
+| `ProductionMigration` | `engineering_orchestrator` | `orchestrator_migrator` | 1 | 3 |
+| `TestRuntime` | `engineering_orchestrator_test` | `orchestrator_test` | 5 | 10 |
+| `TestMigration` | `engineering_orchestrator_test` | `orchestrator_test_migrator` | 1 | 3 |
+
+Host defaults to `localhost`, port to `5432`, connection timeout to 5 seconds, command timeout to 30 seconds and minimum pool size to 0. The library requires explicit `VerifyFull` or `DisableOnLoopback` and SCRAM-SHA-256. `VerifyFull` checks the server certificate and hostname. `DisableOnLoopback` requires a loopback address and maps `localhost` to `127.0.0.1`. The migrator uses the loopback profile. The operator runbook covers the local deployment. [Database security](architecture/database-security.md)
+
+The application supplies the password to the pool separately. Migration and verification use dedicated logins. Migration CLI stdin is redirected, with a 15-second credential read limit and exactly 64 ASCII hexadecimal characters followed by EOF or a line ending. There is no worker credential reader. The provisioning script uses the private Swift Keychain helper. The security verifier can use `--credential-backend swift` (default) or `native`. The milestone harness requires `native`. Interactive native retrieval is live verified. [Credential runbook](../scripts/postgresql/README.md#native-keychain-retrieval)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Rebuild the project README, architecture diagrams and developer onboarding for the accepted Milestone A test checkpoint. Add offline and non-installing bootstrap profiles and offline diagnostics. [Verification](docs/verification/readme-onboarding.md)
+
+- Record final Milestone A test acceptance with 392 offline tests, 48 live security assertions and 11 live persistence groups passed. Production remains unmigrated. [Final evidence](docs/verification/milestone-a-final.md)
+
 - Bind the provider ID in the PostgreSQL execution insert and share the six typed parameters with replay. Add offline command contract regressions for scoped creation and unscoped replay. Operator live acceptance remains pending. [Verification](docs/verification/milestone-a.md#execution-creation-binding-correction)
 
 - Record 48 of 48 operator-reported operational security checks, migration 2 applied to test only and the failed live repository round trip. Add sanitised operation diagnostics, preserve commit uncertainty across concurrent fixture writes, and require all acceptance groups and the expected rollback SQLSTATE. Correct quota reference classification when a matching execution becomes visible between statements. Verify both immutable migrations in the offline and live entry points. Live persistence acceptance remains pending. [Verification](docs/verification/milestone-a.md)

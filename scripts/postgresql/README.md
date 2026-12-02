@@ -61,7 +61,7 @@ The operator verified the correction live. The next run reached all 48 assertion
 
 The explicit `native` backend calls `/usr/bin/security find-generic-password -a ROLE -s SERVICE -w` with the documented service and account pairs and a 20-second deadline per lookup. It requires exit zero and empty stderr. It accepts exactly 64 ASCII hexadecimal bytes in either case and removes at most one final LF. Captured output stays private. The verifier reports a fixed classification for timeout, subprocess execution failure, Keychain access restriction, item unavailable, unexpected output format or other retrieval failure. Known Apple status codes distinguish access restrictions and item availability. The verifier uses the selected backend for the entire run. The default Swift helper and provisioning workflow remain available. [Apple native command source](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/keychain_find.c) · [Apple status codes](https://developer.apple.com/documentation/security/security-framework-result-codes)
 
-Run native retrieval in the interactive macOS session for the service owner. The Keychain's existing search list and access policy govern whether the item can be read and whether macOS prompts. This backend does not specify or change an item ACL. Unattended login or service access has no acceptance evidence. Previous native retrieval and authentication were operator-reported. The wrapper's compatibility remains pending the authorised run. [Apple Keychain implementations](https://developer.apple.com/documentation/Technotes/tn3137-on-mac-keychains) · [Apple native command source](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/keychain_find.c)
+Run native retrieval in the interactive macOS session for the service owner. The Keychain's existing search list and access policy govern whether the item can be read and whether macOS prompts. This backend does not specify or change an item ACL. Unattended login or service access has no acceptance evidence. Interactive native retrieval and authentication passed in the final Milestone A run. [Final acceptance](../../docs/verification/milestone-a-final.md) [Apple Keychain implementations](https://developer.apple.com/documentation/Technotes/tn3137-on-mac-keychains) · [Apple native command source](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/keychain_find.c)
 
 ```bash
 bash scripts/postgresql/verify-security.sh --mode operational --credential-backend native
@@ -71,7 +71,7 @@ The standalone operational verifier includes rollback-only DDL privilege probes 
 
 ## Milestone A live acceptance
 
-Run `bash scripts/verify-milestone-offline.sh` first, then run this from the checkout in the maintenance window as the service owner. Migration 1 must already be applied to test.
+Run `bash scripts/verify-milestone-offline.sh` first, then run this from the checkout in the maintenance window as the service owner. Migration 1 must already be applied to test. For a fresh test database, see the [dedicated cluster installation sequence](../../docs/installation.md#fresh-dedicated-cluster).
 
 ```bash
 bash scripts/postgresql/verify-milestone.sh --environment test --authorize CONFIRM_TEST_MIGRATION_AND_FIXTURES --credential-backend native

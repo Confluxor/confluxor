@@ -1,5 +1,14 @@
 # Troubleshooting
 
+## Onboarding
+
+| Symptom | Action |
+| --- | --- |
+| Bootstrap passes but a new command still resolves to the wrong .NET or PostgreSQL version | Bootstrap changes PATH in its own process. Apply the applicable versioned Homebrew PATH entries in your shell, then run `bash scripts/doctor.sh --offline`. [PATH setup](installation.md#path-setup) |
+| Offline diagnostics fail on Python | Put Python 3.9 or later on PATH as `python3`. Check the same terminal you plan to use for verification. [Dependencies](installation.md#prerequisites) |
+| The full doctor fails before database or Codex setup | The full mode probes the local PostgreSQL listener and Codex login status. Use `bash scripts/doctor.sh --offline` for the offline workflow. [Database integration](installation.md#database-integration) |
+| Milestone live preflight rejects a fresh test database | Confirm that migration 1 is already applied. The migrator applies the pending catalog when the operator authorises a fresh test migration. [Fresh cluster steps](installation.md#fresh-dedicated-cluster) |
+
 | Symptom | Check or recovery |
 | --- | --- |
 | A downloaded script returns permission denied | Use `bash scripts/bootstrap.sh` from the checkout or pass its full path. |
@@ -45,6 +54,15 @@
 | Milestone live acceptance stops or leaves a fixture | Retain the sanitised report and the synthetic fixture identifier. If migration or cleanup acknowledgement is missing, inspect test migration history and the exact fixture scope before another mutation. [Live acceptance](../scripts/postgresql/README.md#milestone-a-live-acceptance) |
 
 [PostgreSQL readiness semantics](https://www.postgresql.org/docs/17/app-pg-isready.html) and [.NET build options](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-build).
+
+## Worker startup
+
+In the restricted verification sandbox, the worker produced no logs with default configuration reload. A process-local .NET host setting allowed startup and a clean shutdown. Use it for a heartbeat check if the same symptom occurs.
+
+```bash
+DOTNET_hostBuilder__reloadConfigOnChange=false \
+  dotnet run --project src/Orchestrator.Worker --no-build --no-launch-profile
+```
 
 ## PostgreSQL migration CLI
 

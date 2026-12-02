@@ -1,5 +1,7 @@
 # Architecture overview
 
+See the [architecture diagrams](diagrams.md) and [documentation index](../README.md).
+
 Engineering Orchestrator is a control plane for remote inference. Its design prioritises subscription capacity, explicitly budgeted API access and measurable routing outcomes. The Apple Silicon host is the initial deployment environment. AWS and local inference are optional.
 
 | Component | Current responsibility |
@@ -35,7 +37,7 @@ Phase 8.3.2 adds versioned PostgreSQL migration infrastructure with exact-byte c
 
 Phase 8.3.3 reserves `metadata` for migration history and infrastructure. Application boundaries are `orchestration` for projects, tasks, executions, attempts and future scheduling, `accounting` for consumption, tokens, credits, money and future reservations, and `observability` for lifecycle and policy evidence, provider observations and historical quota snapshots. Immutable migration 1 defines these schemas and their access rules for both databases. Migration 2 adds the application tables, history indexes and object-level grants. The `public` schema remains restricted and unused. [Initial schemas](../implementation/08.3.3-initial-schemas.md)
 
-Phase 8.3.4.9.2 separates the operator security verifier's empty-database provisioning default from operational checks after migration. Both use the same exact database, role, ACL and authentication rules. Operational checks compare selected catalog metadata and inspect probe residue. DatabaseMigrator owns migration-specific validation. The operator reported all 48 operational security assertions passed using the native Keychain backend in the test-only Milestone A acceptance command. PostgreSQL repository failures expose fixed operation and category information, with an allowlisted SQLSTATE when available. Live persistence acceptance remains pending. [Milestone A](../implementation/08-milestone-a.md) · [Verification modes](database-security.md#security-verification-modes)
+Phase 8.3.4.9.2 separates the operator security verifier's empty-database provisioning default from operational checks after migration. Both use the same exact database, role, ACL and authentication rules. Operational checks compare selected catalog metadata and inspect probe residue. DatabaseMigrator owns migration-specific validation. The operator reported all 48 operational security assertions passed using the native Keychain backend in the test-only Milestone A acceptance command. PostgreSQL repository failures expose fixed operation and category information, with an allowlisted SQLSTATE when available. Final test acceptance also passed all 11 live persistence groups. Production remains unmigrated. [Final evidence](../verification/milestone-a-final.md) [Milestone A](../implementation/08-milestone-a.md) · [Verification modes](database-security.md#security-verification-modes)
 
 ## Architecture decisions
 

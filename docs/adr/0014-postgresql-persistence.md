@@ -1,6 +1,6 @@
 # ADR 0014 · PostgreSQL persistence
 
-**Status** Accepted Core boundary in Phase 8.1. Phase 8.2.8 records the local PostgreSQL security baseline and provides offline-verified scripts. Phases 8.3.1 through 8.3.3 implement the connection boundary, explicit migration infrastructure and initial application schema migration. Milestone A implements PostgreSQL repositories and coordinator integration. The operator reported 48 operational security assertions passed, migrations 1 and 2 applied to test only, and one live persistence failure in the round trip. Live persistence acceptance remains pending. [Milestone A evidence](../verification/milestone-a.md) · [Contract details](../implementation/08.1-persistence-contracts.md) · [Initial schemas](../implementation/08.3.3-initial-schemas.md)
+**Status** Accepted Core boundary in Phase 8.1. Phase 8.2.8 records the local PostgreSQL security baseline and provides offline-verified scripts. Phases 8.3.1 through 8.3.3 implement the connection boundary, explicit migration infrastructure and initial application schema migration. Milestone A implements PostgreSQL repositories and coordinator integration. Milestone A was accepted within test scope after 48 live operational security assertions and 11 live persistence groups passed. Migrations 1 and 2 are applied to test only. [Final Milestone A evidence](../verification/milestone-a-final.md) · [Contract details](../implementation/08.1-persistence-contracts.md) · [Initial schemas](../implementation/08.3.3-initial-schemas.md)
 
 ## Core boundary
 

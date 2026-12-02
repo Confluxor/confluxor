@@ -90,6 +90,17 @@ unverified and planned capabilities.
 
 Document limitations rather than hiding them.
 
+Every milestone must update README.md when it changes architecture,
+dependencies, installation, configuration, CLI commands, runtime behaviour,
+provider support, database migrations, security controls, testing commands,
+implementation status or known limitations. Review documented installation
+commands against the actual scripts and keep architecture diagrams consistent
+with the implementation. Clearly distinguish implemented, verified and planned
+functionality, including the scope of live verification.
+
+Keep README.md as the current project entry point. Record historical
+milestone notices and evidence in implementation and verification documents.
+
 ## Context management
 
 Context retrieval must be provider-independent.

@@ -2,83 +2,131 @@
 set -euo pipefail
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+usage() { printf '%s\n' 'Usage: bash scripts/bootstrap.sh [--offline] [--check]'; }
+offline=0
+check_only=0
+for argument in "$@"; do
+  case "$argument" in
+    --offline) offline=1 ;;
+    --check) check_only=1 ;;
+    --help) usage; exit 0 ;;
+    *) usage >&2; fail "Unknown argument: $argument" ;;
+  esac
+done
+
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd -- "$repo_root"
 [[ -f global.json && -f EngineeringOrchestrator.slnx ]] || fail 'An existing repository checkout is required.'
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] ||
-  fail 'Automatic installation supports Apple Silicon macOS. See docs/installation.md.'
+  fail 'Automatic installation supports native Apple Silicon macOS. See docs/installation.md.'
+git --version >/dev/null 2>&1 ||
+  fail 'Git is required. Install Apple Command Line Tools with xcode-select --install.'
 
-if ! command -v brew >/dev/null 2>&1; then
-  if [[ ! -x /opt/homebrew/bin/brew ]]; then
-    xcode-select -p >/dev/null 2>&1 ||
-      fail 'Install Apple Command Line Tools with xcode-select --install, then rerun.'
-    command -v curl >/dev/null 2>&1 || fail 'curl is required to download the official Homebrew installer.'
-    installer="$(mktemp)" || fail 'Unable to create a temporary installer file.'
-    trap 'rm -f -- "$installer"' EXIT
-    curl --fail --silent --show-error --location \
-      https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$installer"
-    /bin/bash "$installer"
-  fi
+# Resolve Homebrew in this process only. The caller controls their login-shell PATH.
+if ! command -v brew >/dev/null 2>&1 && [[ -x /opt/homebrew/bin/brew ]]; then
   export PATH="/opt/homebrew/bin:$PATH"
 fi
-command -v brew >/dev/null 2>&1 || fail 'Homebrew is unavailable.'
-brew_prefix="$(brew --prefix)"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
-export PATH="$PATH:$brew_prefix/bin:$brew_prefix/sbin"
-hash -r
 
-for tool in git jq; do
-  if ! "$tool" --version >/dev/null 2>&1; then
-    brew install "$tool"
-    export PATH="$brew_prefix/bin:$PATH"
-    hash -r
+install_homebrew() (
+  xcode-select -p >/dev/null 2>&1 ||
+    fail 'Install Apple Command Line Tools with xcode-select --install, then rerun.'
+  command -v curl >/dev/null 2>&1 || fail 'curl is required to download the official Homebrew installer.'
+  installer="$(mktemp)" || fail 'Unable to create a temporary installer file.'
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --silent --show-error --location \
+    https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$installer" ||
+    fail 'Unable to download the Homebrew installer.'
+  /bin/bash "$installer" || fail 'Homebrew installation failed.'
+)
+
+homebrew_prefix() {
+  if ! command -v brew >/dev/null 2>&1; then
+    (( check_only == 0 )) || return 1
+    install_homebrew || exit 1
+    export PATH="/opt/homebrew/bin:$PATH"
   fi
-  "$tool" --version >/dev/null 2>&1 || fail "$tool failed its version check."
-done
+  brew_prefix="$(brew --prefix)" || fail 'Unable to resolve the Homebrew prefix.'
+}
 
-if ! codex --version >/dev/null 2>&1; then
-  brew install --cask codex
-  export PATH="$brew_prefix/bin:$PATH"
-  hash -r
-fi
-codex --version >/dev/null 2>&1 || fail 'Codex failed its version check.'
+selects_dotnet_10() {
+  local sdk
+  sdk="$(dotnet --version 2>/dev/null)" && [[ "$sdk" =~ ^10\.0\.[0-9]+$ ]]
+}
 
-selected_sdk="$(dotnet --version 2>/dev/null || true)"
-if [[ ! "$selected_sdk" =~ ^10\.0\.[0-9]+$ ]]; then
+has_python() {
+  python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+
+has_codex() { codex --version >/dev/null 2>&1; }
+
+postgres_tools_ready() {
+  local directory="$1" tool version
+  for tool in postgres psql pg_isready pg_ctl pg_config; do
+    version="$("$directory/$tool" --version 2>/dev/null)" || return 1
+    if [[ "$tool" == pg_config ]]; then
+      [[ "$version" == 'PostgreSQL 17.'* ]] || return 1
+    else
+      [[ "$version" == "$tool (PostgreSQL) 17."* ]] || return 1
+    fi
+  done
+}
+
+find_postgres_tools() {
+  local directory
+  local -a path_directories
+  IFS=: read -r -a path_directories <<< "$PATH"
+  for directory in "${path_directories[@]}"; do
+    if [[ -n "$directory" ]] && postgres_tools_ready "$directory"; then
+      export PATH="$directory:$PATH"
+      hash -r
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! selects_dotnet_10; then
+  homebrew_prefix || fail 'No compatible .NET 10 SDK found on PATH or in Homebrew.'
   dotnet_bin="$brew_prefix/opt/dotnet@10/bin"
-  if [[ ! -x "$dotnet_bin/dotnet" ]]; then
-    brew install --formula dotnet@10
+  if [[ ! -x "$dotnet_bin/dotnet" && "$check_only" == 0 ]]; then
+    brew install --formula dotnet@10 || fail 'Homebrew could not install the .NET 10 SDK.'
   fi
   export PATH="$dotnet_bin:$PATH"
   hash -r
-  selected_sdk="$(dotnet --version 2>/dev/null || true)"
+  selects_dotnet_10 || fail 'The checkout must select a stable .NET 10 SDK. See docs/installation.md.'
 fi
-[[ "$selected_sdk" =~ ^10\.0\.[0-9]+$ ]] || fail 'The checkout must select a stable .NET 10.0 SDK.'
 
-postgres_tools_ready() {
-  local version
-  version="$(psql --version 2>/dev/null)" && [[ "$version" == 'psql (PostgreSQL) 17.'* ]] &&
-    version="$(pg_isready --version 2>/dev/null)" && [[ "$version" == 'pg_isready (PostgreSQL) 17.'* ]]
-}
-
-if ! postgres_tools_ready; then
-  pg_bin="$brew_prefix/opt/postgresql@17/bin"
-  if [[ ! -x "$pg_bin/psql" || ! -x "$pg_bin/pg_isready" ]]; then
-    brew install postgresql@17
-  fi
-  export PATH="$pg_bin:$PATH"
+if ! has_python; then
+  homebrew_prefix || fail 'Python 3.9 or later is required.'
+  export PATH="$brew_prefix/bin:$PATH"
   hash -r
+  if ! has_python && (( check_only == 0 )); then
+    brew install --formula python || fail 'Homebrew could not install Python 3.'
+    hash -r
+  fi
+  has_python || fail 'Python 3.9 or later is required.'
 fi
-postgres_tools_ready || fail 'PostgreSQL 17 client executables failed verification.'
 
-printf '%s\n' 'Required executables verified in the bootstrap process.'
-if ! PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/zsh -lic '
-  cd -- "$1" || exit 1
-  brew --version && git --version && jq --version && codex --version &&
-    sdk="$(dotnet --version)" && [[ "$sdk" =~ ^10\.0\.[0-9]+$ ]] &&
-    [[ "$(psql --version)" == "psql (PostgreSQL) 17."* ]] &&
-    [[ "$(pg_isready --version)" == "pg_isready (PostgreSQL) 17."* ]]
-' bootstrap "$repo_root" >/dev/null 2>&1; then
-  fail 'Fresh zsh dependency checks failed. Configure PATH as shown in docs/installation.md and rerun.'
+if (( offline == 0 )); then
+  if ! find_postgres_tools; then
+    homebrew_prefix || fail 'A PostgreSQL 17 tool directory is required.'
+    pg_bin="$brew_prefix/opt/postgresql@17/bin"
+    if ! postgres_tools_ready "$pg_bin" && (( check_only == 0 )); then
+      brew install --formula postgresql@17 || fail 'Homebrew could not install PostgreSQL 17.'
+    fi
+    postgres_tools_ready "$pg_bin" || fail 'PostgreSQL 17 tools are missing or incompatible. See docs/installation.md.'
+  fi
+  if ! has_codex; then
+    homebrew_prefix || fail 'Codex CLI is required for the full bootstrap profile.'
+    export PATH="$brew_prefix/bin:$PATH"
+    hash -r
+    if ! has_codex && (( check_only == 0 )); then
+      brew install --cask codex || fail 'Homebrew could not install the Codex CLI.'
+      hash -r
+    fi
+    has_codex || fail 'Codex CLI is unavailable. See docs/installation.md.'
+  fi
 fi
-printf '%s\n' 'Fresh zsh dependency checks passed.'
+
+printf '%s\n' 'Dependency checks passed in this process. For caller PATH setup, see docs/installation.md.'

@@ -1,40 +1,105 @@
-# Installation
+# Developer installation
 
-## Apple Silicon macOS
+## Prerequisites
 
-Automatic installation targets native Apple Silicon macOS. Run the bootstrap in an existing checkout:
+The automated bootstrap targets native Apple Silicon macOS. A reference installation used a 24 GB Apple Silicon Mac mini. There is no established hardware minimum.
+
+| Profile | Requirements |
+| --- | --- |
+| Offline development | Bash and Git to clone and run scripts, a stable .NET 10.0 SDK selected by [global.json](../global.json), Python 3.9+ for the full offline suite, and standard tools such as `awk`, `mktemp` and `tee`. |
+| Full local integration | PostgreSQL 17 server and tools, matching libpq, an interactive macOS service-owner session and Keychain. Apple's Swift compiler is required to build the provisioning helper. |
+| Codex | Codex CLI and local ChatGPT subscription login for live operations. |
+| Optional | AWS CLI is informational in the full doctor. No AWS CLI or local inference packages are installed by bootstrap. |
+
+`10.0.100` is the configured .NET SDK floor. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrator.Persistence.PostgreSql/Orchestrator.Persistence.PostgreSql.csproj)
+
+## Install or check dependencies
+
+Clone using the [quick start](../README.md#quick-start). Run one profile from the checkout.
+
+```bash
+bash scripts/bootstrap.sh --offline
+```
 
 ```bash
 bash scripts/bootstrap.sh
 ```
 
-Invoking the script through Bash also works when a downloaded file lacks its executable bit. If Homebrew is missing and Apple Command Line Tools are unavailable, run `xcode-select --install`, complete the Apple dialog and rerun bootstrap. The script uses the official Homebrew installer when needed. Package installation can require network access or user interaction.
+The offline profile needs Git, Python and .NET. The full profile adds PostgreSQL 17 tools and Codex CLI. Add `--check` to either command to check executables without installing. Install modes reuse compatible tools, use Homebrew for missing packages and may require network access or interaction. If Git or Apple's Command Line Tools are missing, run `xcode-select --install`, complete the macOS dialog and retry. Installing the PostgreSQL formula can initialise Homebrew's default cluster. Service startup and sensitive setup are explicit operator steps.
 
-Bootstrap checks Homebrew, Git, jq, Codex, .NET 10.0 selection and PostgreSQL 17 client tools. It reuses working dependencies and installs missing packages with Homebrew. It leaves source, project, repository and shell configuration files alone. AWS CLI, paid provider configuration and local inference are optional. PostgreSQL installation can initialise Homebrew’s default cluster. Starting the service and configuring databases are separate operations.
+The bootstrap locates its checkout from the script path and makes PATH changes within its own process. It never starts the database or runs inference, and does not edit shell startup files. The root-level [historical bootstrap](../bootstrap-orchestrator.sh) belongs to the initial scaffolding phase and changes shell and database state. Use `scripts/bootstrap.sh` for an existing checkout.
 
-For a keg-only package, add the applicable paths to your zsh login configuration. Keep an existing working .NET or PostgreSQL installation on PATH if it already passes verification. Preserve any other PATH entries.
+## PATH setup
+
+Keep already compatible tool installations on your PATH. If you use the default Apple Silicon Homebrew installation and `brew` is unavailable in the current shell:
 
 ```bash
 eval "$(/opt/homebrew/bin/brew shellenv)"
+```
+
+If your Homebrew `.NET` or PostgreSQL versioned formula is installed but its tools are not selected, add the relevant directory. Keep the versioned PostgreSQL executable directory together for the setup scripts.
+
+```bash
+# PostgreSQL integration, when using the Homebrew formula
 export PATH="$(brew --prefix)/opt/postgresql@17/bin:$PATH"
-# Add this only if using the keg-only dotnet@10 formula.
+
+# .NET, when using the Homebrew dotnet@10 formula
 export PATH="$(brew --prefix)/opt/dotnet@10/bin:$PATH"
 export DOTNET_ROOT="$(brew --prefix)/opt/dotnet@10/libexec"
 ```
 
-Bootstrap checks a fresh login and interactive zsh starting from the macOS system PATH. Open a new Terminal tab, return to the checkout and rerun bootstrap after correcting PATH. The checkout selects the latest installed stable .NET 10.0 feature band and patch at or above `10.0.100` through [global.json](../global.json). Other SDKs may coexist. The original `dotnet-sdk@10` cask resolved Phase 1's version issue. The new bootstrap uses `dotnet@10` because the cask can pull the unversioned SDK as a dependency.
+Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Other platforms can try the offline verifier with equivalent tools. Automated installation and full live verification are scoped to the reference platform.
 
-To exercise the full local environment with Homebrew PostgreSQL, start its service when ready:
+## Database integration
+
+First pass offline verification from the checkout. The live harness uses the restored .NET projects. Use a maintenance window and the existing service-owner account, without `sudo`. Review the [cluster prerequisites and recovery instructions](../scripts/postgresql/README.md#before-running). The runbook expects a dedicated PostgreSQL 17 service on IPv4 and IPv6 loopback at port 5432, the `/tmp` Unix socket, English server messages, TLS disabled for this local deployment, and SCRAM password encryption.
+
+If the dedicated Homebrew service is not already running and startup is authorised:
 
 ```bash
 brew services start postgresql@17
-bash scripts/doctor.sh
 ```
 
-The doctor probes TCP readiness on `127.0.0.1:5432`. It can cause a connection-attempt entry in the PostgreSQL server log. Database startup is optional for offline solution verification.
+The full `bash scripts/doctor.sh` checks Codex login and issues a PostgreSQL readiness probe. A Codex login is optional for database integration. Use the database-specific runbook checks when testing PostgreSQL alone.
 
-## Other hosts
+### Fresh dedicated cluster
 
-On another OS or architecture, install a stable .NET 10.0 SDK using Microsoft’s instructions and run `bash scripts/verify.sh` from a Bash-capable environment. Cross-platform automated installation and verification remain pending.
+Run each command separately and confirm its outcome before the next. Obtain operator authorisation for service, authentication, role, database and credential changes.
 
-[Homebrew installation](https://docs.brew.sh/Installation), [Homebrew .NET 10 formula](https://formulae.brew.sh/formula/dotnet@10), [Homebrew .NET 10 cask](https://formulae.brew.sh/cask/dotnet-sdk%4010), [Homebrew PostgreSQL 17 formula](https://formulae.brew.sh/formula/postgresql%4017), [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0), and [SDK selection](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json).
+| Order | Command | Purpose |
+| --- | --- | --- |
+| 1 | `bash scripts/postgresql/inspect.sh` | Inspect the pristine baseline and confirm expected cluster state. |
+| 2 | `bash scripts/postgresql/prepare-recovery.sh` | Back up the original authentication rules and create protected rollback material. |
+| 3 | `python3 -I "$HOME/.engineering-orchestrator/postgresql-recovery/rollback.py" --check` | Validate the recovery material. |
+| 4 | `bash scripts/postgresql/harden-authentication.sh --apply CONFIRM_AUTHENTICATION_CHANGE` | Harden authentication before adding the login roles. |
+| 5 | `bash scripts/postgresql/configure-roles.sh` | Configure dedicated owner, migrator and runtime roles. |
+| 6 | `bash scripts/postgresql/configure-databases.sh` | Create and isolate the dedicated production and test databases. For supported pristine database adoption, see the runbook. |
+| 7 | `bash scripts/postgresql/provision-credentials.sh` | Provision distinct local credentials and verify logins. |
+| 8 | `bash scripts/postgresql/verify-security.sh --mode provisioning` | Verify the configured empty databases. Expect 46 passing assertions. |
+
+Migration 1 must already be applied to test before the live milestone harness can run. The current migrator applies its entire pending embedded catalog, so a fresh test database receives **both** migrations in the next step. In an interactive service-owner session, after authorising **test** migration, use the existing native Keychain lookup directly into the migrator's private stdin. The literals identify the repository's test migration credential purpose. Keep the lookup inside the pipe and the shell free of command tracing. The migrator rejects an absent or malformed credential.
+
+```bash
+(
+  set -o pipefail
+  /usr/bin/security find-generic-password -a orchestrator_test_migrator \
+    -s engineering-orchestrator.postgresql.test-migrator -w |
+    dotnet run --project tools/DatabaseMigrator --no-build -- apply --environment test --allow-migration
+)
+```
+
+Check that the command exits 0 and reports the test migrations committed. For partial or uncertain outcomes, reconcile the migration history and checksums with the migration runbook before proceeding. [DatabaseMigrator CLI](implementation/08.3.2-migration-infrastructure.md#cli-authorisation-and-credential-input)
+
+### Existing secured or migrated environment
+
+Keep the original recovery materials and existing credentials. Pristine-cluster setup assumes empty databases. Use the [operational verification mode](../scripts/postgresql/README.md#security-verification-modes) for already migrated environments. The standalone operational verifier performs rollback-only privilege probes in both databases. Use the milestone command for its test-only mutation scope and observational production checks. Resolve any drift or interrupted attempt before deciding which setup step is applicable.
+
+### Authorised live acceptance
+
+With offline verification passing, test migration 1 confirmed, and the operator authorising test migrations and fixtures, run:
+
+```bash
+bash scripts/postgresql/verify-milestone.sh --environment test --authorize CONFIRM_TEST_MIGRATION_AND_FIXTURES --credential-backend native
+```
+
+The harness accepts test with migration 2 pending or already applied. It exercises 48 operational security assertions and 11 persistence integration groups on success. Its scope includes access to four existing credentials, test migration and test fixtures, and production authentication and selected metadata observations. Clean-cluster provisioning and the direct native-to-migrator onboarding example have not been live verified end to end. [Milestone A evidence](verification/milestone-a-final.md) · [Live acceptance runbook](../scripts/postgresql/README.md#milestone-a-live-acceptance)

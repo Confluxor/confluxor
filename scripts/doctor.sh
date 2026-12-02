@@ -4,6 +4,16 @@ set -u
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
 cd -- "$repo_root" || exit 1
 
+case "${1:-}" in
+  '') offline=0 ;;
+  --offline) offline=1 ;;
+  *) printf '%s\n' 'Usage: bash scripts/doctor.sh [--offline]' >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then
+  printf '%s\n' 'Usage: bash scripts/doctor.sh [--offline]' >&2
+  exit 2
+fi
+
 failed=0
 check() {
   local label="$1"
@@ -44,22 +54,22 @@ postgres_ready() {
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64)
     printf '%s\n' 'Host: Apple Silicon macOS'
-    check 'Homebrew executable' brew --version
+    if (( offline == 0 )); then
+      check 'Homebrew executable' brew --version
+    fi
     ;;
   *) printf '%s\n' 'Host: outside the Apple Silicon macOS bootstrap target' ;;
 esac
-for tool in git jq; do
-  check "$tool executable" "$tool" --version
-done
-for file in global.json EngineeringOrchestrator.slnx \
-  src/Orchestrator.Core/Orchestrator.Core.csproj \
-  src/Orchestrator.Providers.Codex/Orchestrator.Providers.Codex.csproj \
-  src/Orchestrator.Worker/Orchestrator.Worker.csproj \
-  tools/CodexProbe/CodexProbe.csproj \
-  tests/Orchestrator.Providers.Codex.Tests/Orchestrator.Providers.Codex.Tests.csproj; do
-  check "$file" has_file "$file"
-done
-check 'checkout selects .NET 10.0 SDK' selects_dotnet_10
+check 'Git executable' git --version
+check 'Python 3.9 or later' python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))'
+check 'checkout selects .NET 10 SDK' selects_dotnet_10
+check 'global.json' has_file global.json
+check 'solution file' has_file EngineeringOrchestrator.slnx
+
+if (( offline )); then
+  exit "$failed"
+fi
+
 check 'Codex executable' codex --version
 check 'Codex ChatGPT authentication status' chatgpt_login
 check 'PostgreSQL 17 psql executable' postgres_17 psql

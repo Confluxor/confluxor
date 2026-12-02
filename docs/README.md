@@ -1,0 +1,13 @@
+# Documentation
+
+Start with the [project README](../README.md) for current capabilities and the quick start.
+
+| Topic | Reference |
+| --- | --- |
+| Developer setup | [Installation](installation.md), [configuration](configuration.md), [troubleshooting](troubleshooting.md) |
+| System architecture | [Overview and ADR index](architecture/overview.md), [architecture diagrams](architecture/diagrams.md), [ADRs](adr/) |
+| Persistence and security | [Database security](architecture/database-security.md), [persistence diagram](architecture/diagrams.md#postgresql-persistence), [PostgreSQL runbook](../scripts/postgresql/README.md), [persistence ADR](adr/0014-postgresql-persistence.md) |
+| Provider integration | [Codex](providers/codex.md), [execution modes](adr/0010-execution-modes.md), [provider registry](adr/0011-provider-registry.md) |
+| Implementation | [Roadmap](../ROADMAP.md), [Milestone A](implementation/08-milestone-a.md), [implementation history](implementation/) |
+| Verification | [Final Milestone A acceptance](verification/milestone-a-final.md), [onboarding verification](verification/readme-onboarding.md), [verification history](verification/) |
+| Contributions and security reporting | [Contributing](../CONTRIBUTING.md), [agent instructions](../AGENTS.md), [private vulnerability reporting](../SECURITY.md#reporting-a-vulnerability) |
