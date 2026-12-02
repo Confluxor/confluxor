@@ -4,14 +4,14 @@ Engineering Orchestrator is a control plane for remote inference. Its design pri
 
 | Component | Current responsibility |
 | --- | --- |
-| [Orchestrator.Core](../../src/Orchestrator.Core/ProviderContracts.cs) | Independent catalogue, quota, execution and health interfaces. Model descriptors expose reasoning efforts, service tiers, modalities and visibility. Execution contracts carry the requested sandbox, deadline and model plus result status, duration and token usage. Quota contracts represent rate-limit windows and credits separately from monetary API credit. |
+| [Orchestrator.Core](../../src/Orchestrator.Core/ProviderContracts.cs) | Independent catalogue, quota, execution and health interfaces. Model descriptors expose reasoning efforts, service tiers, modalities and visibility. Execution contracts carry the requested sandbox, deadline and model plus result status, duration, token usage and observed tool activity with event stream coverage. Quota contracts represent rate-limit windows and credits separately from monetary API credit. |
 | [Orchestrator.Providers.Codex](../../src/Orchestrator.Providers.Codex/CodexProvider.cs) | Discovers models and subscription quota over app-server stdio. Runs agent tasks through a separate CLI subprocess. |
 | [Orchestrator.Worker](../../src/Orchestrator.Worker/Worker.cs) | A hosted heartbeat scaffold. Provider wiring, persistence and job scheduling are planned. |
 | [CodexProbe](../../tools/CodexProbe/Program.cs) | Historical live discovery tool. Its raw outputs can contain sensitive data and belong outside Git. |
-| [CodexSmokeTest](../implementation/06-live-verification.md) | Standalone CLI for production-provider health, sanitised discovery and explicitly authorised, quota-gated subscription inference. Command-line guards are verified offline. Live execution is unverified. |
+| [CodexSmokeTest](../implementation/06-live-verification.md) | Standalone CLI for production-provider health, sanitised discovery and explicitly authorised, quota-gated subscription inference. Command-line guards are verified offline. Controlled agent execution is live verified. |
 | [Offline harness](../../tests/Orchestrator.Providers.Codex.Tests/Program.cs) | Runs the transport, discovery and execution tests using fake processes and synthetic fixtures. |
 
-The [Codex provider guide](../providers/codex.md) describes the subprocess boundaries and offline coverage. [Phase 4 evidence](../verification/phase-04.md) records the verified scope.
+The Codex CLI path is an agent execution adapter. Phase 6.12 requests ephemeral sessions, skips user configuration and narrows integrations per run while keeping sandboxed shell access. Observed tool items inform retrospective smoke-test acceptance. Complete event coverage for all tools and live enforcement remain unverified. Pure inference is a separate execution mode under [ADR 0010](../adr/0010-execution-modes.md). Provider-wide tool policy enforcement remains planned. [Phase 6 verification evidence](../verification/phase-06-discovery.md)
 
 Future scheduling will use durable PostgreSQL state. Routing will consume provider capabilities, quota, monetary cost and reviewed outcomes. Context retrieval will expose provider-independent interfaces and prioritise local repository content and reviewed historical evidence. Hosted services and MCP are optional integrations subject to data-sharing approval.
 

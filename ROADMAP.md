@@ -12,7 +12,11 @@
 | 6 | Live provider verification and hardening | In progress |
 
 Phase 6 production discovery is live verified.
-Production adapter inference remains unverified.
+Production adapter agent execution is live verified.
+
+Phase 6.12 Codex execution adapter hardening is implemented and offline
+verified. It adds per-run integration restrictions and retrospective tool
+telemetry. Complete tool isolation remains unverified.
 
 See [Phase 6 discovery evidence](docs/verification/phase-06-discovery.md).
 

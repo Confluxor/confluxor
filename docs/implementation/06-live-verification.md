@@ -1,6 +1,6 @@
 # Phase 6.2 · Codex smoke-test application
 
-The .NET 10 console tool uses the production Codex provider for health, catalogue, quota and subscription execution. The application is built and the command-line guards are verified offline. Live health, discovery and execution remain unverified.
+The .NET 10 console tool uses the production Codex provider for health, catalogue, quota and subscription execution. Production health, catalogue and subscription quota discovery are live verified. Production-adapter agent execution is live verified.
 
 ## Commands
 
@@ -21,7 +21,7 @@ dotnet tools/CodexSmokeTest/bin/Debug/net10.0/CodexSmokeTest.dll execute --model
 
 - `health` calls `CheckHealthAsync` and reports a sanitised health status and smoke-test exit code.
 - `discover` reports model slugs, supported reasoning efforts and service tiers. Quota output shows remaining percentages, reset timestamps, ordinary usage eligibility and spend-control status when reported. Additional rate-limit buckets are numbered to omit their provider identifiers.
-- `execute` validates the model and effort against the live catalogue and reads subscription quota before inference. It reports the adapter's status, process exit code, duration, available token counters, response match and quota snapshots. Success requires the adapter to succeed, the trimmed response to equal `ORCHESTRATOR_READY`, and a successful quota read after execution.
+- `execute` validates the model and effort against the live catalogue and reads subscription quota before inference. It reports execution status, process exit code, duration, available token counters, response match, tool event coverage, observed tool item counts when available, and quota snapshots. Acceptance requires successful execution, the trimmed response `ORCHESTRATOR_READY`, a completed event stream with zero recognised tool items, and a successful post-execution quota read. Observed tool activity, incomplete telemetry and unavailable telemetry each reject acceptance.
 
 The smoke-test exit code is 0 for success or usage with no arguments, 1 for a provider or smoke-test failure, and 2 for invalid arguments. The Codex subprocess exit code is reported separately when available.
 
@@ -30,11 +30,15 @@ The smoke-test exit code is 0 for success or usage with no arguments, 1 for a pr
 - Missing `--allow-subscription-inference` or an incomplete or invalid argument list is rejected before the provider connection. Unsupported model and effort combinations are rejected before inference.
 - Execution requires ordinary usage eligibility to be explicitly allowed and the main primary window to be present. It rejects any reported primary or secondary window at or above 95% used, any negative usage percentage, and any reported reached spend control, including in additional buckets. Missing secondary windows and spend-control flags are reported as unavailable or unknown. This quota preflight is not an atomic guarantee against additional Codex credit consumption. Account activity and provider-side enforcement can change between the quota read and the inference request.
 - Execution uses an empty temporary directory, the adapter's read-only sandbox and default service tier, and a 120-second adapter deadline. The deadline covers the adapter login check and inference. Subprocess cleanup and quota requests have their own timeouts. The tool makes one execution attempt with no automatic retry, paid API fallback or reset-credit redemption.
-- The fixed prompt is `Do not use tools or execute commands.` followed by a newline and `Reply with exactly ORCHESTRATOR_READY.` The tool supplies no external tools. The production adapter disables hooks, plugins and apps, but exposes no control to suppress all host-configured MCP servers or certify that an agent made no tool calls. Use an environment with external tools disabled for live acceptance. [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+- The fixed prompt is `Do not use tools or execute commands.` followed by a newline and `Reply with exactly ORCHESTRATOR_READY.` Phase 6.12 passes `--ignore-user-config`, `--ephemeral`, explicit feature disables and the native web-search disable setting to the CLI. Shell access remains available within the sandbox. Residual or unreported tool paths remain possible. The smoke test applies a retrospective acceptance check and reports that the JSONL stream cannot certify tool-free execution. This run exercises the agent adapter. Pure inference remains a separate execution mode. [Codex provider controls](../providers/codex.md#agent-execution)
 - Terminal output omits raw protocol data, exception details, account and session identifiers, reset-credit identifiers, authentication information and the raw model response.
 - Subscription quota is reported as percentages and reset times. The Codex usage-credit delta is the reported balance after minus the balance before when both are finite and available as numeric values. It is an account observation and can include concurrent activity. The provider supplies no monetary cost for this run, so the monetary cost field is unavailable.
 
-## Offline verification
+## Phase 6.12 verification
+
+See [Phase 6.12 evidence](../verification/phase-06-discovery.md#phase-612--execution-adapter-hardening) for the verification commands and results. The authorised smoke-test execution command was omitted.
+
+## Historical Phase 6.2 offline verification
 
 The build above exited 0 with no errors using .NET SDK 10.0.404. The solution build and `bash scripts/verify.sh` both exited 0, with 24/24 offline tests passing. The builds reported `NU1900` because the NuGet vulnerability feed was unreachable. NuGet auditing stayed enabled.
 

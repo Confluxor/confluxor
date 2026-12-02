@@ -42,6 +42,56 @@ internal static class CodexProcess
         startInfo.ArgumentList.Add(value);
     }
 
+    internal static bool CanPreserveProjectRules(string workingDirectory, CancellationToken cancellationToken)
+    {
+        // User rules load separately from user config. Project rules require a trusted
+        // project layer, and --ignore-user-config may discard the saved trust grant.
+        var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME");
+        if (string.IsNullOrWhiteSpace(codexHome))
+            codexHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var userConfigDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(codexHome, workingDirectory));
+        var inspected = new HashSet<string>(pathComparison);
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new(workingDirectory));
+
+        try
+        {
+            while (pending.TryPop(out var directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!inspected.Add(directory.FullName))
+                    continue;
+
+                var configDirectory = Path.Combine(directory.FullName, ".codex");
+                if (!pathComparison.Equals(configDirectory, userConfigDirectory) && HasRules(configDirectory))
+                    return false;
+
+                if (directory.Parent is { } parent)
+                    pending.Push(parent);
+                if (directory.LinkTarget is not null && directory.ResolveLinkTarget(true) is DirectoryInfo target)
+                    pending.Push(target);
+            }
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasRules(string configDirectory)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(Path.Combine(configDirectory, "rules"), "*.rules").Any();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
     internal static Process Start(ProcessStartInfo startInfo)
     {
         var process = new Process { StartInfo = startInfo };

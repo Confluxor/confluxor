@@ -89,3 +89,55 @@ trusted shared knowledge.
 
 Do not automatically upload repository content or execution
 traces to external context services.
+
+## Implementation completion reporting
+
+Every implementation phase must finish with a compact verification report.
+
+Requirements:
+
+- Run the relevant automated verification commands.
+- Report actual exit codes, not inferred success.
+- Report the number of projects built.
+- Report compiler warning and error counts.
+- Report tests passed, failed and skipped.
+- Distinguish offline verification from live verification.
+- List changed files using repository-relative paths.
+- Include documentation and ADR updates.
+- Identify unresolved blockers, risks and limitations.
+- Identify architectural decisions made without explicit instruction.
+- Report whether live inference or external spending occurred.
+- Never include credentials, account IDs, session IDs or raw protocol payloads.
+- Do not repeatedly print cumulative Git diffs.
+- Do not repeat successful verification commands without a reason.
+- Keep detailed execution logs local.
+
+The final response must use the following format and remain
+under 100 lines unless additional detail is explicitly requested.
+
+=== PHASE REPORT BEGIN ===
+
+Phase:
+Implementation status:
+Build exit code:
+Projects built:
+Compiler warnings:
+Compiler errors:
+Tests passed:
+Tests failed:
+Tests skipped:
+Verification exit code:
+Git validation:
+Live inference performed:
+External spending:
+Documentation updated:
+Changed files:
+Key implementation changes:
+Architectural decisions:
+Known limitations:
+Remaining blockers:
+
+=== PHASE REPORT END ===
+
+Do not declare a phase complete when its required verification
+has failed or has not been performed.

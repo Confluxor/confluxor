@@ -24,9 +24,14 @@ internal static class ExecutionTests
         Check.Equal(90L, usage.OutputTokens);
         Check.Equal(30L, usage.ReasoningOutputTokens);
         Check.Equal(340L, usage.TotalTokens);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Incomplete), result.ToolActivity);
         Check.Equal(prompt, await File.ReadAllTextAsync(Path.Combine(directory.Path, "exec-prompt.txt")));
 
         var args = await ReadArgsAsync(directory);
+        Check.Equal(true, args.Contains("--ignore-user-config"));
+        Check.Equal(true, args.Contains("--ephemeral"));
+        Check.Equal(true, args.Contains("--json"));
+        Check.Equal(false, args.Contains("--ignore-rules"));
         Check.Equal("read-only", args[Array.IndexOf(args, "--sandbox") + 1]);
         Check.Equal(true, args.Contains("--model=fixture-success"));
         Check.Equal(true, args.Contains("model_reasoning_effort=\"high\""));
@@ -35,12 +40,22 @@ internal static class ExecutionTests
         Check.Equal(true, args.Contains("service_tier=\"default\""));
         Check.Equal(true, args.Contains("features.fast_mode=false"));
         Check.Equal(true, args.Contains("features.ultrafast_mode=false"));
-        Check.Equal(true, args.Contains("features.hooks=false"));
-        Check.Equal(true, args.Contains("features.plugins=false"));
-        Check.Equal(true, args.Contains("features.apps=false"));
+        var configuration = args.Zip(args.Skip(1))
+            .Where(pair => pair.First == "--config").Select(pair => pair.Second).ToArray();
+        foreach (var feature in new[] { "hooks", "plugins", "apps", "browser_use", "browser_use_external",
+            "browser_use_full_cdp_access", "computer_use", "in_app_browser", "image_generation" })
+        {
+            Check.Equal(true, configuration.Contains($"features.{feature}=false"));
+        }
+        Check.Equal(true, configuration.Contains("web_search=\"disabled\""));
+        Check.Equal(false, configuration.Contains("features.shell_tool=false"));
+        Check.Equal(false, configuration.Contains("features.unified_exec=false"));
+        Check.Equal(true, configuration.Contains("chatgpt_base_url=\"https://chatgpt.com/backend-api/\""));
         Check.Equal(true, args.Contains("approval_policy=\"never\""));
         Check.Equal(true, args.Contains("approvals_reviewer=\"user\""));
         Check.Equal(false, args.Contains("--trust"));
+        Check.Equal(false, args.Contains("--approve-for-me"));
+        Check.Equal(false, args.Contains("--dangerously-bypass-hook-trust"));
         Check.Sequence(new[] { "--", "-" }, args[^2..]);
         Check.Equal(false, args.Contains(prompt));
     }
@@ -55,7 +70,108 @@ internal static class ExecutionTests
         var args = await ReadArgsAsync(directory);
         Check.Equal("workspace-write", args[Array.IndexOf(args, "--sandbox") + 1]);
         Check.Equal(true, args.Contains("sandbox_workspace_write.network_access=false"));
+        Check.Equal(true, args.Contains("sandbox_workspace_write.writable_roots=[]"));
         Check.Equal(false, args.Contains("--dangerously-bypass-approvals-and-sandbox"));
+    }
+
+    internal static async Task ClassifiesAndDeduplicatesToolItems()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new CodexExecutionAdapter(TestData.Options());
+        var result = await adapter.ExecuteAsync(Request(directory, "fixture-tools"));
+
+        Check.Equal(ExecutionStatus.Succeeded, result.Status);
+        Check.Equal(new ToolActivity(ToolEventCoverage.CompletedStream, ShellCommands: 2,
+            McpCalls: 1, FileChanges: 1, WebSearches: 1, Other: 2), result.ToolActivity);
+        Check.Equal(true, result.ToolActivity.AnyObserved);
+        Check.Equal(100L, result.Usage!.TotalTokens);
+    }
+
+    internal static async Task ReportsCompletedStreamWithZeroObservedTools()
+    {
+        using var directory = new TestDirectory();
+        var result = await new CodexExecutionAdapter(TestData.Options())
+            .ExecuteAsync(Request(directory, "fixture-no-tools"));
+        Check.Equal(ExecutionStatus.Succeeded, result.Status);
+        Check.Equal(new ToolActivity(ToolEventCoverage.CompletedStream), result.ToolActivity);
+        Check.Equal(false, result.ToolActivity.AnyObserved);
+    }
+
+    internal static async Task PreservesPartialToolEvidence()
+    {
+        using var directory = new TestDirectory();
+        var result = await new CodexExecutionAdapter(TestData.Options())
+            .ExecuteAsync(Request(directory, "fixture-incomplete-tools"));
+        Check.Equal(ExecutionStatus.Succeeded, result.Status);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Incomplete, ShellCommands: 1, McpCalls: 1),
+            result.ToolActivity);
+    }
+
+    internal static async Task PreservesCodexHomeAndStripsAuthenticationOverrides()
+    {
+        using var directory = new TestDirectory();
+        var overrides = new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL" };
+        var previous = overrides.Append("CODEX_HOME").ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var name in overrides)
+                Environment.SetEnvironmentVariable(name, "synthetic-override");
+            Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(directory.Path, "fixture-codex-home"));
+
+            var result = await new CodexExecutionAdapter(TestData.Options()).ExecuteAsync(Request(directory, "fixture-success"));
+            Check.Equal(ExecutionStatus.Succeeded, result.Status);
+            foreach (var name in new[] { "login-args.json", "exec-args.json" })
+            {
+                var invocation = TestData.Json(await File.ReadAllTextAsync(Path.Combine(directory.Path, name)));
+                Check.Equal(false, invocation.GetProperty("apiKeyPresent").GetBoolean());
+                Check.Equal(false, invocation.GetProperty("codexApiKeyPresent").GetBoolean());
+                Check.Equal(false, invocation.GetProperty("accessTokenPresent").GetBoolean());
+                Check.Equal(false, invocation.GetProperty("baseUrlPresent").GetBoolean());
+                Check.Equal(true, invocation.GetProperty("fixtureCodexHomePreserved").GetBoolean());
+            }
+        }
+        finally
+        {
+            foreach (var (name, value) in previous)
+                Environment.SetEnvironmentVariable(name, value);
+        }
+    }
+
+    internal static async Task RejectsWorkspaceWhenProjectRulesCouldBeLost()
+    {
+        using var directory = new TestDirectory();
+        var rules = Directory.CreateDirectory(Path.Combine(directory.Path, ".codex", "rules"));
+        await File.WriteAllTextAsync(Path.Combine(rules.FullName, "synthetic.rules"), "# synthetic rule file");
+        var nested = Directory.CreateDirectory(Path.Combine(directory.Path, "nested"));
+        var adapter = new CodexExecutionAdapter(TestData.Options());
+        var request = Request(directory, "fixture-success") with { WorkingDirectory = nested.FullName };
+        var result = await adapter.ExecuteAsync(request);
+        Check.Equal(ExecutionStatus.PolicyUnavailable, result.Status);
+        Check.Equal(ToolEventCoverage.Unavailable, result.ToolActivity.Coverage);
+        Check.Equal(false, File.Exists(Path.Combine(nested.FullName, "login-args.json")));
+        Check.Equal(false, File.Exists(Path.Combine(nested.FullName, "exec-args.json")));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            using var aliasDirectory = new TestDirectory();
+            var alias = Directory.CreateSymbolicLink(Path.Combine(aliasDirectory.Path, "linked"), nested.FullName);
+            result = await adapter.ExecuteAsync(request with { WorkingDirectory = alias.FullName });
+            Check.Equal(ExecutionStatus.PolicyUnavailable, result.Status);
+            Check.Equal(false, File.Exists(Path.Combine(nested.FullName, "login-args.json")));
+        }
+
+        var previous = Environment.GetEnvironmentVariable("CODEX_HOME");
+        try
+        {
+            // With this directory as CODEX_HOME, the same files are user rules.
+            Environment.SetEnvironmentVariable("CODEX_HOME", rules.Parent!.FullName);
+            result = await adapter.ExecuteAsync(request);
+            Check.Equal(ExecutionStatus.Succeeded, result.Status);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CODEX_HOME", previous);
+        }
     }
 
     internal static async Task HandlesOptionalUsageCounters()
@@ -66,6 +182,7 @@ internal static class ExecutionTests
         Check.Equal(null, result.Usage!.CacheWriteInputTokens);
         Check.Equal(null, result.Usage.ReasoningOutputTokens);
         Check.Equal(100L, result.Usage.TotalTokens);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Incomplete), result.ToolActivity);
     }
 
     internal static async Task ClassifiesFailedAndIncompleteExecutions()
@@ -77,14 +194,17 @@ internal static class ExecutionTests
         Check.Equal(1, failed.ExitCode);
         Check.Equal("fixture-failed-thread", failed.SessionId);
         Check.Equal(null, failed.FinalResponse);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Incomplete), failed.ToolActivity);
 
         var nonzero = await adapter.ExecuteAsync(Request(directory, "fixture-processing-error"));
         Check.Equal(ExecutionStatus.ProcessFailed, nonzero.Status);
         Check.Equal(17, nonzero.ExitCode);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Unavailable), nonzero.ToolActivity);
 
         var invalid = await adapter.ExecuteAsync(Request(directory, "fixture-malformed"));
         Check.Equal(ExecutionStatus.InvalidOutput, invalid.Status);
         Check.Equal(0, invalid.ExitCode);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Unavailable), invalid.ToolActivity);
     }
 
     internal static async Task RefusesExecutionWhenSubscriptionLoginIsUnavailable()
@@ -95,6 +215,7 @@ internal static class ExecutionTests
         Check.Equal(ExecutionStatus.AuthenticationUnavailable, result.Status);
         Check.Equal(false, File.Exists(Path.Combine(directory.Path, "exec-args.json")));
         Check.Equal(null, result.ExitCode);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Unavailable), result.ToolActivity);
     }
 
     internal static async Task RejectsSuccessWhenPromptDeliveryFails()
@@ -131,6 +252,7 @@ internal static class ExecutionTests
         var result = await adapter.ExecuteAsync(request);
         Check.Equal(ExecutionStatus.TimedOut, result.Status);
         Check.Equal(true, result.ExitCode is not null);
+        Check.Equal(new ToolActivity(ToolEventCoverage.Incomplete, ShellCommands: 1), result.ToolActivity);
         var pid = int.Parse(await File.ReadAllTextAsync(Path.Combine(directory.Path, "exec-started")));
         CheckExited(pid);
     }

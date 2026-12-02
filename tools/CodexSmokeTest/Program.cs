@@ -167,11 +167,13 @@ static async Task<int> ExecuteAsync(CodexProvider provider, string model, string
             ExecutionSandbox.ReadOnly, timeout);
         QuotaSnapshot? after = null;
         var validResponse = false;
+        var toolEvidenceAccepted = false;
         try
         {
             var result = await provider.ExecuteAsync(request, cancellationToken);
             validResponse = result.Status == ExecutionStatus.Succeeded && result.FinalResponse?.Trim() == expectedResponse;
             ReportExecution(result, validResponse);
+            toolEvidenceAccepted = ReportToolActivity(result.ToolActivity);
         }
         finally
         {
@@ -179,7 +181,7 @@ static async Task<int> ExecuteAsync(CodexProvider provider, string model, string
             ReportCreditDelta(before.RateLimits.Credits, after?.RateLimits.Credits);
             Console.WriteLine("Monetary cost: unavailable");
         }
-        return validResponse && after is not null ? success : failure;
+        return validResponse && toolEvidenceAccepted && after is not null ? success : failure;
     }
     finally
     {
@@ -275,6 +277,30 @@ static void ReportExecution(ExecutionResult result, bool validResponse)
     if (usage?.ReasoningOutputTokens is { } reasoning)
         Console.WriteLine($"Reasoning output tokens: {ShowNumber<long>(reasoning)}");
     Console.WriteLine($"Total tokens: {ShowNumber(usage?.TotalTokens)}");
+}
+
+static bool ReportToolActivity(ToolActivity activity)
+{
+    Console.WriteLine($"Tool event stream coverage: {activity.Coverage}");
+    if (activity.Coverage != ToolEventCoverage.Unavailable)
+    {
+        Console.WriteLine($"Observed tool items: shell={activity.ShellCommands}, MCP={activity.McpCalls}, "
+            + $"file changes={activity.FileChanges}, web search={activity.WebSearches}, other={activity.Other}");
+    }
+
+    Console.WriteLine("Tool telemetry is retrospective. The JSONL stream cannot certify tool-free execution.");
+    if (activity.AnyObserved)
+    {
+        Console.Error.WriteLine("Smoke test rejected: prohibited tool activity was observed.");
+        return false;
+    }
+    if (activity.Coverage != ToolEventCoverage.CompletedStream)
+    {
+        Console.Error.WriteLine("Smoke test rejected: tool event stream coverage is incomplete or unavailable.");
+        return false;
+    }
+
+    return true;
 }
 
 static void ReportCreditDelta(CreditBalance? before, CreditBalance? after)

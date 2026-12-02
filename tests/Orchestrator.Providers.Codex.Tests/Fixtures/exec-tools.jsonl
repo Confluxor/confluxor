@@ -1,0 +1,19 @@
+{"type":"thread.started","thread_id":"fixture-tools-thread"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"shell","type":"command_execution","command":"fixture command","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.updated","item":{"id":"shell","type":"command_execution","command":"fixture command","aggregated_output":"fixture output","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"shell","type":"command_execution","command":"fixture command","aggregated_output":"fixture output","exit_code":1,"status":"failed"}}
+{"type":"item.completed","item":{"id":"shell","type":"command_execution","command":"fixture command","aggregated_output":"fixture output","exit_code":1,"status":"failed"}}
+{"type":"item.completed","item":{"id":"second-shell","type":"command_execution","command":"another fixture command","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"mcp","type":"mcp_tool_call","server":"fixture","tool":"lookup","arguments":{"fixture":"private synthetic value"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"mcp","type":"mcp_tool_call","server":"fixture","tool":"lookup","arguments":{"fixture":"private synthetic value"},"result":{"content":[],"structured_content":{"fixture":"private synthetic result"}},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"patch","type":"file_change","changes":[{"path":"example.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"web","type":"web_search","query":"","action":{"type":"other"}}}
+{"type":"item.completed","item":{"id":"web","type":"web_search","query":"fixture query","action":{"type":"search","query":"fixture query"},"results":[]}}
+{"type":"item.started","item":{"id":"collab","type":"collab_tool_call","tool":"wait","sender_thread_id":"fixture-tools-thread","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"collab","type":"collab_tool_call","tool":"wait","sender_thread_id":"fixture-tools-thread","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"completed"}}
+{"type":"item.started","item":{"id":"plan","type":"todo_list","items":[{"text":"fixture plan","completed":false}]}}
+{"type":"item.updated","item":{"id":"plan","type":"todo_list","items":[{"text":"fixture plan","completed":true}]}}
+{"type":"item.completed","item":{"id":"plan","type":"todo_list","items":[{"text":"fixture plan","completed":true}]}}
+{"type":"item.completed","item":{"id":"answer","type":"agent_message","text":"Fixture answer"}}
+{"type":"turn.completed","usage":{"input_tokens":70,"cached_input_tokens":50,"output_tokens":30}}

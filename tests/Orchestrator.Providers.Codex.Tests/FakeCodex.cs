@@ -123,6 +123,7 @@ internal static class FakeCodex
         if (Array.IndexOf(args, "status") != Array.IndexOf(args, "login") + 1)
             return 90;
 
+        File.WriteAllText("login-args.json", Invocation(args));
         if (File.Exists("login-unavailable"))
         {
             Console.Error.WriteLine("API key configured - fixture private detail");
@@ -133,15 +134,22 @@ internal static class FakeCodex
         return 0;
     }
 
-    private static async Task<int> RunExecutionAsync(string[] args)
-    {
-        await File.WriteAllTextAsync("exec-args.json", JsonSerializer.Serialize(new
+    private static string Invocation(string[] args) =>
+        JsonSerializer.Serialize(new
         {
             args,
             cwd = Directory.GetCurrentDirectory(),
             apiKeyPresent = Environment.GetEnvironmentVariable("OPENAI_API_KEY") is not null,
-            codexApiKeyPresent = Environment.GetEnvironmentVariable("CODEX_API_KEY") is not null
-        }));
+            codexApiKeyPresent = Environment.GetEnvironmentVariable("CODEX_API_KEY") is not null,
+            accessTokenPresent = Environment.GetEnvironmentVariable("CODEX_ACCESS_TOKEN") is not null,
+            baseUrlPresent = Environment.GetEnvironmentVariable("OPENAI_BASE_URL") is not null,
+            fixtureCodexHomePreserved = Path.GetFileName(Environment.GetEnvironmentVariable("CODEX_HOME"))
+                == "fixture-codex-home"
+        });
+
+    private static async Task<int> RunExecutionAsync(string[] args)
+    {
+        await File.WriteAllTextAsync("exec-args.json", Invocation(args));
         var model = args.Single(argument => argument.StartsWith("--model=", StringComparison.Ordinal));
 
         if (model == "--model=fixture-success-without-reading")
@@ -152,6 +160,10 @@ internal static class FakeCodex
 
         if (model == "--model=fixture-hang")
         {
+            Console.WriteLine("""{"type":"thread.started","thread_id":"fixture-interrupted-thread"}""");
+            Console.WriteLine("""{"type":"turn.started"}""");
+            Console.WriteLine("""{"type":"item.started","item":{"id":"shell","type":"command_execution"}}""");
+            await Console.Out.FlushAsync();
             await File.WriteAllTextAsync("exec-started", Environment.ProcessId.ToString());
             await Task.Delay(Timeout.InfiniteTimeSpan);
         }
@@ -163,6 +175,22 @@ internal static class FakeCodex
         {
             case "--model=fixture-success":
                 Console.Write(await File.ReadAllTextAsync(TestData.Fixture("exec-success.jsonl")));
+                return 0;
+            case "--model=fixture-tools":
+                Console.Write(await File.ReadAllTextAsync(TestData.Fixture("exec-tools.jsonl")));
+                return 0;
+            case "--model=fixture-no-tools":
+                Console.WriteLine("""{"type":"thread.started","thread_id":"fixture-no-tools"}""");
+                Console.WriteLine("""{"type":"turn.started"}""");
+                Console.WriteLine("""{"type":"turn.completed","usage":{"input_tokens":70,"cached_input_tokens":50,"output_tokens":30}}""");
+                return 0;
+            case "--model=fixture-incomplete-tools":
+                Console.WriteLine("""{"type":"thread.started","thread_id":"fixture-incomplete"}""");
+                Console.WriteLine("""{"type":"turn.started"}""");
+                Console.WriteLine("""{"type":"item.started","item":{"id":"shell","type":"command_execution"}}""");
+                Console.WriteLine("""{"type":"item.started","item":{"type":"command_execution"}}""");
+                Console.WriteLine("""{"type":"item.updated","item":{"id":124,"type":"mcp_tool_call"}}""");
+                Console.WriteLine("""{"type":"turn.completed","usage":{"input_tokens":70,"cached_input_tokens":50,"output_tokens":30}}""");
                 return 0;
             case "--model=fixture-old":
                 Console.WriteLine("""{"type":"turn.completed","usage":{"input_tokens":70,"cached_input_tokens":50,"output_tokens":30}}""");

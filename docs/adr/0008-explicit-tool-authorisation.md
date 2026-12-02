@@ -4,6 +4,10 @@
 
 Accepted architecture. Enforcement implementation pending.
 
+Phase 6.12 applies targeted Codex CLI configuration restrictions
+and records retrospective tool activity. Provider-independent policy
+enforcement remains pending. [Phase 6 evidence](../verification/phase-06-discovery.md#phase-612--execution-adapter-hardening)
+
 ## Context
 
 Inference providers may inherit tools, plugins, MCP servers,

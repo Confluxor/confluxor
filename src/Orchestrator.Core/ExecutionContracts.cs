@@ -15,7 +15,8 @@ public enum ExecutionStatus
     AuthenticationUnavailable,
     ProcessFailed,
     AgentFailed,
-    InvalidOutput
+    InvalidOutput,
+    PolicyUnavailable
 }
 
 public sealed record ExecutionRequest(
@@ -37,10 +38,33 @@ public sealed record TokenUsage(
     public long TotalTokens => checked(InputTokens + OutputTokens);
 }
 
+/// <summary>Coverage of the provider event stream, independent of which tools it can report.</summary>
+public enum ToolEventCoverage
+{
+    Unavailable,
+    Incomplete,
+    CompletedStream
+}
+
+/// <summary>Counts of observed tool items, including attempts. Zero counts cannot establish absence of tool use.</summary>
+public sealed record ToolActivity(
+    ToolEventCoverage Coverage,
+    int ShellCommands = 0,
+    int McpCalls = 0,
+    int FileChanges = 0,
+    int WebSearches = 0,
+    int Other = 0)
+{
+    public bool AnyObserved => ShellCommands > 0 || McpCalls > 0 || FileChanges > 0 || WebSearches > 0 || Other > 0;
+}
+
 public sealed record ExecutionResult(
     ExecutionStatus Status,
     string? SessionId,
     string? FinalResponse,
     TokenUsage? Usage,
     TimeSpan Duration,
-    int? ExitCode);
+    int? ExitCode)
+{
+    public ToolActivity ToolActivity { get; init; } = new(ToolEventCoverage.Unavailable);
+}

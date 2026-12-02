@@ -46,7 +46,11 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         try
         {
             cancellation.Token.ThrowIfCancellationRequested();
-            if (await IsChatGptLoginAsync(workingDirectory, cancellation.Token).ConfigureAwait(false))
+            if (!CodexProcess.CanPreserveProjectRules(workingDirectory, cancellation.Token))
+            {
+                status = ExecutionStatus.PolicyUnavailable;
+            }
+            else if (await IsChatGptLoginAsync(workingDirectory, cancellation.Token).ConfigureAwait(false))
             {
                 var execution = await ExecuteProcessAsync(request, workingDirectory, sandbox, output, cancellation.Token)
                     .ConfigureAwait(false);
@@ -77,7 +81,10 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         logger.LogInformation("Codex exec ended with {Status}, exit code {ExitCode}, duration {DurationMs} ms",
             status, exitCode, duration.TotalMilliseconds);
         return new(status, output.SessionId, status == ExecutionStatus.Succeeded ? output.FinalResponse : null,
-            output.Usage, duration, exitCode);
+            output.Usage, duration, exitCode)
+        {
+            ToolActivity = output.GetToolActivity(status)
+        };
     }
 
     private async Task<bool> IsChatGptLoginAsync(string workingDirectory, CancellationToken cancellationToken)
@@ -104,6 +111,8 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         var startInfo = CodexProcess.CreateStartInfo(options.ExecutablePath, workingDirectory);
         startInfo.ArgumentList.Add("exec");
         startInfo.ArgumentList.Add("--json");
+        startInfo.ArgumentList.Add("--ignore-user-config");
+        startInfo.ArgumentList.Add("--ephemeral");
         startInfo.ArgumentList.Add("--sandbox");
         startInfo.ArgumentList.Add(sandbox);
         startInfo.ArgumentList.Add("--skip-git-repo-check");
@@ -117,6 +126,13 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         CodexProcess.AddConfig(startInfo, "features.hooks=false");
         CodexProcess.AddConfig(startInfo, "features.plugins=false");
         CodexProcess.AddConfig(startInfo, "features.apps=false");
+        CodexProcess.AddConfig(startInfo, "features.browser_use=false");
+        CodexProcess.AddConfig(startInfo, "features.browser_use_external=false");
+        CodexProcess.AddConfig(startInfo, "features.browser_use_full_cdp_access=false");
+        CodexProcess.AddConfig(startInfo, "features.computer_use=false");
+        CodexProcess.AddConfig(startInfo, "features.in_app_browser=false");
+        CodexProcess.AddConfig(startInfo, "features.image_generation=false");
+        CodexProcess.AddConfig(startInfo, "web_search=\"disabled\"");
         CodexProcess.AddConfig(startInfo, "approval_policy=\"never\"");
         CodexProcess.AddConfig(startInfo, "approvals_reviewer=\"user\"");
         CodexProcess.AddConfig(startInfo, "sandbox_workspace_write.network_access=false");

@@ -1,6 +1,7 @@
 {"type":"thread.started","thread_id":"fixture-thread"}
 {"type":"turn.started"}
 {"type":"future.event","extra":{"structure":"ignored"}}
+{"type":"item.completed","item":{"id":"future","type":"future_item","payload":"ignored"}}
 {"type":"item.updated","item":{"id":"partial","type":"agent_message","text":"Partial text"}}
 {"type":"item.completed","item":{"id":"note","type":"agent_message","text":"An interim message."}}
 {"type":"item.completed","item":{"id":"reasoning","type":"reasoning","text":"Fixture reasoning"}}
