@@ -1,48 +1,459 @@
-# Engineering Orchestrator
+<h1 align="center">Engineering Orchestrator</h1>
+<p align="center"><strong>Provider-independent execution, policy and evidence for engineering workflows.</strong></p>
+<p align="center">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4">
+  <img alt="C Sharp" src="https://img.shields.io/badge/C%23-net10.0-512BD4">
+  <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1">
+  <img alt="Npgsql 10.0.4" src="https://img.shields.io/badge/Npgsql-10.0.4-4169E1">
+  <img alt="Reference host Apple Silicon macOS" src="https://img.shields.io/badge/Reference%20host-Apple%20Silicon%20macOS-343B46">
+</p>
 
-Engineering Orchestrator is a .NET project for coordinating engineering work across inference providers. It aims to use subscription-backed remote inference first, consider inexpensive commercial APIs where authorised, and make routing decisions from measured capability, cost and quality. Local inference and AWS integrations are optional parts of the target design.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#capability-overview">Capabilities</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#provider-ecosystem">Providers</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#verification-evidence">Verification</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
 
-## Contents
+> [!IMPORTANT]
+> **Milestone A is accepted within test scope.** PostgreSQL persistence and migrations 1 and 2 have live acceptance evidence in the reference test environment. Production remains unmigrated. [Acceptance record](docs/verification/milestone-a-final.md)
 
-- [Why this project exists](#why-this-project-exists)
-- [Current implementation](#current-implementation)
-- [Quick start](#quick-start)
-- [Installation and requirements](#installation-and-requirements)
-- [Target architecture](#target-architecture)
-- [PostgreSQL and credentials](#postgresql-and-credentials)
-- [Provider configuration and runtime behaviour](#provider-configuration-and-runtime-behaviour)
-- [Testing and operational commands](#testing-and-operational-commands)
-- [Troubleshooting](#troubleshooting)
-- [Repository and documentation](#repository-and-documentation)
-- [Development and contribution](#development-and-contribution)
-- [Roadmap](#roadmap)
-- [Security model](#security-model)
-- [Known limitations](#known-limitations)
-- [Licensing](#licensing)
+## Project identity
 
-## Why this project exists
+Engineering Orchestrator is a .NET platform being developed for open-source release. It gives engineering teams a control plane for model-backed work across subscriptions, commercial APIs and agent runtimes. Developers integrate against common execution contracts, operators govern access and budget, and contributors can add backends without embedding provider rules throughout the application.
 
-Engineering workflows can span subscriptions, API accounts and agent runtimes with different quotas, costs, tool capabilities and security controls. The goal is to make those differences explicit before dispatch and retain enough evidence to explain and verify outcomes afterward.
+The same engineering task may need a different model, context window or tool boundary depending on its inputs and risk. A provider-independent contract lets callers express those requirements before dispatch. The target is to prefer eligible subscription capacity and consider commercial APIs when expressly authorised. Local inference and AWS integrations are optional.
 
-The intended users are developers integrating inference into engineering workflows, operators responsible for credentials and budgets, and contributors building provider adapters, scheduling or verification. The project prioritises portable provider contracts, explicit permissions, durable execution evidence and local repository context. Reviewed outcomes may inform later routing and shared knowledge.
+Relevant context determines what the model can reason about. Security policy determines what data can be disclosed and which actions the runtime may take. Budget policy determines which resources are authorised. Verification and durable execution evidence let operators distinguish a provider response, a locally accepted result and an outcome that still needs investigation.
 
-## Current implementation
+## Capability overview
 
-**Milestone A is accepted within test scope.** The recorded checkpoint built nine .NET projects and passed 392 offline tests, 48 live operational security assertions and 11 live persistence integration groups. No required checks failed or were skipped. PostgreSQL migrations 1 and 2 are applied to the reference test database. Production remains unmigrated. Native macOS Keychain retrieval passed in an interactive service-owner session. [Final acceptance evidence](docs/verification/milestone-a-final.md)
+| Capability | Status | Scope |
+| --- | --- | --- |
+| Provider abstraction and registry | **Implemented · offline verified** | Separate health, model, quota and execution contracts. Explicit enablement and lazy acquisition. |
+| Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
+| Native inference | **Contract implemented · adapters planned** | `PureInference` represents native tool-free calls. OpenAI API and AWS Bedrock adapters are planned. |
+| Local inference | **Planned · optional** | A local runtime may be integrated behind the same provider contracts. |
+| Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
+| Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
+| Budget and quota evaluation | **Implemented · offline verified** | Deterministic preflight checks explicit grants, estimates, quota freshness and reserve, and configured ceilings. |
+| Durable persistence | **Implemented · live verified on test** | PostgreSQL store for execution, lifecycle, policy, consumption and quota evidence. Coordinator persistence is opt-in. |
+| Idempotency | **Implemented · live verified on test** | Stable invocation identity, exact write replay detection and conflicting-write rejection. |
+| Optimistic concurrency | **Implemented · live verified on test** | Expected-version checks on execution transitions. |
+| Atomic execution finalisation | **Implemented · live verified on test** | Terminal state, completion evidence and observed consumption commit together. Quota append is independent. |
+| Atomic financial reservations | **Planned · B** | Reserve and reconcile spend across concurrent executions. Monetary dispatch is currently blocked. |
+| Durable scheduling | **Planned · B** | Eligibility, leases, deferral and recovery. |
+| Context intelligence | **Planned · D** | Local sources and reviewed history first, with provenance, ranking and token allocation. |
+| Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
+| Intelligent routing | **Planned · F** | Select eligible provider and model using reviewed outcome evidence. |
+| Multi-agent orchestration | **Planned · F** | Coordinate specialised work and independent verification through durable evidence. |
+| Evaluation and benchmarking | **Planned · F/H** | Compare quality, latency and resource consumption on representative workloads. |
+| Management dashboard and API | **Planned · G** | Submit and inspect tasks through management interfaces. |
+| Unattended operation | **Planned · G** | Operational hosting and credential access. The current worker is a heartbeat scaffold. |
 
-| Capability | Current state |
+[Architecture overview and ADR index](docs/architecture/overview.md) · [Milestone A implementation](docs/implementation/08-milestone-a.md)
+
+## Architecture
+
+**Diagram legend:** `I` implemented, `L` implemented with live evidence for the stated scope, `P` planned, `X` external dependency. Flowcharts pair these labels with blue, green, amber and grey respectively. Sequence, state and entity diagrams use explicit labels and captions. An arrow in a target view describes the intended flow within its labelled scope.
+
+### 1. System architecture
+
+The target control plane connects general task submission to durable scheduling. Today, the smoke CLI calls the coordinator library directly, with an explicit provider selection.
+
+```mermaid
+flowchart TB
+    CLI["I · Smoke CLI"] -->|"Explicit provider"| COORD["I · Execution coordinator"]
+    CLI -.-> SUB["P · General task submission"]
+    UI["P · Dashboard and API"] --> SUB
+    SUB --> SCHED["P · Durable scheduler"]
+    SCHED --> ROUTE["P · Intelligent model router"]
+    ROUTE --> CTX["P · Context orchestrator"]
+    CTX --> COORD
+    COORD --> POLICY["I · Execution policy engine"]
+    COORD --> BUDGET["I · Budget preflight engine"]
+    COORD --> REG["I · Provider registry"]
+    COORD -.-> MANAGED["P · Managed agent runtime"]
+    MANAGED --> NATIVE["P · Native provider adapters"]
+    REG -.-> NATIVE
+    REG --> CODEX["L · Codex discovery and direct adapter"]
+    CODEX --> BACKENDS["X · Provider runtimes and model services"]
+    NATIVE --> BACKENDS
+    COORD --> OBS["I · Typed lifecycle and resource evidence"]
+    OBS --> PG["L · PostgreSQL persistence on test"]
+    SCHED -.->|"Future task leases"| PG
+    PG -.-> EVAL["P · Evaluation of reviewed outcomes"]
+    EVAL -.-> ROUTE
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
+    class CODEX,PG live
+    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL planned
+    class BACKENDS external
+```
+
+### 2. End-to-end execution sequence
+
+This sequence layers planned scheduling, context and financial governance around the existing coordinator. The implemented path takes a caller-selected provider. With persistence enabled, the caller supplies a registered task and a stable invocation UUID, and dispatch requires a freshly acknowledged start intent.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant S as P · Scheduler
+    participant DB as L · Test PostgreSQL
+    participant O as I · Coordinator
+    participant P as Provider adapter
+    C->>S: P · Submit task
+    S->>DB: P · Persist scheduler intent and lease eligible task
+    S->>S: P · Retrieve approved context and identify candidate
+    S->>O: P · Hand off task and candidate
+    Note over C,O: I · Current entry takes an explicit provider from the caller
+    O->>DB: I · With persistence, create pending execution
+    O->>O: I · Evaluate execution policy and initial budget
+    O->>P: I · Acquire selected provider and check runtime evidence
+    P-->>O: I · Health and applicable model or quota evidence
+    O->>O: I · Evaluate fresh budget and funding authorisation
+    O->>DB: P · Reserve resources atomically when required
+    O->>DB: I · With persistence, record and acknowledge dispatch intent
+    O->>P: I · Dispatch once if eligible
+    P-->>O: Provider result and available telemetry
+    O->>O: I · Check result requirements and account for observed resources
+    Note over O: P · Independent verification
+    O->>DB: I · Atomically settle execution evidence and consumption
+    O->>DB: P · Reconcile financial reservation
+    O-->>C: I · Deliver coordinated result or explicit uncertainty
+```
+
+[Coordinator contract and ordering](docs/adr/0013-execution-coordinator.md) · [Durable execution and settlement](docs/implementation/08-milestone-a.md#coordinator-integration)
+
+### 3. Intelligent model routing
+
+**Planned.** Policy, required capabilities and authorised capacity are hard eligibility gates. Only eligible candidates are compared on reviewed quality, latency and resource evidence. A route still needs to pass coordinator preflight with fresh runtime evidence.
+
+```mermaid
+flowchart TB
+    TASK["Task complexity, required capabilities<br/>and context requirements"] --> FIT["Filter by mechanism, model capability<br/>and context capacity"]
+    SECURITY["Security constraints and verified controls"] --> FIT
+    FIT --> CAPACITY["Check provider availability, subscription<br/>quota and authorised monetary budget"]
+    CAPACITY --> ELIGIBLE{"Any eligible provider and model?"}
+    ELIGIBLE -->|"No"| DECIDE["Deny for mandatory constraints<br/>or defer for transient capacity"]
+    ELIGIBLE -->|"Yes"| RANK["Rank against latency and quality<br/>requirements using reviewed evidence"]
+    RANK --> SELECT["Propose route and record rationale"]
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    class TASK,FIT,SECURITY,CAPACITY,ELIGIBLE,DECIDE,RANK,SELECT planned
+```
+
+[Evidence-based routing ADR](docs/adr/0007-evidence-based-routing.md)
+
+### 4. Context intelligence architecture
+
+**Planned.** Repository content, architecture decisions and reviewed history are the first sources. External retrieval and disclosure require separate authorisation. Execution feedback enters shared knowledge after provenance checks, verification and review.
+
+```mermaid
+flowchart TB
+    REPO["Local repository context"] --> RET["P · Retrieve permitted context"]
+    ARCH["Architecture docs and ADRs"] --> RET
+    HISTORY["Reviewed historical execution knowledge"] --> RET
+    AWS["X · Optional AWS Context"] -.-> RET
+    MCP["X · Optional MCP context providers"] -.-> RET
+    RET --> PROV["Validate provenance and freshness"]
+    PROV --> RANK["Rank relevance"]
+    RANK --> TOK["Allocate token budget"]
+    TOK --> ASM["Assemble context for approved recipient"]
+    ASM --> EXEC["Execution feedback"]
+    EXEC --> REVIEW["Verify and review before knowledge promotion"]
+    REVIEW --> HISTORY
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class REPO,ARCH,HISTORY,RET,PROV,RANK,TOK,ASM,EXEC,REVIEW planned
+    class AWS,MCP external
+```
+
+[Context orchestration and knowledge governance ADR](docs/adr/0009-context-orchestration.md)
+
+### 5. Budget and financial governance
+
+Current budget evaluation uses snapshots and caller-supplied limits. It can deny even an authorised request when evidence is stale, a ceiling would be exceeded or the provider cannot confirm a required control. Subscription quota, usage credits and currency-denominated cost have separate units. The platform assumes no monetary conversion for subscription credits.
+
+```mermaid
+flowchart TB
+    QUOTA["Subscription quota and usage credits"] --> POLICY["I · Budget policy evaluation"]
+    MONEY["Monetary budgets and spending grants"] --> POLICY
+    LIMITS["Token budgets, execution time<br/>and attempt limits"] --> POLICY
+    POLICY -->|"Eligible supported path"| RUN["I · Gated execution"]
+    POLICY -->|"Denied or approval required"| STOP["I · Hold dispatch"]
+    POLICY -.->|"Future monetary path"| HOLD["P · Atomic reservations"]
+    HOLD -.-> RUN
+    RUN --> USED["I · Observed resource consumption"]
+    USED --> FINAL["L · Atomic execution finalisation on test"]
+    USED -.-> RECON["P · Financial reconciliation"]
+    HOLD -.-> RECON
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    class QUOTA,MONEY,LIMITS,POLICY,RUN,STOP,USED implemented
+    class FINAL live
+    class HOLD,RECON planned
+```
+
+[Independent quota and monetary accounting](docs/adr/0004-quota-and-cost-accounting.md) · [Deterministic budget preflight](docs/adr/0012-budget-policy.md)
+
+### 6. Multi-agent orchestration
+
+**Target architecture.** Agent roles describe separate responsibilities. The coordinator assigns work within approved scopes and records outputs for downstream review and testing. Human approval applies when the requested disclosure, tool access or spend exceeds existing authority.
+
+```mermaid
+flowchart TB
+    HUMAN["Human approval boundary"] -->|"Grant task scope"| COORD["I · Execution coordinator<br/>P · Multi-agent coordination"]
+    COORD -.->|"Escalate when approval is required"| HUMAN
+    CTX["P · Context orchestration"] -->|"Approved context"| COORD
+    COORD --> PLAN["P · Planning agent"]
+    PLAN -->|"Plan and acceptance criteria"| COORD
+    COORD --> BUILD["P · Implementation agent"]
+    COORD --> SPEC["P · Specialist agents"]
+    BUILD --> EVIDENCE["Shared durable evidence<br/>L · Execution records · P · Agent handoffs"]
+    SPEC --> EVIDENCE
+    COORD --> REVIEW["P · Review agent"]
+    COORD --> TEST["P · Testing agent"]
+    EVIDENCE -->|"Change and prior results"| REVIEW
+    EVIDENCE -->|"Acceptance criteria and change"| TEST
+    REVIEW -->|"Review findings"| EVIDENCE
+    TEST -->|"Verification results"| EVIDENCE
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    class COORD implemented
+    class EVIDENCE live
+    class HUMAN,CTX,PLAN,BUILD,SPEC,REVIEW,TEST planned
+```
+
+### 7. Durable task lifecycle
+
+The planned scheduler states represent a task over time. Existing persistence states represent one execution invocation. A lost dispatch or commit acknowledgement can also require inspection of the original invocation even when its final stored state is unknown.
+
+```mermaid
+stateDiagram-v2
+    state "P · Scheduler task lifecycle" as Scheduler {
+        [*] --> Submitted
+        Submitted --> Eligible : prerequisites met
+        Submitted --> Deferred : wait for capacity or approval
+        Deferred --> Eligible : prerequisites now met
+        Eligible --> Leased : acquire lease
+        Leased --> Executing : start invocation
+        Executing --> TaskCompleted : accepted result
+        Executing --> TaskFailed : known failure
+        Executing --> Uncertain : dispatch or settlement unknown
+        Submitted --> TaskCancelled : cancel before dispatch
+        Deferred --> TaskCancelled : cancel while waiting
+        Eligible --> TaskCancelled : cancel before leasing
+        Executing --> TaskCancelled : confirmed cancellation
+        Uncertain --> TaskCompleted : reconcile confirmed success
+        Uncertain --> TaskFailed : reconcile confirmed failure
+    }
+    state "I · Persisted execution lifecycle" as Execution {
+        [*] --> Pending
+        Pending --> Started : record dispatch intent
+        Pending --> Failed
+        Pending --> Cancelled
+        Pending --> TimedOut
+        Started --> Completed
+        Started --> Failed
+        Started --> Cancelled
+        Started --> TimedOut
+        Started --> Interrupted : provider outcome uncertain
+    }
+```
+
+A durable `Started` record is acknowledged intent. An `Interrupted` outcome can record that a provider call may have occurred. Neither provides grounds for automatic redispatch. [Persistence lifecycle contracts](docs/implementation/08.1-persistence-contracts.md#identity-and-lifecycle)
+
+### 8. PostgreSQL persistence architecture
+
+**Live verified on test.** Migration 1 declares the application schemas and access boundaries. Migration 2 creates the application tables and foreign keys shown here. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
+
+```mermaid
+erDiagram
+    direction TB
+    PROJECTS |o..o{ TASKS : scopes
+    TASKS ||..o{ EXECUTIONS : owns
+    EXECUTIONS ||..o| EXECUTION_ATTEMPTS : records
+    EXECUTIONS ||--o{ EXECUTION_STAGES : sequences
+    EXECUTIONS ||--o| EXECUTION_COMPLETIONS : records
+    EXECUTIONS ||--o| EXECUTION_CONSUMPTION : accounts
+    EXECUTIONS |o..o{ QUOTA_OBSERVATIONS : references
+
+    PROJECTS["orchestration.projects"] {
+        text project_id PK
+    }
+    TASKS["orchestration.tasks"] {
+        uuid task_key PK
+        text project_id FK "nullable"
+        text task_id
+    }
+    EXECUTIONS["orchestration.executions"] {
+        uuid execution_id PK
+        uuid task_key FK
+        text provider_id
+        smallint state
+        bigint version
+    }
+    EXECUTION_ATTEMPTS["orchestration.execution_attempts"] {
+        uuid attempt_id PK
+        uuid execution_id FK, UK
+    }
+    EXECUTION_STAGES["observability.execution_stages"] {
+        uuid execution_id PK, FK
+        bigint sequence PK
+    }
+    EXECUTION_COMPLETIONS["observability.execution_completions"] {
+        uuid execution_id PK, FK
+        jsonb evidence "includes policy and budget decisions"
+    }
+    EXECUTION_CONSUMPTION["accounting.execution_consumption"] {
+        uuid execution_id PK, FK
+        bigint input_tokens
+        numeric additional_usage_credits
+        numeric metered_amount
+    }
+    QUOTA_OBSERVATIONS["observability.quota_observations"] {
+        uuid observation_id PK
+        uuid execution_id FK "nullable composite reference"
+        text provider_id FK "same composite reference"
+        jsonb evidence
+    }
+    SCHEMA_MIGRATIONS["metadata.schema_migrations"] {
+        bigint migration_id PK
+        text checksum
+    }
+```
+
+Tasks may be project-scoped or unscoped. Quota rows can stand alone, or reference an execution through both `execution_id` and `provider_id`. The one-attempt limit follows the unique execution foreign key. [Migration SQL](src/Orchestrator.Persistence.PostgreSql/Migrations/Sql/) · [Schema and privilege design](docs/implementation/08.3.3-initial-schemas.md)
+
+### 9. Deployment architecture
+
+Apple Silicon macOS is the reference host. The worker exists as a standalone hosted heartbeat. The smoke CLI and database tooling are separate entry points.
+
+```mermaid
+flowchart TB
+    REMOTE["P · Remote operator access"] -.-> API["P · Management dashboard and API"]
+    subgraph HOST["X · Apple Silicon macOS reference host"]
+        WORKER["I · .NET worker heartbeat"]
+        LIB["I · Coordinator and operator CLIs"]
+        KEYCHAIN["X · macOS Keychain"]
+        PG["X · PostgreSQL 17<br/>L · Test persistence"]
+        CODEX["X · Codex CLI and app-server"]
+        LOCAL["P/X · Optional local inference runtime"]
+        LIB -->|"Interactive operator credential retrieval"| KEYCHAIN
+        LIB -->|"Npgsql and operator tooling"| PG
+        LIB -->|"Discovery and delegated adapter"| CODEX
+        LIB -.-> LOCAL
+    end
+    API -.->|"Future runtime wiring"| WORKER
+    CODEX -->|"ChatGPT subscription"| SUB["X · Codex service"]
+    LIB -.-> OPENAI["P/X · OpenAI API"]
+    LIB -.-> BEDROCK["P/X · AWS Bedrock"]
+    LIB -.-> ERGO["P/X · Amazon Ergo"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class WORKER,LIB implemented
+    class PG live
+    class REMOTE,API,LOCAL,OPENAI,BEDROCK,ERGO planned
+    class KEYCHAIN,CODEX,SUB external
+```
+
+### 10. Security and trust boundaries
+
+Trusted callers grant task access and funding separately. Policy evaluates confirmed preventive capabilities before provider acquisition. The local PostgreSQL deployment scopes database roles to their environment, with distinct non-login owners. Interactive native Keychain retrieval and database boundary checks have live evidence in the reference environment.
+
+```mermaid
+flowchart TB
+    OP["Operator authorisation"] --> DISC["I · Approved input and recipient"]
+    OP --> TOOLS["I · Tool and task access grants"]
+    OP --> SPEND["I · Spending authorisation"]
+    DISC --> POLICY["I · Execution policy evaluation"]
+    TOOLS --> POLICY
+    CAPS["I · Provider capability verification gate"] --> POLICY
+    POLICY -->|"Compatible"| BUDGET["I · Budget and quota evaluation"]
+    SPEND --> BUDGET
+    BUDGET -->|"Authorised supported funding"| ADAPTER["I · Provider dispatch boundary"]
+    ADAPTER -.-> CONTAIN["P · Verified runtime containment"]
+    OP --> STORE["X · Credential storage in macOS Keychain"]
+    STORE --> TESTROLES["L · Test runtime and migrator roles"]
+    STORE --> PRODROLES["L · Production runtime and migrator roles"]
+    TESTROLES --> TEST["L · Test database<br/>Migrations 1 and 2 applied"]
+    PRODROLES --> PROD["L · Production isolation checked<br/>Production remains unmigrated"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER implemented
+    class TESTROLES,PRODROLES,TEST,PROD live
+    class CONTAIN planned
+    class STORE external
+```
+
+> [!CAUTION]
+> Codex sandbox settings and retrospective telemetry provide limited evidence. The strict coordinated profile denies dispatch because confirmed preventive tool and disclosure controls are required. Same-user process isolation remains outstanding. [Policy clarification](docs/implementation/07.7.2-policy-clarification.md) · [Database security](docs/architecture/database-security.md)
+
+[Detailed architecture diagrams](docs/architecture/diagrams.md) · [Architecture decisions](docs/architecture/overview.md#architecture-decisions)
+
+## Provider ecosystem
+
+| Integration | Mechanism | Availability |
+| --- | --- | --- |
+| Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
+| OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
+| AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
+| Amazon Ergo | Future integration candidate. | **Planned.** Adapter and execution contract remain to be established. |
+| Local inference | Optional native provider backed by a local runtime. | **Planned.** Runtime selection and deployment remain open. |
+
+**Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](docs/adr/0010-execution-modes.md) · [Codex provider](docs/providers/codex.md)
+
+## Engineering principles
+
+| Principle | Enforcement and direction |
 | --- | --- |
-| Provider contracts, registry, execution policy and budget preflight | Implemented and offline verified. The coordinator evaluates one explicitly selected provider and can dispatch once when eligible. |
-| PostgreSQL persistence | Test-live verified. Typed records cover projects, tasks, execution attempts, lifecycle and completion evidence, observed consumption and quota. Opt-in coordinator persistence requires a stable invocation UUID and acknowledged dispatch intent. |
-| Codex provider | App-server health, model and quota discovery and earlier direct adapter agent execution have live evidence. Current coordinated Codex smoke execution is denied before acquisition because its policy requires preventive controls the adapter cannot confirm. |
-| Worker | A .NET hosted service logs a heartbeat about once a second. There is no task ingestion, provider wiring or database wiring in the worker. |
-| Scheduling, routing, context and interfaces | Durable scheduling, atomic monetary reservations, evidence-driven routing, context retrieval, management API and dashboard are planned. |
+| Provider independence | Core defines execution, discovery and persistence contracts. Codex and PostgreSQL details live in separate projects. |
+| Explicit authorisation and default deny | Trusted callers grant modes, resource access and funding explicitly. Incompatible or unconfirmed required capabilities stop execution before acquisition. |
+| Conservative capability claims | Declaration, runtime observations and retrospective telemetry have different evidentiary weight. Preventive enforcement requires confirmation. |
+| Durable execution intent | With persistence configured, the coordinator records an invocation and acknowledges a fresh attempt before dispatch. |
+| No automatic redispatch after uncertainty | The coordinator stops on an unconfirmed write or replay and allows investigation by invocation UUID. Scheduler recovery and reconciliation are planned. |
+| Exact resource accounting | Preserve observed token counts, duration and consumption in their native units. Unknown observations stay unknown. |
+| Separate quota, credits and currency | Subscription windows, usage credits, prepaid currency and metered currency remain distinct. Atomic financial enforcement is planned. |
+| Context provenance | Planned retrieval preserves source identity, permissions and freshness before context assembly. |
+| Verification before knowledge promotion | Planned shared knowledge accepts verified, reviewed outcomes with provenance. |
+| Test and production isolation | The reference local deployment uses distinct databases, owners, runtime logins and migrator logins. Peer and SCRAM authentication and default-deny access are documented and checked. |
+
+[Security and spending ADR](docs/adr/0005-security-and-spending.md) · [Provider-independent context ADR](docs/adr/0006-provider-independent-context.md) · [Security policy](SECURITY.md)
+
+## Technology stack
+
+| Technology | Repository baseline | Requirement |
+| --- | --- | --- |
+| .NET and C# | Projects target `net10.0`. SDK floor `10.0.100`, with later stable .NET 10.0 feature bands allowed. | Required to build and run the .NET tools. |
+| Microsoft.Extensions | Hosting and Logging.Abstractions `10.0.15`. | Restored packages for the worker and Codex adapter. |
+| PostgreSQL | Major version 17, with 17.12 recorded on the reference host. | Required for live database integration. |
+| Npgsql | Pinned to `10.0.4`. | Restored by the persistence project. |
+| Python | 3.9 or later. | Required for full offline verification and PostgreSQL operator tooling. |
+| Bash and Git | Existing shell tooling and Git checkout, with no project version pins. | Required for repository workflows and script verification. |
+| Homebrew | The bootstrap uses formulas for missing dependencies. | Used for automated setup on native Apple Silicon macOS and the reference PostgreSQL deployment. Existing compatible tools can satisfy the offline profile. |
+| macOS Keychain and Swift | Keychain for local PostgreSQL credentials, with a Swift helper for provisioning. | Required for the relevant database operator workflows. Apple's Swift compiler is needed when building the helper. |
+| Codex CLI | `0.173.0` is a recorded reference version. | Required for live Codex discovery and delegated execution only. |
+| AWS CLI and local runtimes | Optional future integrations. | Outside the offline baseline. |
+
+[Installation prerequisites and reference versions](docs/installation.md#prerequisites) · [SDK selection](global.json)
 
 ## Quick start
 
-### Offline developer path
+### Fast offline developer setup
 
-On native Apple Silicon macOS, use the authorised clone URL supplied by the maintainer. Replace the placeholder before running the first command.
+On native Apple Silicon macOS, replace the placeholder with the authorised repository URL. Bootstrap reuses compatible tools and can install missing dependencies. Add `--check` to inspect availability without installing packages.
 
 ```bash
 git clone '<repository-url>' EngineeringOrchestrator
@@ -50,7 +461,7 @@ cd EngineeringOrchestrator
 bash scripts/bootstrap.sh --offline
 ```
 
-If bootstrap installed tools that the current shell cannot find, apply the [PATH instructions](docs/installation.md#path-setup) and continue in the checkout.
+If your shell cannot find tools after bootstrap, follow the [PATH setup](docs/installation.md#path-setup). Then run diagnostics, the full offline regression and the smoke CLI help.
 
 ```bash
 bash scripts/doctor.sh --offline
@@ -58,163 +469,179 @@ bash scripts/verify-milestone-offline.sh
 dotnet run --project tools/CodexSmokeTest --no-build --
 ```
 
-The offline verifier builds the solution with NuGet auditing enabled, runs both .NET harnesses and the Python script suite, checks both migration hashes and validates Git whitespace. Expect exit code 0 and, at the accepted checkpoint, 231 application, 87 persistence and 74 script tests passed. The final command prints the smoke CLI usage without starting Codex. Restore and audit can contact configured NuGet feeds. The tests use synthetic inputs and need no provider login, database, cloud account or inference.
+The verifier builds all solution projects with NuGet auditing enabled, runs two .NET test harnesses and the Python script suite, and checks both migration hashes and Git whitespace. Tests use synthetic fixtures and require no provider login, PostgreSQL server or inference. Package restore and advisory checks can contact configured NuGet feeds.
 
-### Full database integration path
+### Full database integration setup
 
-Follow the [dedicated PostgreSQL setup](docs/installation.md#database-integration) for a fresh cluster or the instructions for an already managed environment. After passing offline verification and confirming migration 1 is applied to test, the operator may explicitly authorise the live run.
+Use the [installation guide](docs/installation.md#database-integration) and [PostgreSQL runbook](scripts/postgresql/README.md) for a dedicated PostgreSQL 17 cluster. On the reference host, `bash scripts/bootstrap.sh --check` checks full-profile dependencies without installing packages. The full profile checks Codex as well as PostgreSQL tools. Database acceptance itself requires no Codex login.
+
+1. Pass the offline verification and confirm that the dedicated PostgreSQL 17 service and client tools are available.
+2. For a clean cluster, follow the guide in order. Inspect the cluster, prepare recovery material, harden authentication, configure isolated roles and databases, provision credentials, and verify the baseline. Obtain operator authorisation before making changes.
+3. Apply the pending catalog to a fresh **test** database through an explicitly authorised migrator run as documented in the installation guide. For an existing secured cluster, use the existing-environment path and verify its migration state first.
+
+> [!WARNING]
+> The following command retrieves existing credentials, can apply pending migration 2 **to test**, and creates and cleans up test fixtures. Production checks observe authentication and selected metadata. Run it only after offline verification passes, migration 1 is confirmed on test, and the operator explicitly authorises the test migration and fixtures.
 
 ```bash
 bash scripts/postgresql/verify-milestone.sh --environment test --authorize CONFIRM_TEST_MIGRATION_AND_FIXTURES --credential-backend native
 ```
 
-This command can apply pending migration 2 and create and clean up test fixtures. It retrieves existing credentials and includes observational production checks. Expect 48 operational security assertions and 11 persistence groups on success. [Live acceptance runbook](scripts/postgresql/README.md#milestone-a-live-acceptance)
+Run from the interactive service-owner session. The reference acceptance workflow uses the native credential backend. Production migration requires separate operator authorisation. [Live acceptance runbook](scripts/postgresql/README.md#milestone-a-live-acceptance)
 
-## Installation and requirements
+### Diagnostics and current CLI tools
 
-| Scope | Dependencies |
+| Command or tool | Behaviour |
 | --- | --- |
-| Offline development | Git, Bash, stable .NET 10 SDK and Python 3.9 or later for the full suite. The verification scripts also use standard shell utilities. |
-| Automated installation | Native Apple Silicon macOS. Homebrew supplies missing packages when needed. Building or installing host tools can require Apple Command Line Tools. |
-| PostgreSQL integration | A dedicated Homebrew PostgreSQL 17 cluster, matching tools and libpq, an interactive service-owner session and macOS Keychain. The Swift credential helper requires Apple's Swift compiler when built. |
-| Codex | Codex CLI and ChatGPT subscription authentication for the live discovery and delegated agent paths. |
-| Optional | AWS CLI for future provider work. The offline workflow also treats PostgreSQL and Codex as optional. |
+| `bash scripts/bootstrap.sh --offline --check` | Check dependencies without package installation. |
+| `bash scripts/doctor.sh --offline` | Inspect the caller's environment, SDK and checkout without database readiness or Codex login probes. |
+| `bash scripts/doctor.sh` | Full diagnostics, including a PostgreSQL readiness probe and Codex login status. |
+| `bash scripts/verify.sh` | Build and run both offline .NET harnesses. |
+| `bash scripts/verify-milestone-offline.sh` | Add offline Python fixtures, migration checksums and Git whitespace validation. |
+| `dotnet run --project tools/CodexSmokeTest --no-build --` | List `health`, `discover` and `execute`. Health and discovery use a live Codex session. Execution has explicit CLI guards and the strict coordinated profile currently denies dispatch. |
+| [DatabaseMigrator](docs/implementation/08.3.2-migration-infrastructure.md#cli-authorisation-and-credential-input) | Run `status`, `plan`, `validate` or explicitly authorised `apply` for a selected environment using credential input on redirected stdin. |
+| [CodexProbe](tools/CodexProbe/Program.cs) | Developer protocol diagnostic. Keep raw output private because it can include account data. |
 
-`global.json` sets the SDK floor at `10.0.100` and allows later stable .NET 10.0 feature bands. The persistence library pins Npgsql `10.0.4`. The reference host was an Apple Silicon Mac mini with 24 GB of memory, .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0`. These host observations establish neither a hardware minimum nor a Codex compatibility range. See [installation and PATH setup](docs/installation.md) for diagnostics, platform scope and full integration sequencing.
+Start the worker after building and stop it with Ctrl+C. It logs a heartbeat about once a second and has no task ingestion, database, scheduling or provider wiring.
 
-## Target architecture
-
-```mermaid
-flowchart LR
-    CLI["I · Codex smoke CLI"]
-    UI["P · Dashboard and management API"]
-    SUB["P · General task submission"]
-    SCHED["P · Durable scheduler"]
-    ROUTE["P · Evidence-driven routing"]
-    CTX["P · Context orchestration"]
-    COORD["I · Execution coordinator"]
-    POLICY["I · Execution policy"]
-    BUDGET["I · Budget preflight"]
-    RESERVE["P · Atomic budget reservations"]
-    REG["I · Provider registry"]
-    CX["L · Codex adapter"]
-    NATIVE["P · Native provider adapters"]
-    SQL["L · PostgreSQL persistence on test"]
-    OBS["I · Typed lifecycle and quota evidence"]
-    SERVICES["X · Remote inference services"]
-    CONTEXT["X · Optional context services and MCP"]
-    UI --> SUB --> SCHED --> ROUTE --> CTX --> COORD
-    CLI -->|"Smoke request via library"| COORD
-    SCHED -.->|"Future scheduler state"| SQL
-    ROUTE -.->|"Reviewed outcomes"| OBS
-    CTX -.-> CONTEXT
-    COORD --> POLICY
-    COORD --> BUDGET
-    BUDGET -.-> RESERVE
-    COORD --> REG
-    REG --> CX --> SERVICES
-    REG -.-> NATIVE -.-> SERVICES
-    COORD --> OBS --> SQL
-    COORD -->|"Opt-in execution persistence"| SQL
+```bash
+dotnet run --project src/Orchestrator.Worker --no-build --no-launch-profile
 ```
 
-See the [complete architecture diagrams](docs/architecture/diagrams.md) for detailed execution, persistence, deployment and security views.
+[Worker startup troubleshooting](docs/troubleshooting.md#worker-startup) · [Full troubleshooting guide](docs/troubleshooting.md)
 
-The target connects submission and durable scheduling to a provider-independent coordinator. Routing will select eligible providers using reviewed evidence, capabilities, quota and cost. Context orchestration will prioritise local repository material and reviewed history. Optional external context and MCP integrations require separate approval.
+## Configuration
 
-| Diagram | Scope |
+The current [provider configuration scaffold](config/providers.json) contains disabled entries, unset models and zero paid caps. This is an excerpt. The worker does not read this file. Trusted library composition supplies actual registry enablement, policy and budget settings.
+
+```json
+{
+  "maxConcurrentJobs": 2,
+  "paidDailyCapUsd": 0,
+  "paidMonthlyCapUsd": 0,
+  "providers": {
+    "codex": { "enabled": false, "authentication": "chatgpt", "model": null }
+  }
+}
+```
+
+[Worker settings](src/Orchestrator.Worker/appsettings.json) configure host logging. The default file contains the following values.
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.Hosting.Lifetime": "Information"
+    }
+  }
+}
+```
+
+| Runtime contract | Conservative defaults |
 | --- | --- |
-| [Overall architecture](docs/architecture/diagrams.md#overall-system) | Interfaces, submission, scheduling, routing, context, policies, providers, storage and observability |
-| [Execution lifecycle](docs/architecture/diagrams.md#execution-lifecycle) | Gates, dispatch, verification, accounting and persistence |
-| [PostgreSQL persistence](docs/architecture/diagrams.md#postgresql-persistence) | Actual schemas, runtime repository, migrator and foreign keys |
-| [Reference deployment](docs/architecture/diagrams.md#reference-deployment) | macOS, the worker, PostgreSQL, Keychain and inference services |
-| [Security and trust boundaries](docs/architecture/diagrams.md#security-and-trust-boundaries) | Credentials, environment isolation, disclosure and spending |
+| Execution authorisation | No allowed modes or task access by default. Exact path and tool grants require matching runtime guarantees when applicable. |
+| Spending authorisation | Subscription inference, usage credit use, API spending, paid fallback and elevated tiers require explicit grants. Coordinated monetary dispatch is blocked and quota-reset redemption is disabled. |
+| Budget policy | 5% subscription reserve, 60-second maximum age for quota evidence, spend-control status required and one attempt. Callers can set token, duration and credit ceilings. |
+| Codex options | Use `codex` on PATH, with 30 seconds for discovery requests, 10 minutes for execution and 3 seconds for shutdown by default. The adapter requests the default tier with fast modes disabled. |
+| PostgreSQL connections | Explicit purpose and TLS mode, SCRAM authentication, and separate credential input. Pool limits default to 10 and 5 for production and test runtime, and 1 per migrator. |
 
-The stack is C# and .NET 10, PostgreSQL 17 and Npgsql for persistence, Bash and Python for operator tooling, and Swift and macOS Keychain for local credential support. Codex uses JSON-RPC over stdio for app-server discovery and a separate CLI subprocess with JSONL output for agent execution. [Architecture overview and ADR index](docs/architecture/overview.md)
+Paid inference and production database mutations are never enabled automatically. The worker does not compose a production connection or run migrations. [Configuration reference](docs/configuration.md) · [Codex execution limits](docs/providers/codex.md#agent-execution)
 
-## PostgreSQL and credentials
+## Verification evidence
 
-The dedicated local deployment separates test and production at the database, login and owner levels. Runtime logins have scoped application grants. Migrators use dedicated logins and assume their environment's non-login owner within migration transactions. Authentication uses peer for the service-owner socket administrator, SCRAM for scoped logins and default deny for other access. The [security runbook](scripts/postgresql/README.md) covers recovery, roles, database isolation, credential provisioning and verification.
+The numbers below are the **recorded Milestone A acceptance checkpoint**. They describe a specific offline run and an operator-authorised live run in the reference environment.
 
-The adapter requires an explicit connection purpose and TLS mode. It uses pool defaults of 10 for production runtime, 5 for test runtime and 1 for each migrator. The connection and command timeouts default to 5 and 30 seconds. Credentials are supplied outside connection strings. The operator scripts support Swift Keychain access and explicit native retrieval of existing items. The migrator accepts an externally supplied credential through redirected stdin. [Configuration reference](docs/configuration.md#postgresql)
+| Scope | Check | Recorded result |
+| --- | --- | --- |
+| Offline | Solution build | **9 projects**, exit 0, zero compiler warnings and errors |
+| Offline | Application tests | **231 passed** |
+| Offline | Persistence tests | **87 passed** |
+| Offline | PostgreSQL script tests | **74 passed** |
+| Offline | Total tests | **392 passed** |
+| Live | Operational security assertions | **48 passed** |
+| Live | Persistence verification groups | **11 passed** |
+| Live | Production catalog and migration metadata | **Preserved** within the selected fingerprint scope |
+| Required acceptance checks | Failures and skips | **0 failed · 0 skipped** |
 
-## Provider configuration and runtime behaviour
+Live groups covered migration preflight and checksums, runtime privileges, fixture isolation and cleanup, repository roundtrips, idempotency and concurrency, atomic finalisation, quota history and transaction rollback. Interactive native Keychain retrieval passed. Test has migrations 1 and 2 applied. Production remains unmigrated. [Final acceptance evidence](docs/verification/milestone-a-final.md) · [Earlier Codex verification scope](docs/verification/phase-07-final.md)
 
-The [provider JSON](config/providers.json) is a scaffold with all providers disabled, unset models and zero paid caps. The worker does not load it. Trusted callers configure actual registry enablement, execution grants, budget rules, options and timeouts through the [configuration contracts](docs/configuration.md).
+## Repository structure
 
-- `AgentExecution` covers managed agents and delegated runtimes. The Codex adapter is a delegated agent runtime with read-only or workspace-write sandbox options and retrospective tool telemetry. The current coordinator fails closed on required controls the adapter cannot establish.
-- `PureInference` represents native model calls without task tools. Codex agent execution cannot satisfy this mode. Native inference providers are planned.
-- Subscription inference requires an explicit grant. Additional usage credits, Fast, Priority and monetary fallback require independent authorisation in policy. The coordinator blocks monetary dispatch, quota-reset redemption is disabled, and hard prevention of additional usage-credit consumption by Codex remains unverified.
+```text
+.
+├── EngineeringOrchestrator.slnx                 # Nine projects in the .NET solution
+├── global.json                                  # Stable .NET 10 SDK selection
+├── config/
+│   └── providers.json                           # Inactive provider configuration scaffold
+├── src/
+│   ├── Orchestrator.Core/                       # Provider contracts, coordination and policy
+│   ├── Orchestrator.Persistence.PostgreSql/     # Npgsql repositories and immutable migrations
+│   ├── Orchestrator.Providers.Codex/            # Codex discovery and delegated execution
+│   └── Orchestrator.Worker/                     # Hosted heartbeat scaffold
+├── tools/
+│   ├── CodexProbe/                              # Developer protocol diagnostics
+│   ├── CodexSmokeTest/                          # Standalone provider smoke CLI
+│   └── DatabaseMigrator/                        # Versioned database migration CLI
+├── tests/
+│   ├── Orchestrator.Providers.Codex.Tests/      # Application and provider fixture harness
+│   └── Orchestrator.Persistence.Tests/          # Offline and authorised live persistence checks
+├── scripts/
+│   └── postgresql/                              # Database runbooks, setup and acceptance tooling
+└── docs/
+    ├── adr/                                     # Architecture decisions
+    ├── architecture/                            # Diagrams and trust boundaries
+    ├── implementation/                          # Milestone and phase records
+    ├── providers/                               # Provider integration reference
+    └── verification/                            # Recorded acceptance and test evidence
+```
 
-See the [Codex operator and adapter reference](docs/providers/codex.md) for authentication, discovery and compatibility limits.
-
-## Testing and operational commands
-
-| Command | Purpose and side effects |
-| --- | --- |
-| `bash scripts/bootstrap.sh --offline --check` | Test local dependency availability without package installation. |
-| `bash scripts/doctor.sh --offline` | Check caller PATH, SDK and checkout without PostgreSQL or Codex login probes. |
-| `bash scripts/verify.sh` | Build and run the two offline .NET harnesses with audited restore. |
-| `bash scripts/verify-milestone-offline.sh` | Run full offline verification, including Python fixtures, migration checksums and Git whitespace. |
-| `dotnet run --project src/Orchestrator.Worker --no-build --no-launch-profile` | Start the heartbeat scaffold after building. Stop with Ctrl+C. [Startup troubleshooting](docs/troubleshooting.md#worker-startup) |
-| `dotnet run --project tools/CodexSmokeTest --no-build --` | Print available subcommands. `health` and `discover` require a live Codex session. |
-| `bash scripts/doctor.sh` | Check the full baseline, including Codex login status and a PostgreSQL readiness probe. |
-| [DatabaseMigrator](docs/implementation/08.3.2-migration-infrastructure.md#cli-authorisation-and-credential-input) | `status`, `plan`, `validate` and explicitly authorised `apply`, using a selected environment and private stdin. |
-| [PostgreSQL operator commands](scripts/postgresql/README.md) | Inspect, prepare recovery, configure security, provision credentials and verify. Follow the runbook order and authorisation requirements. |
-
-Keep discovery output private. `CodexProbe` is a developer diagnostic that emits raw protocol data, which can include account information. The [documentation index](docs/README.md) links evidence and operational references.
-
-## Troubleshooting
-
-| Symptom | First check |
-| --- | --- |
-| Missing tools or SDK mismatch | Check PATH in the shell where you run the commands and check `dotnet --version` from the checkout. [Installation](docs/installation.md#path-setup) |
-| Restore or audit failure | Check access to configured NuGet feeds and review audit findings. [Troubleshooting](docs/troubleshooting.md) |
-| PostgreSQL or Keychain fails verification | Check the environment, operator session and selected backend. Preserve the sanitised result and reconcile partial state before retrying. [PostgreSQL runbook](scripts/postgresql/README.md#partial-failure-and-rollback) |
-| Coordinated Codex smoke execution is denied | The current strict profile fails before provider acquisition. [Policy compatibility](docs/providers/codex.md#coordinated-smoke-execution) |
-
-## Repository and documentation
-
-| Path | Purpose |
-| --- | --- |
-| [src/Orchestrator.Core](src/Orchestrator.Core/) | Provider-neutral contracts, policy, budgeting and coordination |
-| [src/Orchestrator.Persistence.PostgreSql](src/Orchestrator.Persistence.PostgreSql/) | Npgsql persistence, connection purposes and migrations |
-| [src/Orchestrator.Providers.Codex](src/Orchestrator.Providers.Codex/) | Codex discovery and delegated execution |
-| [src/Orchestrator.Worker](src/Orchestrator.Worker/) | Heartbeat host |
-| [tools](tools/) | Smoke CLI, protocol probe and migration CLI |
-| [tests](tests/), [scripts](scripts/), [config](config/) | Test projects, operational scripts and config scaffold |
-| [docs](docs/README.md) | Architecture, ADRs, milestones, verification and troubleshooting |
-
-## Development and contribution
-
-Read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), and the relevant architecture and ADRs. Keep provider-specific behaviour behind Core contracts. Use synthetic fixtures, run focused checks and the full offline suite, and record any separately authorised live evidence in the verification documents.
+[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ## Roadmap
 
+### 11. Implementation roadmap
+
+The diagram shows milestone order. Milestone A is accepted within the test scope. B through H are planned.
+
+```mermaid
+flowchart TB
+    A["A · Persistence<br/>Accepted within test scope"] --> B["B · Atomic budget and scheduling"]
+    B --> C["C · Native inference adapters"]
+    C --> D["D · Context intelligence"]
+    D --> E["E · Managed tools and containment"]
+    E --> F["F · Routing and multi-agent execution"]
+    F --> G["G · Management and unattended operation"]
+    G --> H["H · Hardening, benchmarks and release"]
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    class A live
+    class B,C,D,E,F,G,H planned
+```
+
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
-| A | PostgreSQL persistence | Accepted within test scope |
-| B | Atomic budget accounting and durable scheduling | Planned, next |
-| C | Inference providers | Planned |
-| D | Context intelligence and AWS Context/MCP | Planned |
-| E | Managed agent tools and Codex containment | Planned |
-| F | Intelligent routing and multi-agent execution | Planned |
-| G | Dashboard, API and unattended operation | Planned |
-| H | Hardening, benchmarking and release | Planned |
+| A | Versioned PostgreSQL storage, scoped repositories, opt-in durable execution and acceptance harness. | **Accepted within test scope** |
+| B | Atomic budget reservations and reconciliation, durable scheduling, leases and recovery. | **Planned · next** |
+| C | Native inference for authorised commercial APIs, with optional AWS and local adapters. | **Planned** |
+| D | Repository and reviewed-history retrieval, context assembly and optional AWS Context or MCP integrations. | **Planned** |
+| E | Explicitly authorised managed tools and verification of Codex preventive containment. | **Planned** |
+| F | Evidence-driven provider and model routing, multi-agent execution and independent verification. | **Planned** |
+| G | Dashboard, management API and unattended operation. | **Planned** |
+| H | Hardening, comparative benchmarks, portability and operator-approved release. | **Planned** |
 
-See the [roadmap](ROADMAP.md) for deliverables and the distinction between historical foundation work and milestone acceptance.
-
-## Security model
-
-Task access is denied by default. Trusted callers grant execution and spending authority separately, and coordinator policy checks confirmed preventive capabilities before acquisition. Approval to send specified input to the inference recipient is separate from task network access and onward disclosure. Keep raw account data, credentials, prompts, traces and diagnostics out of Git and external context services. [Security architecture](docs/architecture/diagrams.md#security-and-trust-boundaries) · [Security reporting](SECURITY.md#reporting-a-vulnerability)
+[Project roadmap](ROADMAP.md)
 
 ## Known limitations
 
-- Production rollout and migrations remain pending operator authorisation. The accepted test checkpoint provides test-scope evidence only.
-- Clean-install database provisioning and unattended Keychain access lack live verification. Same-user process isolation remains outstanding.
-- Provider inference and database storage do not share a transaction. Ambiguous commit recovery has offline evidence only.
-- Codex containment and hard usage-credit protection remain unverified. Subscription quota checks are non-atomic. Atomic reservations, scheduling, routing, context retrieval and unattended operation remain planned.
+- **Production remains unmigrated.** Production composition, rollout and writes require explicit operator authorisation.
+- **Unattended credential access is unverified.** The live evidence covers interactive native Keychain retrieval. Same-user process isolation remains outstanding.
+- **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
+- **Codex preventive containment remains outstanding.** Strict coordinated execution is denied. Hard prevention of usage-credit consumption remains unverified, and subscription quota checks are non-atomic.
+- **Execution and storage have separate failure boundaries.** Provider inference lies outside database transactions. Ambiguous commit recovery has offline evidence only.
+- **The worker is a scaffold.** Native and local adapters, durable scheduling, atomic financial reservations, context assembly, managed agents and management interfaces remain planned.
 
-## Licensing
+## Contribution and licensing
 
-The repository is private. Open-source release is intended and requires explicit operator approval. The repository currently has no project licence.
+Follow the [contribution guide](CONTRIBUTING.md) and [repository agent instructions](AGENTS.md). Use synthetic fixtures, keep provider-specific behaviour behind Core contracts and document what your change actually verifies. Report security issues via the [private reporting process](SECURITY.md#reporting-a-vulnerability).
+
+Open-source release is intended. The project currently has no licence, and public release requires explicit operator approval.

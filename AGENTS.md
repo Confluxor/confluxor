@@ -101,6 +101,15 @@ functionality, including the scope of live verification.
 Keep README.md as the current project entry point. Record historical
 milestone notices and evidence in implementation and verification documents.
 
+Maintain README.md as a comprehensive standalone overview of the platform,
+including onboarding, configuration, architecture, operational limits and
+verification scope. Preserve at least ten complete inline GitHub-compatible
+Mermaid diagrams and the detailed capability matrix. For each milestone,
+review the diagrams and matrix against the implementation and evidence,
+and update affected flows, boundaries and status labels. Keep current,
+live-verified and planned capabilities distinct. Retain the landing page
+when adding a milestone status update and link to the detailed evidence.
+
 ## Context management
 
 Context retrieval must be provider-independent.
