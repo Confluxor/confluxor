@@ -51,8 +51,28 @@ public sealed record RateLimitBucket(
     SpendControlLimit? IndividualLimit = null,
     string? RateLimitReachedType = null);
 
+public enum QuotaObservationSource
+{
+    ExplicitRead,
+    ProviderNotification
+}
+
+/// <summary>Origin and receipt of the latest update incorporated into a quota snapshot.</summary>
+public sealed record QuotaObservation(
+    QuotaObservationSource Source,
+    DateTimeOffset ReceivedAt,
+    DateTimeOffset? ProviderObservedAt = null)
+{
+    public bool FromCache { get; init; }
+}
+
 public sealed record QuotaSnapshot(
     bool? OrdinaryUsageAllowed,
     RateLimitBucket RateLimits,
     IReadOnlyDictionary<string, RateLimitBucket> RateLimitsByLimitId,
-    RateLimitResetCredits? ResetCredits);
+    RateLimitResetCredits? ResetCredits)
+{
+    /// <summary>Oldest observation in this snapshot, supplied by the source when known.</summary>
+    public DateTimeOffset? ObservedAt { get; init; }
+    public QuotaObservation? Observation { get; init; }
+}

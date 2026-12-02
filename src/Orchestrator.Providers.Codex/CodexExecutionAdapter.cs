@@ -22,6 +22,9 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         ExecutionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!CodexProvider.Descriptor.SupportsExecutionMode(request.Mode))
+            return new(ExecutionStatus.UnsupportedExecutionMode, null, null, null, TimeSpan.Zero, null);
+
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Model);
         ArgumentNullException.ThrowIfNull(request.ReasoningEffort);

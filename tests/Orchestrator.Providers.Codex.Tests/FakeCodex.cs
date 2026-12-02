@@ -2,6 +2,14 @@ using System.Text.Json;
 
 internal static class FakeCodex
 {
+    private static string? InvocationLog => Environment.GetEnvironmentVariable("ORCHESTRATOR_FIXTURE_INVOCATIONS");
+
+    private static void Record(string invocation)
+    {
+        if (InvocationLog is { } path)
+            File.AppendAllText(path, invocation + "\n");
+    }
+
     internal static async Task<int> RunAsync(string[] args)
     {
         if (args.Contains("app-server", StringComparer.Ordinal))
@@ -15,6 +23,7 @@ internal static class FakeCodex
 
     private static async Task<int> RunServerAsync(string[] args)
     {
+        Record("app-server");
         var listen = Array.IndexOf(args, "--listen");
         if (listen < 0 || args[listen + 1] != "stdio://")
             return 96;
@@ -36,6 +45,7 @@ internal static class FakeCodex
         var ids = new HashSet<long>();
         JsonElement held = default;
         string? shutdownMarker = null;
+        var quotaReads = 0;
         while (await Console.In.ReadLineAsync() is { } line)
         {
             using var document = JsonDocument.Parse(line);
@@ -97,11 +107,37 @@ internal static class FakeCodex
                     Respond(id, true);
                     break;
                 case "model/list":
-                    Respond(id, TestData.JsonFixture("models-second.json"));
+                    var health = parameters.GetProperty("limit").GetInt32() == 1;
+                    Record(health ? "health" : "catalogue");
+                    if (!health && InvocationLog is { } modelLog && File.ReadAllText(modelLog + ".scenario") == "catalogue-hang")
+                        break;
+                    Respond(id, TestData.JsonFixture(InvocationLog is null ? "models-second.json" : "models-smoke.json"));
                     break;
                 case "account/rateLimits/read":
                     if (parameters.ValueKind != JsonValueKind.Undefined)
                         return 91;
+                    Record("quota");
+                    quotaReads++;
+                    if (InvocationLog is { } log)
+                    {
+                        var scenario = File.ReadAllText(log + ".scenario");
+                        if (quotaReads == 2 && scenario == "post-failed")
+                        {
+                            Console.WriteLine(JsonSerializer.Serialize(new { id, error = new { code = -32042, message = "fixture-private-error" } }));
+                            break;
+                        }
+                        if (scenario != "quota-denied")
+                        {
+                            var amount = quotaReads == 1 ? "42.123456789012345678" : "41.123456789012345678";
+                            Respond(id, TestData.Json($$$"""
+                                {"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","primary":{"usedPercent":5},
+                                "credits":{"balance":"{{{amount}}}","hasCredits":true,"unlimited":false},"spendControlReached":false },
+                                "rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"fixture-private-credit",
+                                "resetType":"codexRateLimits","status":"available","grantedAt":1796150000}]}}
+                                """));
+                            break;
+                        }
+                    }
                     Respond(id, TestData.JsonFixture("quota.json"));
                     Console.WriteLine("""{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":70}}}}""");
                     break;
@@ -123,6 +159,7 @@ internal static class FakeCodex
         if (Array.IndexOf(args, "status") != Array.IndexOf(args, "login") + 1)
             return 90;
 
+        Record("login");
         File.WriteAllText("login-args.json", Invocation(args));
         if (File.Exists("login-unavailable"))
         {
@@ -149,6 +186,7 @@ internal static class FakeCodex
 
     private static async Task<int> RunExecutionAsync(string[] args)
     {
+        Record("exec");
         await File.WriteAllTextAsync("exec-args.json", Invocation(args));
         var model = args.Single(argument => argument.StartsWith("--model=", StringComparison.Ordinal));
 
@@ -171,6 +209,20 @@ internal static class FakeCodex
         var prompt = await Console.In.ReadToEndAsync();
         await File.WriteAllTextAsync("exec-prompt.txt", prompt);
         await Console.Error.WriteAsync(new string('x', 256 * 1024));
+        if (model.StartsWith("--model=fixture-smoke", StringComparison.Ordinal))
+        {
+            Console.WriteLine("""{"type":"thread.started","thread_id":"fixture-private-session"}""");
+            Console.WriteLine("""{"type":"turn.started"}""");
+            if (model.EndsWith("-tools"))
+                Console.WriteLine("""{"type":"item.completed","item":{"id":"fixture-private-item","type":"todo_list","payload":"fixture-private-tool"}}""");
+            if (model.EndsWith("-incomplete"))
+                Console.WriteLine("""{"type":"fixture.unknown","payload":"fixture-private-event"}""");
+            var answer = model.EndsWith("-wrong") ? "fixture-private-wrong" : "  ORCHESTRATOR_READY  ";
+            Console.WriteLine(JsonSerializer.Serialize(new { type = "item.completed", item = new { type = "agent_message", text = answer } }));
+            Console.WriteLine("""{"type":"turn.completed","usage":{"input_tokens":20,"cached_input_tokens":1,"output_tokens":3}}""");
+            return 0;
+        }
+
         switch (model)
         {
             case "--model=fixture-success":

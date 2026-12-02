@@ -4,6 +4,73 @@ using Orchestrator.Providers.Codex;
 
 internal static class ExecutionTests
 {
+    internal static async Task DeclaresProviderCapabilities()
+    {
+        var capabilities = CodexProvider.Descriptor;
+        Check.Equal("codex", capabilities.ProviderId);
+        Check.Equal(CapabilitySupport.Supported, capabilities.ExecutionModes[ExecutionMode.AgentExecution]);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.ExecutionModes[ExecutionMode.PureInference]);
+        Check.Equal(false, capabilities.SupportsExecutionMode(ExecutionMode.PureInference));
+        Check.Equal(false, capabilities.SupportsExecutionMode((ExecutionMode)42));
+        Check.Equal(CapabilitySupport.Supported, capabilities.ModelDiscovery);
+        Check.Equal(CapabilitySupport.Supported, capabilities.QuotaDiscovery);
+        Check.Equal(CapabilitySupport.Supported, capabilities.TokenUsageReporting);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.MonetaryCostReporting);
+        Check.Equal(CapabilitySupport.Supported, capabilities.ToolActivityReporting);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.PolicyBoundExecution);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.StructuredOutput);
+        Check.Equal(CapabilitySupport.Unverified, capabilities.PreventsAdditionalUsageCredits);
+        Check.Equal(CapabilitySupport.Supported, capabilities.Sandboxes[ExecutionSandbox.ReadOnly]);
+        Check.Equal(CapabilitySupport.Supported, capabilities.Sandboxes[ExecutionSandbox.WorkspaceWrite]);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.ToolIsolation[ToolIsolationGuarantee.BlocksShellExecution]);
+        Check.Equal(CapabilitySupport.Unverified, capabilities.ToolIsolation[ToolIsolationGuarantee.BlocksExternalToolAccess]);
+        Check.Equal(CapabilitySupport.Unsupported, capabilities.ToolIsolation[ToolIsolationGuarantee.BlocksAllToolExecution]);
+
+        await using var provider = await CodexProvider.ConnectAsync(TestData.Options());
+        IProviderCapabilitySource source = provider;
+        Check.Equal(capabilities, source.Capabilities);
+    }
+
+    internal static async Task PreservesDefaultAgentExecution()
+    {
+        using var directory = new TestDirectory();
+        IAgentExecution adapter = new CodexExecutionAdapter(TestData.Options());
+        var timeout = TimeSpan.FromSeconds(5);
+        var request = new ExecutionRequest("Fixture prompt", "fixture-success", new ReasoningEffort("high"),
+            directory.Path, ExecutionSandbox.ReadOnly, timeout);
+        var (_, _, _, _, sandbox, legacyTimeout) = request;
+        Check.Equal(ExecutionSandbox.ReadOnly, sandbox);
+        Check.Equal(timeout, legacyTimeout);
+        Check.Equal(ExecutionMode.AgentExecution, request.Mode);
+        Check.Equal(ExecutionStatus.Succeeded, (await adapter.ExecuteAsync(request)).Status);
+
+        IExecutionProvider execution = adapter;
+        var explicitRequest = request with { Mode = ExecutionMode.AgentExecution };
+        Check.Equal(ExecutionStatus.Succeeded, (await execution.ExecuteAsync(explicitRequest)).Status);
+    }
+
+    internal static async Task RejectsUnsupportedModesBeforeStartingExecutionProcesses()
+    {
+        await using var provider = await CodexProvider.ConnectAsync(TestData.Options());
+        IExecutionProvider[] entryPoints = [new CodexExecutionAdapter(TestData.Options()), provider];
+        foreach (var entryPoint in entryPoints)
+        {
+            foreach (var mode in new[] { ExecutionMode.PureInference, (ExecutionMode)42 })
+            {
+                using var directory = new TestDirectory();
+                var request = Request(directory, "fixture-success") with { Mode = mode };
+                var result = await entryPoint.ExecuteAsync(request);
+
+                Check.Equal(false, File.Exists(Path.Combine(directory.Path, "login-args.json")));
+                Check.Equal(false, File.Exists(Path.Combine(directory.Path, "exec-args.json")));
+                Check.Equal(ExecutionStatus.UnsupportedExecutionMode, result.Status);
+                Check.Equal(null, result.ExitCode);
+                Check.Equal(null, result.Usage);
+                Check.Equal(new ToolActivity(ToolEventCoverage.Unavailable), result.ToolActivity);
+            }
+        }
+    }
+
     internal static async Task ParsesJsonlAndCountsTokensOnce()
     {
         using var directory = new TestDirectory();
@@ -269,7 +336,7 @@ internal static class ExecutionTests
         return json.GetProperty("args").EnumerateArray().Select(argument => argument.GetString()!).ToArray();
     }
 
-    private static async Task<int> WaitForMarkerAsync(string marker)
+    internal static async Task<int> WaitForMarkerAsync(string marker)
     {
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (true)
@@ -280,7 +347,7 @@ internal static class ExecutionTests
         }
     }
 
-    private static void CheckExited(int pid)
+    internal static void CheckExited(int pid)
     {
         try
         {

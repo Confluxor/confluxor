@@ -3,11 +3,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orchestrator.Providers.Codex;
 
-if (args.Length != 0)
+var policyCompatibilityOnly = args is ["--policy-compatibility"];
+if (args.Length != 0 && !policyCompatibilityOnly)
     return await FakeCodex.RunAsync(args);
 
-var tests = new (string Name, Func<Task> Run)[]
-{
+(string Name, Func<Task> Run)[] tests =
+[
     (nameof(TransportTests.CorrelatesConcurrentResponses), TransportTests.CorrelatesConcurrentResponses),
     (nameof(TransportTests.RejectsMalformedJson), TransportTests.RejectsMalformedJson),
     (nameof(TransportTests.RejectsMalformedEnvelope), TransportTests.RejectsMalformedEnvelope),
@@ -22,8 +23,13 @@ var tests = new (string Name, Func<Task> Run)[]
     (nameof(DiscoveryTests.ParsesSparseQuotaRead), DiscoveryTests.ParsesSparseQuotaRead),
     (nameof(DiscoveryTests.ParsesCreditBalanceAndResetDetails), DiscoveryTests.ParsesCreditBalanceAndResetDetails),
     (nameof(DiscoveryTests.MergesSparseQuotaNotificationsInWireOrder), DiscoveryTests.MergesSparseQuotaNotificationsInWireOrder),
+    (nameof(DiscoveryTests.ExplicitQuotaReceiptUsesInjectedClock), DiscoveryTests.ExplicitQuotaReceiptUsesInjectedClock),
+    (nameof(DiscoveryTests.CachedQuotaAndSparseUpdatesRetainOldestReceipt), DiscoveryTests.CachedQuotaAndSparseUpdatesRetainOldestReceipt),
     (nameof(DiscoveryTests.ChecksProviderHealthThroughAppServer), DiscoveryTests.ChecksProviderHealthThroughAppServer),
     (nameof(DiscoveryTests.DisposedProviderCannotLaunchExecution), DiscoveryTests.DisposedProviderCannotLaunchExecution),
+    (nameof(ExecutionTests.DeclaresProviderCapabilities), ExecutionTests.DeclaresProviderCapabilities),
+    (nameof(ExecutionTests.PreservesDefaultAgentExecution), ExecutionTests.PreservesDefaultAgentExecution),
+    (nameof(ExecutionTests.RejectsUnsupportedModesBeforeStartingExecutionProcesses), ExecutionTests.RejectsUnsupportedModesBeforeStartingExecutionProcesses),
     (nameof(ExecutionTests.ParsesJsonlAndCountsTokensOnce), ExecutionTests.ParsesJsonlAndCountsTokensOnce),
     (nameof(ExecutionTests.SupportsWorkspaceWriteWhenRequested), ExecutionTests.SupportsWorkspaceWriteWhenRequested),
     (nameof(ExecutionTests.ClassifiesAndDeduplicatesToolItems), ExecutionTests.ClassifiesAndDeduplicatesToolItems),
@@ -36,8 +42,54 @@ var tests = new (string Name, Func<Task> Run)[]
     (nameof(ExecutionTests.RefusesExecutionWhenSubscriptionLoginIsUnavailable), ExecutionTests.RefusesExecutionWhenSubscriptionLoginIsUnavailable),
     (nameof(ExecutionTests.RejectsSuccessWhenPromptDeliveryFails), ExecutionTests.RejectsSuccessWhenPromptDeliveryFails),
     (nameof(ExecutionTests.CancelsRunningExecution), ExecutionTests.CancelsRunningExecution),
-    (nameof(ExecutionTests.TimesOutExecution), ExecutionTests.TimesOutExecution)
-};
+    (nameof(ExecutionTests.TimesOutExecution), ExecutionTests.TimesOutExecution),
+    (nameof(RegistryTests.EnumeratesStaticRegistrationsWithoutStartingFactories), RegistryTests.EnumeratesStaticRegistrationsWithoutStartingFactories),
+    (nameof(RegistryTests.RejectsDuplicateIdentifiersAndPreservesOriginal), RegistryTests.RejectsDuplicateIdentifiersAndPreservesOriginal),
+    (nameof(RegistryTests.RejectsUnknownIdentifiers), RegistryTests.RejectsUnknownIdentifiers),
+    (nameof(RegistryTests.RejectsDisabledAcquisition), RegistryTests.RejectsDisabledAcquisition),
+    (nameof(RegistryTests.FiltersOnlyConfirmedExecutionModes), RegistryTests.FiltersOnlyConfirmedExecutionModes),
+    (nameof(RegistryTests.InitializesLazilyAndReusesInstance), RegistryTests.InitializesLazilyAndReusesInstance),
+    (nameof(RegistryTests.SharesConcurrentAcquisitions), RegistryTests.SharesConcurrentAcquisitions),
+    (nameof(RegistryTests.SharesFailureAndAllowsExplicitRetry), RegistryTests.SharesFailureAndAllowsExplicitRetry),
+    (nameof(RegistryTests.PrecancelledAcquisitionDoesNotInitialize), RegistryTests.PrecancelledAcquisitionDoesNotInitialize),
+    (nameof(RegistryTests.CancellingOneWaiterPreservesSharedInitialization), RegistryTests.CancellingOneWaiterPreservesSharedInitialization),
+    (nameof(RegistryTests.ShutdownCancelsCooperativeFactory), RegistryTests.ShutdownCancelsCooperativeFactory),
+    (nameof(RegistryTests.ShutdownDisposesLateFactoryResult), RegistryTests.ShutdownDisposesLateFactoryResult),
+    (nameof(RegistryTests.DisposesEachOwnedInstanceOnceEvenWhenDisposalFails), RegistryTests.DisposesEachOwnedInstanceOnceEvenWhenDisposalFails),
+    (nameof(RegistryTests.DiscoversCodexWithoutConnecting), RegistryTests.DiscoversCodexWithoutConnecting),
+    (nameof(RegistryTests.AcquiresCodexThroughFixtureProcess), RegistryTests.AcquiresCodexThroughFixtureProcess),
+    (nameof(PolicyTests.DefaultDeniesModeAndAccess), PolicyTests.DefaultDeniesModeAndAccess),
+    (nameof(PolicyTests.AllowsOnlyExplicitlyRequiredAccess), PolicyTests.AllowsOnlyExplicitlyRequiredAccess),
+    (nameof(PolicyTests.RejectsUnsupportedExecutionMode), PolicyTests.RejectsUnsupportedExecutionMode),
+    (nameof(PolicyTests.RejectsDisabledAndUnregisteredProviders), PolicyTests.RejectsDisabledAndUnregisteredProviders),
+    (nameof(PolicyTests.RejectsUnknownRequiredCapabilities), PolicyTests.RejectsUnknownRequiredCapabilities),
+    (nameof(PolicyTests.RejectsUnverifiedRequiredCapabilities), PolicyTests.RejectsUnverifiedRequiredCapabilities),
+    (nameof(PolicyTests.RequiresPreventiveIsolationDespiteTelemetry), PolicyTests.RequiresPreventiveIsolationDespiteTelemetry),
+    (nameof(PolicyTests.RequiresIsolationForOmittedAccess), PolicyTests.RequiresIsolationForOmittedAccess),
+    (nameof(PolicyTests.DistinguishesReadAndWriteAllowlists), PolicyTests.DistinguishesReadAndWriteAllowlists),
+    (nameof(PolicyTests.RequiresPathEnforcementDespiteSandboxSupport), PolicyTests.RequiresPathEnforcementDespiteSandboxSupport),
+    (nameof(PolicyTests.HonoursCallerWorkspaceBoundary), PolicyTests.HonoursCallerWorkspaceBoundary),
+    (nameof(PolicyTests.RequiresRootForExplicitWorkspaceEnforcement), PolicyTests.RequiresRootForExplicitWorkspaceEnforcement),
+    (nameof(PolicyTests.RejectsAmbiguousPathIdentifiers), PolicyTests.RejectsAmbiguousPathIdentifiers),
+    (nameof(PolicyTests.DeniesUnauthorisedNetworkWebBrowserAndDisclosure), PolicyTests.DeniesUnauthorisedNetworkWebBrowserAndDisclosure),
+    (nameof(PolicyTests.EnforcesBothMcpAllowlists), PolicyTests.EnforcesBothMcpAllowlists),
+    (nameof(PolicyTests.EmptyAllowlistsGrantNoTargets), PolicyTests.EmptyAllowlistsGrantNoTargets),
+    (nameof(PolicyTests.RequiresExplicitHumanApprovalForExternalSideEffects), PolicyTests.RequiresExplicitHumanApprovalForExternalSideEffects),
+    (nameof(PolicyTests.SupportsCallerAndTaskApprovalRequirements), PolicyTests.SupportsCallerAndTaskApprovalRequirements),
+    (nameof(PolicyTests.HardDenialTakesPrecedenceAndApprovalCannotOverrideIt), PolicyTests.HardDenialTakesPrecedenceAndApprovalCannotOverrideIt),
+    (nameof(PolicyTests.ReusesModesAndSeparatesProfileRequirementsFromGrants), PolicyTests.ReusesModesAndSeparatesProfileRequirementsFromGrants),
+    (nameof(PolicyTests.KeepsExternalDisclosureSeparateFromPureInference), PolicyTests.KeepsExternalDisclosureSeparateFromPureInference),
+    (nameof(PolicyTests.KeepsCodexIsolationClaimsConservative), PolicyTests.KeepsCodexIsolationClaimsConservative),
+    (nameof(PolicyTests.ReturnsDeterministicSanitisedReasons), PolicyTests.ReturnsDeterministicSanitisedReasons),
+    (nameof(PolicyTests.EvaluatesRegistryMetadataWithoutInitialisingProviders), PolicyTests.EvaluatesRegistryMetadataWithoutInitialisingProviders),
+    .. BudgetTests.Cases,
+    .. CoordinatorTests.Cases,
+    .. CodexCoordinationTests.Cases,
+    .. PolicyCompatibilityTests.Cases
+];
+
+if (policyCompatibilityOnly)
+    tests = PolicyCompatibilityTests.Cases;
 
 var failures = 0;
 foreach (var (name, run) in tests)

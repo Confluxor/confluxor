@@ -1,16 +1,27 @@
 # Codex provider
 
-[CodexProvider](../../src/Orchestrator.Providers.Codex/CodexProvider.cs) implements the Core catalogue, quota, execution and health contracts. Connect with `ConnectAsync` and dispose asynchronously when done. The [configuration guide](../configuration.md) describes executable selection and timeouts. The standalone `CodexExecutionAdapter` implements execution without an app-server connection.
+[CodexProvider](../../src/Orchestrator.Providers.Codex/CodexProvider.cs) implements the Core catalogue, quota, execution and health contracts. Connect with `ConnectAsync` and dispose asynchronously when done. The [configuration guide](../configuration.md) describes executable selection and timeouts. The standalone `CodexExecutionAdapter` implements execution without an app-server connection. Direct callers are responsible for authorisation, coordinated quota and budget checks, and acceptance.
+
+`CodexProvider.Descriptor` is available before connecting. It declares model and quota discovery, token usage and retrospective tool activity reporting, and both sandbox options. Monetary cost reporting is unsupported. Shell execution remains available within the sandbox, so guarantees that block shell execution or all tool execution are unsupported. Complete external tool isolation and hard prevention of additional usage-credit consumption remain unverified. The policy-bound overload, exact per-request allowlists, structured-output enforcement and explicit service-tier selection are unsupported.
 
 ## Discovery
 
 The provider starts `codex app-server --listen stdio://` and performs the `initialize` request followed by the `initialized` notification. Its asynchronous transport serialises writes, correlates concurrent pending requests by ID, handles responses and notifications in wire order, drains stderr and monitors subprocess exit. Cancellation and request timeouts remove pending requests, so late replies can be ignored. Disposal closes stdin and bounds process cleanup. Unsolicited server requests receive a method-unavailable response. The health check requests a small model page.
 
 - `model/list` requests pages of up to 100 from the OpenAI model provider, follows cursors and rejects repeated cursors. Hidden models are filtered unless explicitly requested. Choose from the discovered catalogue and supported reasoning efforts.
-- `account/rateLimits/read` replaces the current snapshot. Sparse rate-limit notifications merge into the matching bucket, preserving applicable prior fields. An account-update notification invalidates the cache. Quota state can be unknown or partial.
+- `account/rateLimits/read` replaces the current snapshot and records when the transport received the reply using an injectable local clock. Rate-limit reset times and reset-credit grant times have their own meanings. The consumed Codex response supplies no provider observation timestamp.
+- Sparse rate-limit notifications merge into the matching bucket, preserving prior fields and their effective freshness. The merged snapshot records the latest notification receipt separately from its oldest observation. Notification-only snapshots lack an aggregate observation time. Access through `LatestQuota` marks the evidence as cached and preserves both times. An account-update notification invalidates the cache.
 - Usage credit balances preserve the provider’s decimal string. The numeric `decimal` view is populated only when it can represent the amount exactly. Reset grants and monetary API credit have independent types. The adapter reads quota and exposes no redemption operation.
 
+## Coordinated smoke execution
+
+`CodexSmokeTest execute --model <model> --effort <effort> --allow-subscription-inference` submits one read-only `AgentExecution` request with the default tier. The coordinator requires preventive controls for ungranted access. With the current descriptor the request stops before provider acquisition, beginning with unconfirmed prevention of filesystem reads. It is ineligible for controlled live verification. The separate `health` and `discover` commands continue to use registry-owned direct discovery. [Phase 7.6 integration and acceptance](../implementation/07.6-codex-coordinator.md)
+
+The strict request is a fail-closed regression case. Codex is a delegated agent runtime. Approved inference input goes to the selected provider under separate caller authorisation. Task network access, onward disclosure and external side effects remain independently governed. The nine gaps and unsupported policy binding also leave the proposed workspace-scoped engineering profile ineligible for coordinated production dispatch. [Preventive capability matrix](../verification/phase-07.7.1-security-audit.md#preventive-capability-gaps) · [Proposed bounded profile](../implementation/07.7.2-policy-clarification.md#proposed-bounded-engineering-agent-profile)
+
 ## Agent execution
+
+The adapter accepts `AgentExecution`, the default for existing requests. `PureInference` and unrecognised mode values return `UnsupportedExecutionMode` before the adapter launches a subprocess. `ConnectAsync` independently starts the discovery app-server without an execution request.
 
 Execution checks the CLI’s ChatGPT login status, then uses a separate `codex exec --json --ignore-user-config --ephemeral` subprocess. Prompts go through stdin. The CLI documents that it skips the user config while still using `CODEX_HOME` for authentication. It runs without persisting the session files. Child processes remove the OpenAI/Codex API-key and access-token variables and the base URL override covered by the adapter, and use explicit ChatGPT-backed configuration.
 

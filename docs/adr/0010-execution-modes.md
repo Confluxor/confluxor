@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted architectural direction.
-Additional execution adapters remain planned.
+Accepted. Phase 7.1 implements the two Core modes, capability descriptors and prelaunch rejection for unsupported Codex execution modes. Additional adapters remain planned. [Phase 7.1 evidence](../verification/phase-07.1.md)
+
+Phase 7.2 uses these descriptors to find explicitly enabled registrations with confirmed support for an execution mode. [ADR 0011](0011-provider-registry.md)
 
 ## Context
 
@@ -18,15 +19,14 @@ do not necessarily require autonomous agent execution.
 
 ## Decision
 
-Distinguish between the following execution modes:
+Use two provider-independent execution modes.
 
-- Pure inference.
-- Structured inference.
-- Read-only agent execution.
-- Workspace-write agent execution.
-- Persistent agent sessions.
-- Explicitly authorised tool-enabled execution.
-- Supervised operational execution.
+- `PureInference` covers native inference without task tools.
+- `AgentExecution` covers managed agents with orchestrator-controlled tools and external agent runtimes with delegated execution. Existing requests default to this mode.
+
+Managed agents mediate proposed tool calls before execution. Delegated runtimes require verified preventive controls across their available tool paths. These mechanisms use the existing modes and provider interfaces. [Policy clarification](../implementation/07.7.2-policy-clarification.md)
+
+The requested sandbox is independent of the execution mode. Phase 7.3 uses the existing modes for every policy profile, including structured inference and supervised execution. Phase 7.5 requires policy-bound dispatch for structured output and checks returned JSON syntax. Persistent sessions remain planned. [Policy profiles](../implementation/07.3-execution-policy.md#profiles)
 
 Providers must declare supported execution modes and
 verified policy enforcement capabilities.
@@ -36,7 +36,7 @@ enforced pure-inference boundary.
 
 ## Codex integration
 
-Retain the existing CLI execution adapter.
+Retain the existing CLI execution adapter as agent execution. Its descriptor declares pure inference unsupported. Requests for unsupported or undeclared modes return `UnsupportedExecutionMode` before execution starts any subprocess.
 
 Introduce app-server execution as a separate adapter
 when its benefits and security properties are verified.
@@ -77,7 +77,7 @@ benchmarks.
 Context retrieval remains independent of execution.
 
 The orchestrator retrieves, validates, ranks and budgets
-context before submitting it to an inference provider.
+context before submitting it to an authorised inference recipient.
 
 External tool access requires separate authorisation.
 

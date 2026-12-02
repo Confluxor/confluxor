@@ -58,7 +58,7 @@ internal static class TransportTests
     {
         await using var client = await TestData.ConnectAsync();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.NotificationReceived += (method, _) =>
+        client.NotificationReceived += (method, _, _) =>
         {
             if (method == "fixture/held")
                 held.TrySetResult();

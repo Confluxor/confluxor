@@ -2,6 +2,8 @@
 
 The .NET 10 console tool uses the production Codex provider for health, catalogue, quota and subscription execution. Production health, catalogue and subscription quota discovery are live verified. Production-adapter agent execution is live verified.
 
+This page records the Phase 6 command behavior and historical evidence. The current `execute` command uses the Phase 7.6 coordinator and denies the production request before acquisition. [Current smoke command](07.6-codex-coordinator.md)
+
 ## Commands
 
 From the repository root, build the tool first. With no arguments, it prints usage and exits 0 without starting Codex.

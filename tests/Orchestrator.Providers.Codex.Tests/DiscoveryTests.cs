@@ -141,6 +141,51 @@ internal static class DiscoveryTests
         Check.Equal(full.ResetCredits, provider.LatestQuota.ResetCredits);
     }
 
+    internal static async Task ExplicitQuotaReceiptUsesInjectedClock()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddYears(50);
+        await using var provider = await CodexProvider.ConnectAsync(TestData.Options() with { TimeProvider = new FixedClock(now) });
+        var snapshot = await provider.ReadQuotaAsync();
+        Check.Equal(now, snapshot.ObservedAt);
+        Check.Equal(new QuotaObservation(QuotaObservationSource.ExplicitRead, now), snapshot.Observation);
+        await provider.ListModelsAsync(); // Flush the provider notification ahead of the list result.
+        Check.Equal(new QuotaObservation(QuotaObservationSource.ProviderNotification, now) { FromCache = true },
+            provider.LatestQuota!.Observation);
+        Check.Equal(now, provider.LatestQuota.ObservedAt);
+    }
+
+    internal static async Task CachedQuotaAndSparseUpdatesRetainOldestReceipt()
+    {
+        var fake = new FakeRpc(TestData.JsonFixture("quota.json"), TestData.Json("""{"rateLimits":{}}"""));
+        using var quota = new CodexQuota(fake);
+        var first = await quota.ReadQuotaAsync();
+        fake.ReceivedAt += TimeSpan.FromMinutes(5);
+        Check.Equal(first.ObservedAt, quota.Latest!.ObservedAt);
+        Check.Equal(first.Observation! with { FromCache = true }, quota.Latest.Observation);
+
+        fake.Notify("account/rateLimits/updated", """{"rateLimits":{"primary":{"usedPercent":12}}}""");
+        var mixed = quota.Latest!;
+        Check.Equal(12, mixed.RateLimits.Primary!.UsedPercent);
+        Check.Equal(first.RateLimits.Secondary, mixed.RateLimits.Secondary);
+        Check.Equal(first.RateLimits.Credits, mixed.RateLimits.Credits);
+        Check.Equal(first.ObservedAt, mixed.ObservedAt);
+        Check.Equal(new QuotaObservation(QuotaObservationSource.ProviderNotification, fake.ReceivedAt) { FromCache = true },
+            mixed.Observation);
+
+        var next = await quota.ReadQuotaAsync();
+        Check.Equal(fake.ReceivedAt, next.ObservedAt);
+        Check.Sequence(new[] { "account/rateLimits/read", "account/rateLimits/read" }, fake.Requests.Select(item => item.Method));
+        fake.Notify("account/updated", "{}");
+        fake.Notify("account/rateLimits/updated", """{"rateLimits":{"primary":{"usedPercent":8}}}""");
+        Check.Equal(null, quota.Latest!.ObservedAt);
+        Check.Equal(fake.ReceivedAt, quota.Latest.Observation!.ReceivedAt);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     internal static async Task ChecksProviderHealthThroughAppServer()
     {
         await using var provider = await CodexProvider.ConnectAsync(TestData.Options());
@@ -165,17 +210,18 @@ internal static class DiscoveryTests
     {
         private readonly Queue<JsonElement> pending = new(responses);
         internal List<(string Method, JsonElement Parameters)> Requests { get; } = [];
-        public event Action<string, JsonElement>? NotificationReceived;
+        internal DateTimeOffset ReceivedAt { get; set; } = DateTimeOffset.UnixEpoch;
+        public event Action<string, JsonElement, DateTimeOffset>? NotificationReceived;
 
         public Task<T> RequestAsync<T>(
-            string method, object? parameters, Func<JsonElement, T> project, CancellationToken cancellationToken)
+            string method, object? parameters, Func<JsonElement, DateTimeOffset, T> project, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add((method, JsonSerializer.SerializeToElement(parameters)));
-            return Task.FromResult(project(pending.Dequeue()));
+            return Task.FromResult(project(pending.Dequeue(), ReceivedAt));
         }
 
         internal void Notify(string method, string payload) =>
-            NotificationReceived?.Invoke(method, TestData.Json(payload));
+            NotificationReceived?.Invoke(method, TestData.Json(payload), ReceivedAt);
     }
 }

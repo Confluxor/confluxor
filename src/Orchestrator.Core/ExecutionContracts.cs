@@ -1,5 +1,11 @@
 namespace Orchestrator.Core;
 
+public enum ExecutionMode
+{
+    AgentExecution,
+    PureInference
+}
+
 public enum ExecutionSandbox
 {
     ReadOnly,
@@ -16,7 +22,8 @@ public enum ExecutionStatus
     ProcessFailed,
     AgentFailed,
     InvalidOutput,
-    PolicyUnavailable
+    PolicyUnavailable,
+    UnsupportedExecutionMode
 }
 
 public sealed record ExecutionRequest(
@@ -25,7 +32,10 @@ public sealed record ExecutionRequest(
     ReasoningEffort ReasoningEffort,
     string WorkingDirectory,
     ExecutionSandbox Sandbox = ExecutionSandbox.ReadOnly,
-    TimeSpan? Timeout = null);
+    TimeSpan? Timeout = null)
+{
+    public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
+}
 
 /// <summary>Input and output are inclusive totals. The other counters are breakdowns.</summary>
 public sealed record TokenUsage(
@@ -66,5 +76,7 @@ public sealed record ExecutionResult(
     TimeSpan Duration,
     int? ExitCode)
 {
+    public decimal? AdditionalUsageCreditsConsumed { get; init; }
+    public int? LocalComputeSlotsUsed { get; init; }
     public ToolActivity ToolActivity { get; init; } = new(ToolEventCoverage.Unavailable);
 }

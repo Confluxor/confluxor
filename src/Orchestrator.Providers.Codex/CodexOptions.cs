@@ -8,9 +8,13 @@ public sealed record CodexOptions
     public TimeSpan ExecutionTimeout { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>Local clock for app-server message receipts.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
     internal void Validate()
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ExecutablePath);
+        ArgumentNullException.ThrowIfNull(TimeProvider);
         ValidateTimeout(RequestTimeout, nameof(RequestTimeout));
         ValidateTimeout(ExecutionTimeout, nameof(ExecutionTimeout));
         ValidateTimeout(ShutdownTimeout, nameof(ShutdownTimeout));

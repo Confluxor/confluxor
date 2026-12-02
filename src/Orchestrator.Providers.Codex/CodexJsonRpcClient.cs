@@ -7,11 +7,15 @@ namespace Orchestrator.Providers.Codex;
 
 internal interface ICodexRpc
 {
-    event Action<string, JsonElement>? NotificationReceived;
+    event Action<string, JsonElement, DateTimeOffset>? NotificationReceived;
 
     /// <summary>Projects a response on the reader before dispatching subsequent notifications.</summary>
     Task<T> RequestAsync<T>(
-        string method, object? parameters, Func<JsonElement, T> project, CancellationToken cancellationToken);
+        string method, object? parameters, Func<JsonElement, T> project, CancellationToken cancellationToken) =>
+        RequestAsync(method, parameters, (result, _) => project(result), cancellationToken);
+
+    Task<T> RequestAsync<T>(
+        string method, object? parameters, Func<JsonElement, DateTimeOffset, T> project, CancellationToken cancellationToken);
 }
 
 internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
@@ -42,7 +46,7 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
         exitMonitor = MonitorExitAsync();
     }
 
-    public event Action<string, JsonElement>? NotificationReceived;
+    public event Action<string, JsonElement, DateTimeOffset>? NotificationReceived;
 
     internal static async Task<CodexJsonRpcClient> ConnectAsync(
         CodexOptions options, ILogger logger, CancellationToken cancellationToken)
@@ -102,8 +106,12 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
         }
     }
 
+    public Task<T> RequestAsync<T>(
+        string method, object? parameters, Func<JsonElement, T> project, CancellationToken cancellationToken) =>
+        RequestAsync(method, parameters, (result, _) => project(result), cancellationToken);
+
     public async Task<T> RequestAsync<T>(
-        string method, object? parameters, Func<JsonElement, T> project, CancellationToken cancellationToken)
+        string method, object? parameters, Func<JsonElement, DateTimeOffset, T> project, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfClosed();
@@ -182,8 +190,9 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
         {
             while (await process.StandardOutput.ReadLineAsync(lifetimeToken).ConfigureAwait(false) is { } line)
             {
+                var receivedAt = options.TimeProvider.GetUtcNow();
                 using var document = JsonDocument.Parse(line);
-                await DispatchAsync(document.RootElement).ConfigureAwait(false);
+                await DispatchAsync(document.RootElement, receivedAt).ConfigureAwait(false);
             }
 
             await CodexProcess.WaitForExitAsync(process, options.ShutdownTimeout).ConfigureAwait(false);
@@ -207,7 +216,7 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
         }
     }
 
-    private async Task DispatchAsync(JsonElement message)
+    private async Task DispatchAsync(JsonElement message, DateTimeOffset receivedAt)
     {
         if (message.ValueKind != JsonValueKind.Object)
             throw InvalidMessage();
@@ -239,7 +248,7 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
             message.TryGetProperty("params", out var parameters);
             try
             {
-                NotificationReceived?.Invoke(method.GetString()!, parameters);
+                NotificationReceived?.Invoke(method.GetString()!, parameters, receivedAt);
             }
             catch (CodexProtocolException failure) when (failure.Kind == CodexProtocolError.InvalidPayload)
             {
@@ -272,7 +281,7 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
         if (code is long remoteCode)
             request.Fail(new(CodexProtocolError.RemoteError, "Codex app-server returned an RPC error.", remoteCode));
         else
-            request.Complete(result);
+            request.Complete(result, receivedAt);
     }
 
     private async Task DrainStderrAsync()
@@ -389,11 +398,11 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
 
     private interface IPendingRequest
     {
-        void Complete(JsonElement result);
+        void Complete(JsonElement result, DateTimeOffset receivedAt);
         void Fail(CodexProtocolException error);
     }
 
-    private sealed class PendingRequest<T>(Func<JsonElement, T> project) : IPendingRequest
+    private sealed class PendingRequest<T>(Func<JsonElement, DateTimeOffset, T> project) : IPendingRequest
     {
         private readonly TaskCompletionSource<T> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -401,11 +410,11 @@ internal sealed class CodexJsonRpcClient : ICodexRpc, IAsyncDisposable
 
         internal void Abandon() => completion.TrySetCanceled();
 
-        public void Complete(JsonElement result)
+        public void Complete(JsonElement result, DateTimeOffset receivedAt)
         {
             try
             {
-                completion.TrySetResult(project(result));
+                completion.TrySetResult(project(result, receivedAt));
             }
             catch (Exception error)
             {

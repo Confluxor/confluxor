@@ -2,7 +2,7 @@
 
 A portable engineering orchestration project for remote inference. The design prioritises subscription-backed providers, explicitly authorised commercial APIs, and routing informed by measured outcomes. Local inference is optional.
 
-The current solution includes provider contracts, a Codex adapter, a historical discovery probe, a [Codex smoke-test CLI](docs/implementation/06-live-verification.md), offline tests, and a Worker scaffold. The adapter is verified against fake processes and synthetic fixtures. A live production-adapter run, durable scheduling and PostgreSQL persistence are still planned.
+The current solution includes provider contracts for pure inference and agent execution, a provider-independent [execution coordinator](docs/implementation/07.5-execution-coordinator.md), a Codex agent adapter, a historical discovery probe, a [coordinated Codex smoke-test CLI](docs/implementation/07.6-codex-coordinator.md), offline tests, and a Worker scaffold. Codex discovery and agent execution have historical live verification. Pure inference adapters, durable scheduling and PostgreSQL persistence are planned. The coordinated `execute` command currently stops at static policy because the registered Codex adapter lacks confirmed preventive controls required by the smoke request.
 
 ## Start here
 

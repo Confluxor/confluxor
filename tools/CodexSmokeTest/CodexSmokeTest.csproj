@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Orchestrator.Providers.Codex.Tests" />
     <ProjectReference Include="../../src/Orchestrator.Core/Orchestrator.Core.csproj" />
     <ProjectReference Include="../../src/Orchestrator.Providers.Codex/Orchestrator.Providers.Codex.csproj" />
   </ItemGroup>

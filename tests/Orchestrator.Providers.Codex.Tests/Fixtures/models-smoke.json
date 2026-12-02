@@ -1,0 +1,75 @@
+{
+  "data": [
+    {
+      "id": "fixture-smoke",
+      "model": "fixture-smoke",
+      "displayName": "Smoke fixture",
+      "description": "Synthetic model",
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "high",
+          "description": "Synthetic effort"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "id": "fixture-smoke-wrong",
+      "model": "fixture-smoke-wrong",
+      "displayName": "Smoke fixture",
+      "description": "Synthetic model",
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "high",
+          "description": "Synthetic effort"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "id": "fixture-smoke-tools",
+      "model": "fixture-smoke-tools",
+      "displayName": "Smoke fixture",
+      "description": "Synthetic model",
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "high",
+          "description": "Synthetic effort"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "id": "fixture-smoke-incomplete",
+      "model": "fixture-smoke-incomplete",
+      "displayName": "Smoke fixture",
+      "description": "Synthetic model",
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "high",
+          "description": "Synthetic effort"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "id": "fixture-hang",
+      "model": "fixture-hang",
+      "displayName": "Smoke fixture",
+      "description": "Synthetic model",
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "high",
+          "description": "Synthetic effort"
+        }
+      ],
+      "hidden": false
+    }
+  ],
+  "nextCursor": null
+}

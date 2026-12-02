@@ -20,17 +20,30 @@ internal sealed class CodexQuota : IQuotaDiscovery, IDisposable
         rpc.NotificationReceived += OnNotification;
     }
 
-    internal QuotaSnapshot? Latest => Volatile.Read(ref latest);
+    internal QuotaSnapshot? Latest
+    {
+        get
+        {
+            var snapshot = Volatile.Read(ref latest);
+            return snapshot?.Observation is { } observation
+                ? snapshot with { Observation = observation with { FromCache = true } }
+                : snapshot;
+        }
+    }
 
     public Task<QuotaSnapshot> ReadQuotaAsync(CancellationToken cancellationToken = default) =>
-        rpc.RequestAsync("account/rateLimits/read", null, value =>
+        rpc.RequestAsync("account/rateLimits/read", null, (value, receivedAt) =>
         {
-            var snapshot = ParseSnapshot(value);
+            var snapshot = ParseSnapshot(value) with
+            {
+                ObservedAt = receivedAt,
+                Observation = new(QuotaObservationSource.ExplicitRead, receivedAt)
+            };
             Volatile.Write(ref latest, snapshot);
             return snapshot;
         }, cancellationToken);
 
-    private void OnNotification(string method, JsonElement parameters)
+    private void OnNotification(string method, JsonElement parameters, DateTimeOffset receivedAt)
     {
         if (method == "account/updated")
         {
@@ -42,7 +55,7 @@ internal sealed class CodexQuota : IQuotaDiscovery, IDisposable
             return;
 
         var update = ParseBucket(CodexJson.Required(parameters, "rateLimits", JsonValueKind.Object));
-        var current = Latest ?? new QuotaSnapshot(null, new(), EmptyBuckets(), null);
+        var current = Volatile.Read(ref latest) ?? new QuotaSnapshot(null, new(), EmptyBuckets(), null);
         var primary = current.RateLimits;
         var bucketId = update.LimitId ?? primary.LimitId ?? DefaultLimitId;
         var isPrimary = bucketId == (primary.LimitId ?? DefaultLimitId);
@@ -57,6 +70,10 @@ internal sealed class CodexQuota : IQuotaDiscovery, IDisposable
 
         Volatile.Write(ref latest, current with
         {
+            // Notifications omit ordinary-usage and reset-credit evidence. Keep the oldest
+            // receipt for a mixed snapshot, and leave notification-only snapshots undated.
+            ObservedAt = current.ObservedAt is { } oldest && receivedAt < oldest ? receivedAt : current.ObservedAt,
+            Observation = new(QuotaObservationSource.ProviderNotification, receivedAt),
             RateLimits = primary,
             RateLimitsByLimitId = new ReadOnlyDictionary<string, RateLimitBucket>(buckets)
         });

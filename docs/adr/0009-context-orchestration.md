@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted architecture. Implementation pending.
+Accepted architecture. Context retrieval implementation remains pending. Phase 7.3 supplies a local read-only policy profile for provider execution and evaluates external data disclosure separately. [Policy profiles](../implementation/07.3-execution-policy.md#profiles)
 
 ## Context
 

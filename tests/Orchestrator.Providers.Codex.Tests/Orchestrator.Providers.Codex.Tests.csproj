@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Orchestrator.Providers.Codex/Orchestrator.Providers.Codex.csproj" />
+    <ProjectReference Include="../../tools/CodexSmokeTest/CodexSmokeTest.csproj" />
     <None Update="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Run the dependency-free fixture suite from dotnet test, including solution-wide invocations. -->
