@@ -13,12 +13,16 @@ internal static class PostgreSqlRepositoryTests
 
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        (nameof(CreateExecutionInsertBindsMigrationColumnTypes), CreateExecutionInsertBindsMigrationColumnTypes),
+        (nameof(CreateExecutionReplayBindsTypedNullScope), CreateExecutionReplayBindsTypedNullScope),
         (nameof(ExecutionHistoryBindsExactIdentifiersAndNullableCursor), ExecutionHistoryBindsExactIdentifiersAndNullableCursor),
         (nameof(ExecutionHistoryBindsTypedExclusiveKey), ExecutionHistoryBindsTypedExclusiveKey),
         (nameof(RepositoryRejectsNonRuntimeSource), RepositoryRejectsNonRuntimeSource),
         (nameof(RepositoryValidationRequiresNoConnection), RepositoryValidationRequiresNoConnection),
         (nameof(RepositoryPreCancellationWinsBeforeValidation), RepositoryPreCancellationWinsBeforeValidation),
         (nameof(RepositoryRedactsConnectionFailure), RepositoryRedactsConnectionFailure),
+        (nameof(LiveDiagnosticsOnlyIncludeKnownSqlStates), LiveDiagnosticsOnlyIncludeKnownSqlStates),
+        (nameof(ConcurrentVerificationPreservesUncertainCommit), ConcurrentVerificationPreservesUncertainCommit),
         (nameof(CompletionCodecRoundTripsAllowlistedFields), CompletionCodecRoundTripsAllowlistedFields),
         (nameof(InterruptedCodecPreservesUnknownMeasurements), InterruptedCodecPreservesUnknownMeasurements),
         (nameof(QuotaCodecPreservesOrderAndNormalisesInstants), QuotaCodecPreservesOrderAndNormalisesInstants),
@@ -27,6 +31,54 @@ internal static class PostgreSqlRepositoryTests
         (nameof(LiveTargetGuardPrecedesCredentialRead), LiveTargetGuardPrecedesCredentialRead),
         (nameof(LiveCredentialsRequireTwoExactInputs), LiveCredentialsRequireTwoExactInputs)
     ];
+
+    private static Task CreateExecutionInsertBindsMigrationColumnTypes()
+    {
+        using var connection = new NpgsqlConnection();
+        var execution = new ExecutionRecord(Guid.NewGuid(), "Task", "Project", "Provider ' ✓", ExecutionMode.PureInference, Time);
+        using var command = PostgreSqlOrchestrationPersistence.CreateExecutionInsertCommand(
+            new(connection, null), execution, execution.CreatedAt);
+        Check(command.CommandText.Contains("""
+            INSERT INTO orchestration.executions (execution_id, task_key, provider_id, mode, created_at)
+            SELECT $1, task_key, $4, $5, $6 FROM orchestration.tasks
+            WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
+            ON CONFLICT (execution_id) DO NOTHING
+            """, StringComparison.Ordinal), "Insert typed values against the corresponding migration columns.");
+        CheckExecutionCreationParameters(command, execution);
+        return Task.CompletedTask;
+    }
+
+    private static Task CreateExecutionReplayBindsTypedNullScope()
+    {
+        using var connection = new NpgsqlConnection();
+        var execution = new ExecutionRecord(Guid.NewGuid(), "Task", null, "Provider ' ✓", ExecutionMode.PureInference, Time);
+        using var command = PostgreSqlOrchestrationPersistence.CreateExecutionReplayCommand(
+            new(connection, null), execution, execution.CreatedAt);
+        Check(command.CommandText.Contains("""
+            SELECT t.task_id = $2 AND t.project_id IS NOT DISTINCT FROM $3 AND
+                   e.provider_id = $4 AND e.mode = $5 AND e.created_at = $6
+            FROM orchestration.executions e JOIN orchestration.tasks t USING (task_key)
+            WHERE e.execution_id = $1
+            """, StringComparison.Ordinal), "Compare the same typed values with null-safe scope matching.");
+        CheckExecutionCreationParameters(command, execution);
+        return Task.CompletedTask;
+    }
+
+    private static void CheckExecutionCreationParameters(NpgsqlCommand command, ExecutionRecord execution)
+    {
+        Check(!command.CommandText.Contains(execution.ProviderId, StringComparison.Ordinal), "Keep provider ID outside SQL text.");
+        (NpgsqlDbType, object)[] expected =
+        [
+            (NpgsqlDbType.Uuid, execution.ExecutionId),
+            (NpgsqlDbType.Text, execution.TaskId),
+            (NpgsqlDbType.Text, (object?)execution.ProjectId ?? DBNull.Value),
+            (NpgsqlDbType.Text, execution.ProviderId),
+            (NpgsqlDbType.Smallint, (short)execution.Mode),
+            (NpgsqlDbType.TimestampTz, execution.CreatedAt)
+        ];
+        Check(command.Parameters.Cast<NpgsqlParameter>().Select(parameter => (parameter.NpgsqlDbType, parameter.Value!))
+            .SequenceEqual(expected), "Bind all six positions with the expected PostgreSQL types and values.");
+    }
 
     private static Task ExecutionHistoryBindsExactIdentifiersAndNullableCursor()
     {
@@ -112,7 +164,37 @@ internal static class PostgreSqlRepositoryTests
         var store = new PostgreSqlOrchestrationPersistence(source);
         var error = await ThrowsAsync<PostgreSqlPersistenceException>(() => store.GetExecutionAsync(Guid.NewGuid(), default));
         Check(error.InnerException is null && !error.CommitMayHaveSucceeded &&
-            error.Message == "The PostgreSQL persistence operation failed.", "Only safe diagnostics are returned.");
+            error.Message == "The PostgreSQL persistence operation failed." &&
+            error.Operation == nameof(store.GetExecutionAsync) && error.SqlState is null, "Only safe diagnostics are returned.");
+        var writeError = await ThrowsAsync<PostgreSqlPersistenceException>(() => store.RegisterProjectAsync(new("synthetic", Time), default));
+        Check(writeError.Operation == nameof(store.RegisterProjectAsync), "Retain the repository entry point on write failure.");
+    }
+
+    private static Task LiveDiagnosticsOnlyIncludeKnownSqlStates()
+    {
+        const string secret = "synthetic sensitive database detail";
+        var driver = new PostgresException(secret, "ERROR", "ERROR", PostgresErrorCodes.CheckViolation, detail: secret);
+        var error = new PostgreSqlPersistenceException("FinishExecutionAsync", driver, true);
+        Check(LivePersistenceVerification.FailureDiagnostic("atomic_finalisation", error, "Ignored") ==
+            "LIVE diagnostic atomic_finalisation FinishExecutionAsync postgresql 23514 commit_uncertain" &&
+            error.InnerException is null && !error.ToString().Contains(secret, StringComparison.Ordinal),
+            "Expose only known diagnostic fields, including uncertainty.");
+
+        var other = new PostgresException(secret, "ERROR", "ERROR", "P0001", detail: secret);
+        Check(LivePersistenceVerification.FailureDiagnostic("repository_roundtrip", other, "RejectStartWithoutAttemptAsync") ==
+            "LIVE diagnostic repository_roundtrip RejectStartWithoutAttemptAsync postgresql - no_uncertain_commit_reported",
+            "Omit SQLSTATEs outside the allowlist and all exception details.");
+        return Task.CompletedTask;
+    }
+
+    private static async Task ConcurrentVerificationPreservesUncertainCommit()
+    {
+        var failure = new PostgreSqlPersistenceException("StartExecutionAsync", new InvalidOperationException(), false);
+        var uncertain = new PostgreSqlPersistenceException("StartExecutionAsync", new TimeoutException(), true);
+        var error = await ThrowsAsync<PostgreSqlPersistenceException>(() =>
+            LivePersistenceVerification.ObserveConcurrentWritesAsync(
+                Task.FromException<PersistenceWriteResult>(failure), Task.FromException<PersistenceWriteResult>(uncertain)));
+        Check(ReferenceEquals(error, uncertain), "An earlier ordinary failure must not conceal an uncertain commit.");
     }
 
     private static Task CompletionCodecRoundTripsAllowlistedFields()
@@ -182,6 +264,9 @@ internal static class PostgreSqlRepositoryTests
     {
         var migrations = MigrationCatalog.LoadEmbedded().Migrations;
         Check(migrations.Select(item => item.Id).SequenceEqual([1L, 2L]), "Ordered embedded migrations.");
+        Check(migrations[0].Checksum == "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8" &&
+            migrations[1].Checksum == "6561a864038f48d92bdb6470eb148b5fc0a48e58314c33e44f4500ab1ca24021",
+            "Both applied migrations must retain their exact bytes in the build.");
         var sql = migrations[1].Sql;
         Check(sql.Contains("UNIQUE NULLS NOT DISTINCT (task_id, project_id)", StringComparison.Ordinal) &&
             sql.Contains("input_tokens bigint", StringComparison.Ordinal) &&
@@ -230,6 +315,10 @@ internal static class PostgreSqlRepositoryTests
         using var valid = new MemoryStream(Encoding.ASCII.GetBytes(one + two));
         Check(await LivePersistenceVerification.ReadCredentialsAsync(valid, default) == (one, two),
             "Use exactly two private inputs from the pipe.");
+        var mixed = string.Concat(new string('A', 32), new string('f', 32));
+        using var mixedCase = new MemoryStream(Encoding.ASCII.GetBytes(mixed + mixed.ToLowerInvariant()));
+        Check(await LivePersistenceVerification.ReadCredentialsAsync(mixedCase, default) == (mixed, mixed.ToLowerInvariant()),
+            "Credential identity and transport preserve the exact spelling of ASCII hex.");
         foreach (var text in new[] { one, one + one, one + two + "\n", one + new string('g', 64) })
         {
             using var invalid = new MemoryStream(Encoding.ASCII.GetBytes(text));

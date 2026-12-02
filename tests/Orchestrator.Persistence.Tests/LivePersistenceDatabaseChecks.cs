@@ -56,6 +56,12 @@ internal static partial class LivePersistenceVerification
                     AND NOT EXISTS (
                         SELECT FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) a
                         WHERE attr.attrelid = oid AND a.grantee = 0)
+                    AND NOT EXISTS (
+                        SELECT FROM pg_attribute attr
+                        WHERE attr.attrelid = relations.oid AND attr.attnum > 0 AND NOT attr.attisdropped
+                          AND has_column_privilege(relations.oid, attr.attnum, 'INSERT') <>
+                              (relations.name <> 'orchestration.executions' OR attr.attname IN
+                                  ('execution_id', 'task_key', 'provider_id', 'mode', 'created_at')))
                     AND (CASE WHEN name = 'orchestration.executions' THEN
                          has_column_privilege(oid, 'version', 'UPDATE') AND has_column_privilege(oid, 'state', 'UPDATE')
                          AND has_column_privilege(oid, 'finished_at', 'UPDATE')
@@ -147,13 +153,19 @@ internal static partial class LivePersistenceVerification
             """, connection, transaction);
         command.Parameters.AddWithValue(NpgsqlDbType.Uuid, id);
         Check(await command.ExecuteNonQueryAsync(token) == 1);
+        await CommitFixtureAsync(transaction, nameof(InsertSequenceLimitAsync), token);
+    }
+
+    private static async Task CommitFixtureAsync(NpgsqlTransaction transaction, string operation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         try
         {
             await transaction.CommitAsync(token);
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            throw new PostgreSqlPersistenceException(commitMayHaveSucceeded: true);
+            throw new PostgreSqlPersistenceException(operation, error, commitMayHaveSucceeded: true);
         }
     }
 
@@ -182,11 +194,12 @@ internal static partial class LivePersistenceVerification
             await role.ExecuteNonQueryAsync(token);
 
         using (var quota = new NpgsqlCommand("""
-            DELETE FROM observability.quota_observations WHERE observation_id = ANY($1) AND provider_id = $2
+            DELETE FROM observability.quota_observations WHERE observation_id = ANY($1) AND provider_id IN ($2, $3)
             """, connection, transaction))
         {
             quota.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Uuid, fixture.QuotaIds);
             quota.Parameters.AddWithValue(NpgsqlDbType.Text, fixture.Provider);
+            quota.Parameters.AddWithValue(NpgsqlDbType.Text, fixture.UnmatchedProvider);
             await quota.ExecuteNonQueryAsync(token);
         }
 
@@ -220,6 +233,6 @@ internal static partial class LivePersistenceVerification
             project.Parameters.AddWithValue(NpgsqlDbType.Text, fixture.Project);
             await project.ExecuteNonQueryAsync(token);
         }
-        await transaction.CommitAsync(token);
+        await CommitFixtureAsync(transaction, nameof(CleanupAsync), token);
     }
 }

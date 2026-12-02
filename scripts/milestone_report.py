@@ -51,14 +51,17 @@ def script_summary(log):
 def live_summary(log):
     outcome = one(r"^Milestone A live acceptance: (PASS|FAIL)\.$", log)
     production = one(r"^(PASS|FAIL) Production catalog and migration metadata comparison\.$", log)
+    cleanup = one(r"^LIVE (PASS|FAIL|SKIP) fixture_cleanup$", log)
     complete = True
-    for label, prefix in (("Operational security", "Security verification"), ("Live persistence", "LIVE persistence")):
+    for label, prefix, expected in (("Operational security", "Security verification", "48"),
+                                    ("Live persistence", "LIVE persistence", "11")):
         counts = one(rf"^{prefix}: ([0-9]+) passed, ([0-9]+) failed, ([0-9]+) skipped\.$", log)
         print(f"{label}: " + (f"{counts[0]} passed, {counts[1]} failed, {counts[2]} skipped." if counts else "counts unavailable."))
-        complete = complete and counts is not None and int(counts[0]) > 0 and counts[1:] == ("0", "0")
+        complete = complete and counts == (expected, "0", "0")
+    print(f"Test fixture cleanup: {cleanup or 'unavailable'}.")
     print(f"Production metadata comparison: {production or 'unavailable'}.")
     print(f"Milestone A live acceptance: {outcome or 'unavailable'}.")
-    return complete and outcome == production == "PASS"
+    return complete and outcome == production == cleanup == "PASS"
 
 
 def main():

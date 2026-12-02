@@ -53,6 +53,18 @@ class Stop(Exception):
     """An operator-facing error containing only fixed or allowlisted text."""
 
 
+class SubprocessTimeout(Stop):
+    pass
+
+
+class SubprocessExecutionFailure(Stop):
+    pass
+
+
+class NativeCredentialFailure(Stop):
+    """A fixed native Keychain retrieval classification."""
+
+
 def require(condition, message):
     if not condition:
         raise Stop(message)
@@ -68,9 +80,9 @@ def run(args, payload=None, env=None, timeout=12, keep_timeout_output=False):
     except subprocess.TimeoutExpired as error:
         if keep_timeout_output:
             return subprocess.CompletedProcess(args, 124, error.stdout or b"", b"")
-        raise Stop("A required subprocess exceeded its deadline.") from None
+        raise SubprocessTimeout("A required subprocess exceeded its deadline.") from None
     except OSError:
-        raise Stop("A required subprocess could not run or exceeded its deadline.") from None
+        raise SubprocessExecutionFailure("A required subprocess could not run or exceeded its deadline.") from None
 
 
 def discover(*names):
@@ -352,9 +364,12 @@ def work_dir(create=False):
 
 @contextmanager
 def operator_lock():
-    root = work_dir(create=True)
-    descriptor = os.open(root / "postgresql-security.lock",
-                         os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        root = work_dir(create=True)
+        descriptor = os.open(root / "postgresql-security.lock",
+                             os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    except PermissionError:
+        raise Stop("Permission denied opening the protected PostgreSQL operator lock.") from None
     try:
         info = os.fstat(descriptor)
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
@@ -715,6 +730,33 @@ def keychain_call(helper, operation, role, payload=None):
     return run([helper, operation, ACCOUNTS[role]], payload, timeout=8)
 
 
+def read_native_password(role):
+    service = "engineering-orchestrator.postgresql." + ACCOUNTS[role]
+    try:
+        result = run(["/usr/bin/security", "find-generic-password", "-a", role, "-s", service, "-w"],
+                     timeout=20)
+    except SubprocessTimeout:
+        raise NativeCredentialFailure("Subprocess timeout") from None
+    except SubprocessExecutionFailure:
+        raise NativeCredentialFailure("Subprocess execution failure") from None
+
+    # security returns OSStatus from the lookup. macOS exposes its low byte
+    # as the process exit code, while Python reports signal exits as negative.
+    if result.returncode < 0:
+        raise NativeCredentialFailure("Subprocess execution failure")
+    if result.returncode in (51, 36, 29):  # errSecAuthFailed, errSecInteractionNotAllowed/Required
+        raise NativeCredentialFailure("Keychain access restriction")
+    if result.returncode in (44, 28):  # errSecItemNotFound, errSecDataNotAvailable
+        raise NativeCredentialFailure("Item unavailable")
+    if result.returncode != 0 or result.stderr:
+        raise NativeCredentialFailure("Other retrieval failure")
+
+    password = result.stdout.removesuffix(b"\n")
+    if not HEX_PASSWORD.fullmatch(password):
+        raise NativeCredentialFailure("Unexpected output format")
+    return password
+
+
 def credential_reader(root, backend):
     """Return a read-only credential source. Backend selection is explicit."""
     require(backend in {"swift", "native"}, "Unknown credential retrieval backend.")
@@ -725,16 +767,10 @@ def credential_reader(root, backend):
     def retrieve(role):
         require(role in ACCOUNTS, "Unknown credential purpose.")
         if backend == "native":
-            result = run(["/usr/bin/security", "find-generic-password", "-w",
-                          "-s", "engineering-orchestrator.postgresql." + ACCOUNTS[role],
-                          "-a", role], timeout=8)
-            password = result.stdout.removesuffix(b"\n")
-        else:
-            result = keychain_call(helper, "get", role)
-            password = result.stdout
-        pattern = rb"[0-9a-f]{64}" if backend == "native" else HEX_PASSWORD
-        return (password if result.returncode == 0 and not result.stderr
-                and re.fullmatch(pattern, password) else None)
+            return read_native_password(role)
+        result = keychain_call(helper, "get", role)
+        return (result.stdout if result.returncode == 0 and not result.stderr
+                and HEX_PASSWORD.fullmatch(result.stdout) else None)
 
     return retrieve
 
@@ -992,9 +1028,13 @@ def security_verification(cluster, root, mode, backend, test_mutations_only=Fals
     }
     retrieve = credential_reader(root, backend)
     passwords = {}
+    retrieval_failures = {}
     for role in ACCOUNTS:
         try:
             passwords[role] = retrieve(role)
+        except NativeCredentialFailure as error:
+            passwords[role] = None
+            retrieval_failures[role] = str(error)
         except Stop:
             passwords[role] = None
     checks = verification_plan(cluster, passwords, baselines, test_mutations_only)
@@ -1005,6 +1045,8 @@ def security_verification(cluster, root, mode, backend, test_mutations_only=Fals
         except (Stop, OSError, ValueError):
             ok = False
         passed += int(ok)
+        if category == "Keychain retrieval" and label in retrieval_failures:
+            label += f" · {retrieval_failures[label]}"
         print(f"{'PASS' if ok else 'FAIL'} {category} · {label}", flush=True)
     print(f"Security verification: {passed} passed, {len(checks) - passed} failed, 0 skipped.")
     return int(passed != len(checks)), passwords
@@ -1030,6 +1072,36 @@ def production_snapshot(cluster):
 
 MILESTONE_AUTHORISATION = "CONFIRM_TEST_MIGRATION_AND_FIXTURES"
 MILESTONE_TEST = ("--live-test", "--environment", "test", "--authorize", MILESTONE_AUTHORISATION)
+MILESTONE_CHECKS = (
+    b"migration_preflight", b"test_migration", b"migration_checksums", b"runtime_privileges",
+    b"fixture_isolation", b"repository_roundtrip", b"idempotency_and_concurrency", b"atomic_finalisation",
+    b"quota_history", b"transaction_rollback", b"fixture_cleanup",
+)
+MILESTONE_SUCCESS = b"LIVE persistence: 11 passed, 0 failed, 0 skipped."
+MILESTONE_DIAGNOSTIC = re.compile(
+    rb"LIVE diagnostic ([a-z_]+) ([A-Za-z]+) "
+    rb"(postgresql|timeout|connection_or_driver|cancelled|data_mapping|transaction|assertion_or_state|migration) "
+    rb"(-|08000|08001|08003|08004|08006|08P01|22003|22007|22008|22021|22023|22P02|23502|23503|23505|23514|"
+    rb"25006|25P02|28000|28P01|40001|40P01|42601|42501|42702|42703|42804|42883|42P01|42P10|42P18|55P03|57014|57P01) "
+    rb"(commit_uncertain|cleanup_uncertain|no_uncertain_commit_reported)\Z"
+)
+MILESTONE_OPERATIONS = frozenset(b"""
+    LoadMigrationCatalog ReadCredentialsAsync PlanMigrations CheckPreflightAsync ApplyMigrations
+    ValidateMigrations CheckPrivilegesAsync CheckIsolationAsync CheckIdentityIsolationAsync CleanupAsync SessionDisposal
+    RegisterTaskAsync RegisterProjectAsync CreateExecutionAsync GetExecutionAsync ReadExecutionHistoryAsync
+    RejectStartWithoutAttemptAsync StartExecutionAsync FinishExecutionAsync ReadStageHistoryAsync
+    AppendQuotaObservationAsync ReadQuotaHistoryAsync InsertSequenceLimitAsync CheckRollbackAsync
+""".split())
+
+
+def milestone_record(line):
+    diagnostic = MILESTONE_DIAGNOSTIC.fullmatch(line)
+    if diagnostic:
+        check, operation, *_ = diagnostic.groups()
+        return check in (*MILESTONE_CHECKS, b"session_disposal") and operation in MILESTONE_OPERATIONS
+    return re.fullmatch(
+        rb"LIVE (?:PASS|FAIL|SKIP) [a-z_]+|LIVE fixture [0-9a-f]{32}|"
+        rb"LIVE persistence: [0-9]+ passed, [0-9]+ failed, [0-9]+ skipped\.", line) is not None
 
 
 def milestone_artifact():
@@ -1051,6 +1123,8 @@ def milestone_artifact():
     require(initial == "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8",
             "Migration 1 failed immutable source verification.")
     checksum = hashlib.sha256((migrations / "2__execution_persistence.sql").read_bytes()).hexdigest()
+    require(checksum == "6561a864038f48d92bdb6470eb148b5fc0a48e58314c33e44f4500ab1ca24021",
+            "Migration 2 failed immutable source verification.")
     return [dotnet, dll, *MILESTONE_TEST, "--migration-checksum", checksum], env
 
 
@@ -1067,14 +1141,15 @@ def verify_milestone(cluster, root, artifact, backend):
         result = run(command, passwords["orchestrator_test_migrator"] + passwords["orchestrator_test"],
                      env, timeout=240, keep_timeout_output=True)
         # Relay only fixed-shape harness records, never driver/subprocess output.
-        records = [line for line in result.stdout.splitlines() if re.fullmatch(
-            rb"LIVE (?:PASS|FAIL|SKIP) [a-z_]+|LIVE fixture [0-9a-f]{32}|"
-            rb"LIVE persistence: [0-9]+ passed, [0-9]+ failed, [0-9]+ skipped\.", line)]
+        records = [line for line in result.stdout.splitlines() if milestone_record(line)]
         for line in records:
             print(line.decode("ascii"), flush=True)
         if not any(line.startswith(b"LIVE persistence:") for line in records):
             print("Live persistence summary unavailable.", flush=True)
-        require(result.returncode == 0 and b"LIVE PASS fixture_cleanup" in records,
+        check_records = [line for line in records if line.startswith((b"LIVE PASS ", b"LIVE FAIL ", b"LIVE SKIP "))]
+        summaries = [line for line in records if line.startswith(b"LIVE persistence:")]
+        require(result.returncode == 0 and check_records == [b"LIVE PASS " + check for check in MILESTONE_CHECKS]
+                and summaries == [MILESTONE_SUCCESS] and not any(line.startswith(b"LIVE diagnostic ") for line in records),
                 "Test persistence acceptance did not finish successfully. Preserve the sanitised report and inspect state before any repeat.")
         final = "PASS"
     finally:

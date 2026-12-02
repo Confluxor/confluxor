@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Transactions;
 using Npgsql;
@@ -78,23 +79,37 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
 
         return await WriteAsync(async (db, token) =>
         {
-            if (await db.ExecuteAsync("""
-                INSERT INTO orchestration.executions (execution_id, task_key, provider_id, mode, created_at)
-                SELECT $1, task_key, $4, $5, $6 FROM orchestration.tasks
-                WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
-                ON CONFLICT (execution_id) DO NOTHING
-                """, token, Uuid(execution.ExecutionId), Text(execution.TaskId), Text(execution.ProjectId),
-                Small((short)execution.Mode), Time(timestamp)) == 1)
-                return Applied;
-            return Equal(await db.ScalarAsync("""
-                SELECT t.task_id = $2 AND t.project_id IS NOT DISTINCT FROM $3 AND
-                       e.provider_id = $4 AND e.mode = $5 AND e.created_at = $6
-                FROM orchestration.executions e JOIN orchestration.tasks t USING (task_key)
-                WHERE e.execution_id = $1
-                """, token, Uuid(execution.ExecutionId), Text(execution.TaskId), Text(execution.ProjectId),
-                Small((short)execution.Mode), Time(timestamp)));
+            using (var insert = CreateExecutionInsertCommand(db, execution, timestamp))
+            {
+                if (await insert.ExecuteNonQueryAsync(token) == 1)
+                    return Applied;
+            }
+            using var replay = CreateExecutionReplayCommand(db, execution, timestamp);
+            return Equal(await replay.ExecuteScalarAsync(token));
         }, cancellationToken);
     }
+
+    internal static NpgsqlCommand CreateExecutionInsertCommand(Session db, ExecutionRecord execution, DateTimeOffset timestamp) =>
+        db.Command("""
+            INSERT INTO orchestration.executions (execution_id, task_key, provider_id, mode, created_at)
+            SELECT $1, task_key, $4, $5, $6 FROM orchestration.tasks
+            WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
+            ON CONFLICT (execution_id) DO NOTHING
+            """, ExecutionCreationParameters(execution, timestamp));
+
+    internal static NpgsqlCommand CreateExecutionReplayCommand(Session db, ExecutionRecord execution, DateTimeOffset timestamp) =>
+        db.Command("""
+            SELECT t.task_id = $2 AND t.project_id IS NOT DISTINCT FROM $3 AND
+                   e.provider_id = $4 AND e.mode = $5 AND e.created_at = $6
+            FROM orchestration.executions e JOIN orchestration.tasks t USING (task_key)
+            WHERE e.execution_id = $1
+            """, ExecutionCreationParameters(execution, timestamp));
+
+    private static NpgsqlParameter[] ExecutionCreationParameters(ExecutionRecord execution, DateTimeOffset timestamp) =>
+    [
+        Uuid(execution.ExecutionId), Text(execution.TaskId), Text(execution.ProjectId), Text(execution.ProviderId),
+        Small((short)execution.Mode), Time(timestamp)
+    ];
 
     public async Task<PersistenceWriteResult> StartExecutionAsync(Guid executionId, long expectedVersion, Guid attemptId,
         DateTimeOffset startedAt, ImmutableArray<ExecutionStageEvidence> evidence, CancellationToken cancellationToken)
@@ -197,15 +212,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
                 """, token, Uuid(observation.ObservationId), Text(observation.ProviderId),
                 Time(timestamp), Uuid(observation.ExecutionId), Small((short?)observation.Stage), Json(payload)));
             if (match == NotFound && observation.ExecutionId is { } reference &&
-                await db.ScalarAsync("SELECT 1 FROM orchestration.executions WHERE execution_id = $1",
-                    token, Uuid(reference)) is not null)
+                await db.ScalarAsync("""
+                    SELECT provider_id <> $2 FROM orchestration.executions WHERE execution_id = $1
+                    """, token, Uuid(reference), Text(observation.ProviderId)) is true)
                 return Conflict;
             return match;
         }, cancellationToken);
     }
 
     private Task<PersistenceWriteResult> WriteAsync(Func<Session, CancellationToken, Task<PersistenceWriteResult>> write,
-        CancellationToken cancellationToken) => UseAsync(async (connection, markCommitting, token) =>
+        CancellationToken cancellationToken, [CallerMemberName] string operation = "") => UseAsync(async (connection, markCommitting, token) =>
     {
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
         var result = await write(new(connection, transaction), token);
@@ -217,13 +233,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
         }
         // Non-applied outcomes and errors dispose the local transaction without committing.
         return result;
-    }, cancellationToken);
+    }, cancellationToken, operation);
 
-    private Task<T> ReadAsync<T>(Func<Session, CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
-        UseAsync((connection, _, token) => read(new(connection, null), token), cancellationToken);
+    private Task<T> ReadAsync<T>(Func<Session, CancellationToken, Task<T>> read, CancellationToken cancellationToken,
+        [CallerMemberName] string operation = "") =>
+        UseAsync((connection, _, token) => read(new(connection, null), token), cancellationToken, operation);
 
-    private async Task<T> UseAsync<T>(Func<NpgsqlConnection, Action, CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken)
+    private async Task<T> UseAsync<T>(Func<NpgsqlConnection, Action, CancellationToken, Task<T>> execute,
+        CancellationToken cancellationToken, [CallerMemberName] string operation = "")
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -234,7 +251,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
             // These commands own their commit boundary even when the caller has an ambient transaction.
             using var scope = new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled);
             await using var connection = await source.OpenConnectionAsync(deadline.Token);
-            var result = await operation(connection, () => committing = true, deadline.Token);
+            var result = await execute(connection, () => committing = true, deadline.Token);
             scope.Complete();
             return result;
         }
@@ -243,10 +260,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
             throw new OperationCanceledException(cancellationToken);
         }
         catch (Exception error) when (error is NpgsqlException or TimeoutException or System.Text.Json.JsonException
-            or InvalidOperationException or InvalidCastException or OverflowException or OperationCanceledException
+            or InvalidOperationException or InvalidCastException or FormatException or OverflowException or OperationCanceledException
             or TransactionException)
         {
-            throw new PostgreSqlPersistenceException(committing);
+            throw new PostgreSqlPersistenceException(operation, error, committing);
         }
     }
 
@@ -311,7 +328,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
     private static NpgsqlParameter Json(string value) => Param(NpgsqlDbType.Jsonb, value);
     private static NpgsqlParameter Number(decimal? value) => Param(NpgsqlDbType.Numeric, value);
 
-    private sealed class Session(NpgsqlConnection connection, NpgsqlTransaction? transaction)
+    internal sealed class Session(NpgsqlConnection connection, NpgsqlTransaction? transaction)
     {
         internal NpgsqlCommand Command(string sql, params NpgsqlParameter[] arguments)
         {

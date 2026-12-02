@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bind the provider ID in the PostgreSQL execution insert and share the six typed parameters with replay. Add offline command contract regressions for scoped creation and unscoped replay. Operator live acceptance remains pending. [Verification](docs/verification/milestone-a.md#execution-creation-binding-correction)
+
+- Record 48 of 48 operator-reported operational security checks, migration 2 applied to test only and the failed live repository round trip. Add sanitised operation diagnostics, preserve commit uncertainty across concurrent fixture writes, and require all acceptance groups and the expected rollback SQLSTATE. Correct quota reference classification when a matching execution becomes visible between statements. Verify both immutable migrations in the offline and live entry points. Live persistence acceptance remains pending. [Verification](docs/verification/milestone-a.md)
+
+- Correct Milestone A native Keychain retrieval to match the operator's argument order and 20-second timeout. Preserve ASCII hexadecimal case through PostgreSQL credential consumers and report fixed retrieval failure classifications. The consolidated live run passed 29 of 48 security assertions and stopped before migration 2 and persistence tests. Later independent retrieval and authentication checks succeeded for all four credentials. Live acceptance remains pending. [Verification](docs/verification/milestone-a.md)
+
 - Milestone A adds migration 2, PostgreSQL repositories, atomic lifecycle and resource persistence, and opt-in durable coordinator execution. The test-only live harness provides migration and repository acceptance, effective privilege checks, scoped fixture cleanup and read-only production metadata comparison. Native macOS credential retrieval is an explicit backend for existing credentials. Live acceptance remains pending. [Implementation](docs/implementation/08-milestone-a.md) · [Verification](docs/verification/milestone-a.md)
 
 - Fix PostgreSQL 17.12 password-file compatibility by giving administrative SQL and libpq probes a shared, protected empty regular file for the duration of the command. The previous `/dev/null` warning stopped the live operational verifier before its assertions. The live rerun reached 48 assertions after this correction. It passed 15 and failed 33, beginning with the Swift-backed credential retrieval checks. [Verification evidence](docs/verification/phase-08.3-live.md)
@@ -49,3 +55,15 @@
   and separate execution modes in ADRs 0008-0010.
 - Inspected standard and experimental Codex protocol schemas.
   Experimental execution capabilities remain unverified.
+
+<!-- milestone-a-final-acceptance -->
+
+## Milestone A final acceptance - 2026-12-02
+
+- Completed PostgreSQL persistence integration.
+- Passed 392 offline regression tests.
+- Passed all 48 live security assertions.
+- Passed all 11 live persistence verification groups.
+- Verified migration integrity and fixture cleanup.
+- Preserved production metadata.
+- Corrected positional parameter binding in CreateExecutionAsync.

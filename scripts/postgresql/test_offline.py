@@ -852,13 +852,15 @@ class MilestoneVerificationTests(OfflineFixture):
              patch.object(setup, "keychain_helper") as swift, patch.object(setup, "run") as run:
             retrieve = setup.credential_reader(self.root, "native")
             for role, suffix in setup.ACCOUNTS.items():
-                run.return_value = result(stdout=PASSWORDS[role] + b"\n")
-                self.assertEqual(retrieve(role), PASSWORDS[role])
-                run.assert_called_with(["/usr/bin/security", "find-generic-password", "-w", "-s",
-                    "engineering-orchestrator.postgresql." + suffix, "-a", role], timeout=8)
+                password = PASSWORDS[role][:32] + PASSWORDS[role][32:].upper()
+                for ending in (b"\n", b""):
+                    run.return_value = result(stdout=password + ending)
+                    self.assertEqual(retrieve(role), password)
+                    run.assert_called_with(["/usr/bin/security", "find-generic-password", "-a", role,
+                        "-s", "engineering-orchestrator.postgresql." + suffix, "-w"], timeout=20)
             with self.assertRaises(setup.Stop):
                 retrieve("outside-fixture")
-            self.assertEqual(run.call_count, 4)
+            self.assertEqual(run.call_count, 8)
         swift.assert_not_called()
         self.assertEqual("", self.output.getvalue())
 
@@ -867,17 +869,56 @@ class MilestoneVerificationTests(OfflineFixture):
         with patch.object(setup.platform, "system", return_value="Darwin"), \
              patch.object(setup, "keychain_helper") as swift, patch.object(setup, "run") as run:
             retrieve = setup.credential_reader(self.root, "native")
-            for malformed in (result(3, password), result(0, password, MARKER),
-                              result(stdout=password[:-1]), result(stdout=password + b"\n\n"),
-                              result(stdout=b" " + password), result(stdout=password.upper()),
-                              result(stdout=MARKER)):
-                run.return_value = malformed
-                self.assertIsNone(retrieve(next(iter(PASSWORDS))))
-            run.side_effect = setup.Stop("A required subprocess exceeded its deadline.")
-            with self.assertRaises(setup.Stop):
-                retrieve(next(iter(PASSWORDS)))
+            for malformed in (password[:-1], password + b"a", password + b"\n\n",
+                              password + b"\r\n", password + b"\n" + MARKER,
+                              b" " + password, b"\t" + password[1:], password + b" ",
+                              password[:32] + b"\n" + password[33:],
+                              password[:-1] + b"\xff", password + b"\x00", MARKER):
+                run.return_value = result(stdout=malformed)
+                with self.assertRaisesRegex(setup.Stop, "^Unexpected output format$"):
+                    retrieve(next(iter(PASSWORDS)))
         swift.assert_not_called()
         self.assertEqual("", self.output.getvalue())
+
+    def test_native_failures_report_only_fixed_classifications_and_continue(self):
+        password = next(iter(PASSWORDS.values()))
+        cases = (
+            (subprocess.TimeoutExpired([], 20, password, MARKER), "Subprocess timeout"),
+            (OSError(MARKER.decode()), "Subprocess execution failure"),
+            (result(-9, password, MARKER), "Subprocess execution failure"),
+            (result(36, password, MARKER), "Keychain access restriction"),
+            (result(44, password, MARKER), "Item unavailable"),
+            (result(stdout=MARKER), "Unexpected output format"),
+            (result(3, password), "Other retrieval failure"),
+            (result(0, password, MARKER), "Other retrieval failure"),
+        )
+        role = next(iter(PASSWORDS))
+        self.cluster.sql.return_value = "configured"
+        diagnostics = io.StringIO()
+        with patch.object(setup.platform, "system", return_value="Darwin"), \
+             patch.object(setup, "keychain_helper") as swift, \
+             patch.object(setup, "auth_snapshot", return_value=("hardened", None)), \
+             patch.object(setup, "database_states", return_value={"test": "configured"}), \
+             patch.object(setup, "catalog_fingerprint", return_value="synthetic"), \
+             patch.object(setup, "verification_plan", return_value=[
+                 ("Keychain retrieval", role, lambda: False)]), \
+             patch.object(setup.subprocess, "run") as run, redirect_stderr(diagnostics):
+            for failure, classification in cases:
+                with self.subTest(classification=classification):
+                    run.reset_mock()
+                    run.side_effect = [failure, *(result(stdout=value + b"\n")
+                                                  for value in list(PASSWORDS.values())[1:])]
+                    status, passwords = setup.security_verification(
+                        self.cluster, self.root, "operational", "native")
+                    self.assertEqual(status, 1)
+                    self.assertEqual(passwords, {**PASSWORDS, role: None})
+                    self.assertEqual(run.call_count, 4)
+        swift.assert_not_called()
+        self.assertEqual(self.output.getvalue().splitlines()[::2],
+                         [f"FAIL Keychain retrieval · {role} · {label}" for _, label in cases])
+        self.assertNotIn(MARKER.decode(), self.output.getvalue())
+        self.assertNotIn(password.decode(), self.output.getvalue())
+        self.assertEqual("", diagnostics.getvalue())
 
     def test_native_reader_requires_macos_before_any_subprocess(self):
         with patch.object(setup.platform, "system", return_value="Linux"), patch.object(setup, "run") as run:
@@ -917,20 +958,75 @@ class MilestoneVerificationTests(OfflineFixture):
                             for args, _ in self.cluster.sql.call_args_list))
         self.assertTrue(all(args[1] == test for args, _ in self.cluster.probe.call_args_list))
 
+    def test_milestone_production_probes_only_authenticate(self):
+        production, test = (row[0] for row in setup.DATABASES)
+        baseline = "e" * 64
+        self.cluster.sql.side_effect = lambda sql, _db: baseline if "WITH namespaces AS" in sql else "t"
+        checks = setup.verification_plan(self.cluster, PASSWORDS, {production: baseline, test: baseline},
+                                         test_mutations_only=True)
+        for _, _, check in checks:
+            check()
+        production_probes = [(args, kwargs) for args, kwargs in self.cluster.probe.call_args_list
+                             if args[1] == production]
+        self.assertEqual(len(production_probes), 12)
+        self.assertTrue(all(len(args) in (3, 4) and kwargs.keys() <= {"auth"}
+                            for args, kwargs in production_probes))
+        production_sql = [args[0].lstrip() for args, _ in self.cluster.sql.call_args_list if args[1] == production]
+        self.assertEqual(len(production_sql), 8)
+        self.assertTrue(all(sql.startswith(("BEGIN READ ONLY; SELECT ", "SELECT NOT EXISTS ", "WITH namespaces AS"))
+                            for sql in production_sql))
+
     def test_milestone_sends_only_test_credentials_and_filters_subprocess_output(self):
         self.cluster.sql.return_value = "t"
         command, env = ["synthetic-dotnet", *setup.MILESTONE_TEST], {}
-        payload = b"LIVE PASS fixture_cleanup\n" + MARKER
+        payload = b"\n".join([*(b"LIVE PASS " + check for check in setup.MILESTONE_CHECKS),
+                             setup.MILESTONE_SUCCESS, MARKER])
+        passwords = {**PASSWORDS, "orchestrator_test_migrator": PASSWORDS["orchestrator_test_migrator"].upper()}
         with patch.object(setup, "production_snapshot", return_value=("before", None)) as snapshots, \
-             patch.object(setup, "security_verification", return_value=(0, PASSWORDS)) as verify, \
+             patch.object(setup, "security_verification", return_value=(0, passwords)) as verify, \
              patch.object(setup, "run", return_value=result(stdout=payload, stderr=MARKER)) as run:
             self.assertEqual(setup.verify_milestone(self.cluster, self.root, (command, env), "native"), 0)
         verify.assert_called_once_with(self.cluster, self.root, "operational", "native", test_mutations_only=True)
         self.assertEqual(snapshots.call_count, 2)
-        run.assert_called_once_with(command, PASSWORDS["orchestrator_test_migrator"] + PASSWORDS["orchestrator_test"],
+        run.assert_called_once_with(command, passwords["orchestrator_test_migrator"] + passwords["orchestrator_test"],
                                     env, timeout=240, keep_timeout_output=True)
         self.assertIn("Milestone A live acceptance: PASS", self.output.getvalue())
         self.assertNotIn(MARKER.decode(), self.output.getvalue())
+
+    def test_milestone_reports_only_allowlisted_diagnostics_and_rejects_incomplete_results(self):
+        self.cluster.sql.return_value = "t"
+        safe = b"LIVE diagnostic repository_roundtrip CreateExecutionAsync postgresql 23514 no_uncertain_commit_reported"
+        rejected = [
+            safe.replace(b"23514", b"P0001"),
+            safe.replace(b"CreateExecutionAsync", b"UnexpectedOperation"),
+            safe + b" " + MARKER,
+        ]
+        payload = b"\n".join([b"LIVE PASS fixture_cleanup", safe, *rejected])
+        with patch.object(setup, "production_snapshot", return_value=("before", None)), \
+             patch.object(setup, "security_verification", return_value=(0, PASSWORDS)), \
+             patch.object(setup, "run", return_value=result(stdout=payload)):
+            with self.assertRaisesRegex(setup.Stop, "Test persistence acceptance did not finish"):
+                setup.verify_milestone(self.cluster, self.root, ([], {}), "native")
+        output = self.output.getvalue()
+        self.assertIn(safe.decode(), output)
+        self.assertTrue(all(line.decode() not in output for line in rejected))
+        self.assertIn("Milestone A live acceptance: FAIL.", output)
+
+    def test_milestone_refuses_success_without_all_required_persistence_checks(self):
+        self.cluster.sql.return_value = "t"
+        payload = b"LIVE PASS fixture_cleanup\n" + setup.MILESTONE_SUCCESS
+        with patch.object(setup, "production_snapshot", return_value=("before", None)), \
+             patch.object(setup, "security_verification", return_value=(0, PASSWORDS)), \
+             patch.object(setup, "run", return_value=result(stdout=payload)):
+            with self.assertRaisesRegex(setup.Stop, "Test persistence acceptance did not finish"):
+                setup.verify_milestone(self.cluster, self.root, ([], {}), "native")
+        self.assertIn("Milestone A live acceptance: FAIL.", self.output.getvalue())
+
+    def test_operator_lock_permission_denial_is_fixed_and_stops_before_cluster_access(self):
+        with patch.object(setup, "work_dir", side_effect=PermissionError(MARKER.decode())):
+            with self.assertRaisesRegex(setup.Stop, "Permission denied opening the protected PostgreSQL operator lock"):
+                with setup.operator_lock():
+                    self.fail("A denied lock must not yield.")
 
     def test_failed_security_acceptance_skips_migration_and_compares_production(self):
         self.cluster.sql.return_value = "t"
@@ -944,9 +1040,10 @@ class MilestoneVerificationTests(OfflineFixture):
 
     def test_production_metadata_change_fails_milestone_acceptance(self):
         self.cluster.sql.return_value = "t"
+        payload = b"\n".join([*(b"LIVE PASS " + check for check in setup.MILESTONE_CHECKS), setup.MILESTONE_SUCCESS])
         with patch.object(setup, "production_snapshot", side_effect=[("before", None), ("after", None)]), \
              patch.object(setup, "security_verification", return_value=(0, PASSWORDS)), \
-             patch.object(setup, "run", return_value=result(stdout=b"LIVE PASS fixture_cleanup\n")):
+             patch.object(setup, "run", return_value=result(stdout=payload)):
             with self.assertRaisesRegex(setup.Stop, "Production metadata equality"):
                 setup.verify_milestone(self.cluster, self.root, ([], {}), "native")
         self.assertIn("Milestone A live acceptance: FAIL", self.output.getvalue())
@@ -963,6 +1060,7 @@ Offline test execution confirmed.
 """
         unittest_log = "Ran 3 tests in 0.010s\n\nOK\n"
         live = ("Security verification: 48 passed, 0 failed, 0 skipped.\n"
+                "LIVE PASS fixture_cleanup\n"
                 "LIVE persistence: 11 passed, 0 failed, 0 skipped.\n"
                 "PASS Production catalog and migration metadata comparison.\n"
                 "Milestone A live acceptance: PASS.\n")
@@ -979,6 +1077,15 @@ Offline test execution confirmed.
                       "Milestone A live acceptance: PASS.\n")
         self.assertFalse(milestone_report.live_summary(incomplete))
         self.assertIn("Operational security: counts unavailable.", self.output.getvalue())
+
+        complete = ("Security verification: 48 passed, 0 failed, 0 skipped.\n"
+                    "LIVE PASS fixture_cleanup\n"
+                    "LIVE persistence: 11 passed, 0 failed, 0 skipped.\n"
+                    "PASS Production catalog and migration metadata comparison.\n"
+                    "Milestone A live acceptance: PASS.\n")
+        self.assertFalse(milestone_report.live_summary(complete.replace("48 passed", "47 passed")))
+        self.assertFalse(milestone_report.live_summary(complete.replace("11 passed", "10 passed")))
+        self.assertFalse(milestone_report.live_summary(complete.replace("PASS fixture_cleanup", "SKIP fixture_cleanup")))
 
 
 if __name__ == "__main__":

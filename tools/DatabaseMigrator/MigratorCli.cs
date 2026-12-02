@@ -35,7 +35,7 @@ internal static class MigratorCli
         {
             token.ThrowIfCancellationRequested();
             password = await readPassword(token);
-            if (password?.Length != 64 || password.Any(c => !char.IsAsciiHexDigitLower(c)))
+            if (password?.Length != 64 || password.Any(c => !char.IsAsciiHexDigit(c)))
             {
                 await WriteErrorAsync(error, "InvalidCredentialInput");
                 return 3;

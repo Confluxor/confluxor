@@ -55,7 +55,7 @@ Phase 7.7.2 clarifies execution mechanisms, authorised inference transport and t
 | 8.3.4 | Live test-database migration verification | Operator reported 175 assertions and a final production inspection. Final acceptance awaits live operational security verification. [Evidence](docs/verification/phase-08.3-live.md) |
 | 8.3.4.1.1 | Migration security preflight correction | Offline verified. Runtime metadata drift rejection and acknowledged contention were subsequently exercised live. Lost acknowledgements and ambiguous commits have offline evidence only. [Evidence](docs/verification/phase-08.3-live.md) |
 | 8.3.4.9.2 | Operational PostgreSQL security verification and evidence consolidation | Implemented and verified offline. The Swift-backed operational run passed 15 of 48 checks. All four credential retrievals failed. Clean-install scripts remain live-unverified. [Implementation](docs/implementation/08.3.4-live-verification.md) |
-| 8 · Milestone A | PostgreSQL repositories, test acceptance harness and optional coordinator persistence | Implemented. Live acceptance of migration 2, repositories and native credential retrieval awaits operator execution. [Implementation](docs/implementation/08-milestone-a.md) · [Verification](docs/verification/milestone-a.md) |
+| 8 · Milestone A | PostgreSQL repositories, test acceptance harness and optional coordinator persistence | Operator-reported live security 48/48 and migrations 1 and 2 applied to test only. Live persistence 6 passed, 1 failed and 4 skipped. The execution insert binding for the reported `42804` was corrected offline. Operator live acceptance remains pending. [Implementation](docs/implementation/08-milestone-a.md) · [Verification](docs/verification/milestone-a.md) |
 | 9 | Atomic budget reservations and consumption reconciliation before monetary dispatch | Planned |
 | 10 | Native OpenAI inference | Planned |
 | 11 | AWS Bedrock and Amazon Ergo | Optional |
@@ -117,3 +117,14 @@ Successful coordinated Codex inference remains blocked
 pending verified runtime enforcement.
 
 See [Phase 7 final verification](docs/verification/phase-07-final.md).
+
+<!-- milestone-a-final-acceptance -->
+
+## Milestone acceptance checkpoint
+
+Milestone A - PostgreSQL persistence: **Accepted**.
+
+Milestone B - Atomic budget accounting and durable
+scheduling: Next.
+
+[Final Milestone A evidence](docs/verification/milestone-a-final.md).

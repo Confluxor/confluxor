@@ -15,6 +15,7 @@ static class MigratorCliTests
         (nameof(CliEnvironmentsReceiveIdenticalEmbeddedCatalog), CliEnvironmentsReceiveIdenticalEmbeddedCatalog),
         (nameof(CliOutputIsCredentialAndSqlSafe), CliOutputIsCredentialAndSqlSafe),
         (nameof(InvalidCredentialPrecedesDatabaseExecution), InvalidCredentialPrecedesDatabaseExecution),
+        (nameof(MixedCaseCredentialReachesDatabaseExecutionUnchanged), MixedCaseCredentialReachesDatabaseExecutionUnchanged),
         (nameof(CredentialInputIsBounded), CredentialInputIsBounded)
     ];
 
@@ -125,13 +126,31 @@ static class MigratorCliTests
         using var output = new StringWriter();
         using var error = new StringWriter();
         var called = false;
-        var code = await MigratorCli.RunAsync(["validate", "--environment", "test"], _ => Task.FromResult<string?>(new string('A', 64)),
+        var code = await MigratorCli.RunAsync(["validate", "--environment", "test"], _ => Task.FromResult<string?>(new string('G', 64)),
             (_, _, _, _, _) =>
             {
                 called = true;
                 return Task.FromResult(new MigrationResult(MigrationError.None));
             }, output, error, default);
         Check(code == 3 && !called && error.ToString().Contains("InvalidCredentialInput"), "Invalid input must prevent database acquisition.");
+    }
+
+    private static async Task MixedCaseCredentialReachesDatabaseExecutionUnchanged()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var expected = new string('A', 32) + new string('f', 32);
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(expected + "\n"));
+        var called = false;
+        var code = await MigratorCli.RunAsync(["validate", "--environment", "test"],
+            token => MigratorCli.ReadCredentialAsync(input, token),
+            (_, _, _, password, _) =>
+            {
+                called = true;
+                Check(password == expected, "The database seam must receive the original ASCII bytes.");
+                return Task.FromResult(new MigrationResult(MigrationError.None));
+            }, output, error, default);
+        Check(code == 0 && called && error.ToString().Length == 0, "Accept a mixed-case hexadecimal credential.");
     }
 
     private static async Task CredentialInputIsBounded()
