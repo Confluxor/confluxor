@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Orchestrator.Core.Persistence;
 using static Orchestrator.Core.CoordinatedExecutionOutcome;
 using static Orchestrator.Core.CoordinationReason;
 using static Orchestrator.Core.ExecutionStage;
@@ -7,11 +8,14 @@ using static Orchestrator.Core.ExecutionStageOutcome;
 namespace Orchestrator.Core;
 
 /// <summary>Application entry point for a single explicitly selected execution.</summary>
-public sealed class ExecutionCoordinator(ProviderRegistry registry, TimeProvider timeProvider)
+public sealed partial class ExecutionCoordinator(ProviderRegistry registry, TimeProvider timeProvider,
+    IOrchestrationPersistence? persistence = null)
 {
     private readonly ProviderRegistry registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly TimeProvider clock = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     private static readonly TimeSpan MaximumTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    public ExecutionCoordinator(ProviderRegistry registry, TimeProvider timeProvider) : this(registry, timeProvider, null) { }
 
     public async Task<CoordinatedExecutionResult> ExecuteAsync(
         CoordinatedExecutionRequest request, CancellationToken cancellationToken = default)
@@ -19,7 +23,9 @@ public sealed class ExecutionCoordinator(ProviderRegistry registry, TimeProvider
         var run = new Run(clock);
         if (cancellationToken.IsCancellationRequested)
             return run.Stop(CoordinatedExecutionOutcome.Cancelled, CallerCancelled);
-        if (!Valid(request))
+        if (!Valid(request) || (persistence is null
+            ? request.PersistenceExecutionId is not null
+            : request.PersistenceExecutionId is null || request.PersistenceExecutionId == Guid.Empty))
             return run.Stop(CoordinatedExecutionOutcome.InvalidRequest, CoordinationReason.InvalidRequest);
 
         var remaining = request.CoordinationTimeout - run.Elapsed;
@@ -28,6 +34,23 @@ public sealed class ExecutionCoordinator(ProviderRegistry registry, TimeProvider
         using var deadline = new CancellationTokenSource(remaining, clock);
         using var coordination = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var token = coordination.Token;
+        DurableExecution? durable = null;
+        if (persistence is not null)
+        {
+            var record = new ExecutionRecord(request.PersistenceExecutionId!.Value, request.TaskId, request.ProjectId,
+                request.ProviderId, request.Execution.Mode, clock.GetUtcNow());
+            durable = new DurableExecution(persistence, record, clock);
+            if (!await durable.CreateAsync(token).ConfigureAwait(false))
+                return durable.Failure(run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason));
+        }
+
+        var result = await ExecuteCoreAsync(request, run, durable, cancellationToken, deadline, token).ConfigureAwait(false);
+        return durable is null ? result : await durable.SettleAsync(result, run.AttemptInvoked).ConfigureAwait(false);
+    }
+
+    private async Task<CoordinatedExecutionResult> ExecuteCoreAsync(CoordinatedExecutionRequest request, Run run,
+        DurableExecution? durable, CancellationToken cancellationToken, CancellationTokenSource deadline, CancellationToken token)
+    {
         CancellationTokenSource? executionDeadline = null;
         try
         {
@@ -176,6 +199,9 @@ public sealed class ExecutionCoordinator(ProviderRegistry registry, TimeProvider
             token.ThrowIfCancellationRequested();
             if (run.Elapsed >= request.CoordinationTimeout)
                 return run.Stop(CoordinatedExecutionOutcome.TimedOut, CoordinationDeadlineExceeded);
+            if (durable is not null && !await durable.StartAsync(run.Evidence, token).ConfigureAwait(false))
+                return run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason);
+            token.ThrowIfCancellationRequested();
             var executionLimit = ExecutionLimit(request);
             executionDeadline = executionLimit is { } limit ? new(limit, clock) : null;
             using var execution = CancellationTokenSource.CreateLinkedTokenSource(
@@ -381,6 +407,8 @@ public sealed class ExecutionCoordinator(ProviderRegistry registry, TimeProvider
         internal DateTimeOffset? InitialEvaluatedAt { get; set; }
         internal DateTimeOffset? FinalEvaluatedAt { get; set; }
         internal TimeSpan Elapsed => clock.GetElapsedTime(started);
+        internal ImmutableArray<ExecutionStageEvidence> Evidence => stages.ToImmutable();
+        internal bool AttemptInvoked => Volatile.Read(ref attempt) == 1;
 
         internal bool TryStartAttempt() => Interlocked.CompareExchange(ref attempt, 1, 0) == 0;
         internal void CloseAttempt() => Interlocked.CompareExchange(ref attempt, -1, 0);

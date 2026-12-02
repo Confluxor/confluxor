@@ -6,7 +6,7 @@ using static Orchestrator.Core.CapabilitySupport;
 using static Orchestrator.Core.CoordinatedExecutionOutcome;
 using static Orchestrator.Core.CoordinationReason;
 
-internal static class CoordinatorTests
+internal static partial class CoordinatorTests
 {
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
     private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);

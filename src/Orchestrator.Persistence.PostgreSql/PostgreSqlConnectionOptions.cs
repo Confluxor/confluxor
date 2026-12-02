@@ -1,0 +1,87 @@
+using System.Net;
+
+namespace Orchestrator.Persistence.PostgreSql;
+
+public enum PostgreSqlConnectionPurpose
+{
+    ProductionRuntime,
+    ProductionMigration,
+    TestRuntime,
+    TestMigration
+}
+
+public enum PostgreSqlTlsMode
+{
+    VerifyFull,
+    DisableOnLoopback
+}
+
+/// <summary>Connection settings for one PostgreSQL purpose. Credentials are supplied separately.</summary>
+public sealed record PostgreSqlConnectionOptions
+{
+    private readonly (string Database, string Username, int DefaultPoolSize, int RoleLimit) _profile;
+
+    public PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose purpose, PostgreSqlTlsMode tlsMode)
+    {
+        Purpose = purpose;
+        TlsMode = tlsMode;
+        _profile = purpose switch
+        {
+            PostgreSqlConnectionPurpose.ProductionRuntime => ("engineering_orchestrator", "orchestrator_app", 10, 20),
+            PostgreSqlConnectionPurpose.ProductionMigration => ("engineering_orchestrator", "orchestrator_migrator", 1, 3),
+            PostgreSqlConnectionPurpose.TestRuntime => ("engineering_orchestrator_test", "orchestrator_test", 5, 10),
+            PostgreSqlConnectionPurpose.TestMigration => ("engineering_orchestrator_test", "orchestrator_test_migrator", 1, 3),
+            _ => throw new ArgumentException("A supported PostgreSQL connection purpose is required.", nameof(purpose))
+        };
+        MaxPoolSize = _profile.DefaultPoolSize;
+    }
+
+    public PostgreSqlConnectionPurpose Purpose { get; }
+    public PostgreSqlTlsMode TlsMode { get; }
+    public string Host { get; init; } = "localhost";
+    public int Port { get; init; } = 5432;
+    public required string Database { get; init; }
+    public required string Username { get; init; }
+    public int ConnectionTimeoutSeconds { get; init; } = 5;
+    public int CommandTimeoutSeconds { get; init; } = 30;
+    public int MinPoolSize { get; init; }
+    public int MaxPoolSize { get; init; }
+    public string ApplicationName { get; init; } = "EngineeringOrchestrator";
+
+    /// <summary>Checks settings and credential presence without resolving the host or opening a connection.</summary>
+    public void Validate(string? password) => ValidateAndGetHost(password);
+
+    internal string ValidateAndGetHost(string? password)
+    {
+        if (Database != _profile.Database || Username != _profile.Username)
+            throw new ArgumentException("The PostgreSQL database and login must match the connection purpose.");
+        if (string.IsNullOrWhiteSpace(password))
+            throw new ArgumentException("An externally supplied PostgreSQL password is required.", nameof(password));
+
+        if (Port is < 1 or > 65535)
+            throw new ArgumentException("The PostgreSQL port must be between 1 and 65535.", nameof(Port));
+        if (ConnectionTimeoutSeconds is < 1 or > 1024)
+            throw new ArgumentException("The PostgreSQL connection timeout must be between 1 and 1024 seconds.", nameof(ConnectionTimeoutSeconds));
+        if (CommandTimeoutSeconds is < 1 or > int.MaxValue / 1000)
+            throw new ArgumentException("The PostgreSQL command timeout must be positive and fit in milliseconds.", nameof(CommandTimeoutSeconds));
+        if (MaxPoolSize < 1 || MaxPoolSize > _profile.RoleLimit || MinPoolSize < 0 || MinPoolSize > MaxPoolSize)
+            throw new ArgumentException("The PostgreSQL pool sizes must be ordered and the maximum must fit the login's connection limit.");
+        if (string.IsNullOrWhiteSpace(ApplicationName) || ApplicationName.Any(char.IsControl))
+            throw new ArgumentException("A PostgreSQL application name without control characters is required.", nameof(ApplicationName));
+
+        if (string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown)
+            throw new ArgumentException("A single PostgreSQL TCP host without a port is required.", nameof(Host));
+
+        return TlsMode switch
+        {
+            PostgreSqlTlsMode.VerifyFull => Host,
+            // Use a literal for plaintext localhost so name resolution cannot change the destination.
+            PostgreSqlTlsMode.DisableOnLoopback when Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) => "127.0.0.1",
+            PostgreSqlTlsMode.DisableOnLoopback when IPAddress.TryParse(Host, out var address) && IPAddress.IsLoopback(address) => address.ToString(),
+            PostgreSqlTlsMode.DisableOnLoopback => throw new ArgumentException("Disabling PostgreSQL TLS requires a loopback host.", nameof(Host)),
+            _ => throw new ArgumentException("An explicit supported PostgreSQL TLS mode is required.", nameof(TlsMode))
+        };
+    }
+
+    public override string ToString() => nameof(PostgreSqlConnectionOptions);
+}

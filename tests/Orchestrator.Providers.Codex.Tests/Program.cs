@@ -4,7 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Orchestrator.Providers.Codex;
 
 var policyCompatibilityOnly = args is ["--policy-compatibility"];
-if (args.Length != 0 && !policyCompatibilityOnly)
+var persistenceOnly = args is ["--persistence-contracts"];
+if (args.Length != 0 && !policyCompatibilityOnly && !persistenceOnly)
     return await FakeCodex.RunAsync(args);
 
 (string Name, Func<Task> Run)[] tests =
@@ -84,12 +85,16 @@ if (args.Length != 0 && !policyCompatibilityOnly)
     (nameof(PolicyTests.EvaluatesRegistryMetadataWithoutInitialisingProviders), PolicyTests.EvaluatesRegistryMetadataWithoutInitialisingProviders),
     .. BudgetTests.Cases,
     .. CoordinatorTests.Cases,
+    .. CoordinatorTests.DurableCases,
     .. CodexCoordinationTests.Cases,
-    .. PolicyCompatibilityTests.Cases
+    .. PolicyCompatibilityTests.Cases,
+    .. PersistenceTests.Cases
 ];
 
 if (policyCompatibilityOnly)
     tests = PolicyCompatibilityTests.Cases;
+else if (persistenceOnly)
+    tests = PersistenceTests.Cases;
 
 var failures = 0;
 foreach (var (name, run) in tests)

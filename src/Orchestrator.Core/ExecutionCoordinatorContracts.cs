@@ -17,6 +17,8 @@ public sealed record CoordinatedExecutionRequest(
     public bool ValidateModelAndReasoningEffort { get; init; }
     public ExecutionAcceptanceCriteria Acceptance { get; init; } = new();
     public string? ProjectId { get; init; }
+    /// <summary>Stable caller-allocated invocation identity when durable storage is configured.</summary>
+    public Guid? PersistenceExecutionId { get; init; }
     public ServiceTier? Tier { get; init; }
     /// <summary>Prior attempts supplied by the caller for the applicable budget.</summary>
     public int? AttemptsAlreadyUsed { get; init; } = 0;
@@ -47,7 +49,8 @@ public enum CoordinatedExecutionOutcome
     ExecutionFailed,
     Cancelled,
     TimedOut,
-    ResultValidationFailed
+    ResultValidationFailed,
+    PersistenceUnavailable
 }
 
 public enum CoordinationReason
@@ -85,35 +88,46 @@ public enum CoordinationReason
     ExpectedResponseMismatch = 30,
     RequiredTokenUsageUnavailable = 31,
     PostExecutionQuotaUnavailable = 32,
+    PersistenceUnavailable = 33,
+    PersistenceConflict = 34
+}
+
+public enum ExecutionPersistenceStatus
+{
+    NotConfigured,
+    Rejected,
+    Unconfirmed,
+    Recorded,
+    RecordedWithMissingQuota
 }
 
 public enum ExecutionStage
 {
-    RequestValidation,
-    StaticProviderDiscovery,
-    CapabilityValidation,
-    ExecutionPolicyEvaluation,
-    InitialBudgetPreflight,
-    ProviderAcquisition,
-    RuntimeHealthDiscovery,
-    RuntimeQuotaDiscovery,
-    FinalBudgetEvaluation,
-    ExecutionDispatch,
-    ResultValidation,
-    ResourceAccounting,
-    Completion,
-    RuntimeModelValidation,
-    PostExecutionQuotaDiscovery
+    RequestValidation = 0,
+    StaticProviderDiscovery = 1,
+    CapabilityValidation = 2,
+    ExecutionPolicyEvaluation = 3,
+    InitialBudgetPreflight = 4,
+    ProviderAcquisition = 5,
+    RuntimeHealthDiscovery = 6,
+    RuntimeQuotaDiscovery = 7,
+    FinalBudgetEvaluation = 8,
+    ExecutionDispatch = 9,
+    ResultValidation = 10,
+    ResourceAccounting = 11,
+    Completion = 12,
+    RuntimeModelValidation = 13,
+    PostExecutionQuotaDiscovery = 14
 }
 
 public enum ExecutionStageOutcome
 {
-    Passed,
-    Rejected,
-    EvidenceRequired,
-    Skipped,
-    Cancelled,
-    TimedOut
+    Passed = 0,
+    Rejected = 1,
+    EvidenceRequired = 2,
+    Skipped = 3,
+    Cancelled = 4,
+    TimedOut = 5
 }
 
 /// <summary>Allowlisted stage evidence. Raw provider data and effective access paths are omitted.</summary>
@@ -152,6 +166,8 @@ public sealed record CoordinatedExecutionResult(
     public int? ProviderExitCode { get; init; }
     public ToolActivity? ToolActivity { get; init; }
     public bool ObservedResourceLimitExceeded { get; init; }
+    public Guid? PersistenceExecutionId { get; init; }
+    public ExecutionPersistenceStatus PersistenceStatus { get; init; }
 
     /// <summary>Application output available only on acceptance. Keep it out of diagnostic logs.</summary>
     public string? FinalResponse { get; init; }

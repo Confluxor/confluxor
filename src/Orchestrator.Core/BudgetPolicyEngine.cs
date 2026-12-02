@@ -219,7 +219,7 @@ public static class BudgetPolicyEngine
 
     private static bool ValidOptionalId(string? id) => id is null || !string.IsNullOrWhiteSpace(id);
 
-    private static bool ValidMoney(MonetaryAmount? money) =>
+    internal static bool ValidMoney(MonetaryAmount? money) =>
         money is null || (money.Amount >= 0 && ValidCurrency(money.CurrencyCode));
 
     private static bool ValidCurrency(string currency) =>

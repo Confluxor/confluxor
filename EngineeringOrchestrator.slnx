@@ -1,14 +1,17 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Orchestrator.Core/Orchestrator.Core.csproj" />
+    <Project Path="src/Orchestrator.Persistence.PostgreSql/Orchestrator.Persistence.PostgreSql.csproj" />
     <Project Path="src/Orchestrator.Providers.Codex/Orchestrator.Providers.Codex.csproj" />
     <Project Path="src/Orchestrator.Worker/Orchestrator.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Orchestrator.Persistence.Tests/Orchestrator.Persistence.Tests.csproj" />
     <Project Path="tests/Orchestrator.Providers.Codex.Tests/Orchestrator.Providers.Codex.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CodexProbe/CodexProbe.csproj" />
     <Project Path="tools/CodexSmokeTest/CodexSmokeTest.csproj" />
+    <Project Path="tools/DatabaseMigrator/DatabaseMigrator.csproj" />
   </Folder>
 </Solution>

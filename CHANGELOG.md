@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Milestone A adds migration 2, PostgreSQL repositories, atomic lifecycle and resource persistence, and opt-in durable coordinator execution. The test-only live harness provides migration and repository acceptance, effective privilege checks, scoped fixture cleanup and read-only production metadata comparison. Native macOS credential retrieval is an explicit backend for existing credentials. Live acceptance remains pending. [Implementation](docs/implementation/08-milestone-a.md) · [Verification](docs/verification/milestone-a.md)
+
+- Fix PostgreSQL 17.12 password-file compatibility by giving administrative SQL and libpq probes a shared, protected empty regular file for the duration of the command. The previous `/dev/null` warning stopped the live operational verifier before its assertions. The live rerun reached 48 assertions after this correction. It passed 15 and failed 33, beginning with the Swift-backed credential retrieval checks. [Verification evidence](docs/verification/phase-08.3-live.md)
+
+- Phase 8.3.4.9.2 adds offline-verified operational PostgreSQL security checks for populated databases and keeps the 46-check empty-database provisioning default. Records 175 operator-reported live migration assertions and the final production inspection. Migration 1 was applied to test only. Operational live acceptance is pending. [Evidence](docs/verification/phase-08.3-live.md)
+- Phase 8.3.4.1.1 enforces owner-only metadata at migration preflight, checks effective runtime history privileges, and reports uncertain lock cleanup when an acknowledgement is lost. Migration pools disable ambient transaction enlistment to protect connector discard. Migration 1 was unapplied at this checkpoint. [Offline verification](docs/verification/phase-08.3.4.1.1.md)
+- Phase 8.3.3 embeds migration 1 for the `orchestration`, `accounting` and `observability` schemas, with matching environment ownership and runtime access limited to schema usage. The migration was unapplied at this checkpoint. [Verification](docs/verification/phase-08.3.3.md)
+- Phase 8.3.2 adds an explicit PostgreSQL migrator, exact-byte SHA-256 catalog validation, transactional history and advisory locking. Live migration behaviour remains unverified. [Verification](docs/verification/phase-08.3.2.md)
+- Phase 8.3.1 pins Npgsql 10.0.4 and adds purpose-bound PostgreSQL options and a composition-owned connection pool. Subsequent operator verification passed the full offline suite and dependency audit. [Verification](docs/verification/phase-08.3.1.md)
+- Phase 8.2.8 adds explicit PostgreSQL 17 security setup, recovery, Keychain provisioning and verification procedures. Offline fixture coverage is separate from the 46 prior manual checks. [Verification](docs/verification/phase-08.2.md)
+- Phase 8.1 defines optional persistence contracts for project and task metadata, execution history, lifecycle and policy evidence, observed consumption and sanitised quota. It records the proposed PostgreSQL design and crash consistency limits. [Offline verification](docs/verification/phase-08.1.md)
+
 - Phase 7 final verification passed with 213 offline tests, zero build warnings and errors, and successful production policy rejection before provider acquisition. Successful coordinated Codex inference remains blocked pending verified runtime enforcement.
 
 - Phase 7.7.2 clarifies execution mechanisms and inference transport authorisation, records the sanitised security audit, and adds independent regressions for nine missing Codex preventive controls. Strict and proposed bounded requests remain ineligible for production coordinated Codex execution. [Offline verification](docs/verification/phase-07.7.2.md)

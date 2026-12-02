@@ -86,7 +86,7 @@ internal static class ExecutionResultValidation
         }
     }
 
-    private static bool ValidTokens(TokenUsage? usage) =>
+    internal static bool ValidTokens(TokenUsage? usage) =>
         usage is null || (usage.InputTokens >= 0 && usage.OutputTokens >= 0 &&
             usage.InputTokens <= long.MaxValue - usage.OutputTokens &&
             usage.CachedInputTokens >= 0 && usage.CachedInputTokens <= usage.InputTokens &&

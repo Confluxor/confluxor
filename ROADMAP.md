@@ -42,28 +42,37 @@ Phase 7.6 moves smoke execution behind static authorisation, live catalogue disc
 
 Phase 7.7.2 clarifies execution mechanisms, authorised inference transport and task permissions. It adds independent coverage for the nine preventive capability gaps and documents a proposed bounded engineering profile. [Sanitised audit](docs/verification/phase-07.7.1-security-audit.md) · [Policy clarification](docs/implementation/07.7.2-policy-clarification.md) · [Offline verification](docs/verification/phase-07.7.2.md)
 
-## Planned implementation
+## Persistence and planned implementation
 
-| Phase | Deliverable |
-| --- | --- |
-| Later | Atomic budget reservation and reconciliation before monetary dispatch |
-| Later | Investigate preventive runtime containment and policy binding for delegated agents |
-| 8 | OpenAI API inference provider, Amazon Bedrock and Ergo provider, and optional local model providers |
-| 9 | Persistent Codex app-server execution |
-| 10 | Provider capability negotiation |
-| 11 | PostgreSQL persistence |
-| 12 | Durable job scheduler |
-| 13 | Provider-independent context management |
-| 14 | Local repository and historical context providers |
-| 15 | Optional AWS documentation MCP integration |
-| 16 | Optional AWS Context integration |
-| 17 | Intelligent model and reasoning-effort routing |
-| 18 | Multi-agent workflow engine |
-| 19 | Quality gates and independent verification |
-| 20 | Benchmarking and validated knowledge feedback |
-| 21 | Dashboard and observability |
-| 22 | Unattended execution and recovery |
-| 23 | CI/CD, portability and public release |
+| Phase | Deliverable | Status |
+| --- | --- | --- |
+| 8.1 | Provider-independent persistence contracts and PostgreSQL design | Implemented and verified offline. [Evidence](docs/verification/phase-08.1.md) |
+| 8.2.1–8.2.7 | Dedicated local PostgreSQL security configuration and verification | Manual setup reported live verified (46 checks). |
+| 8.2.8 | Reproducible PostgreSQL 17 security scripts and runbook | Implemented and offline verified. Live script execution remains unverified. [Evidence](docs/verification/phase-08.2.md) |
+| 8.3.1 | Npgsql dependency, PostgreSQL persistence project and connection infrastructure | Offline verified in the subsequent operator run. [Evidence](docs/verification/phase-08.3.1.md) |
+| 8.3.2 | Versioned SQL migration infrastructure and explicit migration CLI | Implemented and verified offline. The operator subsequently exercised migration commands live on test. [Evidence](docs/verification/phase-08.3-live.md) |
+| 8.3.3 | Initial application schemas and least-privilege grants | Offline verified. One immutable migration applied and validated on test. Production remains unmigrated. [Evidence](docs/verification/phase-08.3-live.md) |
+| 8.3.4 | Live test-database migration verification | Operator reported 175 assertions and a final production inspection. Final acceptance awaits live operational security verification. [Evidence](docs/verification/phase-08.3-live.md) |
+| 8.3.4.1.1 | Migration security preflight correction | Offline verified. Runtime metadata drift rejection and acknowledged contention were subsequently exercised live. Lost acknowledgements and ambiguous commits have offline evidence only. [Evidence](docs/verification/phase-08.3-live.md) |
+| 8.3.4.9.2 | Operational PostgreSQL security verification and evidence consolidation | Implemented and verified offline. The Swift-backed operational run passed 15 of 48 checks. All four credential retrievals failed. Clean-install scripts remain live-unverified. [Implementation](docs/implementation/08.3.4-live-verification.md) |
+| 8 · Milestone A | PostgreSQL repositories, test acceptance harness and optional coordinator persistence | Implemented. Live acceptance of migration 2, repositories and native credential retrieval awaits operator execution. [Implementation](docs/implementation/08-milestone-a.md) · [Verification](docs/verification/milestone-a.md) |
+| 9 | Atomic budget reservations and consumption reconciliation before monetary dispatch | Planned |
+| 10 | Native OpenAI inference | Planned |
+| 11 | AWS Bedrock and Amazon Ergo | Optional |
+| 12 | Local inference | Optional |
+| 13 | Durable scheduling and recovery | Planned |
+| 14 | Managed agent tools with explicit authorisation | Planned |
+| 15 | Provider-independent context orchestration, local repository and reviewed historical evidence | Planned |
+| 16 | AWS Context and documentation MCP integration | Optional |
+| 17 | Codex runtime containment, verified policy binding and persistent app-server execution where eligible | Planned |
+| 18 | Provider capability negotiation and intelligent model and reasoning-effort routing | Planned |
+| 19 | Multi-agent workflows and quality gates with independent verification | Planned |
+| 20 | Benchmarking and validated knowledge feedback | Planned |
+| 21 | Dashboard and observability | Planned |
+| 22 | Unattended execution | Planned |
+| 23 | CI/CD, portability and public release | Planned |
+
+Production coordinated Codex inference remains blocked pending verified preventive controls, including filesystem and network containment and policy-bound execution. Retrospective telemetry does not establish prevention, and registry shutdown can wait for non-cooperative providers. Subscription quota checks remain non-atomic, hard additional-credit prevention remains unverified, and quota-reset redemption stays disabled. Monetary preflight does not reserve funds or authorise monetary dispatch. The earlier manual PostgreSQL setup replaced local trust rules with peer and SCRAM. Verify the active rules and runtime grants on each deployment before storing operational or financial data. [Persistence design](docs/adr/0014-postgresql-persistence.md)
 
 ## Experimental optimisation backlog
 

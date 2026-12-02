@@ -61,3 +61,14 @@ secrets.json
 .netrc
 *.jsonl
 !/tests/Orchestrator.Providers.Codex.Tests/Fixtures/*.jsonl
+
+# Python generated files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/

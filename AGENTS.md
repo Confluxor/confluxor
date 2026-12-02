@@ -22,6 +22,20 @@ Before making changes, read:
 
 Do not rely exclusively on previous conversations.
 
+## Milestone workflow
+
+Implement the authorised milestone end to end by default. Own the planning,
+source inspection, bounded architecture decisions, implementation, focused
+tests, full regression, internal review, corrections and documentation.
+Consolidate evidence at the milestone boundary. Routine internal decisions
+and incremental verification need no operator checkpoint.
+
+Pause for a genuine blocker, material architectural ambiguity or an action
+outside the authorised boundary. Obtain explicit authorisation for production
+database mutations, credential changes, cloud provisioning, external spending,
+live inference, destructive operations, Git commits and pushes. Honour any
+session-specific restrictions on live checks and test database changes.
+
 ## Engineering rules
 
 - Use .NET 10 unless an approved ADR changes this.
