@@ -13,4 +13,4 @@ The initial host was Apple Silicon macOS, with the checkout under the default `~
 
 These observations describe the initial host. They do not establish minimum versions. Running the downloaded script with Bash resolved missing executable permission. Fresh-shell checks caught Codex PATH problems. An unversioned SDK installation selected .NET 11; a versioned .NET 10 SDK installation resolved the issue. [global.json](../../global.json) selects the compatible .NET 10 SDK from the checkout, and .NET 11 may coexist.
 
-The [original bootstrap](../../bootstrap-orchestrator.sh) is retained as Phase 1 evidence. Its workflow included scaffolding, shell setup and database creation. For an existing checkout, follow [Phase 5 installation](../installation.md).
+The [original bootstrap](../../bootstrap-orchestrix.sh) is retained as Phase 1 evidence. Its workflow included scaffolding, shell setup and database creation. For an existing checkout, follow [Phase 5 installation](../installation.md).

@@ -18,7 +18,7 @@ python3 -I -B - <<'PY'
 import hashlib
 from pathlib import Path
 
-migrations = Path("src/Orchestrator.Persistence.PostgreSql/Migrations/Sql")
+migrations = Path("src/Orchestrix.Persistence.PostgreSql/Migrations/Sql")
 expected = {
     "1__initial_schemas.sql": "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8",
     "2__execution_persistence.sql": "6561a864038f48d92bdb6470eb148b5fc0a48e58314c33e44f4500ab1ca24021",

@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Orchestrator.Persistence.PostgreSql/Orchestrator.Persistence.PostgreSql.csproj" />
-    <InternalsVisibleTo Include="Orchestrator.Persistence.Tests" />
+    <ProjectReference Include="../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
+    <InternalsVisibleTo Include="Orchestrix.Persistence.Tests" />
   </ItemGroup>
 </Project>

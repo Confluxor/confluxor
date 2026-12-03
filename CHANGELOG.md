@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt Orchestrix for the product and preserve current code and runtime identifiers pending exact approval of the coordinated mechanical rebrand.
+- Add a Git-based protected-test gate, standalone governance tests and candidate GitHub workflows and ruleset. Activation remains operator-controlled.
+- Put reference worker startup on the landing page and preserve detailed diagrams, capabilities and operational guidance in the technical documentation.
+
 - Document the original default profile and provider-independent composition. ADR 0016 and the expanded Milestone P define the retrospective foundation and Milestone A audit and future independence acceptance criteria. [Alignment evidence](docs/verification/product-direction-alignment.md)
 
 - Adopt Apache-2.0 for Engineering Orchestrator. Add copyright and attribution records, a resolved NuGet licence inventory and default licence metadata for the solution projects. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)

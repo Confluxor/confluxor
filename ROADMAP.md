@@ -1,4 +1,8 @@
-# Engineering Orchestrator roadmap
+# Orchestrix roadmap
+
+The Orchestrix foundation work adds a protected-test gate and a shorter
+onboarding path ahead of Milestone P. GitHub activation and the coordinated
+source rename remain operator decisions. [Foundation evidence](docs/verification/orchestrix-foundation.md)
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
@@ -58,3 +62,51 @@ Milestone A records 392 offline tests across nine solution projects, 48 live ope
 Before monetary dispatch, the platform needs atomic reservations and reconciliation. Coordinated Codex dispatch remains gated on confirmed preventive controls. Routing must treat policy compatibility as mandatory and use trusted evidence for provider and model selection. Repository context and reviewed execution evidence come first. Transfers to external context services require authorisation.
 
 The project is licensed under Apache-2.0. The repository remains private and public release requires explicit operator approval. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
+
+## Implementation roadmap diagram
+
+The diagram shows milestone order. Milestone A is accepted within the test scope. P is the next planned milestone, followed by B through H.
+
+```mermaid
+flowchart TB
+    A["A · Persistence<br/>Accepted within test scope"] --> PORT["P · Platform and Provider Independence<br/>Retrospective audit and portability"]
+    PORT --> B["B · Atomic budget and scheduling"]
+    B --> C["C · Native inference adapters"]
+    C --> D["D · Context intelligence"]
+    D --> E["E · Managed tools and containment"]
+    E --> F["F · Routing and multi-agent execution"]
+    F --> G["G · Management and unattended operation"]
+    G --> H["H · Hardening, benchmarks and release"]
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    class A live
+    class PORT,B,C,D,E,F,G,H planned
+```
+
+## Mandatory public release governance gate
+
+GitHub repository-level enforcement is deferred until public release
+because the current private repository plan does not support the
+required branch protection and ruleset features.
+
+During private development, deterministic local verification and
+explicit operator approval remain mandatory. Local verification
+must not be represented as equivalent to remote merge enforcement.
+
+Public release is not complete until:
+
+- [ ] The operator explicitly authorises public visibility.
+- [ ] Repository rulesets and branch protection are activated.
+- [ ] Direct implementation-agent pushes to main are prohibited.
+- [ ] Trusted integrity and regression checks are mandatory.
+- [ ] Required check publishers are independently verified.
+- [ ] Agent and operator approval identities are separated.
+- [ ] Exact-change human approval is verified end to end.
+- [ ] Approval withdrawal and stale approval handling are verified.
+- [ ] Unauthorised protected test changes demonstrably cannot merge.
+- [ ] Legitimate additive tests can be introduced without weakening
+      existing behavioural contracts.
+- [ ] Governance self-modification and bypass attempts are tested.
+- [ ] Third-party licensing and security audits are complete.
+
+These are mandatory Milestone H acceptance criteria.

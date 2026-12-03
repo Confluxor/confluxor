@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Orchestrator.Persistence.PostgreSql;
-using Orchestrator.Persistence.PostgreSql.Migrations;
+using Orchestrix.Persistence.PostgreSql;
+using Orchestrix.Persistence.PostgreSql.Migrations;
 
 namespace EngineeringOrchestrator.DatabaseMigrator;
 

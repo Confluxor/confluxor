@@ -64,7 +64,7 @@ check 'Git executable' git --version
 check 'Python 3.9 or later' python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))'
 check 'checkout selects .NET 10 SDK' selects_dotnet_10
 check 'global.json' has_file global.json
-check 'solution file' has_file EngineeringOrchestrator.slnx
+check 'solution file' has_file Orchestrix.slnx
 
 if (( offline )); then
   exit "$failed"

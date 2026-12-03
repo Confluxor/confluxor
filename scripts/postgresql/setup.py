@@ -1112,12 +1112,12 @@ def milestone_artifact():
     version = run([dotnet, "--version"], env=env)
     require(version.returncode == 0 and re.fullmatch(rb"10\.0\.[0-9]+\n?", version.stdout),
             "The milestone requires .NET 10.")
-    project = repo / "tests/Orchestrator.Persistence.Tests/Orchestrator.Persistence.Tests.csproj"
+    project = repo / "tests/Orchestrix.Persistence.Tests/Orchestrix.Persistence.Tests.csproj"
     build = run([dotnet, "build", project, "--no-restore", "--disable-build-servers", "-m:1",
                  "-p:UseSharedCompilation=false", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], env=env, timeout=120)
     require(build.returncode == 0, "The live harness could not build. Run the milestone offline verification first.")
-    dll = project.parent / "bin/Debug/net10.0/Orchestrator.Persistence.Tests.dll"
-    migrations = repo / "src/Orchestrator.Persistence.PostgreSql/Migrations/Sql"
+    dll = project.parent / "bin/Debug/net10.0/Orchestrix.Persistence.Tests.dll"
+    migrations = repo / "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
     require(dll.is_file(), "The live harness artifact is unavailable.")
     initial = hashlib.sha256((migrations / "1__initial_schemas.sql").read_bytes()).hexdigest()
     require(initial == "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8",

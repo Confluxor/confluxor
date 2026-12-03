@@ -58,13 +58,13 @@
 
 ## Worker startup
 
-Editing the provider JSON scaffold changes no runtime behaviour. The current worker hosts a heartbeat and has no provider or database composition. Use the documented entry points for the capability you want to check. [Current configuration](configuration.md#worker-and-provider-enablement) · [CLI tools](../README.md#diagnostics-and-current-cli-tools)
+Editing the provider JSON scaffold changes no runtime behaviour. The current worker hosts a heartbeat and has no provider or database composition. Use the documented entry points for the capability you want to check. [Current configuration](configuration.md#worker-and-provider-enablement) · [CLI tools](installation.md#diagnostics-and-current-cli-tools)
 
 In the restricted verification sandbox, the worker produced no logs with default configuration reload. A process-local .NET host setting allowed startup and a clean shutdown. Use it for a heartbeat check if the same symptom occurs.
 
 ```bash
 DOTNET_hostBuilder__reloadConfigOnChange=false \
-  dotnet run --project src/Orchestrator.Worker --no-build --no-launch-profile
+  dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile
 ```
 
 ## PostgreSQL migration CLI
@@ -81,3 +81,11 @@ DOTNET_hostBuilder__reloadConfigOnChange=false \
 | Migration 1 reports an execution failure on a clean target | Have an authorised operator check the database and effective owner mapping, the owner's NOLOGIN attribute, the matching runtime role, and the owner's default schema ACLs. The CLI exposes a sanitised error and failed migration ID. [Security architecture](architecture/database-security.md#application-schema-privileges) |
 
 [Migration CLI and recovery](implementation/08.3.2-migration-infrastructure.md)
+
+## Test integrity
+
+A protected-change result lists the old and new object and file mode. Compare
+the proposed change with trusted main and preserve the original test contract.
+Use the operator review procedure for approved changes. If main moved since
+the workflow was queued, dispatch the trusted workflow from current main.
+[Governance procedure](governance.md#trusted-evaluation-and-exact-approval)

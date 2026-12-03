@@ -1,4 +1,4 @@
-# Engineering Orchestrator - Agent Instructions
+# Orchestrix agent instructions
 
 ## Project objective
 
@@ -93,6 +93,10 @@ session-specific restrictions on live checks and test database changes.
 
 ## Testing
 
+- Treat existing tests, fixtures, mocks, registration and execution infrastructure as protected behavioural contracts. Only exact changes explicitly approved by the operator may be applied. Count-based regression verification and Git-based integrity verification are separate acceptance requirements.
+- If any previously passing existing test fails after an implementation change, stop implementation immediately. Do not modify the test, bypass the failure, or continue unrelated implementation. Require explicit operator permission before proceeding.
+- Report the test name and repository-relative path, original behavioural contract, expected and actual results, relevant implementation changes, confirmed or suspected root cause, impact on dependent functionality, resolution options and recommendation, exact proposed test changes if any, and risks of approving them.
+- Add tests for material code changes without altering protected assets. The independent suite supports additive test files. [Integrity and approval procedure](docs/governance.md)
 - Tests must not invoke paid inference by default.
 - Use synthetic fixtures rather than real account responses.
 - Verify exit codes and actual test counts.
@@ -127,17 +131,15 @@ commands against the actual scripts and keep architecture diagrams consistent
 with the implementation. Clearly distinguish implemented, verified and planned
 functionality, including the scope of live verification.
 
-Keep README.md as the current project entry point. Record historical
-milestone notices and evidence in implementation and verification documents.
-
-Maintain README.md as a comprehensive standalone overview of the platform,
-including onboarding, configuration, architecture, operational limits and
-verification scope. Preserve at least fourteen meaningful, complete inline GitHub-compatible
-Mermaid diagrams and the detailed capability matrix. For each milestone,
-review the diagrams and matrix against the implementation and evidence,
-and update affected flows, boundaries and status labels. Keep current,
-live-verified and planned capabilities distinct. Retain the landing page
-when adding a milestone status update and link to the detailed evidence.
+Keep README.md concise, with a clickable table of contents and a prominent
+Start Here section. Verify its installation and startup commands against
+the current entry points. Put detailed architecture, configuration, the
+capability matrix and historical evidence in the linked technical
+documentation. Preserve meaningful architecture diagrams and update
+affected flows, trust boundaries and status labels as the system changes.
+Maintain documentation continuously. Distinguish implemented, verified
+and planned capabilities and explain how provider and platform independence
+coexist with configurable original defaults.
 
 ## Context management
 

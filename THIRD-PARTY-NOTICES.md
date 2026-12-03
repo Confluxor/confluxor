@@ -1,8 +1,8 @@
 # Third-party notices and NuGet dependency inventory
 
-This inventory records the packages resolved for the nine projects in the [solution](EngineeringOrchestrator.slnx) after the foundation update. Its source is each project's restored `obj/project.assets.json` graph for `net10.0`, with licence expressions, copyright fields and packaged notice files checked against the matching local NuGet cache entries. It covers the framework-dependent restore on the macOS ARM64 reference host. Runtime-specific, self-contained and container release graphs require their own review.
+This inventory records the packages resolved for the nine projects in the [solution](Orchestrix.slnx) after the foundation update. Its source is each project's restored `obj/project.assets.json` graph for `net10.0`, with licence expressions, copyright fields and packaged notice files checked against the matching local NuGet cache entries. It covers the framework-dependent restore on the macOS ARM64 reference host. Runtime-specific, self-contained and container release graphs require their own review.
 
-Project-owned material uses Apache-2.0. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](COPYRIGHT)
+Orchestrix-owned material uses Apache-2.0. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](COPYRIGHT)
 
 ## Restored package inventory
 
@@ -10,12 +10,12 @@ Each row is a resolved package ID and version. **D** marks a project-level direc
 
 | Key | Solution project | Direct | Transitive |
 | --- | --- | ---: | ---: |
-| Core | `Orchestrator.Core` | 0 | 0 |
-| PG | `Orchestrator.Persistence.PostgreSql` | 1 | 2 |
-| Codex | `Orchestrator.Providers.Codex` | 1 | 1 |
-| Worker | `Orchestrator.Worker` | 1 | 27 |
-| PG tests | `Orchestrator.Persistence.Tests` | 0 | 3 |
-| Codex tests | `Orchestrator.Providers.Codex.Tests` | 0 | 2 |
+| Core | `Orchestrix.Core` | 0 | 0 |
+| PG | `Orchestrix.Persistence.PostgreSql` | 1 | 2 |
+| Codex | `Orchestrix.Providers.Codex` | 1 | 1 |
+| Worker | `Orchestrix.Worker` | 1 | 27 |
+| PG tests | `Orchestrix.Persistence.Tests` | 0 | 3 |
+| Codex tests | `Orchestrix.Providers.Codex.Tests` | 0 | 2 |
 | Probe | `CodexProbe` | 0 | 0 |
 | Smoke | `CodexSmokeTest` | 0 | 2 |
 | Migrator | `DatabaseMigrator` | 0 | 3 |
@@ -66,3 +66,17 @@ Each row is a resolved package ID and version. **D** marks a project-level direc
 - The source checkout references packages for restore. Framework-dependent executable builds can carry third-party assemblies. The reference build copied Microsoft assemblies into the worker and copied the relevant Microsoft assemblies and Npgsql into the corresponding CLIs and test outputs. A source checkout, NuGet package, app bundle and container image have different contents.
 - Before distribution, inventory the actual artifact and preserve all applicable copyright notices and licence texts. Carry forward applicable portions of the packaged Microsoft notice collection and include the licence texts and copyright notices for distributed MIT and Npgsql components. Review whether additional upstream attribution or licence terms apply to embedded material, runtime assets or native dependencies. That artifact-to-notice mapping and any additional Npgsql attribution beyond the observed manifest are unresolved.
 - The externally acquired .NET SDK and shared runtime, PostgreSQL server and client tools, Bash, Git, Python, Homebrew, Swift and Codex CLI are separate from the application NuGet graph. Keychain is an OS facility. Subscription and cloud providers and optional local runtimes are external integrations. If a future distribution bundles any of these components, including .NET runtime packs or a container base image, review and include the applicable licence and attribution material for the exact artifact.
+
+## Hosted CI references
+
+The proposed GitHub workflows reference upstream Actions by immutable commit.
+Their code and bundled dependencies are resolved and run by GitHub-hosted CI.
+These components are outside the NuGet graph and are not bundled in Orchestrix.
+If a future artifact redistributes any of them, review the complete bundled
+dependency and upstream notice inventory for that artifact.
+
+| GitHub Action | Pinned version | Licence and attribution source |
+| --- | --- | --- |
+| `actions/checkout` | 4.4.0 | MIT. [Upstream licence](https://github.com/actions/checkout/blob/11d5960a326750d5838078e36cf38b85af677262/LICENSE) |
+| `actions/setup-dotnet` | 6.1.0 | MIT. [Upstream licence](https://github.com/actions/setup-dotnet/blob/0f4a354dd5547a28c70b7853dbd95d5b67886e73/LICENSE) |
+| `actions/create-github-app-token` | 3.2.0 | MIT. [Upstream licence](https://github.com/actions/create-github-app-token/blob/bcd2ba49218906704ab6c1aa796996da409d3eb1/LICENSE) |

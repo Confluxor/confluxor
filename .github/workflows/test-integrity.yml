@@ -1,0 +1,44 @@
+name: Trusted test integrity
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number to reevaluate after operator review or dismissal
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: trusted-integrity-${{ github.event.number || inputs.pull_request }}
+  cancel-in-progress: false
+
+jobs:
+  integrity:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: trusted-integrity
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: publisher
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.ORCHESTRIX_INTEGRITY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ORCHESTRIX_INTEGRITY_APP_KEY }}
+          permission-checks: write
+      - name: Evaluate candidate Git objects and publish on the verified test merge
+        env:
+          ORCHESTRIX_OPERATOR_IDS: ${{ vars.ORCHESTRIX_OPERATOR_IDS }}
+          ORCHESTRIX_REPOSITORY_ID: ${{ vars.ORCHESTRIX_REPOSITORY_ID }}
+          READER_TOKEN: ${{ github.token }}
+          PUBLISHER_TOKEN: ${{ steps.publisher.outputs.token }}
+        run: python3 -I -B governance/github_gate.py

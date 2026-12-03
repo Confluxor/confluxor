@@ -1,6 +1,6 @@
 # Provider architecture
 
-Core owns shared execution and evidence contracts. Adapters own authentication, transport and protocol handling, model catalogue discovery, quota interpretation, usage reporting, error translation, execution controls and capability declarations. Trusted composition supplies enabled registrations and their factories. PostgreSQL persistence receives sanitised evidence through its own boundary. [Provider contracts](../../src/Orchestrator.Core/ProviderContracts.cs) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md)
+Core owns shared execution and evidence contracts. Adapters own authentication, transport and protocol handling, model catalogue discovery, quota interpretation, usage reporting, error translation, execution controls and capability declarations. Trusted composition supplies enabled registrations and their factories. PostgreSQL persistence receives sanitised evidence through its own boundary. [Provider contracts](../../src/Orchestrix.Core/ProviderContracts.cs) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 ## Registration and lifecycle
 
@@ -31,3 +31,17 @@ Adapters translate reported data with explicit units and provenance. Keep quota 
 The target categories are subscription-backed services, commercial APIs, managed cloud inference, local inference, remote self-hosted inference and custom providers. Codex is the first implemented adapter and the original profile's preferred provider. OpenAI API and optional AWS Bedrock adapters are planned. Anthropic, Gemini, Ergo, Azure AI, Vertex AI, Ollama, llama.cpp, vLLM and OpenAI-compatible endpoints are candidates whose concrete contracts and support depend on integration and verification.
 
 Implement the relevant existing contracts outside Core. Keep provider authentication, transport, configuration and error mapping with the adapter. Add its registrations at the composition root and keep generic coordination tests on synthetic providers. Adapter contract tests should verify descriptor/interface agreement, fail-closed unsupported modes and controls, authentication failures, health, cancellation, cleanup, redacted errors and usage provenance. Validate two substantially different execution mechanisms under the [Milestone P acceptance criteria](../../ROADMAP.md#milestone-p-acceptance-criteria). Live scope requires separate authorisation and recorded evidence.
+
+## Provider ecosystem
+
+| Integration | Mechanism | Availability |
+| --- | --- | --- |
+| Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
+| OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
+| AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
+| Ergo | Future integration candidate. | **Potential.** Adapter and execution contract remain to be established. |
+| Other commercial and managed services | Anthropic, Gemini, Azure AI and Vertex AI. | **Potential integrations.** Contracts and compatibility await evaluation. |
+| Local inference | Optional native provider backed by CPU or accelerator runtimes such as llama.cpp, Ollama or MLX. | **Potential integrations.** Runtime selection and verification remain open. |
+| Remote inference servers | A native adapter may connect to runtimes such as vLLM or OpenAI-compatible endpoints running on independently provisioned hardware. | **Potential integrations.** Endpoint and runtime compatibility remain unverified. |
+
+**Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](../adr/0010-execution-modes.md) · [Provider architecture](providers.md) · [Codex provider](../providers/codex.md)

@@ -26,11 +26,11 @@ Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain ar
 | Codex | Codex CLI and local ChatGPT subscription login for live operations. |
 | Optional | AWS CLI is informational in the full doctor. No AWS CLI or local inference packages are installed by bootstrap. |
 
-`10.0.100` is the configured .NET SDK floor. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrator.Persistence.PostgreSql/Orchestrator.Persistence.PostgreSql.csproj)
+`10.0.100` is the configured .NET SDK floor. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj)
 
 ## Install or check dependencies
 
-Clone using the [quick start](../README.md#quick-start). Run one profile from the checkout.
+Clone using the [quick start](../README.md#start-here). Run one profile from the checkout.
 
 ```bash
 bash scripts/bootstrap.sh --offline
@@ -42,7 +42,7 @@ bash scripts/bootstrap.sh
 
 The offline profile needs Git, Python and .NET. The full profile adds PostgreSQL 17 tools and Codex CLI. Add `--check` to either command to check executables without installing. Install modes reuse compatible tools, use Homebrew for missing packages and may require network access or interaction. If Git or Apple's Command Line Tools are missing, run `xcode-select --install`, complete the macOS dialog and retry. Installing the PostgreSQL formula can initialise Homebrew's default cluster. Service startup and sensitive setup are explicit operator steps.
 
-The bootstrap locates its checkout from the script path and makes PATH changes within its own process. It never starts the database or runs inference, and does not edit shell startup files. The root-level [historical bootstrap](../bootstrap-orchestrator.sh) belongs to the initial scaffolding phase and changes shell and database state. Use `scripts/bootstrap.sh` for an existing checkout.
+The bootstrap locates its checkout from the script path and makes PATH changes within its own process. It never starts the database or runs inference, and does not edit shell startup files. The root-level [historical bootstrap](../bootstrap-orchestrix.sh) belongs to the initial scaffolding phase and changes shell and database state. Use `scripts/bootstrap.sh` for an existing checkout.
 
 ## PATH setup
 
@@ -118,3 +118,38 @@ bash scripts/postgresql/verify-milestone.sh --environment test --authorize CONFI
 ```
 
 The harness accepts test with migration 2 pending or already applied. It exercises 48 operational security assertions and 11 persistence integration groups on success. Its scope includes access to four existing credentials, test migration and test fixtures, and production authentication and selected metadata observations. Clean-cluster provisioning and the direct native-to-migrator onboarding example have not been live verified end to end. [Milestone A evidence](verification/milestone-a-final.md) · [Live acceptance runbook](../scripts/postgresql/README.md#milestone-a-live-acceptance)
+
+## Developer verification
+
+From the checkout, using the installed .NET SDK and Python:
+
+```bash
+bash scripts/doctor.sh --offline
+bash scripts/verify-milestone-offline.sh
+```
+
+The existing verifier builds all solution projects, runs the two .NET
+harnesses and the Python PostgreSQL fixture suite, and checks migration
+checksums and Git whitespace. See the separate
+[test integrity workflow](governance.md) for checking protected assets.
+
+### Diagnostics and current CLI tools
+
+| Command or tool | Behaviour |
+| --- | --- |
+| `bash scripts/bootstrap.sh --offline --check` | Check dependencies without package installation. |
+| `bash scripts/doctor.sh --offline` | Inspect the caller's environment, SDK and checkout without database readiness or Codex login probes. |
+| `bash scripts/doctor.sh` | Full diagnostics, including a PostgreSQL readiness probe and Codex login status. |
+| `bash scripts/verify.sh` | Build and run both offline .NET harnesses. |
+| `bash scripts/verify-milestone-offline.sh` | Add offline Python fixtures, migration checksums and Git whitespace validation. |
+| `dotnet run --project tools/CodexSmokeTest --no-build --` | List `health`, `discover` and `execute`. Health and discovery use a live Codex session. Execution has explicit CLI guards and the strict coordinated profile currently denies dispatch. |
+| [DatabaseMigrator](implementation/08.3.2-migration-infrastructure.md#cli-authorisation-and-credential-input) | Run `status`, `plan`, `validate` or explicitly authorised `apply` for a selected environment using credential input on redirected stdin. |
+| [CodexProbe](../tools/CodexProbe/Program.cs) | Developer protocol diagnostic. Keep raw output private because it can include account data. |
+
+Start the worker after building and stop it with Ctrl+C. It logs a heartbeat about once a second and has no task ingestion, database, scheduling or provider wiring.
+
+```bash
+dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile
+```
+
+[Worker startup troubleshooting](troubleshooting.md#worker-startup) · [Full troubleshooting guide](troubleshooting.md)

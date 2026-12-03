@@ -1,6 +1,6 @@
 using System.Globalization;
-using Orchestrator.Core;
-using Orchestrator.Providers.Codex;
+using Orchestrix.Core;
+using Orchestrix.Providers.Codex;
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, signal) =>

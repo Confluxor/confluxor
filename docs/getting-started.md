@@ -1,3 +1,9 @@
 # Getting started
 
-The native Apple Silicon macOS reference workflow covers checkout, offline dependencies, build, verification and CLI discovery. [README quick start](../README.md#quick-start) The [installation guide](installation.md) explains PATH setup and the separate operator-authorised PostgreSQL workflow. Other installation paths remain roadmap targets. [Installation targets](installation.md#installation-targets)
+The Apple Silicon macOS reference workflow starts a heartbeat worker without
+provider or database credentials. [Start Here](../README.md#start-here)
+
+Use the [developer verification guide](installation.md#developer-verification)
+for the full offline suite. The [installation guide](installation.md)
+covers PATH setup and the separately authorised PostgreSQL workflow.
+[Installation targets](installation.md#installation-targets)

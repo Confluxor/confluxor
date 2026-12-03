@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Orchestrix.Core/Orchestrix.Core.csproj" />
+    <InternalsVisibleTo Include="Orchestrix.Persistence.Tests" />
+    <EmbeddedResource Include="Migrations/Sql/**/*" WithCulture="false"
+                      LogicalName="Orchestrix.Persistence.PostgreSql.Migrations.Sql.%(RecursiveDir)%(Filename)%(Extension)" />
+    <PackageReference Include="Npgsql" Version="[10.0.4]" />
+  </ItemGroup>
+</Project>

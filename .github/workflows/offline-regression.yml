@@ -1,0 +1,49 @@
+name: Offline verification
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Orchestrix offline regression
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: bash scripts/verify-milestone-offline.sh
+
+  architecture:
+    name: Orchestrix Core dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj
+
+  independent-tests:
+    name: Orchestrix independent tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run isolated test files
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(tests/independent/*/test_*.py)
+          test "${#files[@]}" -gt 0
+          for file in "${files[@]}"; do
+            python3 -I -B "$file"
+          done

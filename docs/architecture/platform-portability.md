@@ -1,6 +1,6 @@
 # Platform portability
 
-Engineering Orchestrator is an open-source, hardware-independent .NET orchestration platform. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
+Orchestrix is an open-source, hardware-independent .NET orchestration platform. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
 
 ## Target support and evidence
 
@@ -33,7 +33,7 @@ None of these planned capabilities permits an automatic downgrade in secret hand
 
 The orchestrator sends approved requests through provider interfaces and observes results and resource use. Inference may run locally on CPU, Apple Silicon, NVIDIA, AMD or Intel GPUs, on remote GPU servers, through cloud APIs, or through subscription-backed agents. Runtime and accelerator availability depend on the provider, OS, drivers and hardware. The orchestration host can use a different OS and architecture from a remote inference host.
 
-The existing provider integration is delegated Codex, with recorded live discovery and earlier direct agent execution. Strict coordinated Codex dispatch remains denied. Native inference contracts exist. llama.cpp, Ollama, MLX, vLLM and OpenAI-compatible endpoints are potential integrations. Evaluate each candidate before advertising support. GPU acceleration runs in inference infrastructure. [Provider ecosystem](../../README.md#provider-ecosystem)
+The existing provider integration is delegated Codex, with recorded live discovery and earlier direct agent execution. Strict coordinated Codex dispatch remains denied. Native inference contracts exist. llama.cpp, Ollama, MLX, vLLM and OpenAI-compatible endpoints are potential integrations. Evaluate each candidate before advertising support. GPU acceleration runs in inference infrastructure. [Provider ecosystem](providers.md#provider-ecosystem)
 
 ## PostgreSQL deployment boundary
 

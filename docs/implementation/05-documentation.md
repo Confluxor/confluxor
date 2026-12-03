@@ -1,6 +1,6 @@
 # Phase 5 · Documentation and reproducibility
 
-Created the repository guides, implementation history, verification record and seven architecture decisions. The [original bootstrap](../../bootstrap-orchestrator.sh) is retained as historical scaffolding. The new scripts locate an existing checkout relative to the script path.
+Created the repository guides, implementation history, verification record and seven architecture decisions. The [original bootstrap](../../bootstrap-orchestrix.sh) is retained as historical scaffolding. The new scripts locate an existing checkout relative to the script path.
 
 - [Bootstrap](../../scripts/bootstrap.sh) installs missing baseline tools on Apple Silicon macOS and verifies tool selection in a fresh zsh. It uses the versioned `dotnet@10` formula when a compatible SDK is missing. Package installation and fresh-shell setup are independent of checkout location.
 - [Doctor](../../scripts/doctor.sh) checks the required project manifests and baseline tools, reports sanitised ChatGPT login and PostgreSQL readiness, and detects the optional AWS CLI by executable presence. It returns 1 for required failures.

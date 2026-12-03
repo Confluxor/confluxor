@@ -1,0 +1,199 @@
+# Test integrity and GitHub governance
+
+Existing tests, fixtures, mocks, registration, build metadata and verification
+entry points are protected behavioural contracts. Offline regression executes
+those contracts. The integrity gate independently compares Git blob IDs and
+modes, including absence at old paths and additions at reserved paths. Regression
+counts are corroborating evidence and do not authorise test changes.
+[ADR 0017](adr/0017-protected-test-integrity.md)
+
+## Local verification
+
+```bash
+bash scripts/verify-milestone-offline.sh
+python3 -I -B tests/independent/governance/test_integrity.py
+python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj
+python3 -I -B governance/integrity.py --base <trusted-base-commit> --head <proposed-head-commit>
+```
+
+Select the exact base from an operator-trusted ref. For the current uncommitted
+tree use `--worktree` in place of `--head`. This diagnostic uses Git's trusted-base
+line-ending declarations, reads on-disk modes and needs a Git version with
+`git check-attr --source`. CI uses committed tree identities. Exit 0 means no
+unapproved differences were found, 1 means the command found protected changes
+and 2 means it failed to evaluate.
+
+The first adoption used the unchanged local `origin/main` checkpoint
+`d8eb6948fd355796bb7a1610d8a8a9286747dbff`. For that adoption only,
+`--worktree --initial-audit` accounts for the explicitly requested AGENTS.md
+edit and newly added governance files. The trusted CI entry point has no
+bootstrap exception. Review the initial installation of the controls on their
+own merits before placing them on main.
+
+The protected set includes both .NET test projects and their registered source,
+fixtures and fake provider, the standalone PostgreSQL test suite, verification
+scripts, solution/projects and SDK, MSBuild and NuGet configuration. Existing
+files in the independent suite also become protected once accepted. A new
+`tests/independent/<suite>/test_<name>.py` runs in the separate independent-tests
+job. Additions in existing test projects, build imports and workflow directories
+require exact approval. Application code remains subject to regression and
+human review, including the PostgreSQL scripts exercised as subjects of tests.
+The Core dependency check looks for direct references and selected concrete
+provider or platform APIs. It is a narrow guard against obvious coupling.
+
+## Trusted evaluation and exact approval
+
+The [trusted integrity workflow](../.github/workflows/test-integrity.yml)
+runs from main under `pull_request_target` or targeted manual dispatch. It
+fetches the PR head, main and GitHub's test merge into a temporary bare Git
+repository and reads their trees. It never checks out or runs candidate code. A read-only workflow
+token obtains Git refs and GitHub PR/review metadata. A dedicated GitHub App
+token publishes the integrity check on the test merge SHA after verifying its
+parents and matching the protected changes against the proposed head. That is
+the commit checked by the regression jobs. The App has no repository write
+authority beyond Checks. [GitHub check commit selection](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#conflicts-between-head-commit-and-test-merge-commit)
+
+The [offline workflow](../.github/workflows/offline-regression.yml) runs
+candidate build, regression, architecture and independent tests on separate
+GitHub-hosted jobs with read-only permissions and no secret inputs. Do not
+provide repository, organisation or runner credentials to these jobs or use
+self-hosted runners for untrusted execution. The trusted job uses neither
+candidate artifacts nor caches.
+
+For a protected change, inspect the trusted job summary and the proposed
+diff. Copy the complete approval body from that summary, replace the reason,
+and submit it as an **Approve** review on that exact commit. The verifier uses
+GitHub's review actor and commit metadata, requires a configured human user
+ID distinct from the PR author, and compares repository ID, PR number and ID,
+base and head SHA, all paths, before/after blob IDs, and modes. The latest
+decisive review from that operator must contain the exact scope. A branch
+file or ordinary approval supplies no authorisation.
+
+```bash
+# Set repo and pr for the reviewed private repository and PR.
+head=$(gh api "repos/$repo/pulls/$pr" --jq .head.sha)
+gh api --method POST "repos/$repo/pulls/$pr/reviews" \
+  -f event=APPROVE -f commit_id="$head" -F body=@approval.txt
+gh workflow run test-integrity.yml --repo "$repo" --ref main -f pull_request="$pr"
+```
+
+Keep the complete review body private. After a review is withdrawn or
+dismissed, dispatch the trusted gate again before considering a merge.
+GitHub required checks are commit-scoped. The evaluator rejects a protected
+approval when multiple open PRs targeting main share the head SHA. An
+operator must confirm the successful check links to the current PR and base,
+and rerun after review or base changes. Do not give implementation identities
+admin access, ruleset bypass, operator credentials or unattended merge
+authority. These controls guard test assets. They do not make arbitrary
+application code trustworthy or prove that all program paths are portable.
+
+## Operator activation
+
+Only the operator may perform this setup. The workflow and ruleset are
+prepared locally. GitHub plan, identity separation, Actions policy and
+enforcement have yet to be verified. Private-repository branch rulesets and
+environment secrets depend on plan. If the required controls are unavailable,
+retain private visibility and defer enforcement. [GitHub ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) · [GitHub environment limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+
+1. Review and land the governance bootstrap on main under operator control.
+   Suspend agent merge access during bootstrap. Configure Actions so
+   `GITHUB_TOKEN` cannot create or approve PRs and use only GitHub-hosted
+   runners for these workflows.
+2. Register a private operator-owned GitHub App with repository Checks
+   read/write and Metadata read, webhooks disabled, and install it only on
+   Orchestrix. Keep the key under operator control. Identify the numeric App
+   ID, App client ID, and numeric IDs of the authorised human accounts.
+3. Create the `trusted-integrity` environment. Restrict it to the **branch**
+   `main` only, with no tags or pull-request refs. Store the App key only
+   in this environment. The following commands assume `repo`,
+   `app_client_id`, `operator_ids` (comma-separated), and `key_file` are set
+   in the operator's shell and `gh` is authenticated as the operator.
+
+```bash
+gh api "repos/$repo" --jq .private
+```
+
+Proceed only if that command reports `true` and the required plan features
+are available.
+
+```bash
+repository_id=$(gh api "repos/$repo" --jq .id)
+printf '%s\n' '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+  gh api --method PUT "repos/$repo/environments/trusted-integrity" --input -
+gh api --method POST "repos/$repo/environments/trusted-integrity/deployment-branch-policies" \
+  -f name=main -f type=branch
+gh api "repos/$repo/environments/trusted-integrity/deployment-branch-policies" --jq '.branch_policies[] | [.name,.type]'
+gh variable set ORCHESTRIX_REPOSITORY_ID --repo "$repo" --env trusted-integrity --body "$repository_id"
+gh variable set ORCHESTRIX_OPERATOR_IDS --repo "$repo" --env trusted-integrity --body "$operator_ids"
+gh variable set ORCHESTRIX_INTEGRITY_APP_CLIENT_ID --repo "$repo" --env trusted-integrity --body "$app_client_id"
+gh secret set ORCHESTRIX_INTEGRITY_APP_KEY --repo "$repo" --env trusted-integrity < "$key_file"
+```
+
+4. Open an additive smoke PR, confirm all four checks run, and obtain their
+   publisher IDs. All four checks use GitHub's verified test merge SHA.
+   Use `test_pr` for the smoke PR number.
+
+```bash
+merge=$(gh api "repos/$repo/pulls/$test_pr" --jq .merge_commit_sha)
+gh api "repos/$repo/commits/$merge/check-runs" --jq '.check_runs[] | [.name,.app.slug,.app.id,.conclusion,.external_id,.details_url]'
+```
+
+5. After confirming both numeric publisher IDs with the checks above, set
+   `integrity_app_id` to the dedicated App and `actions_app_id` to GitHub
+   Actions. Provide an operator-writable `ruleset_file` outside the checkout
+   for the rendered payload. Use `jq` to bind publishers, review the rendered
+   rules and explicitly activate them. The checked-in JSON is a template.
+
+```bash
+jq --argjson integrity "$integrity_app_id" --argjson actions "$actions_app_id" '
+  .rules[] |= if .type == "required_status_checks" then
+    .parameters.required_status_checks[] |=
+      . + {integration_id: (if .context == "Orchestrix test integrity" then $integrity else $actions end)}
+  else . end
+' governance/main-ruleset.json > "$ruleset_file"
+jq -e '
+  .enforcement == "active" and (.bypass_actors == []) and
+  ([.rules[] | select(.type == "required_status_checks") |
+      .parameters.required_status_checks[]] | length == 4) and
+  all(.rules[] | select(.type == "required_status_checks") |
+      .parameters.required_status_checks[]; .integration_id > 0)
+' "$ruleset_file" &&
+  ruleset_id=$(gh api --method POST "repos/$repo/rulesets" --input "$ruleset_file" --jq .id)
+gh api "repos/$repo/rulesets/$ruleset_id"
+gh api "repos/$repo/rules/branches/main"
+gh pr checks "$test_pr" --repo "$repo" --required
+```
+
+6. Restrict updates of main to the named human merge operator. Use a
+   separate ruleset so that this operator can merge through a pull request
+   while the first ruleset's required checks and reviews still apply.
+   Set `merge_operator_id` to the human account and provide a separate
+   protected path `access_ruleset_file`.
+
+```bash
+jq -n --argjson operator "$merge_operator_id" '
+  if $operator <= 0 then error("A human merge operator ID is required") else {
+    name: "Orchestrix main update access", target: "branch", enforcement: "active",
+    bypass_actors: [{actor_type: "User", actor_id: $operator, bypass_mode: "pull_request"}],
+    conditions: {ref_name: {include: ["refs/heads/main"], exclude: []}},
+    rules: [{type: "update", parameters: {update_allows_fetch_and_merge: false}}]
+  } end
+' > "$access_ruleset_file" &&
+  access_ruleset_id=$(gh api --method POST "repos/$repo/rulesets" --input "$access_ruleset_file" --jq .id)
+gh api "repos/$repo/rulesets/$access_ruleset_id"
+gh api "repos/$repo/rules/branches/main"
+```
+
+7. Confirm PR-only updates, strict required checks with the expected
+   publishers, stale-review dismissal, force-push and deletion restrictions,
+   and no bypass for implementation identities. Independently verify an unapproved protected
+   change is blocked and exact approval permits that candidate only. Verify
+   a fresh head invalidates approval and an ordinary approval is insufficient.
+   Use disposable private branches and synthetic test content for enforcement
+   tests. Require a current trusted result before any operator-controlled
+   merge. Check hosted runner entitlements and usage limits before scheduling
+   the smoke PR. Keep public release approval separate.
+
+[GitHub ruleset API](https://docs.github.com/en/rest/repos/rules) ·
+[Trusted event semantics](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) ·
+[Check publishing API](https://docs.github.com/en/rest/checks/runs)

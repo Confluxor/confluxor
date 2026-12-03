@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Orchestrator.Providers.Codex.Tests" />
-    <ProjectReference Include="../../src/Orchestrator.Core/Orchestrator.Core.csproj" />
-    <ProjectReference Include="../../src/Orchestrator.Providers.Codex/Orchestrator.Providers.Codex.csproj" />
+    <InternalsVisibleTo Include="Orchestrix.Providers.Codex.Tests" />
+    <ProjectReference Include="../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
+    <ProjectReference Include="../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
   </ItemGroup>
 </Project>
