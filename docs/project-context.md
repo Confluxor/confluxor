@@ -1,6 +1,37 @@
 # Orchestrix project context
 
-## P publication review, 3 December 2026
+## P accepted candidate and closure publication, 3 December 2026
+
+The published candidate `ec082d992aa674f73d1688935cdad83c95cefac1` passed all nine
+[hosted verification jobs](https://github.com/mmeshref/orchestrix/actions/runs/47161302133),
+including six actual native architectures: 656 test executions passed, zero failed,
+12 platform-specific skips. GitHub tested merge `3af733b7777906c18f93ed2e16f9967b5892786a`;
+its parents and tree exactly match the expected main/candidate combination and
+candidate tree. Nine solution projects built, zero compiler warnings/errors.
+
+Authenticated billing verified $12.00 included compute remaining and an existing
+$0 paid Actions budget before the run. [Private draft PR #1](https://github.com/mmeshref/orchestrix/pull/1)
+is unmerged. The trusted-integrity job failed before evaluation because its App
+client-ID input is unavailable; operator activation remains H's existing gate,
+not a local integrity PASS. No credentials or repository settings were changed.
+
+[Criterion-to-evidence closure](verification/milestone-p-closure.md) consolidates
+all P acceptance, immutable receipt hashes, actual architectures and skip boundaries.
+The closure documentation commit must pass its own candidate checks before the
+B branch is created from that verified tip. B implementation has not started.
+Product/protected sources are unchanged; local database setup and successful suites
+were reused. No live inference, purchased usage, production change or new dependency.
+Original configurable defaults and optional adapter boundaries remain preserved.
+
+Documentation coverage: README, ROADMAP, CHANGELOG, context, technical index,
+installation/configuration, platform/overview/affected diagrams, governance,
+P implementation, hosting/database/default-profile guidance, troubleshooting,
+closure/platform/publication evidence. ADRs 0015–0020 reviewed; status references
+0015/0018/0019 updated without changing their decisions. Earlier sections below
+are historical checkpoints and do not override this acceptance record.
+
+
+## Historical P publication review, 3 December 2026
 
 Both existing test-purpose .NET Keychain reads passed interactively with unchanged
 source and exit 0. All referenced receipt hashes match; 112/113 platform build
@@ -120,7 +151,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | --- | --- | --- |
 | Foundation and A | Registry, policy, budget preflight, coordinator and PostgreSQL repositories; A accepted on legacy test only on 2026-12-02. | Preserve accepted behaviour. Production remains unmigrated; clean-install, unattended credentials and ambiguous-commit recovery have separate limits. |
 | Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Orchestrix solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
-| P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | Full P acceptance remains open. Consolidate current integrity evidence and complete the live/platform gates below before dependent milestones. |
+| P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | P criteria accepted in the closure record above. Verify the documentation publication tip before branching B. |
 | P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
 | B | Reservation contracts and observed consumption are foundations only. | Implement atomic budget/resource reservations, reconciliation and durable scheduling/recovery. Monetary dispatch remains blocked. |
 | C | Codex delegated adapter and native synthetic fixture exist. | Implement and independently verify selected production inference adapters under explicit funding and disclosure controls. |

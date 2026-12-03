@@ -1,26 +1,5 @@
 # Orchestrix
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: native macOS ARM64, both Linux container architectures and interactive test-purpose Keychain checks have scoped evidence. [Publication readiness](docs/verification/milestone-p-publication-readiness.md) records reconciled protected admission and the remaining hosted-CI gate. P remains open; B has not started.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
-
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
-
-## Milestone P local integration review
-
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](docs/verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
-
-
-<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
-## Local acceptance update - 3 December 2026
-
-Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](docs/verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
-
-<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
 
 **Provider-independent execution, policy and evidence for engineering workflows.**
 
@@ -34,7 +13,9 @@ constraints and deterministic quality gates. The current .NET 10 foundation
 implements execution, policy and persistence contracts; the complete workflow
 remains [planned](docs/project-context.md#milestones-and-next-actions).
 
-This repository is private pending operator-approved public release.
+This repository is private pending operator-approved public release. Milestone P
+has [scoped acceptance](docs/verification/milestone-p-closure.md) on its private
+branch; main is not merged. B follows the verified P publication.
 
 ## Table of Contents
 
@@ -55,6 +36,7 @@ repository is required.
 ```bash
 git clone https://github.com/mmeshref/orchestrix.git orchestrix
 cd orchestrix
+git switch milestone/p-acceptance-20261203
 ```
 
 ```bash
@@ -66,7 +48,7 @@ auditing may use configured NuGet feeds. No SDK source conversion is needed.
 Expect `Configuration valid` with zero enabled providers. The check validates
 settings and registers eligible adapters without acquiring credentials,
 connecting to PostgreSQL or invoking a provider. On Windows use `python`
-for the same command. ARM64 macOS is the verified reference.
+for the same command. The native probe and portable suites passed on macOS, Linux and Windows ARM64/x64. ARM64 macOS remains the reference.
 
 On macOS, use the [reference profile](config/providers.json) to check the
 subscription-first settings and inspect the [native startup workflow](docs/installation.md#native-startup).
@@ -119,7 +101,7 @@ flowchart LR
 | Area | Current scope |
 | --- | --- |
 | Providers | Codex discovery and delegated execution. The native test adapter is available only to the offline suite. |
-| Deployment | Native ARM64 macOS verified offline; Linux ARM64/x64 containers verified in their recorded scope. Native Linux, Windows and macOS x64 hosted acceptance remains open. |
+| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
 | Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
 | Persistence | Legacy deployments retain migrations 1 and 2. Fresh PostgreSQL 17 targets can explicitly select the portable lineage and default or custom identities. Local default/custom portable database, TLS, isolation and migration-fault acceptance is recorded. External target-network acceptance is unverified. |
 

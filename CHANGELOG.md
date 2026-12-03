@@ -1,19 +1,15 @@
 # Changelog
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: [current evidence](docs/verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
-
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
-
-## Milestone P local integration review
-
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](docs/verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
-
 
 ## Unreleased
+
+- Accept Milestone P's documented implementation scope after six native hosted
+  targets, full reference regression and independent checks: 656 passes, zero
+  failures, 12 platform-specific skips. Preserve local deployment evidence,
+  exact approvals and raw historical audit exit 1. Publish closure on the private
+  P branch; verify its own tip before B. Remote integrity App activation remains
+  H work. [Closure](docs/verification/milestone-p-closure.md)
+
 
 - Publish the reviewed P source candidate on the private
   `milestone/p-acceptance-20261203` branch after exact protected admission.

@@ -70,9 +70,9 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 ## Implementation status and target gates
 
-The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. Remote PostgreSQL, cross-platform operation, unattended credentials and same-user process isolation remain unverified. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
+The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected initial-file admission is approved and reconciled; other native platform runners remain open. [Publication readiness](../verification/milestone-p-publication-readiness.md). Durable scheduling, independent production inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). Durable scheduling, independent production inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Architecture decisions
 
@@ -106,12 +106,12 @@ Milestone P verifies configurable composition and contract independence on ARM64
 | Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
 | Native inference | **Offline verified with test-only transport** | Native requests can omit agent fields. Production adapters are planned. |
 | Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
-| Cross-platform deployment | **Reference macOS ARM64 · other targets planned** | Shared .NET orchestration logic. Portable credential and host adapters, native installation automation, images and cross-platform acceptance are Milestone P scope. |
-| Profile-driven composition | **Offline verified on ARM64 macOS** | A standalone probe validates settings and composes the registry. The heartbeat worker remains separate. |
+| Cross-platform deployment | **Six native targets verified in portable scope** | Portable probe/policy suites passed on macOS, Linux and Windows ARM64/x64. Container evidence is separate; service hosting and optional deployment targets retain their own gates. |
+| Profile-driven composition | **Offline verified on six native targets** | A standalone probe validates settings and composes the registry. The heartbeat worker remains separate. |
 | Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
 | Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
 | Budget and quota evaluation | **Implemented · offline verified** | Deterministic preflight checks explicit grants, estimates, quota freshness and reserve, and configured ceilings. |
-| Provider and platform independence | **Acceptance planned · P** | Dependency enforcement, retrospective audit and contract verification across two substantially different execution mechanisms. |
+| Provider and platform independence | **Accepted · P scope** | Dependency enforcement, retrospective audit and contract verification across two substantially different execution mechanisms. |
 | Durable persistence | **Implemented · live verified on test** | PostgreSQL store for execution, lifecycle, policy, consumption and quota evidence. Coordinator persistence is opt-in. |
 | Idempotency | **Implemented · live verified on test** | Stable invocation identity, exact write replay detection and conflicting-write rejection. |
 | Optimistic concurrency | **Implemented · live verified on test** | Expected-version checks on execution transitions. |
@@ -200,7 +200,7 @@ Milestone P verifies configurable composition and contract independence on ARM64
 
 ## Known limitations
 
-- **Cross-platform verification is pending.** The project has ARM64 macOS reference evidence. Native Linux and Windows, macOS x64 and external target-network PostgreSQL await their respective verification. ARM64/x64 Linux containers and both interactive test-purpose .NET Keychain reads have scoped evidence.
+- **Platform acceptance is scoped.** Six native portable suites and ARM64/x64 Linux container probes passed. External target-network PostgreSQL and unattended operation need deployment-specific acceptance. Both interactive test-purpose .NET Keychain reads have scoped evidence.
 - **Production remains unmigrated.** Production composition, rollout and writes require explicit operator authorisation.
 - **Unattended credential access is unverified.** The live evidence covers interactive native Keychain retrieval. Same-user process isolation remains outstanding.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.

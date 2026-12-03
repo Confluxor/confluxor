@@ -65,9 +65,9 @@ distinguishes these read-only comparisons from execution and final Git acceptanc
 Existing portable fixtures, runners and verification paths are reserved by the
 current checker; conventionally named additive .NET suites retain the reviewed
 addition rule and later changes require exact approval. Stored local logs report
-regression and governance tests passing. A consolidated current trusted-base Git
-integrity result remains an open evidence item. Candidate hosted execution and
-remote enforcement are unverified. The trusted evaluator still reads candidate
+regression and governance tests passing. Current [exact approval reconciliation](verification/milestone-p-local-integrity.md)
+passes separately from raw historical exit 1. [Candidate hosted execution](verification/milestone-p-closure.md)
+passed; remote enforcement remains unverified and its App activation failed before evaluation. The trusted evaluator still reads candidate
 trees without executing them; local approval is not a GitHub merge approval.
 
 ## Trusted evaluation and exact approval

@@ -1,8 +1,8 @@
 # ADR 0018 · Portable composition and database identity lineage
 
 **Status** Accepted for Milestone P. P.2 implements the fresh portable
-database lineage and mounted credential option. Live PostgreSQL and
-cross-platform acceptance remain open. [ADR 0019](0019-fresh-portable-postgresql-lineage.md)
+database lineage and mounted credential option. Local PostgreSQL and six native portable targets have
+[scoped acceptance](../verification/milestone-p-closure.md). [ADR 0019](0019-fresh-portable-postgresql-lineage.md)
 
 ## Composition
 
@@ -58,4 +58,5 @@ own evidence. [Platform verification targets](../deployment/portable-hosting.md)
 The approved source restoration and runner correction are now applied. Their
 hash comparisons, isolated verification and subsequent local logs are recorded
 in the [canonical context](../project-context.md#recovery-and-governance-evidence).
-This does not close live PostgreSQL, Keychain, container or platform acceptance.
+Recovery alone did not establish acceptance; later local and hosted evidence is
+consolidated in [P closure](../verification/milestone-p-closure.md).

@@ -1,7 +1,8 @@
 # ADR 0019 · Fresh portable PostgreSQL lineage
 
-**Status** Implemented. Offline verification on native macOS ARM64.
-PostgreSQL, image and cross-platform execution await acceptance.
+**Status** Implemented with scoped local PostgreSQL/container and six native
+portable-target acceptance. [P closure](../verification/milestone-p-closure.md).
+External deployment-specific acceptance and public image redistribution remain separate gates.
 
 ## Decision
 

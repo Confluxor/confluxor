@@ -1,17 +1,5 @@
 # Orchestrix roadmap
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: [current evidence](docs/verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
-
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
-
-## Milestone P local integration review
-
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](docs/verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
-
 
 Test-integrity protection precedes the coordinated internal rebrand and README
 onboarding, then Milestone P and its acceptance gates precede B–H. The local
@@ -24,7 +12,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | A | PostgreSQL persistence, immutable migrations, scoped repositories, opt-in coordinator persistence and acceptance harness | **Accepted within test scope.** [Implementation](docs/implementation/08-milestone-a.md) · [Final evidence](docs/verification/milestone-a-final.md) |
-| P | Platform and Provider Independence | **Local acceptance and protected admission recorded · hosted platform gates open** · [Scope](#milestone-p--platform-and-provider-independence) |
+| P | Platform and Provider Independence | **Accepted in documented P scope** · [Closure](docs/verification/milestone-p-closure.md) · [Scope](#milestone-p--platform-and-provider-independence) |
 | B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | Planned |
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | Planned |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | Planned |
@@ -36,23 +24,22 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 
 ## Milestone P – Platform and Provider Independence
 
-Milestone P establishes explicit deployment configuration and demonstrates
-two execution mechanisms through the shared coordinator. P.2 adds an
-explicit fresh PostgreSQL lineage, a mounted secret backend and additive
-verification. Local database and ARM64/x64 container acceptance is recorded. Both test-purpose
-.NET Keychain reads passed. Protected initial-file admission is approved and reconciled. Hosted platform
-acceptance remains open. [Publication readiness](docs/verification/milestone-p-publication-readiness.md). [P.2 implementation](docs/implementation/milestone-p.md#p2-portability-completion) ·
-[P.2 verification](docs/verification/milestone-p2.md)
+Milestone P implements explicit deployment configuration and demonstrates two
+execution mechanisms through the shared coordinator. P.2 adds a fresh PostgreSQL
+lineage and mounted credentials. Local secured database and ARM64/x64 container
+acceptance is retained; both test-purpose .NET Keychain reads passed. Exact protected
+admission is reconciled. Six native hosted targets passed on the published candidate.
+[Closure and exact SHA evidence](docs/verification/milestone-p-closure.md).
 
 ### Milestone P acceptance criteria
 
-| Area | Evidence and remaining gate |
+| Area | Accepted evidence and retained boundary |
 | --- | --- |
-| Core and provider independence | Recorded P Core dependency and protected-baseline checks passed at that checkpoint; current final integrity evidence is tracked in the context. The test-only native transport needs no delegated runtime, model catalogue or subscription. |
-| Typed configuration and policy | Static composition, purpose-bound credential configuration, explicit routing data and default-deny behaviour verified offline on ARM64 macOS. Ranking and task-level preferences remain planned. |
-| Credentials and PostgreSQL | Legacy and portable selection, schema parity and migration transactions verified offline. Mounted secrets exercised on ARM64 macOS with synthetic files. Default/custom local PostgreSQL, local TLS/SCRAM, environment isolation, Linux mounted secrets and both interactive test-purpose .NET Keychain reads have scoped acceptance. External target-network and unattended credential access remain unverified. |
-| Native and container deployment | ARM64 macOS offline and Linux ARM64/x64 application containers verified; x64 used emulation on the ARM64 reference host. Other native targets await hosted execution. Unattended services remain G work. |
-| Test extensibility and CI | The approved six-platform matrix, portable Git protection and additional P.2 CI invocation are present. Saved local recovery-acceptance logs report the offline suites passing; the four initial protected additions are now exactly approved and reconciled. Hosted execution requires verified remaining plan capacity. Remote enforcement remains a mandatory Milestone H gate. |
+| Core and provider independence | Fresh hosted Core dependency check; native tool-free and delegated fixtures; recorded retrospective audit. Production native adapters remain C work. |
+| Typed configuration and policy | Six native OS/architecture suites and profile probes passed with mandatory denials and no inference. |
+| Credentials and PostgreSQL | Local default/custom identities, TLS/SCRAM, isolation, rollback/reconciliation, Linux mounted secrets and both interactive test-purpose .NET Keychain reads accepted. External deployment and unattended access keep separate gates. |
+| Native and container deployment | Native macOS/Linux/Windows ARM64/x64 portable suites passed; Linux ARM64/x64 containers separately verified, with container x64 emulated. Unattended services remain G work. |
+| Test extensibility and CI | 656 hosted passes, zero failures, 12 documented platform skips; raw historical integrity exit 1 preserved alongside local exact reconciliation exit 0. Remote App activation failed before evaluation and remains the existing H enforcement gate. |
 
 Production native inference adapters remain in C. Managed tools and execution containment remain in E. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
 
@@ -63,8 +50,8 @@ classifies Core contracts, provider adapters, credentials, database identities,
 operator tools, tests, configuration and deployment assumptions. It removed
 mandatory agent fields from native inference and centralised the legacy
 identity map while preserving legitimate adapter behaviour and immutable SQL.
-P closes only with evidence for its remaining platform and live gates; a static
-dependency check or synthetic native transport does not establish them.
+The closure maps each required criterion to local and hosted evidence; a static
+dependency check or synthetic native transport alone would not establish them.
 
 ## Historical foundation
 

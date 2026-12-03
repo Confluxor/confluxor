@@ -1,23 +1,26 @@
 # Troubleshooting
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: [current evidence](verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+## Hosted acceptance and remote integrity
 
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+The six native portable jobs passed on the P candidate. A failed
+`actions/create-github-app-token` step reporting an empty `client-id` means the
+trusted-integrity App is not configured in that workflow context. It occurs before
+candidate integrity evaluation. Follow the operator-only H activation procedure;
+do not invent an approval, supply secrets to candidate jobs or bypass the gate.
 
-## Milestone P local integration review
+The pinned checkout action warns about Node.js 20 while GitHub executes it with
+Node.js 24. This is separate from compiler warnings (zero in P acceptance).
+Changing the protected workflow pin requires exact approval. Windows mounted-file
+runtime skips are expected only alongside passing unsupported-backend denial.
+[Exact run evidence](verification/milestone-p-closure.md).
 
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
 
 
 ## Onboarding
 
 | Symptom | Action |
 | --- | --- |
-| Bootstrap reports that automatic installation requires native Apple Silicon macOS | The current script accepts Darwin ARM64 only. Native installation automation and validation for other targets remain in Milestone P. [Installation targets](installation.md#installation-targets) |
+| Bootstrap reports that automatic installation requires native Apple Silicon macOS | The current script accepts Darwin ARM64 only. Use manual SDK/Python setup for other targets; six native portable targets have P acceptance. The ARM64 bootstrap remains intentionally specific. [Installation targets](installation.md#installation-targets) |
 | Bootstrap passes but a new command still resolves to the wrong .NET or PostgreSQL version | Bootstrap changes PATH in its own process. Apply the applicable versioned Homebrew PATH entries in your shell, then run `bash scripts/doctor.sh --offline`. [PATH setup](installation.md#path-setup) |
 | Offline diagnostics fail on Python | Put Python 3.9 or later on PATH as `python3`. Check the same terminal you plan to use for verification. [Dependencies](installation.md#prerequisites) |
 | The full doctor fails before database or Codex setup | The full mode probes the local PostgreSQL listener and Codex login status. Use `bash scripts/doctor.sh --offline` for the offline workflow. [Database integration](installation.md#database-integration) |
@@ -146,4 +149,4 @@ a network-approved read succeeded here. Billing usage separately returned 404
 and explicitly required the `user` scope. Do not refresh scopes or change billing
 to work around that restriction. Use operator-provided remaining capacity or an
 existing authenticated billing session before CI. A passing regression does not
-resolve protected-file admission. [Current blockers](verification/milestone-p-publication-readiness.md).
+resolve protected-file admission. [Current acceptance and retained limits](verification/milestone-p-closure.md).

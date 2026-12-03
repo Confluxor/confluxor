@@ -1,32 +1,11 @@
 # Provision and verify portable PostgreSQL
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: [current evidence](../verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
 
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
-
-## Milestone P local integration review
-
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](../verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
-
-
-<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
-## Local acceptance update - 3 December 2026
-
-Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](../verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
-
-<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
-
-**Implemented procedure; live acceptance remains open.** Existing P.2 evidence
-uses synthetic transactions and credentials. Source restoration and runner
-approvals are granted and applied, but authorise no database provisioning,
-credential changes or container execution. This documentation reconciliation
-runs none of the commands below. [Evidence and open gates](../project-context.md)
+**Implemented with scoped local live acceptance.** Default/custom fresh portable
+identities, TLS/SCRAM, isolation, replay, rollback and migration uncertainty have
+recorded test evidence. External deployment-specific acceptance and all production
+changes still require operator authorisation. This documentation update runs no
+database commands. [P closure and retained evidence](../verification/milestone-p-closure.md)
 
 The approved SDK-project correction covers the two portable Python runners.
 The database CLI below retains its file-based entry point, including its

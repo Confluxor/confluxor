@@ -26,7 +26,7 @@ flowchart LR
     REG --> CORE
     CORE --> ADAPTER["I · Codex adapter or test-only native fixture"]
     CORE --> STORE["I · Optional persistence contracts"]
-    STORE --> PG["L · Legacy PostgreSQL test scope<br/>I · Portable lineage, live acceptance open"]
+    STORE --> PG["L · Legacy and portable PostgreSQL<br/>Local test scope"]
     CREDS["I · Purpose-bound credential adapters"] --> PG
     WORKER["I · Separate worker"] --> BEAT["I · Heartbeat"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
@@ -301,7 +301,7 @@ flowchart LR
 
 ## Cross-platform deployment architecture
 
-The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Linux ARM64/x64 containers have scoped evidence; x64 ran under emulation on the ARM64 host. Other native targets await hosted checks. Both interactive test-purpose .NET Keychain reads passed. [Evidence](../verification/milestone-p-publication-readiness.md).
+The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Linux ARM64/x64 containers have scoped evidence; x64 ran under emulation on the ARM64 host. Six native portable targets passed hosted checks. Both interactive test-purpose .NET Keychain reads passed. [Evidence](../verification/milestone-p-publication-readiness.md).
 
 ```mermaid
 flowchart TB
@@ -415,7 +415,7 @@ flowchart LR
     Inject --> Conn
     Conn -->|"Test credentials"| Test
     Conn -->|"Production credentials for observational checks"| Prod
-    Conn --> Fresh["I · Fresh portable lineage<br/>Live verification pending"]
+    Conn --> Fresh["L · Fresh portable lineage<br/>Local test scope"]
     Adapter -->|"Authorised inference input"| Inference
     Adapter -.->|"Separate task grants and preventive enforcement required"| Onward
     Reserve["P · Atomic monetary spending authorisation"]
@@ -799,7 +799,7 @@ flowchart TB
 
 ### Cross-platform deployment architecture
 
-The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Container execution and the other platform targets await testing.
+The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Six native portable targets and ARM64/x64 Linux containers have scoped evidence; container x64 used emulation. [P closure](../verification/milestone-p-closure.md).
 
 ```mermaid
 flowchart TB
@@ -807,7 +807,7 @@ flowchart TB
     MACX["P · Native macOS x64"] --> HOST
     LIN["P · Linux ARM64 and x64"] --> HOST
     WIN["P · Windows ARM64 and x64"] --> HOST
-    DOCKER["I · Docker probe and database CLI definition<br/>Runtime verification pending"] --> HOST
+    DOCKER["L · Docker probe and database CLI<br/>Local ARM64/x64 test scope"] --> HOST
     K8S["P · Kubernetes"] --> HOST
     BARE["P · Bare metal and virtual machines"] --> HOST
     OTHER["P · Other runtime-supported architectures"] --> HOST
@@ -815,7 +815,7 @@ flowchart TB
     HOST --> ADAPT["I · Purpose-bound environment, Keychain or mounted secret"]
     ADAPT --> OS["X · OS and container capabilities"]
     ADAPT --> MIGRATOR["I · Explicit legacy or portable migration"]
-    MIGRATOR --> DB["X · PostgreSQL 17<br/>Portable execution pending"]
+    MIGRATOR --> DB["X · PostgreSQL 17<br/>Local portable test scope verified"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d

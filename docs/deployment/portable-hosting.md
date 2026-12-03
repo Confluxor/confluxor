@@ -3,9 +3,8 @@
 ## Native operation
 
 The .NET solution and the configuration probe use portable runtime APIs.
-Use an SDK and runtime built for the host architecture. ARM64 macOS has
-fresh offline evidence. Linux and Windows commands and the other
-architectures await execution on their respective hosts.
+Use an SDK and runtime built for the host architecture. Portable probe and policy suites passed on native macOS, Linux and Windows
+ARM64/x64. ARM64 macOS retains the full reference regression. [P acceptance](../verification/milestone-p-closure.md).
 
 - **macOS** uses the existing Homebrew route when desired. Use the
   [non-installing prerequisite check](../installation.md#install-or-check-dependencies)
@@ -97,13 +96,13 @@ workflow reads Git trees independently and never runs candidate code. The
 P.2 suite integration and portable integrity patches are approved and applied,
 as recorded in the [canonical context](../project-context.md#recovery-and-governance-evidence).
 The P.2 Python schema suite is discoverable in the independent Python job.
-Hosted execution is authorised by the current session mandate. All six labels
-are documented standard private-repository runners, but actual remaining
-Actions capacity cannot yet be read with the current credential scope. The
-browser was signed out. Do not launch before verifying included capacity; no
-credential scope or billing setting was changed. Exact initial protected-file
-admission is now approved and reconciled. [Publication gates](../verification/milestone-p-publication-readiness.md). Enforcement remains
-deferred under the [public-release gate](../../ROADMAP.md#mandatory-public-release-governance-gate).
+Hosted execution passed on all six standard runner targets after authenticated
+billing verified sufficient included compute. Exact initial protected admission
+is reconciled. Windows mounted-secret runtime cases remain unsupported and are
+skipped while platform-denial coverage passes. Remote integrity App activation
+failed before evaluation; enforcement remains the existing
+[H gate](../../ROADMAP.md#mandatory-public-release-governance-gate).
+[Candidate and job evidence](../verification/milestone-p-closure.md).
 [Governance](../governance.md) ·
 [GitHub-hosted runner matrix](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 

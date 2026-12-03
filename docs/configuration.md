@@ -1,5 +1,9 @@
 # Configuration
 
+The portable/default database profiles passed static checks on macOS, Linux and
+Windows ARM64/x64; the reference profile passed on both macOS architectures.
+[Verification scope](verification/milestone-p-closure.md).
+
 ## Precedence and enforcement
 
 The [configuration probe](../tools/OrchestrixHost/OrchestrixHost.cs) loads and

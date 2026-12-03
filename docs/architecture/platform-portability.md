@@ -1,31 +1,9 @@
 # Platform portability
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
-Platform acceptance: [current evidence](../verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
-
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
-
-## Milestone P local integration review
-
-The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](../verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
-
-<!-- END ORCHESTRIX P LOCAL READINESS -->
-
-
-<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
-## Local acceptance update - 3 December 2026
-
-Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](../verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
-
-<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
-
 
 [Current context](../project-context.md) records applied recovery and governance
-work separately from platform acceptance. No evidence closes native Linux,
-Windows or macOS x64 gates; ARM64/x64 Linux container evidence is recorded, and the reference Mac mini remains
-optional. The final observability stack must preserve these same boundaries.
+work separately from platform acceptance. All six native portable target suites passed; separate ARM64/x64 Linux container
+evidence is recorded. The reference Mac mini remains optional. [P closure](../verification/milestone-p-closure.md). The final observability stack must preserve these same boundaries.
 
 Orchestrix is an Apache-2.0, hardware-independent .NET orchestration platform intended for public release. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
 
@@ -33,9 +11,9 @@ Orchestrix is an Apache-2.0, hardware-independent .NET orchestration platform in
 
 | Deployment target | Scope and evidence |
 | --- | --- |
-| Native macOS ARM64 and x64 | ARM64 is the reference environment with offline probe and earlier scoped live evidence. Native x64 awaits verification. |
-| Native Linux ARM64 and x64 | Manual startup documented. Native execution and service acceptance pending. |
-| Native Windows ARM64 and x64 | Manual startup documented. Native execution, service lifetime and Windows ACL-backed secret storage pending. |
+| Native macOS ARM64 and x64 | Both architectures passed hosted portable suites and profile checks. ARM64 retains full reference regression and scoped live evidence. |
+| Native Linux ARM64 and x64 | Both architectures passed native hosted portable suites and configuration probes. Service acceptance remains G work. |
+| Native Windows ARM64 and x64 | Both architectures passed native hosted portable suites and configuration probes. Service lifetime and Windows ACL-backed secret storage remain unverified; unsupported mounted secrets are denied. |
 | Docker ARM64 and x64 and Kubernetes | The one-shot probe and portable suites passed in Linux ARM64 and x64 containers on the ARM64 reference host; x64 used emulation. Kubernetes remains unverified. |
 | Bare-metal servers and virtual machines | Targets subject to the supported guest OS, architecture and required runtime capabilities. No separate deployment acceptance is recorded. |
 | CPU-only and GPU-equipped machines | Both are targets. Orchestration needs no GPU. Inference acceleration belongs to the selected runtime and hardware. |

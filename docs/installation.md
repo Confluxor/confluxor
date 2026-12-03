@@ -8,12 +8,12 @@ The automated bootstrap currently runs on native Apple Silicon macOS. A referenc
 
 | Option | Availability |
 | --- | --- |
-| Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. An x64 installation workflow and verification remain planned. |
-| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 verification pending. |
-| Native Windows | Manual .NET installation and portable startup commands. ARM64 and x64 verification pending. |
-| Docker Compose | Candidate one-shot configuration probe. Container build and runtime evidence pending. |
+| Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. Manual x64 setup and native hosted portable verification are available; the ARM64 bootstrap is unchanged. |
+| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
+| Native Windows | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
+| Docker Compose | One-shot configuration probe with ARM64/x64 Linux container evidence; x64 ran under emulation. |
 | Kubernetes | Target deployment. Manifests, setup and acceptance are planned. |
-| Manual .NET deployment | Configuration probe and heartbeat startup on the reference host. See the [portable hosting guide](deployment/portable-hosting.md) for other targets. |
+| Manual .NET deployment | Configuration probe verified on six native targets; heartbeat startup retains reference scope. See the [portable hosting guide](deployment/portable-hosting.md) for other targets. |
 
 Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain are dependencies of the corresponding live workflows. Both are optional for the offline profile. [Platform support and evidence](architecture/platform-portability.md#target-support-and-evidence)
 

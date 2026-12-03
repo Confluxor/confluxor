@@ -1,5 +1,9 @@
 # Milestone P publication readiness — 3 December 2026
 
+**Historical readiness checkpoint.** Subsequent hosted acceptance and publication
+are recorded in [P closure](milestone-p-closure.md). Earlier capacity and target
+blocks below describe this checkpoint, not the current status.
+
 **P awaits hosted acceptance; B has not started.** Exact initial protected
 admission is now approved and reconciled. The [source candidate](https://github.com/mmeshref/orchestrix/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) derives from
 `e6420443430e8880272f952968fd78b0869584ff` and is published on the private

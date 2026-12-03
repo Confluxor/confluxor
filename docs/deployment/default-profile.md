@@ -1,5 +1,8 @@
 # Original default deployment profile
 
+The original reference profile passed hosted checks on macOS ARM64 and x64.
+Its defaults remain configurable and Core remains independent. [P acceptance](../verification/milestone-p-closure.md).
+
 The intended profile is an always-on Apple Silicon Mac mini with native macOS hosting, local PostgreSQL and macOS Keychain. It prefers subscription-backed inference with Codex as the initial provider. The profile defines operational preferences and preserves the reference workflow. Use `config/providers.json` with the configuration probe to select and validate this profile. Codex remains disabled until explicitly enabled. [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 | Area | Intended preference | Current implementation and evidence |

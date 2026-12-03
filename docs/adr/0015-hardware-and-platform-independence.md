@@ -2,7 +2,7 @@
 
 **Status** Accepted architectural direction. Implementation and platform acceptance belong to [Milestone P](../../ROADMAP.md#milestone-p--platform-and-provider-independence).
 
-Milestone P adds a platform-neutral configuration entry point with offline ARM64 macOS evidence. Linux, Windows and the container probe await runtime acceptance. [ADR 0018](0018-portable-composition-and-database-lineage.md)
+Milestone P adds a platform-neutral configuration entry point with offline ARM64 macOS evidence. Six native portable targets and both Linux container architectures now have scoped [P acceptance](../verification/milestone-p-closure.md). [ADR 0018](0018-portable-composition-and-database-lineage.md)
 
 ## Context
 

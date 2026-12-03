@@ -1,9 +1,9 @@
 # Milestone P · Platform and provider independence
 
 Current status and the complete planned end state are maintained in
-[project context](../project-context.md). P/P.2 foundations are implemented with
-recorded offline evidence; the milestone is not accepted across live deployments
-or the full platform matrix.
+[project context](../project-context.md). P/P.2 are accepted within the [recorded P scope](../verification/milestone-p-closure.md):
+six native portable targets and the documented local secured deployments. Optional
+external deployments and later milestone capabilities keep their separate gates.
 
 The offline implementation adds a typed startup probe, native tool-free
 test mechanism and explicit legacy database identity boundary. The
@@ -94,10 +94,11 @@ paid dispatch, verified containment or full P acceptance follows from recovery.
 
 ## Publication acceptance update, 3 December 2026
 
-The later local receipts establish the documented database and ARM64/x64 container
-scopes. Both interactive test-purpose .NET Keychain reads now pass without a
-source change. Retained receipt hashes and build inputs were revalidated rather
-than rerunning completed suites. P remains open: exact initial protected admission is now approved and reconciled,
-but remaining Actions capacity needs verification and the candidate-SHA hosted
-matrix has not run. A dedicated private candidate branch may be published before
-opening the CI-triggering PR. B has not started. [Criterion-to-evidence record](../verification/milestone-p-publication-readiness.md).
+Retained local receipts establish the database and ARM64/x64 container scopes.
+Both interactive test-purpose .NET Keychain reads passed unchanged. All exact
+protected approvals reconcile while preserving historical raw audit exit 1.
+The published candidate passed six native hosted targets, full regression and
+independent checks: 656 passed, zero failed, 12 documented platform-specific skips.
+No completed local database setup or suite was repeated. The closure publication
+receives its own checks before B branches from its verified tip.
+[Criterion-to-evidence closure](../verification/milestone-p-closure.md).
