@@ -14,3 +14,21 @@ Contact a project maintainer privately through an established private channel. I
 Require confirmed preventive controls across deployment profiles. Enforce least privilege, separate production and test access, verified TLS for remote PostgreSQL, and loopback-only plaintext. Missing credentials or an unverified control cannot authorise broader access, fallback or spending.
 
 See the [security and spending ADR](docs/adr/0005-security-and-spending.md) and [configuration guide](docs/configuration.md).
+
+## Cryptographic and telemetry boundaries
+
+[ADR 0020](docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
+requires maintained standards-compliant libraries, versioned algorithm-independent
+formats where applicable, capability detection, rotation/migration, downgrade
+prevention and fail-closed mandatory policy. Preserve immutable test and migration
+hashes. Classical modes remain compatible unless deployment policy requires
+stronger support. H must assess the CBOM, vulnerable public-key dependencies,
+harvest-now/decrypt-later exposure, ML-KEM/ML-DSA/SLH-DSA and hybrid TLS support.
+The ADR is not evidence of post-quantum security.
+
+Planned observability must redact secrets and sensitive content before ingestion
+and export, apply access/retention controls and preserve queryable historical
+evidence. Alerts and dashboards grant no execution or funding authority. External
+telemetry destinations require existing disclosure authorisation; no automatic
+repository or trace upload is permitted. [Final milestone acceptance](ROADMAP.md#milestone-i--observability-platform)
+· [Current limitations](docs/project-context.md)

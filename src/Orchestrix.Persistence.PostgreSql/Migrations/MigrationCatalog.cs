@@ -52,30 +52,57 @@ public sealed class MigrationDefinition
 public sealed partial class MigrationCatalog
 {
     internal const string ResourcePrefix = "Orchestrix.Persistence.PostgreSql.Migrations.Sql.";
-    public ImmutableArray<MigrationDefinition> Migrations { get; }
-
-    public MigrationCatalog(IEnumerable<MigrationDefinition> migrations)
+    private const string PortableResourcePrefix = ResourcePrefix + "portable.";
+    private static readonly Dictionary<long, (string Name, string Checksum)> PortableBaseline = new()
     {
+        [1001] = ("initial_schemas", "66a6824688eb62456c9aa3edb289a3bf0a6a84839e62d81681c4b059e2d9964e"),
+        [1002] = ("execution_persistence", "6cc6f38a19835af29d4fc2366bd587799372d5a9b5135dfd10e7c98b4be6bae3")
+    };
+    public ImmutableArray<MigrationDefinition> Migrations { get; }
+    public PostgreSqlMigrationLineage Lineage { get; }
+
+    public MigrationCatalog(IEnumerable<MigrationDefinition> migrations) : this(migrations, PostgreSqlMigrationLineage.Legacy) { }
+
+    private MigrationCatalog(IEnumerable<MigrationDefinition> migrations, PostgreSqlMigrationLineage lineage)
+    {
+        Lineage = lineage;
         Migrations = migrations.OrderBy(migration => migration.Id).ToImmutableArray();
         if (Migrations.Select(migration => migration.Id).Distinct().Count() != Migrations.Length)
             throw new MigrationValidationException(MigrationError.InvalidCatalog, "Duplicate migration identifier.");
     }
 
-    public static MigrationCatalog LoadEmbedded()
+    public static MigrationCatalog LoadEmbedded() => LoadEmbedded(PostgreSqlMigrationLineage.Legacy);
+
+    public static MigrationCatalog LoadEmbedded(PostgreSqlMigrationLineage lineage)
     {
         var assembly = typeof(MigrationCatalog).Assembly;
-        return LoadResources(assembly.GetManifestResourceNames(), assembly.GetManifestResourceStream);
+        var names = assembly.GetManifestResourceNames();
+        var catalog = lineage switch
+        {
+            PostgreSqlMigrationLineage.Legacy => LoadResources(
+                names.Where(name => !name.StartsWith(PortableResourcePrefix, StringComparison.Ordinal)), assembly.GetManifestResourceStream),
+            PostgreSqlMigrationLineage.PortableV1 => LoadResources(names, assembly.GetManifestResourceStream, PortableResourcePrefix, lineage),
+            _ => throw new MigrationValidationException(MigrationError.InvalidCatalog, "Unsupported migration lineage.")
+        };
+        if (catalog.Migrations.IsEmpty ||
+            (lineage == PostgreSqlMigrationLineage.PortableV1 && catalog.Migrations.Length != PortableBaseline.Count))
+            throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded migration lineage is empty.");
+        return catalog;
     }
 
-    internal static MigrationCatalog LoadResources(IEnumerable<string> resourceNames, Func<string, Stream?> open)
+    internal static MigrationCatalog LoadResources(IEnumerable<string> resourceNames, Func<string, Stream?> open) =>
+        LoadResources(resourceNames, open, ResourcePrefix, PostgreSqlMigrationLineage.Legacy);
+
+    private static MigrationCatalog LoadResources(IEnumerable<string> resourceNames, Func<string, Stream?> open,
+        string prefix, PostgreSqlMigrationLineage lineage)
     {
         var definitions = new List<MigrationDefinition>();
         foreach (var resource in resourceNames)
         {
-            if (!resource.StartsWith(ResourcePrefix, StringComparison.Ordinal))
+            if (!resource.StartsWith(prefix, StringComparison.Ordinal))
                 continue;
 
-            var filename = Filename().Match(resource[ResourcePrefix.Length..]);
+            var filename = Filename().Match(resource[prefix.Length..]);
             if (!filename.Success || !long.TryParse(filename.Groups["id"].Value, NumberStyles.None,
                     CultureInfo.InvariantCulture, out var id))
                 throw new MigrationValidationException(MigrationError.InvalidCatalog, "Unexpected embedded migration resource format.");
@@ -84,11 +111,18 @@ public sealed partial class MigrationCatalog
                 ?? throw new MigrationValidationException(MigrationError.InvalidCatalog, "Embedded migration resource is unavailable.");
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
-            definitions.Add(MigrationDefinition.FromSql(id, filename.Groups["name"].Value,
-                buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length))));
+            var name = filename.Groups["name"].Value;
+            string? expectedChecksum = null;
+            if (lineage == PostgreSqlMigrationLineage.PortableV1)
+            {
+                if (!PortableBaseline.TryGetValue(id, out var expected) || name != expected.Name)
+                    throw new MigrationValidationException(MigrationError.InvalidCatalog, "Unexpected embedded portable migration.");
+                expectedChecksum = expected.Checksum;
+            }
+            definitions.Add(MigrationDefinition.FromSql(id, name, buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length)), expectedChecksum));
         }
 
-        return new(definitions);
+        return new(definitions, lineage);
     }
 
     internal static bool IsName(string? name) => name is not null && Name().IsMatch(name);

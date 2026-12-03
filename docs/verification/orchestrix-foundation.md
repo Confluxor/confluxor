@@ -1,5 +1,10 @@
 # Orchestrix foundation verification
 
+Historical foundation checkpoint before the separately approved mechanical
+rebrand. Commit `1365ce3` and the current solution/project paths establish that
+the coordinated source rename is now present. Local governance is distinct from
+H's deferred remote enforcement. [Current context](../project-context.md)
+
 The unchanged local main and origin tracking ref identified the baseline as
 `d8eb6948fd355796bb7a1610d8a8a9286747dbff`. The local remote URL uses the
 `orchestrix` slug. GitHub visibility, rules and remote checks require

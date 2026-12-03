@@ -2,9 +2,14 @@
 
 Orchestrix is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
+The [canonical context](../project-context.md) reconciles decisions and evidence.
+Deterministic quality verification, review and escalation are product boundaries:
+model success alone never establishes accepted engineering work. Their integrated
+runtime workflow remains planned.
+
 ## Default profile and deployment model
 
-The reference profile is an always-on Apple Silicon Mac mini running natively on macOS with local PostgreSQL and macOS Keychain. It prefers subscription-backed inference and Codex, and keeps commercial APIs explicitly budgeted and AWS, Ergo and local inference optional. Native service management, profile-driven routing, and unattended operation are intended behaviours. The current worker is a heartbeat scaffold and the database operator tooling is macOS-specific. [Original default profile](../deployment/default-profile.md)
+The reference profile is an always-on Apple Silicon Mac mini running natively on macOS with local PostgreSQL and macOS Keychain. It prefers subscription-backed inference and Codex, and keeps commercial APIs explicitly budgeted and AWS, Ergo and local inference optional. The configuration probe loads these preferences explicitly. Native service management, routing and unattended operation remain planned. The current worker is a heartbeat scaffold and the database operator tooling is macOS-specific. [Original default profile](../deployment/default-profile.md)
 
 Target deployments include native macOS, Linux and Windows on ARM64 and x64, Docker on ARM64 and x64, Kubernetes, bare metal and virtual machines. Additional architectures depend on the runtime and dependencies. A CPU-only or GPU-equipped orchestration host can use a separately selected local or remote inference host. Acceleration belongs to the inference runtime. Platform support claims require evidence for each OS, architecture and deployment mode. The recorded reference evidence covers native macOS ARM64. [Platform portability](platform-portability.md)
 
@@ -14,29 +19,50 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 | --- | --- | --- |
 | [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination and optional persistence contracts | Provider-independent orchestration across verified mechanisms, with routing and durable scheduling |
 | [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
-| [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, migration catalog and scoped persistence repositories | Portable, explicitly configured connectivity and durable scheduling and accounting |
-| [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, explicit database migrator and standalone Codex diagnostics and smoke CLI | Trusted composition, general task submission, management and deployment lifecycle |
-| [Host infrastructure](platform-portability.md#planned-infrastructure-boundaries) | Provider-specific subprocess handling and reference macOS database operator tooling | Capability detection, credential retrieval, process lifecycle, execution isolation, filesystem conventions and service management |
+| [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, and scoped persistence repositories | External deployment acceptance, durable scheduling and accounting |
+| [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
+| [Host infrastructure](platform-portability.md#planned-infrastructure-boundaries) | OS and architecture detection, native path settings, purpose-bound environment, Keychain and mounted credential readers and provider-specific subprocess handling | Verified portable isolation, other credential stores and service management |
 
-Target composition resolves product defaults, a selected deployment profile, user configuration, explicit environment overrides and permitted task preferences in a documented order. It selects provider registrations and platform adapters and resolves secrets through a separate purpose-bound channel. Core consumes contracts and policy-relevant evidence. The registry owns lazily acquired providers. Today callers supply registrations and grants explicitly. The worker consumes host logging configuration, and the provider JSON is an inactive scaffold. [Configuration precedence](../configuration.md#target-precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
+The [composition probe](../../tools/OrchestrixHost/OrchestrixHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
+
+## Stable end-state boundaries
+
+These responsibilities are architectural boundaries, not claims that new classes
+or services already exist. Keep their concrete implementations replaceable.
+
+| Boundary | Current evidence and intended responsibility |
+| --- | --- |
+| Persistence | Existing Core storage contracts and PostgreSQL repositories persist invocation and attempt evidence. Keep legacy and portable identities/lineages, immutable migrations and production/test separation. |
+| Scheduling and accounting | Budget preflight and observed consumption exist. B adds durable eligibility, leases, resource/financial reservations and reconciliation without treating uncertain dispatch as safe to retry. |
+| Credentials and deployment | Typed profiles compose purpose-bound backends outside Core. Host capability and permission checks must fail closed. Credential rotation and service access need deployment evidence. |
+| Providers | Registry and adapters own capability, authentication, transport and usage translation. Native inference needs no agent fields; managed and delegated agent mechanisms keep separate containment obligations. |
+| Context intelligence | D retrieves permitted repository content and reviewed history, validates provenance/freshness and budgets context before authorised disclosure. |
+| Agent execution and containment | E mediates managed tools and verifies delegated-runtime controls across filesystem, processes, network and external effects. Configuration switches are not enforcement evidence. |
+| Deterministic verification | Existing policy and result checks are a foundation. F's engineering workflow runs reproducible build/test and acceptance gates independently of model claims, preserving protected test integrity. |
+| Routing | F filters by mandatory capability, security, disclosure and funding gates before ranking by reviewed quality, latency and cost evidence. |
+| Review and escalation | F records independent review and human intervention; unresolved quality, authority or evidence gaps hold work for review. G exposes operational status without granting new permissions. |
+| Observability | Existing typed lifecycle/quota/consumption records are evidence foundations. Final I correlates metrics, logs and traces with jobs, quality, costs and drift, under redaction, access and retention controls. |
+
+[Current and planned diagrams](diagrams.md#planned-end-state) ·
+[Milestone deliverables](../../ROADMAP.md#milestones-bh-delivery-boundaries)
 
 ## Execution lifecycle
 
 The current coordinator accepts an explicitly selected provider and one execution proposal. It verifies static policy and initial budget before acquisition. It checks health and applicable catalogue and quota evidence and evaluates fresh budget before a single eligible dispatch. The caller can opt into persistence by registering a task and supplying a stable invocation UUID. Dispatch then requires fresh acknowledged intent. Result acceptance and observed consumption remain distinct from provider status. Lost acknowledgements or unconfirmed outcomes require reconciliation by invocation identity. [Lifecycle diagrams](diagrams.md#execution-lifecycle) · [Coordinator record](../implementation/07.5-execution-coordinator.md)
 
-The target supports native pure inference, orchestrator-managed agents and delegated external agents. These mechanisms have different enforcement boundaries. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
+Native pure inference now has a tool-free in-process fixture that omits agent fields. Orchestrator-managed agents remain planned. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
 
 ## Context, routing and resource governance
 
 Planned retrieval starts with permitted repository content, architecture documentation and reviewed historical evidence. Validate provenance, freshness and access, allocate context to the selected request and permit only verified, reviewed outcomes into trusted knowledge. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
 
-Target routing applies required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first is the default preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
+Target routing applies required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
 
 Budget preflight exists today. Quota windows, usage credits and currency-denominated spend remain distinct. Monetary dispatch is blocked pending atomic reservation and reconciliation in Milestone B. [Accounting](../adr/0004-quota-and-cost-accounting.md) · [Budget preflight](../adr/0012-budget-policy.md)
 
 ## Persistence and security boundaries
 
-PostgreSQL owns durable execution state and evidence. Production and test have separate databases, roles and credentials. The target supports local, remote, managed and containerised PostgreSQL. Verified TLS and appropriate authentication are mandatory for remote connections. Plaintext is restricted to literal loopback profiles. The library exposes verified TLS configuration. The current migrator and operator runbooks use the loopback profile, and remote deployment lacks live verification. [Database security](database-security.md) · [Connection configuration](../configuration.md#postgresql)
+PostgreSQL owns durable execution state and evidence. Production and test have separate databases, roles and credentials. The legacy map remains active. An explicitly selected portable lineage supports default Orchestrix and custom identities on fresh PostgreSQL 17 databases. The target placements are local, remote, managed and containerised PostgreSQL. Remote connections require verified TLS and SCRAM. Plaintext is restricted to loopback profiles. The original migrator retains the loopback profile. The portable command consumes explicit connection and credential settings. Default/custom local portable PostgreSQL, TLS/SCRAM and failure-recovery acceptance is recorded; external target-network execution remains unverified. [Database security](database-security.md) · [Connection configuration](../configuration.md#postgresql)
 
 Milestone A accepted migrations 1 and 2 on test, scoped repositories, idempotent writes, versioned transitions and atomic finalisation of local execution evidence and observed consumption. Provider dispatch lies outside the transaction. Quota observations append independently. Production remains unmigrated. [Milestone A implementation](../implementation/08-milestone-a.md) · [Acceptance evidence](../verification/milestone-a-final.md)
 
@@ -46,7 +72,7 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. Remote PostgreSQL, cross-platform operation, unattended credentials and same-user process isolation remain unverified. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P audits provider and platform coupling in the foundation and accepted Milestone A, then verifies configurable composition, contract independence and portable deployment. Durable scheduling, independent production inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected initial-file admission is approved and reconciled; other native platform runners remain open. [Publication readiness](../verification/milestone-p-publication-readiness.md). Durable scheduling, independent production inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Architecture decisions
 
@@ -68,6 +94,9 @@ Milestone P audits provider and platform coupling in the foundation and accepted
 15. [Hardware and platform independence](../adr/0015-hardware-and-platform-independence.md)
 16. [Opinionated defaults and architectural independence](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 17. [Protected test integrity](../adr/0017-protected-test-integrity.md)
+18. [Portable composition and database identity lineage](../adr/0018-portable-composition-and-database-lineage.md)
+19. [Fresh portable PostgreSQL lineage](../adr/0019-fresh-portable-postgresql-lineage.md)
+20. [Cryptographic agility and post-quantum readiness](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
 
 ## Capability overview
 
@@ -75,10 +104,10 @@ Milestone P audits provider and platform coupling in the foundation and accepted
 | --- | --- | --- |
 | Provider abstraction and registry | **Implemented · offline verified** | Separate health, model, quota and execution contracts. Explicit enablement and lazy acquisition. |
 | Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
-| Native inference | **Contract implemented · adapters planned** | `PureInference` represents native tool-free calls. OpenAI API and AWS Bedrock adapters are planned. |
+| Native inference | **Offline verified with test-only transport** | Native requests can omit agent fields. Production adapters are planned. |
 | Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
 | Cross-platform deployment | **Reference macOS ARM64 · other targets planned** | Shared .NET orchestration logic. Portable credential and host adapters, native installation automation, images and cross-platform acceptance are Milestone P scope. |
-| Profile-driven composition | **Planned · P** | The current worker has no provider or database wiring. Library callers compose registrations explicitly. |
+| Profile-driven composition | **Offline verified on ARM64 macOS** | A standalone probe validates settings and composes the registry. The heartbeat worker remains separate. |
 | Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
 | Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
 | Budget and quota evaluation | **Implemented · offline verified** | Deterministic preflight checks explicit grants, estimates, quota freshness and reserve, and configured ceilings. |
@@ -96,6 +125,8 @@ Milestone P audits provider and platform coupling in the foundation and accepted
 | Evaluation and benchmarking | **Planned · F/H** | Compare quality, latency and resource consumption on representative workloads. |
 | Management dashboard and API | **Planned · G** | Submit and inspect tasks through management interfaces. |
 | Unattended operation | **Planned · G** | Operational hosting and credential access. The current worker is a heartbeat scaffold. |
+| Integrated observability | **Planned · I, after H** | Cost reconciliation, quality and versioned-baseline drift, correlated telemetry, alerts and durable drill-down. Technology remains undecided. |
+| Cryptographic agility | **Accepted direction · verification pending** | ADR 0020 preserves immutable hashes and requires capability-aware policy, migration and H readiness evidence; no post-quantum security claim. |
 
 [Architecture overview and ADR index](overview.md) · [Provider architecture](providers.md) · [Milestone A implementation](../implementation/08-milestone-a.md)
 
@@ -141,13 +172,14 @@ Milestone P audits provider and platform coupling in the foundation and accepted
 ├── Orchestrix.slnx                 # Nine projects in the .NET solution
 ├── global.json                                  # Stable .NET 10 SDK selection
 ├── config/
-│   └── providers.json                           # Inactive provider configuration scaffold
+│   └── providers.json                           # Native macOS reference configuration example
 ├── src/
 │   ├── Orchestrix.Core/                       # Provider contracts, coordination and policy
 │   ├── Orchestrix.Persistence.PostgreSql/     # Npgsql repositories and immutable migrations
 │   ├── Orchestrix.Providers.Codex/            # Codex discovery and delegated execution
 │   └── Orchestrix.Worker/                     # Hosted heartbeat scaffold
 ├── tools/
+│   ├── OrchestrixHost/                          # Typed configuration and startup probe
 │   ├── CodexProbe/                              # Developer protocol diagnostics
 │   ├── CodexSmokeTest/                          # Standalone provider smoke CLI
 │   └── DatabaseMigrator/                        # Versioned database migration CLI
@@ -168,7 +200,7 @@ Milestone P audits provider and platform coupling in the foundation and accepted
 
 ## Known limitations
 
-- **Cross-platform verification is pending.** The project has ARM64 macOS reference evidence. Native Linux and Windows, macOS x64, containers and remote PostgreSQL await their respective verification.
+- **Cross-platform verification is pending.** The project has ARM64 macOS reference evidence. Native Linux and Windows, macOS x64 and external target-network PostgreSQL await their respective verification. ARM64/x64 Linux containers and both interactive test-purpose .NET Keychain reads have scoped evidence.
 - **Production remains unmigrated.** Production composition, rollout and writes require explicit operator authorisation.
 - **Unattended credential access is unverified.** The live evidence covers interactive native Keychain retrieval. Same-user process isolation remains outstanding.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.

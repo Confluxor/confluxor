@@ -19,23 +19,35 @@ public enum PostgreSqlTlsMode
 /// <summary>Connection settings for one PostgreSQL purpose. Credentials are supplied separately.</summary>
 public sealed record PostgreSqlConnectionOptions
 {
-    private readonly (string Database, string Username, int DefaultPoolSize, int RoleLimit) _profile;
+    private readonly int _roleLimit;
 
     public PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose purpose, PostgreSqlTlsMode tlsMode)
+        : this(purpose, tlsMode, PostgreSqlDeploymentIdentity.Legacy) { }
+
+    public PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose purpose, PostgreSqlTlsMode tlsMode,
+        PostgreSqlDeploymentIdentity identity) : this(purpose, tlsMode, identity, PostgreSqlMigrationLineage.Legacy) { }
+
+    public PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose purpose, PostgreSqlTlsMode tlsMode,
+        PostgreSqlDeploymentIdentity identity, PostgreSqlMigrationLineage lineage)
     {
+        ArgumentNullException.ThrowIfNull(identity);
+        identity.ValidateLineage(lineage);
+
         Purpose = purpose;
         TlsMode = tlsMode;
-        _profile = purpose switch
+        Identity = identity;
+        Lineage = lineage;
+        (MaxPoolSize, _roleLimit) = purpose switch
         {
-            PostgreSqlConnectionPurpose.ProductionRuntime => ("engineering_orchestrator", "orchestrator_app", 10, 20),
-            PostgreSqlConnectionPurpose.ProductionMigration => ("engineering_orchestrator", "orchestrator_migrator", 1, 3),
-            PostgreSqlConnectionPurpose.TestRuntime => ("engineering_orchestrator_test", "orchestrator_test", 5, 10),
-            PostgreSqlConnectionPurpose.TestMigration => ("engineering_orchestrator_test", "orchestrator_test_migrator", 1, 3),
+            PostgreSqlConnectionPurpose.ProductionRuntime => (10, 20),
+            PostgreSqlConnectionPurpose.TestRuntime => (5, 10),
+            PostgreSqlConnectionPurpose.ProductionMigration or PostgreSqlConnectionPurpose.TestMigration => (1, 3),
             _ => throw new ArgumentException("A supported PostgreSQL connection purpose is required.", nameof(purpose))
         };
-        MaxPoolSize = _profile.DefaultPoolSize;
     }
 
+    public PostgreSqlDeploymentIdentity Identity { get; }
+    public PostgreSqlMigrationLineage Lineage { get; }
     public PostgreSqlConnectionPurpose Purpose { get; }
     public PostgreSqlTlsMode TlsMode { get; }
     public string Host { get; init; } = "localhost";
@@ -51,12 +63,22 @@ public sealed record PostgreSqlConnectionOptions
     /// <summary>Checks settings and credential presence without resolving the host or opening a connection.</summary>
     public void Validate(string? password) => ValidateAndGetHost(password);
 
+    /// <summary>Validates the connection settings without retrieving credentials or opening a connection.</summary>
+    public void ValidateSettings() => GetValidatedHost();
+
     internal string ValidateAndGetHost(string? password)
     {
-        if (Database != _profile.Database || Username != _profile.Username)
-            throw new ArgumentException("The PostgreSQL database and login must match the connection purpose.");
+        var host = GetValidatedHost();
         if (string.IsNullOrWhiteSpace(password))
             throw new ArgumentException("An externally supplied PostgreSQL password is required.", nameof(password));
+        return host;
+    }
+
+    private string GetValidatedHost()
+    {
+        var (database, login) = Identity.GetConnectionIdentity(Purpose);
+        if (Database != database || Username != login)
+            throw new ArgumentException("The PostgreSQL database and login must match the connection purpose.");
 
         if (Port is < 1 or > 65535)
             throw new ArgumentException("The PostgreSQL port must be between 1 and 65535.", nameof(Port));
@@ -64,7 +86,7 @@ public sealed record PostgreSqlConnectionOptions
             throw new ArgumentException("The PostgreSQL connection timeout must be between 1 and 1024 seconds.", nameof(ConnectionTimeoutSeconds));
         if (CommandTimeoutSeconds is < 1 or > int.MaxValue / 1000)
             throw new ArgumentException("The PostgreSQL command timeout must be positive and fit in milliseconds.", nameof(CommandTimeoutSeconds));
-        if (MaxPoolSize < 1 || MaxPoolSize > _profile.RoleLimit || MinPoolSize < 0 || MinPoolSize > MaxPoolSize)
+        if (MaxPoolSize < 1 || MaxPoolSize > _roleLimit || MinPoolSize < 0 || MinPoolSize > MaxPoolSize)
             throw new ArgumentException("The PostgreSQL pool sizes must be ordered and the maximum must fit the login's connection limit.");
         if (string.IsNullOrWhiteSpace(ApplicationName) || ApplicationName.Any(char.IsControl))
             throw new ArgumentException("A PostgreSQL application name without control characters is required.", nameof(ApplicationName));

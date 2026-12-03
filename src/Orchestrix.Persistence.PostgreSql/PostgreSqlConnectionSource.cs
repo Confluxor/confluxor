@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Orchestrix.Persistence.PostgreSql.Migrations;
+using System.Data;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
@@ -10,6 +12,8 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 
     internal PostgreSqlConnectionPurpose Purpose { get; }
     internal TimeSpan OperationTimeout { get; }
+    internal PostgreSqlMigrationLineage Lineage { get; }
+    internal PortableDatabaseBoundary? PortableBoundary { get; }
 
     /// <summary>Builds a pool using an externally supplied password without opening a connection.</summary>
     public PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password)
@@ -17,6 +21,8 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         var host = options.ValidateAndGetHost(password);
         Purpose = options.Purpose;
+        Lineage = options.Lineage;
+        PortableBoundary = Lineage == PostgreSqlMigrationLineage.PortableV1 ? new(options) : null;
         OperationTimeout = TimeSpan.FromSeconds(options.CommandTimeoutSeconds);
 
         var settings = new NpgsqlConnectionStringBuilder
@@ -40,6 +46,11 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             IncludeErrorDetail = false,
             LogParameters = false
         };
+        if (PortableBoundary is not null)
+        {
+            settings.SearchPath = "pg_catalog, pg_temp";
+            settings.Enlist = false;
+        }
 
         var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString) { Name = options.Purpose.ToString() };
         // Keep the credential outside the connection string for the entire lifetime of the pool.
@@ -55,9 +66,35 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         var dataSource = Volatile.Read(ref _dataSource)
             ?? throw new ObjectDisposedException(nameof(PostgreSqlConnectionSource));
 
-        return cancellationToken.IsCancellationRequested
-            ? ValueTask.FromCanceled<NpgsqlConnection>(cancellationToken)
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled<NpgsqlConnection>(cancellationToken);
+        return PortableBoundary is { } boundary
+            ? OpenVerifiedRuntimeAsync(dataSource, boundary, cancellationToken)
             : dataSource.OpenConnectionAsync(cancellationToken);
+    }
+
+    private async ValueTask<NpgsqlConnection> OpenVerifiedRuntimeAsync(NpgsqlDataSource dataSource,
+        PortableDatabaseBoundary boundary, CancellationToken token)
+    {
+        if (Purpose is not (PostgreSqlConnectionPurpose.ProductionRuntime or PostgreSqlConnectionPurpose.TestRuntime))
+            throw new InvalidOperationException("Portable migration connections require the migration runner.");
+        var connection = await dataSource.OpenConnectionAsync(token);
+        try
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+            using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
+            await configure.ExecuteNonQueryAsync(token);
+            if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
+                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token))
+                throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
+            await transaction.RollbackAsync(token);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
     // Capture the actual owning pool. NpgsqlConnection.ClearPool searches the global connection-string pool registry.

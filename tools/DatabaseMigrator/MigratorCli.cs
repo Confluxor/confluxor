@@ -66,6 +66,11 @@ internal static class MigratorCli
             result = new(MigrationError.ExecutionFailure);
         }
 
+        return await WriteResultAsync(result, output, error);
+    }
+
+    internal static async Task<int> WriteResultAsync(MigrationResult result, TextWriter output, TextWriter error)
+    {
         var report = JsonSerializer.Serialize(new
         {
             error = result.Error.ToString(),
@@ -162,12 +167,12 @@ internal static class MigratorCli
     internal static async Task<MigrationResult> RunDatabaseAsync(PostgreSqlConnectionPurpose purpose,
         MigrationRequest request, MigrationCatalog catalog, string password, CancellationToken token)
     {
-        var production = purpose == PostgreSqlConnectionPurpose.ProductionMigration;
+        var (database, login) = PostgreSqlDeploymentIdentity.Legacy.GetConnectionIdentity(purpose);
         var options = new PostgreSqlConnectionOptions(purpose, PostgreSqlTlsMode.DisableOnLoopback)
         {
             Host = "127.0.0.1",
-            Database = production ? "engineering_orchestrator" : "engineering_orchestrator_test",
-            Username = production ? "orchestrator_migrator" : "orchestrator_test_migrator",
+            Database = database,
+            Username = login,
             ApplicationName = "EngineeringOrchestrator.DatabaseMigrator"
         };
 

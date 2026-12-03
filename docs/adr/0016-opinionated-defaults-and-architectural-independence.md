@@ -1,6 +1,8 @@
 # ADR 0016 · Opinionated defaults and architectural independence
 
-**Status** Accepted product direction. Configuration-driven composition and independence acceptance are planned for [Milestone P](../../ROADMAP.md#milestone-p--platform-and-provider-independence).
+**Status** Accepted product direction. Configuration-driven composition has offline evidence in [Milestone P](../../ROADMAP.md#milestone-p--platform-and-provider-independence).
+
+Milestone P implements an explicit portable profile and the original macOS reference profile. Its startup probe composes provider registrations without acquisition. [ADR 0018](0018-portable-composition-and-database-lineage.md)
 
 ## Context
 
@@ -23,4 +25,4 @@ This decision supersedes readings of [ADR 0002](0002-subscription-first-provider
 
 ## Consequences
 
-Milestone P audits the foundation and accepted Milestone A before dependent work. Correct confirmed inappropriate coupling, preserve legitimate adapters and applied migrations, and collect fresh regression and cross-platform evidence for affected behaviour. Validate the abstraction using two substantially different execution mechanisms. The [roadmap acceptance criteria](../../ROADMAP.md#milestone-p-acceptance-criteria) specify the required checks and their planned status.
+Milestone P audits the foundation and accepted Milestone A before dependent work. Correct confirmed inappropriate coupling, preserve legitimate adapters and applied migrations, and collect fresh regression and cross-platform evidence for affected behaviour. Validate the abstraction using two substantially different execution mechanisms. The [roadmap acceptance criteria](../../ROADMAP.md#milestone-p-acceptance-criteria) record the verified checks and remaining gates.

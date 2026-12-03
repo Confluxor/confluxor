@@ -64,12 +64,18 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
             run.Next(CapabilityValidation);
             var capabilities = registration.Capabilities;
-            if (!capabilities.SupportsExecutionMode(request.Execution.Mode))
+            if (ExecutionPolicy.CheckMode(capabilities, request.Execution.Mode) is { } modeDenial)
+            {
+                run.Policy = new(ExecutionPolicyOutcome.Denied, modeDenial);
                 return run.Stop(CapabilityIncompatible, ExecutionModeUnsupported);
+            }
 
             var requirements = request.Requirements with
             {
-                Enforcement = request.Requirements.Enforcement with { Sandbox = request.Execution.Sandbox }
+                Enforcement = request.Requirements.Enforcement with
+                {
+                    Sandbox = request.Execution.Sandbox ?? request.Requirements.Enforcement.Sandbox
+                }
             };
             var scope = requirements.RequiredAccess;
             var workspace = scope.WorkspaceRoot ?? request.ExecutionAuthorisation.GrantedAccess?.WorkspaceRoot;
@@ -350,10 +356,13 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         && !string.IsNullOrWhiteSpace(request.ProviderId) && !string.IsNullOrWhiteSpace(request.TaskId)
         && (request.ProjectId is null || !string.IsNullOrWhiteSpace(request.ProjectId))
         && !string.IsNullOrWhiteSpace(execution.Prompt) && !string.IsNullOrWhiteSpace(execution.Model)
-        && execution.ReasoningEffort is not null && !string.IsNullOrWhiteSpace(execution.WorkingDirectory)
         && Enum.IsDefined(execution.Mode) && execution.Mode == request.Requirements.Mode
-        && Enum.IsDefined(execution.Sandbox)
-        && (request.Requirements.Enforcement.Sandbox is null || request.Requirements.Enforcement.Sandbox == execution.Sandbox)
+        && (execution.Mode == ExecutionMode.PureInference || (execution.ReasoningEffort is not null &&
+            !string.IsNullOrWhiteSpace(execution.WorkingDirectory) && execution.Sandbox is not null))
+        && (execution.WorkingDirectory is null || !string.IsNullOrWhiteSpace(execution.WorkingDirectory))
+        && (!request.ValidateModelAndReasoningEffort || execution.ReasoningEffort is not null)
+        && (execution.Sandbox is null || (Enum.IsDefined(execution.Sandbox.Value) &&
+            (request.Requirements.Enforcement.Sandbox is null || request.Requirements.Enforcement.Sandbox == execution.Sandbox)))
         && (execution.Timeout is null || ValidTimeout(execution.Timeout.Value))
         && request.Estimate.Attempts is null or 1
         && ValidTimeout(request.CoordinationTimeout);

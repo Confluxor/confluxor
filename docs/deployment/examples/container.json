@@ -1,0 +1,7 @@
+{
+  "profile": "portable",
+  "deployment": "container",
+  "dataDirectory": "/var/lib/orchestrix",
+  "recoveryDirectory": "/var/lib/orchestrix/recovery",
+  "routing": { "strategy": "offlineOnly" }
+}

@@ -25,6 +25,9 @@ internal static class CodexProcess
         startInfo.Environment.Remove("CODEX_API_KEY");
         startInfo.Environment.Remove("CODEX_ACCESS_TOKEN");
         startInfo.Environment.Remove("OPENAI_BASE_URL");
+        foreach (var key in startInfo.Environment.Keys
+            .Where(key => key.StartsWith("ORCHESTRIX_SECRET_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            startInfo.Environment.Remove(key);
 
         return startInfo;
     }

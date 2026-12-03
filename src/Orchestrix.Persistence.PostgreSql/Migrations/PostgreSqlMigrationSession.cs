@@ -5,15 +5,15 @@ using Npgsql;
 namespace Orchestrix.Persistence.PostgreSql.Migrations;
 
 internal sealed class PostgreSqlMigrationSession(
-    NpgsqlConnection connection, PostgreSqlConnectionPurpose purpose, Action discard) : IMigrationSession
+    NpgsqlConnection connection, PostgreSqlConnectionPurpose purpose, Action discard,
+    PortableDatabaseBoundary? portable = null) : IMigrationSession
 {
     internal const long AdvisoryLockId = 0x454F4D4947524154;
-    private static readonly MigrationIdentity Production = new(
-        "engineering_orchestrator", "orchestrator_migrator", "orchestrator_owner", "orchestrator_app",
-        "SET LOCAL ROLE orchestrator_owner");
-    private static readonly MigrationIdentity Test = new(
-        "engineering_orchestrator_test", "orchestrator_test_migrator", "orchestrator_test_owner", "orchestrator_test",
-        "SET LOCAL ROLE orchestrator_test_owner");
+    private static readonly MigrationIdentity Production = LegacyMigrationIdentity(PostgreSqlDeploymentIdentity.Legacy.Production);
+    private static readonly MigrationIdentity Test = LegacyMigrationIdentity(PostgreSqlDeploymentIdentity.Legacy.Test);
+
+    private static MigrationIdentity LegacyMigrationIdentity(PostgreSqlRoleSet roles) =>
+        new(roles.Database, roles.Migrator, roles.Owner, roles.Runtime, $"SET LOCAL ROLE {roles.Owner}");
 
     private readonly MigrationIdentity _identity = IdentityFor(purpose);
 
@@ -26,6 +26,9 @@ internal sealed class PostgreSqlMigrationSession(
 
     public async Task<bool> VerifyIdentityAsync(CancellationToken token)
     {
+        if (portable is not null)
+            return await portable.VerifySessionAsync(connection, null, token);
+
         using var command = Command(connection, null, """
             SELECT pg_catalog.current_database()::pg_catalog.text = $1
                AND session_user::pg_catalog.text = $2 AND current_user = session_user
@@ -54,7 +57,8 @@ internal sealed class PostgreSqlMigrationSession(
 
     public async Task<IMigrationTransaction> BeginAsync(CancellationToken token) =>
         new PostgreSqlMigrationTransaction(connection,
-            await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token), _identity.AssumeRole, _identity.Runtime);
+            await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token),
+            portable?.AssumeRole ?? _identity.AssumeRole, portable?.Runtime ?? _identity.Runtime, portable);
 
     public void Discard() => discard();
     public ValueTask DisposeAsync() => connection.DisposeAsync();
@@ -66,23 +70,30 @@ internal sealed class PostgreSqlMigrationSession(
 }
 
 internal sealed class PostgreSqlMigrationTransaction(
-    NpgsqlConnection connection, NpgsqlTransaction transaction, string assumeRole, string runtime) : IMigrationTransaction
+    NpgsqlConnection connection, NpgsqlTransaction transaction, string assumeRole, string runtime,
+    PortableDatabaseBoundary? portable = null) : IMigrationTransaction
 {
     public async Task ConfigureAsync(bool readOnly, CancellationToken token)
     {
         await ExecuteAsync(readOnly ? "SET TRANSACTION READ ONLY" : "SET TRANSACTION READ WRITE", token);
         await ExecuteAsync("SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = '30s'", token);
+        if (portable is not null && !await portable.VerifySessionAsync(connection, transaction, token))
+            throw new MigrationValidationException(MigrationError.IdentityMismatch, "Unexpected portable database or role boundary.");
         await ExecuteAsync(assumeRole, token);
     }
 
     public async Task<MigrationHistory> ReadHistoryAsync(CancellationToken token)
     {
-        using (var inspect = Command(MigrationHistorySql.Inspect))
+        using (var inspect = Command(portable is null ? MigrationHistorySql.Inspect : MigrationHistorySql.PortableInspect))
         {
             inspect.Parameters.Add(new NpgsqlParameter<string> { TypedValue = runtime });
             var state = await inspect.ExecuteScalarAsync(token);
             if (state is null)
+            {
+                if (portable is not null && !await portable.VerifySchemaAsync(connection, transaction, false, false, false, token))
+                    return new(MigrationInfrastructure.Unexpected, []);
                 return new(MigrationInfrastructure.Uninitialised, []);
+            }
             if (state is not true)
                 return new(MigrationInfrastructure.Unexpected, []);
         }
@@ -91,22 +102,41 @@ internal sealed class PostgreSqlMigrationTransaction(
             SELECT migration_id, name, checksum, applied_at, execution_duration_ms
             FROM metadata.schema_migrations ORDER BY migration_id
             """);
-        await using var reader = await read.ExecuteReaderAsync(token);
         var rows = ImmutableArray.CreateBuilder<AppliedMigration>();
-        while (await reader.ReadAsync(token))
+        await using (var reader = await read.ExecuteReaderAsync(token))
         {
-            var row = ReadRow(reader);
-            if (row.AppliedAt == DateTimeOffset.MinValue || row.AppliedAt == DateTimeOffset.MaxValue)
-                throw new MigrationValidationException(MigrationError.Drift, "Invalid migration timestamp.");
-            rows.Add(row);
+            while (await reader.ReadAsync(token))
+            {
+                var row = ReadRow(reader);
+                if (row.AppliedAt == DateTimeOffset.MinValue || row.AppliedAt == DateTimeOffset.MaxValue)
+                    throw new MigrationValidationException(MigrationError.Drift, "Invalid migration timestamp.");
+                rows.Add(row);
+            }
         }
 
+        if (portable is not null)
+        {
+            // Preserve the runner's precise history drift errors before inspecting the matching schema stage.
+            var applied = MigrationPlan.Create(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1), rows).Applied;
+            if (!await portable.VerifySchemaAsync(connection, transaction, true, applied.Length >= 1, applied.Length >= 2, token))
+                return new(MigrationInfrastructure.Unexpected, []);
+        }
         return new(rows.Count == 0 ? MigrationInfrastructure.Empty : MigrationInfrastructure.Existing, rows.ToImmutable());
     }
 
-    public Task BootstrapAsync(CancellationToken token) => ExecuteAsync(MigrationHistorySql.Bootstrap, token);
+    public Task BootstrapAsync(CancellationToken token) =>
+        ExecuteAsync(portable is null ? MigrationHistorySql.Bootstrap : MigrationHistorySql.PortableBootstrap, token);
 
-    public Task ExecuteSqlAsync(MigrationDefinition migration, CancellationToken token) => ExecuteAsync(migration.Sql, token);
+    public async Task ExecuteSqlAsync(MigrationDefinition migration, CancellationToken token)
+    {
+        if (portable is not null)
+        {
+            using var configure = Command("SELECT pg_catalog.set_config('orchestrix.runtime_role', $1, true)");
+            configure.Parameters.Add(new NpgsqlParameter<string> { TypedValue = runtime });
+            await configure.ExecuteNonQueryAsync(token);
+        }
+        await ExecuteAsync(migration.Sql, token);
+    }
 
     public async Task<AppliedMigration> RecordAsync(MigrationDefinition migration, long durationMs, CancellationToken token)
     {
@@ -119,10 +149,16 @@ internal sealed class PostgreSqlMigrationTransaction(
         command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = migration.Name });
         command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = migration.Checksum });
         command.Parameters.Add(new NpgsqlParameter<long> { TypedValue = durationMs });
-        await using var reader = await command.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token))
-            throw new MigrationValidationException(MigrationError.ExecutionFailure, "Migration history insert returned no row.");
-        return ReadRow(reader);
+        AppliedMigration row;
+        await using (var reader = await command.ExecuteReaderAsync(token))
+        {
+            if (!await reader.ReadAsync(token))
+                throw new MigrationValidationException(MigrationError.ExecutionFailure, "Migration history insert returned no row.");
+            row = ReadRow(reader);
+        }
+        if (portable is not null && (await ReadHistoryAsync(token)).Infrastructure != MigrationInfrastructure.Existing)
+            throw new MigrationValidationException(MigrationError.UnexpectedInfrastructure, "Portable migration boundary validation failed.");
+        return row;
     }
 
     public Task CommitAsync(CancellationToken token) => transaction.CommitAsync(token);

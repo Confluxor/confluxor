@@ -1,5 +1,9 @@
 # Product direction alignment verification
 
+Historical coverage audit. Its counts and then-pending work describe that
+checkpoint. The [canonical context and full current coverage](../project-context.md#documentation-coverage)
+supersede its status inventory without changing the recorded evidence.
+
 This documentation-only audit starts from the tracked Markdown inventory returned by `git ls-files -- '*.md'`. Review covered root policy and attribution documents, every existing ADR, current architecture, provider, configuration and installation guides, each implementation and verification checkpoint, and the nested PostgreSQL runbook. The source cross-check covered Core contracts and project references, the smoke CLI composition, the worker entry point, the provider scaffold, PostgreSQL connection and migration boundaries, reference scripts and fixture project placement. It informs the planned retrospective code audit without closing any Milestone P acceptance criteria.
 
 ## Coverage totals

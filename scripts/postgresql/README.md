@@ -1,5 +1,11 @@
 # PostgreSQL 17 security setup
 
+This is the legacy macOS operator workflow, not a universal deployment
+requirement. Use the [portable PostgreSQL procedure](../../docs/deployment/portable-postgresql.md)
+for explicitly selected fresh portable identities. Neither source recovery
+approval nor offline test success authorises a live operation.
+[Current evidence and open gates](../../docs/project-context.md)
+
 These scripts reproduce the dedicated local cluster configuration recorded in [Phase 8.2](../../docs/implementation/08.2-database-security.md). The reported 46 live checks were run against the earlier manual setup. Repository scripts have offline fixture evidence. [Verification](../../docs/verification/phase-08.2.md)
 
 ## Before running

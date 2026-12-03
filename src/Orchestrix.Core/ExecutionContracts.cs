@@ -29,12 +29,16 @@ public enum ExecutionStatus
 public sealed record ExecutionRequest(
     string Prompt,
     string Model,
-    ReasoningEffort ReasoningEffort,
-    string WorkingDirectory,
-    ExecutionSandbox Sandbox = ExecutionSandbox.ReadOnly,
+    ReasoningEffort? ReasoningEffort,
+    string? WorkingDirectory,
+    ExecutionSandbox? Sandbox = ExecutionSandbox.ReadOnly,
     TimeSpan? Timeout = null)
 {
     public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
+
+    /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>
+    public static ExecutionRequest ForPureInference(string prompt, string model, TimeSpan? timeout = null) =>
+        new(prompt, model, null, null, null, timeout) { Mode = ExecutionMode.PureInference };
 }
 
 /// <summary>Input and output are inclusive totals. The other counters are breakdowns.</summary>

@@ -2,6 +2,8 @@
 
 **Status** Accepted Core boundary in Phase 8.1. Phase 8.2.8 records the local PostgreSQL security baseline and provides offline-verified scripts. Phases 8.3.1 through 8.3.3 implement the connection boundary, explicit migration infrastructure and initial application schema migration. Milestone A implements PostgreSQL repositories and coordinator integration. Milestone A was accepted within test scope after 48 live operational security assertions and 11 live persistence groups passed. Migrations 1 and 2 are applied to test only. [Final Milestone A evidence](../verification/milestone-a-final.md) · [Contract details](../implementation/08.1-persistence-contracts.md) · [Initial schemas](../implementation/08.3.3-initial-schemas.md)
 
+Milestone P shares the explicit legacy deployment map across connection validation and migration tooling. P.2 adds an explicitly selected portable lineage for fresh PostgreSQL 17 deployments. Live acceptance is pending. [ADR 0018](0018-portable-composition-and-database-lineage.md) · [ADR 0019](0019-fresh-portable-postgresql-lineage.md)
+
 ## Core boundary
 
 Use optional provider-independent asynchronous persistence in Core. Keep the existing exact task, project and provider identities. Issue UUID-compatible IDs for executions, dispatch attempts and quota observations. Use existing coordinator outcomes, stage evidence, budget decisions, observed resources and numeric quota evidence. Copy only the allowlisted fields needed for durable execution and policy outcomes. Inject the optional store into the coordinator through Core. The trusted caller registers project and task identities and supplies a stable invocation UUID. Direct providers keep their existing entry points.

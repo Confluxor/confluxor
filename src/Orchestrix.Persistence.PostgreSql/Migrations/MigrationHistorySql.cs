@@ -2,10 +2,19 @@ namespace Orchestrix.Persistence.PostgreSql.Migrations;
 
 internal static class MigrationHistorySql
 {
-    internal const string Bootstrap = """
+    private const string LegacyMarker = "engineering-orchestrator:migration-metadata:v1";
+    private const string LegacyTableMarker = "engineering-orchestrator:schema-migrations:v1";
+    internal const string PortableMarker = "orchestrix:portable-v1:migration-metadata";
+    internal const string PortableTableMarker = "orchestrix:portable-v1:schema-migrations";
+    internal const string Bootstrap = BootstrapSchema + LegacyMarker + BootstrapTable + LegacyTableMarker + "';";
+    internal const string PortableBootstrap = BootstrapSchema + PortableMarker + BootstrapTable + PortableTableMarker + "';";
+    private const string BootstrapSchema = """
         CREATE SCHEMA metadata;
         REVOKE ALL ON SCHEMA metadata FROM PUBLIC;
-        COMMENT ON SCHEMA metadata IS 'engineering-orchestrator:migration-metadata:v1';
+        COMMENT ON SCHEMA metadata IS '
+        """;
+    private const string BootstrapTable = """
+        ';
 
         CREATE TABLE metadata.schema_migrations (
             migration_id bigint NOT NULL,
@@ -21,15 +30,19 @@ internal static class MigrationHistorySql
             CONSTRAINT schema_migrations_duration CHECK (execution_duration_ms >= 0)
         );
         REVOKE ALL ON TABLE metadata.schema_migrations FROM PUBLIC;
-        COMMENT ON TABLE metadata.schema_migrations IS 'engineering-orchestrator:schema-migrations:v1';
+        COMMENT ON TABLE metadata.schema_migrations IS '
         """;
 
     // No row means the schema is absent. A schema with any incompatible signature is unexpected.
     // Deparse is evaluated with the fixed pg_catalog search path and PostgreSQL 17 definitions.
-    internal const string Inspect = """
+    internal static string Inspect { get; } = Inspection(LegacyMarker, LegacyTableMarker);
+    internal static string PortableInspect { get; } = Inspection(PortableMarker, PortableTableMarker);
+
+    // Only the fixed lineage literals above are used to construct these statements.
+    private static string Inspection(string schemaMarker, string tableMarker) => $$"""
         SELECT COALESCE(
             n.nspowner = current_user::regrole
-            AND obj_description(n.oid, 'pg_namespace') = 'engineering-orchestrator:migration-metadata:v1'
+            AND obj_description(n.oid, 'pg_namespace') = '{{schemaMarker}}'
             AND NOT EXISTS (
                 SELECT FROM aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) AS acl
                 WHERE acl.grantee <> n.nspowner
@@ -37,7 +50,7 @@ internal static class MigrationHistorySql
             AND c.relowner = n.nspowner
             AND c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relispartition
             AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
-            AND obj_description(c.oid, 'pg_class') = 'engineering-orchestrator:schema-migrations:v1'
+            AND obj_description(c.oid, 'pg_class') = '{{tableMarker}}'
             AND runtime.oid IS NOT NULL
             AND NOT runtime.rolsuper
             AND NOT pg_has_role(runtime.oid, n.nspowner, 'MEMBER')

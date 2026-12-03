@@ -1,5 +1,18 @@
 # Troubleshooting
 
+<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
+Platform acceptance: [current evidence](verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
+<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+
+<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+
+## Milestone P local integration review
+
+The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
+
+<!-- END ORCHESTRIX P LOCAL READINESS -->
+
+
 ## Onboarding
 
 | Symptom | Action |
@@ -58,7 +71,18 @@
 
 ## Worker startup
 
-Editing the provider JSON scaffold changes no runtime behaviour. The current worker hosts a heartbeat and has no provider or database composition. Use the documented entry points for the capability you want to check. [Current configuration](configuration.md#worker-and-provider-enablement) · [CLI tools](installation.md#diagnostics-and-current-cli-tools)
+The worker logs a heartbeat. Use the static probe to check typed provider
+and database settings. [Current configuration](configuration.md#worker-and-provider-enablement) ·
+[CLI tools](installation.md#diagnostics-and-current-cli-tools)
+
+| Probe symptom | Check |
+| --- | --- |
+| The SDK cannot write its file-based app cache | Use `python3 -I -B scripts/check-portable.py check` or its Windows equivalent. It builds the portable SDK project with temporary build outputs. |
+| Configuration fails with an unknown, incomplete or duplicate setting | Compare the file with the current examples. Credential values belong in the selected backend. |
+| The PostgreSQL identity has no supported lineage | Select `legacy` for an existing installation, or explicitly set `database.lineage` to `portableV1` for a fresh Orchestrix or custom map. [Transition plan](deployment/orchestrix-identifier-transition.md) |
+| Portable migration reports an identity or infrastructure error | Check the database and authenticated login, owner NOLOGIN, effective membership, ACLs, absence of partial provisioning and expected history. Examine uncertain outcomes with `status` before retrying. [Portable database procedure](deployment/portable-postgresql.md) |
+| Mounted credential unavailable | Check the configured purpose and basename, direct path, ownership, link count, 0400/0600 mode and the filesystem and ACL requirements. Use an explicitly configured supported backend on Windows. [Credential configuration](configuration.md#postgresql) |
+| NuGet reports `NU1900` | Package content came from the local cache. The advisory endpoint could not be reached. Re-run the audited build in an authorised environment with access to the configured feed before release. |
 
 In the restricted verification sandbox, the worker produced no logs with default configuration reload. A process-local .NET host setting allowed startup and a clean shutdown. Use it for a heartbeat check if the same symptom occurs.
 
@@ -89,3 +113,37 @@ the proposed change with trusted main and preserve the original test contract.
 Use the operator review procedure for approved changes. If main moved since
 the workflow was queued, dispatch the trusted workflow from current main.
 [Governance procedure](governance.md#trusted-evaluation-and-exact-approval)
+
+## Source recovery and runner safety
+
+Source restoration and the protected runner correction were explicitly approved
+and are applied. Do not request those approvals again or replay restoration over
+existing files. Both Python portable runners use
+`tools/OrchestrixHost/projects/PortableEntryPoint.csproj` with disposable outputs;
+do not run `dotnet project convert` against checkout sources. Historical conversion
+commands and diagnostics are evidence only.
+
+The initial isolated recovery run put mounted-secret fixtures under world-writable
+`/private/tmp` and the secure reader refused them. The unchanged source passed
+under the native private temporary directory. Preserve permission checks and
+existing assertions; choose a trusted temporary ancestry for later authorised runs.
+The earlier SDK deletion mechanism and independent final P.2 test hash remain
+unconfirmed. [Recovery provenance and next verification](project-context.md#recovery-and-governance-evidence)
+
+## P publication and interactive Keychain verification
+
+A .NET file-app error writing `build-start.cache` under the user's Library is a
+filesystem-sandbox denial before the reader runs. Use the normal tool approval
+mechanism for the already authorised test-only command; do not bypass sandboxing
+or convert checkout source. Both test-purpose reads subsequently passed with the
+unchanged reader. A generic unavailable message alone cannot distinguish a missing
+item, denied interaction, process error or timeout. Earlier timeouts remain
+unexplained. If macOS requires access, the operator chooses one-time Allow; never
+automate the dialog, change ACLs or choose Always Allow.
+
+GitHub CLI can report an invalid token when its sandbox cannot reach GitHub;
+a network-approved read succeeded here. Billing usage separately returned 404
+and explicitly required the `user` scope. Do not refresh scopes or change billing
+to work around that restriction. Use operator-provided remaining capacity or an
+existing authenticated billing session before CI. A passing regression does not
+resolve protected-file admission. [Current blockers](verification/milestone-p-publication-readiness.md).

@@ -2,6 +2,8 @@
 
 **Status** Accepted. Phase 7.5 implements the Core coordinator with offline fixtures. Phase 7.6 composes the Codex smoke command and verifies the path offline. Controlled live verification is blocked by preventive capability requirements. [Verification evidence](../verification/phase-07.5.md)
 
+Milestone P verifies a native tool-free request through the coordinator and includes the specific capability reason when a mode is denied before acquisition. [ADR 0018](0018-portable-composition-and-database-lineage.md)
+
 ## Decision
 
 Use one explicitly selected registry registration and one execution proposal per coordinated request. Evaluate request validity, static compatibility, execution authorisation and budget restrictions before provider acquisition. The initial budget decision can identify absent subscription quota evidence after static restrictions pass. Treat that decision as permission to proceed to evidence discovery only after execution policy allows the proposal. A missing human approval blocks acquisition. Static hard denials take precedence over approval and temporary deferral.

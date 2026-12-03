@@ -13,19 +13,88 @@ Flowcharts use blue for implemented, green for scoped live evidence, amber for p
 
 An integration marked **L** inherits the limits of its evidence. PostgreSQL acceptance covers test. Codex discovery and earlier direct adapter execution have separate evidence. The coordinated Codex smoke path remains denied. [Milestone A evidence](../verification/milestone-a-final.md) · [Codex capabilities](../providers/codex.md)
 
-## Configuration and composition
+## Current implementation
 
-The target precedence and composition model builds on the existing registry and Core policy. Secret retrieval uses an explicitly configured backend. Task preferences are request inputs, and mandatory policy governs dispatch. [Configuration precedence](../configuration.md#target-precedence-and-enforcement) · [Original default profile](../deployment/default-profile.md)
+The probe composes registrations; it does not start the worker or dispatch jobs.
+Solid arrows below describe implemented paths, with live scope confined to the
+linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
+
+```mermaid
+flowchart LR
+    CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
+    CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
+    REG --> CORE
+    CORE --> ADAPTER["I · Codex adapter or test-only native fixture"]
+    CORE --> STORE["I · Optional persistence contracts"]
+    STORE --> PG["L · Legacy PostgreSQL test scope<br/>I · Portable lineage, live acceptance open"]
+    CREDS["I · Purpose-bound credential adapters"] --> PG
+    WORKER["I · Separate worker"] --> BEAT["I · Heartbeat"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CFG,HOST,REG,CORE,ADAPTER,STORE,CREDS,WORKER,BEAT implemented
+    class PG live
+    class CALLER external
+```
+
+## Planned end state
+
+**Target, not deployed.** B–H build the workflow; final I integrates observability
+after H. G supplies the initial management UI. Deterministic verification and
+review remain independent of provider success, and telemetry grants no authority
+to dispatch, upload context, change a baseline or spend.
 
 ```mermaid
 flowchart TB
-    DEFAULT["P · Product defaults and original reference profile"] --> OVERRIDE["P · Selected deployment profile and user overrides"]
-    OVERRIDE --> ENV["P · Explicit environment overrides"]
-    ENV --> EFFECTIVE["P · Validated effective configuration"]
-    EFFECTIVE --> COMPOSE["P · Trusted composition root"]
+    OP["X · Operator: scoped access, disclosure and funding"] --> UI["P · G management API and basic UI"]
+    UI --> SCHED["P · B durable scheduling and resource reservations"]
+    PROFILE["I · Typed deployment configuration"] --> ADAPT["I/P · Credential, provider and host adapters"]
+    SCHED --> CTX["P · D permitted repository and reviewed-history context"]
+    CTX --> ROUTE["P · F eligible-route ranking"]
+    ROUTE --> COORD["I/P · Policy-bound coordination"]
+    ADAPT --> COORD
+    COORD --> NATIVE["P · C native inference adapters"]
+    COORD --> AGENT["P · E managed tools or verified delegated containment"]
+    NATIVE --> VERIFY["P · F deterministic verification"]
+    AGENT --> VERIFY
+    VERIFY --> REVIEW["P · Independent review and escalation"]
+    REVIEW -->|"Authority or evidence missing"| OP
+    REVIEW -->|"Verified and reviewed outcomes only"| KNOW["P · Trusted knowledge"]
+    KNOW --> CTX
+    COORD --> ACCOUNT["I/P · Usage evidence and B atomic reconciliation"]
+    SCHED --> DB["I/P · Persistence boundary and durable evidence"]
+    ACCOUNT --> DB
+    REVIEW --> DB
+    DB --> REDACT["P · Redaction, access and retention"]
+    REDACT --> OBS["P · I cost, quality, drift, metrics/logs/traces and alerts"]
+    OBS -->|"Job/attempt/provider/model/version drill-down"| UI
+    EVAL["P · Versioned fixed evaluation baselines"] --> OBS
+    H["P · H security, benchmarks, crypto and release gates"] --> OBS
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class PROFILE implemented
+    class UI,SCHED,ADAPT,CTX,ROUTE,COORD,NATIVE,AGENT,VERIFY,REVIEW,KNOW,ACCOUNT,DB,REDACT,OBS,EVAL,H planned
+    class OP external
+```
+
+The observability backend is undecided: Grafana, OpenObserve and Prometheus are
+candidates, not mandatory services. [Measurable I acceptance](../../ROADMAP.md#milestone-i--observability-platform)
+· [Current evidence and decisions](../project-context.md)
+
+## Configuration and composition
+
+The probe validates each configuration layer before static registration. Secret retrieval uses an explicitly configured backend at the point of use. Caller grants and mandatory policy govern dispatch. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Original default profile](../deployment/default-profile.md)
+
+```mermaid
+flowchart TB
+    DEFAULT["I · Safe defaults and explicit profile"] --> OVERRIDE["I · Explicit configuration file"]
+    OVERRIDE --> ENV["I · Documented environment overrides"]
+    ENV --> EFFECTIVE["I · Validated effective configuration"]
+    EFFECTIVE --> COMPOSE["I · Composition and startup validation"]
     COMPOSE --> REG["I · Provider registry"]
-    COMPOSE --> HOST["P · Platform adapters"]
-    HOST --> SECRET["X · Explicit purpose-bound secret backend"]
+    COMPOSE --> HOST["I · Host path and credential configuration"]
+    HOST --> SECRET["I · Purpose-bound secret backends"]
     REG --> CORE["I · Provider-independent orchestration core"]
     HOST -->|"Capabilities and infrastructure contracts"| CORE
     TASK["X · Task preferences and caller grants"] --> CORE
@@ -36,12 +105,14 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class REG,CORE,POLICY,EXEC,STOP implemented
-    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,HOST planned
-    class SECRET,TASK external
+    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,REG,HOST,SECRET,CORE,POLICY,EXEC,STOP implemented
+    class TASK external
 ```
 
 ## Overall system
+
+**Current foundations with planned integrations**, labelled per node. Final I
+adds integrated observability; the current evidence tables are not that platform.
 
 ```mermaid
 flowchart LR
@@ -73,18 +144,19 @@ flowchart LR
     COORD --> REG
     REG --> CX --> SERVICES
     REG -.-> NATIVE -.-> SERVICES
-    COMPOSE["P · Configuration-driven composition"] -.-> REG
-    COMPOSE -.-> PLATFORM["P · Platform adapters"]
+    COMPOSE["I · Static configuration-driven registration"] --> REG
+    COMPOSE --> PLATFORM["I · Host settings and credential boundary"]
     PLATFORM -.->|"Capability evidence"| COORD
     COORD --> OBS --> SQL
     COORD -->|"Opt-in execution persistence"| SQL
+    OBS -.-> FINALOBS["P · I integrated cost, quality and drift observability"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
+    class CLI,COORD,POLICY,BUDGET,REG,OBS,COMPOSE,PLATFORM implemented
     class CX,SQL live
-    class UI,SUB,SCHED,ROUTE,CTX,RESERVE,NATIVE,COMPOSE,PLATFORM planned
+    class UI,SUB,SCHED,ROUTE,CTX,RESERVE,NATIVE,FINALOBS planned
     class SERVICES,CONTEXT external
 ```
 
@@ -143,7 +215,7 @@ sequenceDiagram
 
 ## PostgreSQL persistence
 
-Migration 1 creates the three application schemas. Migration 2 creates the eight application tables below. The migrator bootstraps `metadata.schema_migrations` separately. The restricted `public` schema holds no application tables. Edges between tables depict foreign-key references from child to parent. An execution has at most one attempt, completion record and consumption record. Quota observations can be independent or linked by execution and provider ID. [Migration 1](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/1__initial_schemas.sql) · [Migration 2](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/2__execution_persistence.sql) · [Migration history bootstrap](../../src/Orchestrix.Persistence.PostgreSql/Migrations/MigrationHistorySql.cs)
+Legacy migrations 1 and 2 and portable migrations 1001 and 1002 create the same application schemas and eight tables below. The migrator bootstraps `metadata.schema_migrations` separately. The restricted `public` schema holds no application tables. Edges between tables depict foreign-key references from child to parent. An execution has at most one attempt, completion record and consumption record. Quota observations can be independent or linked by execution and provider ID. [Migration 1](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/1__initial_schemas.sql) · [Migration 2](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/2__execution_persistence.sql) · [Migration history bootstrap](../../src/Orchestrix.Persistence.PostgreSql/Migrations/MigrationHistorySql.cs)
 
 ```mermaid
 flowchart TB
@@ -195,7 +267,7 @@ This is the Apple Silicon macOS reference workflow. The target deployment diagra
 
 ```mermaid
 flowchart LR
-    Profile["P · Configurable reference profile"] -.-> Worker
+    Profile["I · Explicit macOS reference profile"] --> Probe["I · Static configuration check"]
     Service["X · Native macOS service manager"] -.->|"P · Managed startup"| Worker
     subgraph Mini["X · Apple Silicon Mac mini reference host"]
         subgraph Mac["X · macOS host"]
@@ -221,37 +293,38 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class Worker,Tools implemented
+    class Worker,Tools,Profile,Probe implemented
     class DB live
-    class Profile,Management,Local planned
+    class Management,Local planned
     class Mini,Mac,Service,Keychain,Codex,Remote,Services external
 ```
 
 ## Cross-platform deployment architecture
 
-Milestone P targets the same .NET core for native and containerised deployments. The native ARM64 macOS reference workflow has offline and scoped live evidence.
+The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Linux ARM64/x64 containers have scoped evidence; x64 ran under emulation on the ARM64 host. Other native targets await hosted checks. Both interactive test-purpose .NET Keychain reads passed. [Evidence](../verification/milestone-p-publication-readiness.md).
 
 ```mermaid
 flowchart TB
-    MAC["L · macOS ARM64 reference"] --> HOST["P · Deployment composition"]
+    MAC["L · macOS ARM64 reference"] --> HOST["I · Static deployment composition"]
     MACX["P · Native macOS x64"] --> HOST
     LIN["P · Linux ARM64 and x64"] --> HOST
     WIN["P · Windows ARM64 and x64"] --> HOST
-    DOCKER["P · Docker ARM64 and x64"] --> HOST
+    DOCKER["L · Linux ARM64/x64 container probe and portable suites<br/>x64 emulated on ARM64 host"] --> HOST
     K8S["P · Kubernetes"] --> HOST
     BARE["P · Bare metal and virtual machines"] --> HOST
     OTHER["P · Other runtime-supported architectures"] --> HOST
     HOST --> CORE["I · Shared .NET orchestration core"]
-    HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
+    HOST --> ADAPT["I · Purpose-bound environment, Keychain or mounted secret"]
     ADAPT --> OS["X · OS and container capabilities"]
-    HOST -.-> DB["X · PostgreSQL<br/>P · Portable deployment paths"]
+    ADAPT --> MIGRATOR["I · Explicit legacy or portable migration"]
+    MIGRATOR --> DB["X · PostgreSQL 17<br/>Local portable execution verified · external targets pending"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
-    class MACX,LIN,WIN,DOCKER,K8S,BARE,OTHER,HOST,ADAPT planned
-    class MAC live
+    class CORE,HOST,ADAPT,MIGRATOR implemented
+    class MACX,LIN,WIN,K8S,BARE,OTHER planned
+    class MAC,DOCKER live
     class OS,DB external
 ```
 
@@ -268,6 +341,7 @@ flowchart LR
         REMOTE["P · Remote inference adapters"]
         CORE --> REG["I · Registry and capability contracts"]
         REG --> CODEX
+        REG -.-> FIXTURE["I · Tool-free transport in tests"]
         REG -.-> LOCAL
         REG -.-> REMOTE
     end
@@ -280,7 +354,7 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE,REG implemented
+    class CORE,REG,FIXTURE implemented
     class CODEX live
     class LOCAL,REMOTE planned
     class CPU,GPU,SERVER,CLOUD,SUB external
@@ -292,15 +366,16 @@ Milestone P defines host composition and selects adapters using explicit configu
 
 ```mermaid
 flowchart TB
-    CONFIG["P · Effective deployment configuration"] --> ROOT["P · Host composition"]
-    ROOT --> GATE["P · Host capability detection and adapter selection"]
+    CONFIG["I · Effective deployment configuration"] --> ROOT["I · Static host composition"]
+    ROOT --> GATE["I · OS detection and configured adapter selection"]
     GATE -->|"Evidence for required controls"| CORE["I · Core execution policy"]
-    GATE --> CRED["P · Credential retrieval"]
-    GATE --> PROC["P · Process execution and lifecycle"]
+    GATE --> CRED["I · Purpose-bound credential retrieval"]
+    GATE --> PROC["I · Provider and Keychain subprocesses"]
     GATE --> ISO["P · Execution isolation"]
-    GATE --> FS["P · Filesystem conventions"]
+    GATE --> FS["I · Native data and recovery paths"]
     GATE --> SVC["P · Service management"]
-    CRED --> STORES["X · Keychain, Credential Manager, Secret Service<br/>Mounted files, explicit environment, external secret managers"]
+    CRED --> STORES["X · Explicit environment, legacy macOS Keychain or supported mounted file"]
+    CRED -.-> FUTURE["P · Additional credential stores"]
     PROC --> NATIVE["X · Native processes and container runtimes"]
     ISO --> SANDBOX["X · Platform sandbox and container controls"]
     FS --> PATHS["X · Host path, permissions and containment semantics"]
@@ -309,8 +384,8 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
-    class CONFIG,ROOT,GATE,CRED,PROC,ISO,FS,SVC planned
+    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS implemented
+    class ISO,SVC,FUTURE planned
     class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
 ```
 
@@ -335,11 +410,12 @@ flowchart LR
         Onward["X · Tools and other destinations"]
     end
     Op -->|"Distinct task and spending grants"| Gate
-    Op -.-> Portable["P · Portable purpose-bound credential adapters"]
-    Portable -.-> Conn
+    Op --> Portable["I · Purpose-bound environment or mounted credentials"]
+    Portable --> Conn
     Inject --> Conn
     Conn -->|"Test credentials"| Test
     Conn -->|"Production credentials for observational checks"| Prod
+    Conn --> Fresh["I · Fresh portable lineage<br/>Live verification pending"]
     Adapter -->|"Authorised inference input"| Inference
     Adapter -.->|"Separate task grants and preventive enforcement required"| Onward
     Reserve["P · Atomic monetary spending authorisation"]
@@ -348,9 +424,9 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class Gate,Adapter,Conn,Prod implemented
+    class Gate,Adapter,Conn,Prod,Portable,Fresh implemented
     class Inject,Test live
-    class Portable,Reserve planned
+    class Reserve planned
     class Op,Host,Key,External,Inference,Onward external
 ```
 
@@ -377,8 +453,8 @@ flowchart TB
     COORD -.-> MANAGED["P · Managed agent runtime"]
     MANAGED --> NATIVE["P · Native provider adapters"]
     REG -.-> NATIVE
-    COMPOSE["P · Configuration-driven composition"] -.-> REG
-    COMPOSE -.-> PLATFORM["P · Platform adapters"]
+    COMPOSE["I · Static configuration-driven registration"] --> REG
+    COMPOSE --> PLATFORM["I · Host settings and credential boundary"]
     PLATFORM -.->|"Host capability evidence"| COORD
     REG --> CODEX["L · Codex discovery and direct adapter"]
     CODEX --> BACKENDS["X · Provider runtimes and model services"]
@@ -388,13 +464,15 @@ flowchart TB
     SCHED -.->|"Future task leases"| PG
     PG -.-> EVAL["P · Evaluation of reviewed outcomes"]
     EVAL -.-> ROUTE
+    OBS -.-> FINALOBS["P · I integrated observability after H"]
+    EVAL -.->|"Versioned baseline comparisons"| FINALOBS
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
+    class CLI,COORD,POLICY,BUDGET,REG,OBS,COMPOSE,PLATFORM implemented
     class CODEX,PG live
-    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,COMPOSE,PLATFORM planned
+    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,FINALOBS planned
     class BACKENDS external
 ```
 
@@ -581,7 +659,7 @@ A durable `Started` record is acknowledged intent. An `Interrupted` outcome can 
 
 ### PostgreSQL persistence architecture
 
-**Live verified on test.** Migration 1 declares the application schemas and access boundaries. Migration 2 creates the application tables and foreign keys shown here. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
+**Legacy lineage live verified on test.** Both lineages use the application schemas, tables and foreign keys shown here. The portable lineage has offline parity evidence. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
 
 ```mermaid
 erDiagram
@@ -648,7 +726,7 @@ This view records the macOS ARM64 reference workflow and shows future integratio
 
 ```mermaid
 flowchart TB
-    PROFILE["P · Configurable reference profile"] -.-> WORKER
+    PROFILE["I · Explicit macOS reference profile"] --> PROBE["I · Static configuration check"]
     SERVICE["X · Native macOS service manager"] -.->|"P · Managed startup"| WORKER
     REMOTE["P · Remote operator access"] -.-> API["P · Management dashboard and API"]
     subgraph HOST["X · Apple Silicon macOS reference host"]
@@ -667,14 +745,14 @@ flowchart TB
     LIB -.-> NATIVE["P · Optional native provider adapters"]
     NATIVE -.-> LOCAL["X · Local inference runtime"]
     NATIVE -.-> CLOUD["X · Cloud inference services"]
-    DBTOOLS -.-> DBTARGET["X · Local, containerised, remote or managed PostgreSQL<br/>P · Portable deployment paths"]
+    DBTOOLS --> DBTARGET["X · Local, containerised, remote or managed PostgreSQL<br/>Local portable lineage verified · external target acceptance pending"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class WORKER,LIB,DBTOOLS implemented
+    class WORKER,LIB,DBTOOLS,PROFILE,PROBE implemented
     class PG live
-    class PROFILE,REMOTE,API,NATIVE planned
+    class REMOTE,API,NATIVE planned
     class KEYCHAIN,CODEX,SUB,LOCAL,CLOUD,DBTARGET,SERVICE external
 ```
 
@@ -696,9 +774,10 @@ flowchart TB
     ADAPTER -.-> CONTAIN["P · Verified runtime containment"]
     OP --> STORE["X · Reference macOS Keychain"]
     STORE --> RETRIEVE["L · Scoped interactive credential retrieval"]
-    OP -.-> PORTABLE["P · Purpose-bound portable credential adapters"]
-    PORTABLE -.-> DBCONN["I · Connection policy<br/>Verified TLS remotely · plaintext only on loopback"]
+    OP --> PORTABLE["I · Purpose-bound environment or mounted credentials"]
+    PORTABLE --> DBCONN["I · Connection policy<br/>Verified TLS remotely · plaintext only on loopback"]
     RETRIEVE --> DBCONN
+    DBCONN --> FRESH["L · Local portable lineage and fixture environment isolation<br/>External target acceptance pending"]
     DBCONN --> TESTROLES["L · Test runtime and migrator roles"]
     DBCONN --> PRODROLES["L · Production runtime and migrator roles"]
     TESTROLES --> TEST["L · Test database<br/>Migrations 1 and 2 applied"]
@@ -707,9 +786,9 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER,DBCONN implemented
-    class RETRIEVE,TESTROLES,PRODROLES,TEST,PROD live
-    class CONTAIN,PORTABLE planned
+    class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER,DBCONN,PORTABLE implemented
+    class RETRIEVE,TESTROLES,PRODROLES,TEST,PROD,FRESH live
+    class CONTAIN planned
     class STORE external
 ```
 
@@ -720,28 +799,29 @@ flowchart TB
 
 ### Cross-platform deployment architecture
 
-Milestone P targets the same .NET core for native and containerised deployments. The native ARM64 macOS reference workflow has offline and scoped live evidence.
+The .NET composition probe uses the same Core on native hosts and in the container candidate. The native ARM64 macOS reference has fresh offline evidence. Container execution and the other platform targets await testing.
 
 ```mermaid
 flowchart TB
-    MAC["L · macOS ARM64 reference"] --> HOST["P · Deployment composition"]
+    MAC["L · macOS ARM64 reference"] --> HOST["I · Static deployment composition"]
     MACX["P · Native macOS x64"] --> HOST
     LIN["P · Linux ARM64 and x64"] --> HOST
     WIN["P · Windows ARM64 and x64"] --> HOST
-    DOCKER["P · Docker ARM64 and x64"] --> HOST
+    DOCKER["I · Docker probe and database CLI definition<br/>Runtime verification pending"] --> HOST
     K8S["P · Kubernetes"] --> HOST
     BARE["P · Bare metal and virtual machines"] --> HOST
     OTHER["P · Other runtime-supported architectures"] --> HOST
     HOST --> CORE["I · Shared .NET orchestration core"]
-    HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
+    HOST --> ADAPT["I · Purpose-bound environment, Keychain or mounted secret"]
     ADAPT --> OS["X · OS and container capabilities"]
-    HOST -.-> DB["X · PostgreSQL<br/>P · Portable deployment paths"]
+    ADAPT --> MIGRATOR["I · Explicit legacy or portable migration"]
+    MIGRATOR --> DB["X · PostgreSQL 17<br/>Portable execution pending"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
-    class MACX,LIN,WIN,DOCKER,K8S,BARE,OTHER,HOST,ADAPT planned
+    class CORE,HOST,ADAPT,DOCKER,MIGRATOR implemented
+    class MACX,LIN,WIN,K8S,BARE,OTHER planned
     class MAC live
     class OS,DB external
 ```
@@ -759,6 +839,7 @@ flowchart LR
         REMOTE["P · Remote inference adapters"]
         CORE --> REG["I · Registry and capability contracts"]
         REG --> CODEX
+        REG -.-> FIXTURE["I · Tool-free transport in tests"]
         REG -.-> LOCAL
         REG -.-> REMOTE
     end
@@ -771,7 +852,7 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE,REG implemented
+    class CORE,REG,FIXTURE implemented
     class CODEX live
     class LOCAL,REMOTE planned
     class CPU,GPU,SERVER,CLOUD,SUB external
@@ -783,15 +864,16 @@ Milestone P defines host composition and selects adapters using explicit configu
 
 ```mermaid
 flowchart TB
-    CONFIG["P · Effective deployment configuration"] --> ROOT["P · Host composition"]
-    ROOT --> GATE["P · Host capability detection and adapter selection"]
+    CONFIG["I · Effective deployment configuration"] --> ROOT["I · Static host composition"]
+    ROOT --> GATE["I · OS detection and configured adapter selection"]
     GATE -->|"Evidence for required controls"| CORE["I · Core execution policy"]
-    GATE --> CRED["P · Credential retrieval"]
-    GATE --> PROC["P · Process execution and lifecycle"]
+    GATE --> CRED["I · Purpose-bound credential retrieval"]
+    GATE --> PROC["I · Provider and Keychain subprocesses"]
     GATE --> ISO["P · Execution isolation"]
-    GATE --> FS["P · Filesystem conventions"]
+    GATE --> FS["I · Native data and recovery paths"]
     GATE --> SVC["P · Service management"]
-    CRED --> STORES["X · Keychain, Credential Manager, Secret Service<br/>Mounted files, explicit environment, external secret managers"]
+    CRED --> STORES["X · Explicit environment, legacy macOS Keychain or supported mounted file"]
+    CRED -.-> FUTURE["P · Additional credential stores"]
     PROC --> NATIVE["X · Native processes and container runtimes"]
     ISO --> SANDBOX["X · Platform sandbox and container controls"]
     FS --> PATHS["X · Host path, permissions and containment semantics"]
@@ -800,7 +882,7 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
-    class CONFIG,ROOT,GATE,CRED,PROC,ISO,FS,SVC planned
+    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS implemented
+    class ISO,SVC,FUTURE planned
     class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
 ```

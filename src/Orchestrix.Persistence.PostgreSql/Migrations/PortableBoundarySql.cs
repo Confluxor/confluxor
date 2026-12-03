@@ -1,0 +1,191 @@
+namespace Orchestrix.Persistence.PostgreSql.Migrations;
+
+internal static class PortableBoundarySql
+{
+    internal const string Session = """
+        WITH expected(name, login, connection_limit) AS (
+            VALUES ($2::text, false, -1), ($3::text, true, 3), ($4::text, true, $7::int)
+        ), roles AS (
+            SELECT r.*, e.login, e.connection_limit
+            FROM pg_roles r JOIN expected e ON r.rolname::text = e.name
+        ), target AS (
+            SELECT d.*, owner.oid AS owner_oid, migrator.oid AS migrator_oid, runtime.oid AS runtime_oid
+            FROM pg_database d
+            JOIN roles owner ON owner.rolname::text = $2 AND d.datdba = owner.oid
+            JOIN roles migrator ON migrator.rolname::text = $3
+            JOIN roles runtime ON runtime.rolname::text = $4
+            WHERE d.datname = current_database() AND d.datname::text = $1
+        )
+        SELECT session_user::text = $6 AND current_user = session_user
+           AND d.datallowconn AND NOT d.datistemplate
+           AND NOT EXISTS (
+               SELECT FROM roles
+               WHERE rolcanlogin <> login OR rolconnlimit <> connection_limit OR rolsuper
+                  OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls
+                  OR rolvaliduntil IS NOT NULL
+           )
+           AND 1 = (
+               SELECT count(*) FROM pg_auth_members
+               WHERE roleid = d.owner_oid AND member = d.migrator_oid
+                 AND set_option AND NOT inherit_option AND NOT admin_option
+           )
+           AND 1 = (
+               SELECT count(*) FROM pg_auth_members
+               WHERE roleid IN (SELECT oid FROM roles) OR member IN (SELECT oid FROM roles)
+           )
+           AND NOT EXISTS (
+               SELECT FROM pg_db_role_setting
+               WHERE setdatabase = d.oid OR setrole IN (SELECT oid FROM roles)
+           )
+           AND has_database_privilege(d.migrator_oid, d.oid, 'CONNECT')
+           AND has_database_privilege(d.runtime_oid, d.oid, 'CONNECT')
+           AND NOT EXISTS (
+               SELECT FROM aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a
+               WHERE a.grantee <> d.owner_oid
+                 AND (a.grantee NOT IN (d.migrator_oid, d.runtime_oid) OR a.grantor <> d.owner_oid
+                      OR a.privilege_type <> 'CONNECT' OR a.is_grantable)
+           )
+           AND NOT EXISTS (
+               SELECT FROM pg_database other
+               WHERE other.datname::text = $5
+                 AND (has_database_privilege(d.migrator_oid, other.oid, 'CONNECT')
+                   OR has_database_privilege(d.runtime_oid, other.oid, 'CONNECT')
+                   OR other.datdba IN (d.owner_oid, d.migrator_oid, d.runtime_oid))
+           )
+        FROM target d
+        """;
+
+    // $3: metadata bootstrapped. $4: namespace migration applied. $5: persistence migration applied.
+    internal static string Schema { get; } = $$"""
+        WITH identities AS (
+            SELECT o.oid AS owner_oid, r.oid AS runtime_oid
+            FROM pg_roles o CROSS JOIN pg_roles r
+            WHERE o.rolname::text = $1 AND r.rolname::text = $2
+        ), app AS (
+            SELECT * FROM pg_namespace WHERE nspname IN ('orchestration', 'accounting', 'observability')
+        ), expected_tables(namespace, name) AS (
+            VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
+                   ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
+                   ('accounting', 'execution_consumption'), ('observability', 'execution_stages'),
+                   ('observability', 'execution_completions'), ('observability', 'quota_observations')
+        ), tables AS (
+            SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
+            WHERE c.relkind <> 'i'
+        ), execution_columns(name, privilege) AS (
+            VALUES ('execution_id', 'INSERT'), ('task_key', 'INSERT'), ('provider_id', 'INSERT'),
+                   ('mode', 'INSERT'), ('created_at', 'INSERT'), ('state', 'UPDATE'),
+                   ('version', 'UPDATE'), ('finished_at', 'UPDATE')
+        ), application_functions AS (
+            SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
+        ), metadata AS (
+            SELECT n.oid AS namespace_oid, h.oid AS table_oid
+            FROM pg_namespace n JOIN pg_class h ON h.relnamespace = n.oid
+            WHERE n.nspname = 'metadata' AND n.nspowner = (SELECT owner_oid FROM identities)
+              AND h.relname = 'schema_migrations' AND h.relowner = n.nspowner AND h.relkind = 'r'
+              AND obj_description(n.oid, 'pg_namespace') = '{{MigrationHistorySql.PortableMarker}}'
+              AND obj_description(h.oid, 'pg_class') = '{{MigrationHistorySql.PortableTableMarker}}'
+              AND NOT EXISTS (
+                  SELECT FROM aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+                  WHERE a.grantee <> n.nspowner
+              )
+              AND NOT EXISTS (
+                  SELECT FROM aclexplode(COALESCE(h.relacl, acldefault('r', h.relowner))) a
+                  WHERE a.grantee <> h.relowner
+              )
+              AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = h.oid AND attacl IS NOT NULL)
+              AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = n.oid AND oid <> h.oid
+                  AND oid NOT IN (SELECT indexrelid FROM pg_index WHERE indrelid = h.oid AND indisprimary))
+              AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = n.oid)
+        )
+        SELECT EXISTS (
+                   SELECT FROM pg_namespace n WHERE n.nspname = 'public'
+                     AND n.nspowner = 'pg_database_owner'::regrole
+                     AND NOT EXISTS (
+                         SELECT FROM aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+                         WHERE a.grantee <> n.nspowner
+                     )
+                     AND NOT EXISTS (SELECT FROM pg_depend WHERE refclassid = 'pg_namespace'::regclass AND refobjid = n.oid)
+               )
+           AND NOT EXISTS (
+               SELECT FROM pg_namespace
+               WHERE nspname NOT IN ('public', 'pg_catalog', 'pg_toast', 'information_schema', 'metadata')
+                 AND oid NOT IN (SELECT oid FROM app)
+                 AND nspname !~ '^pg_(toast_)?temp_[0-9]+$'
+           )
+           AND NOT EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
+           AND NOT EXISTS (SELECT FROM pg_event_trigger)
+           AND NOT EXISTS (SELECT FROM pg_foreign_server)
+           AND NOT EXISTS (SELECT FROM pg_publication)
+           AND NOT EXISTS (
+               SELECT subdbid FROM pg_subscription
+               WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+           )
+           AND NOT EXISTS (SELECT FROM pg_largeobject_metadata)
+           AND (SELECT count(*) FROM pg_namespace WHERE nspname = 'metadata') = CASE WHEN $3 THEN 1 ELSE 0 END
+           AND EXISTS (SELECT FROM metadata) = $3
+           AND (SELECT count(*) FROM app) = CASE WHEN $4 THEN 3 ELSE 0 END
+           AND NOT EXISTS (
+               SELECT FROM app n
+               WHERE n.nspowner <> i.owner_oid OR NOT has_schema_privilege(i.runtime_oid, n.oid, 'USAGE')
+                  OR EXISTS (
+                     SELECT FROM aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+                     WHERE a.grantee <> i.owner_oid
+                       AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid
+                            OR a.privilege_type <> 'USAGE' OR a.is_grantable)
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT FROM pg_default_acl d
+               WHERE NOT $4 OR d.defaclrole <> i.owner_oid OR d.defaclnamespace <> 0
+                  OR d.defaclobjtype NOT IN ('f', 'T')
+                  OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
+           )
+           AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
+           AND (SELECT count(*) FROM tables) = CASE WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
+           AND NOT EXISTS (
+               SELECT FROM application_functions p
+               WHERE p.nspname <> 'orchestration' OR p.proname <> 'guard_execution_transition'
+                  OR p.pronargs <> 0 OR p.prorettype <> 'trigger'::regtype
+                  OR p.proowner <> i.owner_oid OR p.prosecdef
+                  OR EXISTS (
+                     SELECT FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                     WHERE a.grantee <> i.owner_oid
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT FROM tables t JOIN app n ON n.oid = t.relnamespace
+               WHERE (n.nspname::text, t.relname::text) NOT IN (SELECT namespace, name FROM expected_tables)
+                  OR t.relowner <> i.owner_oid OR t.relkind <> 'r' OR t.relpersistence <> 'p'
+                  OR t.relrowsecurity OR t.relforcerowsecurity OR t.relispartition
+                  OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
+                  OR (t.relname <> 'executions' AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
+                  OR EXISTS (
+                      SELECT FROM aclexplode(COALESCE(t.relacl, acldefault('r', t.relowner))) a
+                      WHERE a.grantee <> i.owner_oid
+                        AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid OR a.is_grantable
+                             OR (a.privilege_type <> 'SELECT' AND (t.relname = 'executions' OR a.privilege_type <> 'INSERT')))
+                  )
+                  OR EXISTS (
+                      SELECT FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
+                      WHERE c.attrelid = t.oid
+                        AND (t.relname <> 'executions' OR a.grantee <> i.runtime_oid
+                             OR a.grantor <> i.owner_oid OR a.is_grantable
+                             OR (c.attname::text, a.privilege_type) NOT IN (SELECT name, privilege FROM execution_columns))
+                  )
+                  OR (t.relname = 'executions' AND 8 <> (
+                      SELECT count(*) FROM execution_columns e JOIN pg_attribute a
+                        ON a.attrelid = t.oid AND a.attname::text = e.name AND NOT a.attisdropped
+                      WHERE has_column_privilege(i.runtime_oid, t.oid, a.attnum, e.privilege)
+                  ))
+           )
+           AND (SELECT count(*) FROM pg_trigger t
+                JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal) = CASE WHEN $5 THEN 1 ELSE 0 END
+           AND NOT EXISTS (
+               SELECT FROM pg_trigger t JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
+               AND (c.relname <> 'executions' OR t.tgname <> 'guard_execution_transition' OR t.tgenabled <> 'O'
+                    OR t.tgtype <> 19 OR t.tgfoid NOT IN (SELECT oid FROM application_functions))
+           )
+        FROM identities i
+        """;
+}

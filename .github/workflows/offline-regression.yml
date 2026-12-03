@@ -47,3 +47,45 @@ jobs:
           for file in "${files[@]}"; do
             python3 -I -B "$file"
           done
+
+  portable-host:
+    name: Orchestrix portable host (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+    env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: '10.0.x'
+      - name: Record .NET SDK and process architecture
+        run: dotnet --info
+      - name: Portable policy and configuration (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          python3 -I -B scripts/check-portable.py tests
+          python3 -I -B scripts/check-portable-p2.py
+          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
+          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+      - name: Portable policy and configuration (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -I -B scripts/check-portable.py tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/check-portable-p2.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+      - name: Legacy reference profile (macOS)
+        if: runner.os == 'macOS'
+        run: python3 -I -B scripts/check-portable.py check config/providers.json

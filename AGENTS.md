@@ -44,11 +44,21 @@ Before making changes, read:
 
 - README.md
 - ROADMAP.md
+- docs/project-context.md (canonical decisions, status, evidence and handoff)
 - docs/architecture/overview.md
 - Relevant architecture decision records
 - Relevant implementation phase documentation
 
-Do not rely exclusively on previous conversations.
+Do not rely exclusively on previous conversations. Reconcile newer repository
+decisions and stored evidence in the canonical context; keep historical records
+and immutable integrity evidence intact. Maintain its documentation coverage
+record and distinguish approval, application and verification.
+
+Preserve milestone order: test integrity before internal rebranding and README
+onboarding, then P and its acceptance gates before B–H, followed by final
+Milestone I observability. Do not reset completed work. G retains its basic
+operational UI and H retains release/security obligations. Observability
+technology remains an open decision; telemetry design may start earlier.
 
 ## Milestone workflow
 
@@ -206,3 +216,34 @@ Remaining blockers:
 
 Do not declare a phase complete when its required verification
 has failed or has not been performed.
+
+## Cryptographic agility and post-quantum readiness
+
+Orchestrix must maintain cryptographic agility and support the
+progressive adoption of standardised post-quantum cryptography
+without fundamental architectural changes.
+
+Mandatory engineering principles:
+
+- Never implement proprietary cryptographic algorithms.
+- Use maintained, standards-compliant cryptographic libraries.
+- Avoid hardcoded cryptographic algorithms in shared contracts.
+- Support versioned cryptographic formats where Orchestrix owns
+  encryption, signing or verification.
+- Detect platform cryptographic capabilities explicitly.
+- Prevent unauthorised cryptographic downgrades.
+- Fail closed when mandatory cryptographic requirements cannot be met.
+- Support key rotation and cryptographic migration.
+- Support standardised hybrid and post-quantum mechanisms where
+  available and appropriate.
+- Preserve provider, platform and hardware independence.
+- Do not claim post-quantum security without verified evidence.
+- Preserve existing immutable migration and test integrity hashes.
+
+Post-quantum cryptography must remain configurable according to
+deployment capabilities and organisational security requirements.
+
+Maintain a cryptographic inventory and assess post-quantum readiness
+as part of Milestone H security hardening and public release.
+
+See [architectural decision](docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md).

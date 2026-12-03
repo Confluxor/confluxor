@@ -107,7 +107,7 @@ public static class ExecutionPolicy
     private static ExecutionPolicyReason? CheckCapabilities(ProviderCapabilities capabilities, ExecutionMode mode,
         ExecutionAccessScope scope, ProviderEnforcementRequirements enforcement)
     {
-        var reason = Require(capabilities.ExecutionModes.GetValueOrDefault(mode), ExecutionPolicyCapability.ExecutionMode);
+        var reason = CheckMode(capabilities, mode);
         if (reason is not null)
             return reason;
 
@@ -217,8 +217,11 @@ public static class ExecutionPolicy
 
     private static bool Has(ExecutionAccess set, ExecutionAccess access) => (set & access) != 0;
 
-    internal static bool IsWorkingDirectoryWithin(string path, string root) =>
-        IsAbsolutePath(path) && IsAbsolutePath(root) && Within(path, root);
+    internal static ExecutionPolicyReason? CheckMode(ProviderCapabilities capabilities, ExecutionMode mode) =>
+        Require(capabilities.ExecutionModes.GetValueOrDefault(mode), ExecutionPolicyCapability.ExecutionMode);
+
+    internal static bool IsWorkingDirectoryWithin(string? path, string root) =>
+        path is not null && IsAbsolutePath(path) && IsAbsolutePath(root) && Within(path, root);
 
     private static bool Within(string path, string root) =>
         path.Equals(root, StringComparison.Ordinal) ||

@@ -1,8 +1,50 @@
 # Changelog
 
+<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
+Platform acceptance: [current evidence](docs/verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
+<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+
+<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+
+## Milestone P local integration review
+
+The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](docs/verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
+
+<!-- END ORCHESTRIX P LOCAL READINESS -->
+
+
 ## Unreleased
 
-- Adopt Orchestrix for the product and preserve current code and runtime identifiers pending exact approval of the coordinated mechanical rebrand.
+- Verify both interactive test-purpose .NET Keychain reads with unchanged source;
+  revalidate retained receipt hashes and source inputs without repeating completed
+  builds or suites. Record the operator’s exact approval of four initial protected
+  files and reconcile all ten historical differences without rebaselining.
+  Hosted acceptance still needs verified Actions capacity; B remains unstarted. [Evidence](docs/verification/milestone-p-publication-readiness.md)
+
+- Reconcile current documentation with the planned end state and add the canonical
+  [project context](docs/project-context.md), complete documentation coverage and
+  scoped recovery evidence. Record applied approved recovery and governance work
+  without resetting historical acceptance or closing unverified P gates.
+- Add planned final Milestone I for integrated cost, quality, drift and operational
+  observability after H. Keep technology selection open and preserve G, H and
+  ADR 0020 obligations. This reconciliation changes documentation only.
+
+- Add the explicit PostgreSQL 17 portable lineage, purpose-bound mounted
+  secrets for supported macOS/Linux filesystems, and isolated test
+  provisioning. The legacy migration resources and defaults are preserved.
+  P.2 verifies the new paths offline and records the remaining live and
+  cross-platform gates. [P.2 evidence](docs/verification/milestone-p2.md)
+
+- Add typed deployment profiles, static provider composition, purpose-bound
+  credentials and an independently verified tool-free inference fixture.
+- Centralise PostgreSQL deployment identities and preserve the legacy
+  migration boundary. Add a portable configuration probe and a candidate
+  container smoke deployment. [Milestone P](docs/implementation/milestone-p.md)
+
+- At the foundation checkpoint, adopt Orchestrix for the product and propose the
+  coordinated mechanical rebrand. The subsequently approved source rename is
+  present in commit `1365ce3`; legacy persisted and credential identifiers remain
+  governed by the [transition plan](docs/deployment/orchestrix-identifier-transition.md).
 - Add a Git-based protected-test gate, standalone governance tests and candidate GitHub workflows and ruleset. Activation remains operator-controlled.
 - Put reference worker startup on the landing page and preserve detailed diagrams, capabilities and operational guidance in the technical documentation.
 

@@ -9,11 +9,11 @@ The automated bootstrap currently runs on native Apple Silicon macOS. A referenc
 | Option | Availability |
 | --- | --- |
 | Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. An x64 installation workflow and verification remain planned. |
-| Native Linux | ARM64 and x64 install automation and verification are planned. |
-| Native Windows | ARM64 and x64 install automation and verification are planned. |
-| Docker Compose | ARM64 and x64 images and a Compose deployment are planned. |
+| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 verification pending. |
+| Native Windows | Manual .NET installation and portable startup commands. ARM64 and x64 verification pending. |
+| Docker Compose | Candidate one-shot configuration probe. Container build and runtime evidence pending. |
 | Kubernetes | Target deployment. Manifests, setup and acceptance are planned. |
-| Manual .NET deployment | The solution build and run commands below are available in the reference workflow. A documented, verified manual deployment path across target platforms is planned. |
+| Manual .NET deployment | Configuration probe and heartbeat startup on the reference host. See the [portable hosting guide](deployment/portable-hosting.md) for other targets. |
 
 Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain are dependencies of the corresponding live workflows. Both are optional for the offline profile. [Platform support and evidence](architecture/platform-portability.md#target-support-and-evidence)
 
@@ -26,7 +26,7 @@ Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain ar
 | Codex | Codex CLI and local ChatGPT subscription login for live operations. |
 | Optional | AWS CLI is informational in the full doctor. No AWS CLI or local inference packages are installed by bootstrap. |
 
-`10.0.100` is the configured .NET SDK floor. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj)
+`10.0.100` is the existing solution SDK floor. The file-based configuration probe and independent suite require `10.0.300` or later in the stable 10.0 line. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj)
 
 ## Install or check dependencies
 
@@ -65,7 +65,36 @@ export DOTNET_ROOT="$(brew --prefix)/opt/dotnet@10/libexec"
 
 Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Equivalent tools on other platforms are candidates for Milestone P validation. The [original default profile](deployment/default-profile.md) records the reference choices. [Platform portability](architecture/platform-portability.md) records alternative deployment targets and evidence. Automated installation and full live verification are scoped to the reference platform.
 
+## Native startup
+
+Use the [Microsoft .NET installation guide](https://learn.microsoft.com/en-us/dotnet/core/install/)
+to select an SDK for the OS and architecture. From the checkout, validate
+the effective settings without provider or database acquisition.
+
+```bash
+python3 -I -B scripts/check-portable.py check
+```
+
+Use `python` on Windows. For the native macOS reference settings, append
+`config/providers.json` to the command. The probe exits after configuration
+validation. To start the reference heartbeat worker, use the existing
+native workflow from the checkout.
+
+```bash
+dotnet restore src/Orchestrix.Worker
+DOTNET_hostBuilder__reloadConfigOnChange=false \
+  dotnet run --project src/Orchestrix.Worker --no-restore --no-launch-profile
+```
+
+Expect `Application started` and `Worker running at`. Stop with Ctrl+C.
+See [lifecycle and container guidance](deployment/portable-hosting.md).
+
 ## Database integration
+
+For a fresh portable PostgreSQL 17 deployment, follow the
+[portable provisioning and test procedure](deployment/portable-postgresql.md).
+The legacy reference procedure below covers existing macOS installations
+and fresh installations that intentionally use the legacy identities.
 
 First pass offline verification from the checkout. The live harness uses the restored .NET projects. Use a maintenance window and the existing service-owner account, without `sudo`. Review the [cluster prerequisites and recovery instructions](../scripts/postgresql/README.md#before-running). The runbook expects a dedicated PostgreSQL 17 service on IPv4 and IPv6 loopback at port 5432, the `/tmp` Unix socket, English server messages, TLS disabled for this local deployment, and SCRAM password encryption.
 
@@ -121,11 +150,20 @@ The harness accepts test with migration 2 pending or already applied. It exercis
 
 ## Developer verification
 
+These are offline product checks, separate from live acceptance. The recovered
+portable runners now use a conventional SDK project and disposable outputs;
+never convert checkout source paths with the SDK. [Recovery and evidence limits](project-context.md#recovery-and-governance-evidence)
+
 From the checkout, using the installed .NET SDK and Python:
 
 ```bash
 bash scripts/doctor.sh --offline
 bash scripts/verify-milestone-offline.sh
+python3 -I -B tests/independent/governance/test_integrity.py
+python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj
+python3 -I -B scripts/check-portable.py tests
+python3 -I -B scripts/check-portable-p2.py
+python3 -I -B tests/independent/portable/test_schema_contract.py
 ```
 
 The existing verifier builds all solution projects, runs the two .NET
@@ -138,12 +176,14 @@ checksums and Git whitespace. See the separate
 | Command or tool | Behaviour |
 | --- | --- |
 | `bash scripts/bootstrap.sh --offline --check` | Check dependencies without package installation. |
+| `python3 -I -B scripts/check-portable.py check [file]` | Validate typed profiles and registration without live acquisition. |
 | `bash scripts/doctor.sh --offline` | Inspect the caller's environment, SDK and checkout without database readiness or Codex login probes. |
 | `bash scripts/doctor.sh` | Full diagnostics, including a PostgreSQL readiness probe and Codex login status. |
 | `bash scripts/verify.sh` | Build and run both offline .NET harnesses. |
 | `bash scripts/verify-milestone-offline.sh` | Add offline Python fixtures, migration checksums and Git whitespace validation. |
 | `dotnet run --project tools/CodexSmokeTest --no-build --` | List `health`, `discover` and `execute`. Health and discovery use a live Codex session. Execution has explicit CLI guards and the strict coordinated profile currently denies dispatch. |
 | [DatabaseMigrator](implementation/08.3.2-migration-infrastructure.md#cli-authorisation-and-credential-input) | Run `status`, `plan`, `validate` or explicitly authorised `apply` for a selected environment using credential input on redirected stdin. |
+| [DatabaseOperations](deployment/portable-postgresql.md#run-authorised-test-migration-and-runtime-checks) | Run the same migration operations using a typed configuration file, a selected lineage and purpose-bound credentials. |
 | [CodexProbe](../tools/CodexProbe/Program.cs) | Developer protocol diagnostic. Keep raw output private because it can include account data. |
 
 Start the worker after building and stop it with Ctrl+C. It logs a heartbeat about once a second and has no task ingestion, database, scheduling or provider wiring.

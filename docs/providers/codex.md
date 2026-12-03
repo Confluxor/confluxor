@@ -40,3 +40,9 @@ The execution result includes category counts for observed shell command, MCP ca
 Phase 6.12 is [offline verified](../verification/phase-06-discovery.md#phase-612--execution-adapter-hardening). Production app-server health, catalogue and subscription quota discovery are live verified. Production-adapter agent execution is live verified on CLI 0.173.0. Compatibility beyond the observed version remains unverified.
 
 [Codex app-server documentation for CLI 0.173.0](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/app-server/README.md).
+
+Eligible subscription authentication is specific to this configured adapter and
+account; it is not a product-wide billing assumption or API entitlement. Use
+explicit runtime discovery and funding evidence, with no invented model IDs,
+quotas or pricing and no silent paid fallback.
+[Current product context](../project-context.md)

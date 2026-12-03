@@ -1,15 +1,42 @@
 # Platform portability
 
-Orchestrix is an open-source, hardware-independent .NET orchestration platform. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
+<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
+Platform acceptance: [current evidence](../verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
+<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+
+<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+
+## Milestone P local integration review
+
+The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](../verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
+
+<!-- END ORCHESTRIX P LOCAL READINESS -->
+
+
+<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+
+## Local acceptance update - 3 December 2026
+
+Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](../verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
+
+<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+
+
+[Current context](../project-context.md) records applied recovery and governance
+work separately from platform acceptance. No evidence closes native Linux,
+Windows or macOS x64 gates; ARM64/x64 Linux container evidence is recorded, and the reference Mac mini remains
+optional. The final observability stack must preserve these same boundaries.
+
+Orchestrix is an Apache-2.0, hardware-independent .NET orchestration platform intended for public release. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
 
 ## Target support and evidence
 
 | Deployment target | Scope and evidence |
 | --- | --- |
-| Native macOS ARM64 and x64 | ARM64 is the reference environment with offline and scoped live evidence. Native x64 installation and operation await verification. |
-| Native Linux ARM64 and x64 | Target. Installation, credentials, service adapters and end-to-end verification are planned. |
-| Native Windows ARM64 and x64 | Target. Installation, credentials, service adapters and end-to-end verification are planned. |
-| Docker ARM64 and x64 and Kubernetes | Targets. Images, Compose deployment and Kubernetes deployment guidance and verification are planned. |
+| Native macOS ARM64 and x64 | ARM64 is the reference environment with offline probe and earlier scoped live evidence. Native x64 awaits verification. |
+| Native Linux ARM64 and x64 | Manual startup documented. Native execution and service acceptance pending. |
+| Native Windows ARM64 and x64 | Manual startup documented. Native execution, service lifetime and Windows ACL-backed secret storage pending. |
+| Docker ARM64 and x64 and Kubernetes | The one-shot probe and portable suites passed in Linux ARM64 and x64 containers on the ARM64 reference host; x64 used emulation. Kubernetes remains unverified. |
 | Bare-metal servers and virtual machines | Targets subject to the supported guest OS, architecture and required runtime capabilities. No separate deployment acceptance is recorded. |
 | CPU-only and GPU-equipped machines | Both are targets. Orchestration needs no GPU. Inference acceleration belongs to the selected runtime and hardware. |
 
@@ -17,9 +44,16 @@ Other architectures may be supported where .NET and the required dependencies su
 
 ## Planned infrastructure boundaries
 
+Milestone P adds a probe which reports host OS and process architecture,
+validates absolute native data and recovery locations, and selects
+registrations and database backend settings. The paths are validated as
+configuration. Creating or opening sensitive data paths requires additional
+host ownership, permission and symlink or reparse point checks. [Configuration](../configuration.md)
+
+
 | Boundary | Intended responsibility and implementations |
 | --- | --- |
-| Credential retrieval | Retrieve an explicitly configured, purpose-scoped secret. Target backends include macOS Keychain, Windows Credential Manager, Linux Secret Service, mounted secret files, explicitly configured environment variables and external secret managers. Vault, AWS Secrets Manager, Azure Key Vault and Google Secret Manager are optional candidates. Today's interactive native and Swift Keychain operator paths are macOS tooling. The Npgsql adapter already accepts a separately supplied password and the migrator reads a credential through redirected stdin. |
+| Credential retrieval | Retrieve an explicitly configured, purpose-scoped secret. Implemented choices are the purpose-bound environment reader, legacy Keychain and mounted files on supported macOS and Linux filesystems. Windows Credential Manager, Linux Secret Service and external secret managers are future options. Vault, AWS Secrets Manager, Azure Key Vault and Google Secret Manager are optional candidates. An explicit environment reader has offline fixture evidence. The .NET legacy Keychain reader requires native macOS; both existing test-purpose reads passed interactively with unchanged source. Unattended access remains unverified. The existing interactive native and Swift Keychain paths remain operator tooling. The migrator still accepts bounded redirected stdin. |
 | Process execution | Resolve an explicitly selected executable. Pass arguments without shell interpolation and control working directory, environment and standard streams. Supply the appropriate host adapter when process differences require one. The Codex adapter already manages its own subprocesses. |
 | Process lifecycle | Enforce timeouts, cancellation, exit and cleanup, including descendants where confirmed by the host. Report uncertainty or limitations when a process can outlive its parent. |
 | Execution isolation | Require verified filesystem, process, network and tool controls for the requested scope. Platform sandboxes, managed agents and container isolation are candidates. Container deployment alone gives no assurance that task-level controls are enforced. Milestone E owns managed tools and execution containment. |
@@ -33,8 +67,10 @@ None of these planned capabilities permits an automatic downgrade in secret hand
 
 The orchestrator sends approved requests through provider interfaces and observes results and resource use. Inference may run locally on CPU, Apple Silicon, NVIDIA, AMD or Intel GPUs, on remote GPU servers, through cloud APIs, or through subscription-backed agents. Runtime and accelerator availability depend on the provider, OS, drivers and hardware. The orchestration host can use a different OS and architecture from a remote inference host.
 
-The existing provider integration is delegated Codex, with recorded live discovery and earlier direct agent execution. Strict coordinated Codex dispatch remains denied. Native inference contracts exist. llama.cpp, Ollama, MLX, vLLM and OpenAI-compatible endpoints are potential integrations. Evaluate each candidate before advertising support. GPU acceleration runs in inference infrastructure. [Provider ecosystem](providers.md#provider-ecosystem)
+The existing provider integration is delegated Codex, with recorded live discovery and earlier direct agent execution. Strict coordinated Codex dispatch remains denied. Native tool-free inference is verified with a test-only in-process transport. llama.cpp, Ollama, MLX, vLLM and OpenAI-compatible endpoints are potential integrations. Evaluate each candidate before advertising support. GPU acceleration runs in inference infrastructure. [Provider ecosystem](providers.md#provider-ecosystem)
 
 ## PostgreSQL deployment boundary
 
-PostgreSQL is a portable dependency for persistence. Target placements are local PostgreSQL, containerised PostgreSQL, remote PostgreSQL and managed PostgreSQL. Preserve distinct production and test databases, owners, migrator and runtime roles, credentials and mutation authorisation. The Npgsql connection layer already supports `VerifyFull` and explicit `DisableOnLoopback`. Remote deployments require appropriate authentication and verified TLS including hostname checks. A container address outside loopback still requires TLS verification. The current migrator selects the loopback profile. Remote provisioning, remote live acceptance and container deployment are planned. Production remains unmigrated. [Database security](database-security.md) · [Configuration](../configuration.md)
+PostgreSQL is a portable dependency for persistence. Target placements are local PostgreSQL, containerised PostgreSQL, remote PostgreSQL and managed PostgreSQL. Preserve distinct production and test databases, owners, migrator and runtime roles, credentials and mutation authorisation. The Npgsql connection layer already supports `VerifyFull` and explicit `DisableOnLoopback`. Remote deployments require appropriate authentication and verified TLS including hostname checks. A container address outside loopback still requires TLS verification. The legacy migrator selects the loopback profile. The portable CLI accepts explicit target settings and can migrate fresh PostgreSQL 17 databases using the portable lineage. Remote acceptance is pending. The container definition packages the CLI and a static configuration probe. Production remains unmigrated. [Database security](database-security.md) · [Configuration](../configuration.md)
+
+[Native lifecycle, container and CI evidence targets](../deployment/portable-hosting.md)

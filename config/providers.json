@@ -1,10 +1,11 @@
 {
-  "maxConcurrentJobs": 2,
-  "paidDailyCapUsd": 0,
-  "paidMonthlyCapUsd": 0,
-  "providers": {
-    "codex": {"enabled": false, "authentication": "chatgpt", "model": null},
-    "openai": {"enabled": false, "authentication": "keychain", "model": null},
-    "bedrock": {"enabled": false, "profile": "orchestrator", "region": null, "model": null}
-  }
+  "profile": "macosReference",
+  "providers": [
+    {
+      "id": "codex",
+      "adapter": "codex",
+      "enabled": false,
+      "endpoint": { "kind": "localProcess", "executable": "codex" }
+    }
+  ]
 }

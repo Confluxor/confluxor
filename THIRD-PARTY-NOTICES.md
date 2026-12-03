@@ -54,6 +54,28 @@ Each row is a resolved package ID and version. **D** marks a project-level direc
 | Npgsql | 10.0.4 | `PostgreSQL` | — | D | — | — | T | — | — | — | T |
 | System.Diagnostics.EventLog | 10.0.15 | `MIT` | — | — | — | T | — | — | — | — | — |
 
+## Milestone P configuration probe and verification
+
+The two new file-based entry points resolve the same three package versions
+already inventoried above. Each reaches Npgsql 10.0.4 and
+Microsoft.Extensions.DependencyInjection.Abstractions and
+Microsoft.Extensions.Logging.Abstractions 10.0.15 through project
+references. The framework-dependent graph was checked from the converted
+projects' `project.assets.json` files. There are no new NuGet package
+identities or versions.
+
+The P.2 database operations CLI and additive .NET suite use this same
+resolved package graph and introduce no package versions. Mounted secret
+verification uses operating-system APIs at runtime. No native libraries
+are copied into the repository or shipped by the new code.
+
+The candidate container packages the probe and database operations CLI
+using Microsoft's .NET 10 SDK and runtime base images. Image digests, Linux components, runtime notices and
+redistribution obligations have yet to be reviewed against a built image.
+The candidate copies this inventory and project attribution. Keep the
+release gate open until the actual image graphs and upstream notices have
+been checked. [Container scope](docs/deployment/portable-hosting.md#container-configuration-probe)
+
 ## Upstream licence and attribution evidence
 
 | Packages | Copyright field from local package metadata | Licence and file evidence |

@@ -1,5 +1,12 @@
 # Local PostgreSQL security
 
+This document preserves the legacy reference security model. The
+[canonical context](../project-context.md) separates its accepted live test scope
+from P.2's portable foundations and unverified deployment gates.
+[ADR 0020](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md) adds
+cryptographic agility without replacing SCRAM, verified TLS, immutable hashes
+or the production/test boundary.
+
 The Phase 8.2 reference setup targets a dedicated PostgreSQL 17 cluster on Apple Silicon macOS. The reported manual host runs Homebrew PostgreSQL 17.12 on localhost:5432 with the `/tmp` Unix socket, TLS disabled and SCRAM-SHA-256 password encryption. The repository runbook reproduces the configuration for an explicit maintenance window. [Operator runbook](../../scripts/postgresql/README.md)
 
 | Database | Owning role | Migration login and connection limit | Runtime login and connection limit |
@@ -20,7 +27,7 @@ The original six rules used trust for ordinary sessions and physical replication
 
 Each login gets an independent 256-bit random password represented as 64 lowercase hexadecimal characters. The provisioner derives a SCRAM verifier from an independent 128-bit salt and 4096 PBKDF2-HMAC-SHA-256 iterations. It computes the stored key as SHA-256 of the HMAC Client Key and the server key as the HMAC Server Key. PostgreSQL accepts the already-formatted verifier. The native Swift helper stores values in the existing macOS Keychain. Pipes keep passwords out of terminal output, command arguments, shell history, environment variables, plaintext files, Git, LLM prompts and script diagnostics. Verifiers are sensitive and are streamed to PostgreSQL as SQL on standard input with session-local logging and activity safeguards. PostgreSQL keeps its verifier in the authentication catalog and may retain it in protected cluster backups and WAL. [PostgreSQL 17 password authentication](https://www.postgresql.org/docs/17/auth-password.html) · [Apple Keychain lookup](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
 
-Local, containerised, remote and managed PostgreSQL are deployment targets. Future deployment paths must preserve the production and test boundaries below. The Npgsql adapter supports certificate and hostname verification for remote connections and restricts plaintext to loopback. Remote deployments require appropriate authentication and verified TLS. The migrator and operator runbook use the local profile. Remote provisioning and end-to-end verification remain planned. [Database portability](platform-portability.md#postgresql-deployment-boundary)
+Local, containerised, remote and managed PostgreSQL are deployment targets. The portable CLI implements explicit connection settings while preserving the environment boundaries below. The Npgsql adapter requires verified certificate and hostname for remote connections, SCRAM authentication and loopback for plaintext. Remote provisioning stays operator-controlled and remote acceptance remains pending. [Database portability](platform-portability.md#postgresql-deployment-boundary)
 
 ## Isolation limits
 
@@ -39,9 +46,16 @@ TLS must be explicit. `DisableOnLoopback` accepts only a literal loopback IP or 
 
 The default maximum pool sizes are 10 for production runtime, 5 for test runtime and 1 for each migration login. PostgreSQL role limits of 20, 10, 3 and 3 respectively apply across all processes, pools and other sessions for the same login. Each pool is individually capped at its role limit. Deployment still needs to allocate the shared role capacity across replicas and operator activity. [Connection configuration and verification scope](../implementation/08.3.1-npgsql-infrastructure.md)
 
+The legacy map and active names are preserved. The explicit `portableV1`
+lineage activates an alternative map for a fresh database. It verifies
+actual session and role isolation, a clean target or an expected portable
+migration stage, ownership, and exact allowlists for runtime privileges.
+The runtime can verify the metadata access boundary through the catalogues.
+Only the migrator can inspect the applied rows. [Portable lineage](../adr/0019-fresh-portable-postgresql-lineage.md)
+
 ## Migration execution boundary
 
-The explicit migrator checks the connected database, database owner and authenticated login before using a database-local advisory lock. It assumes the environment's fixed owner through `SET LOCAL ROLE` inside each transaction. Bootstrap requires apply authorisation, with an additional grant for production. The environment owner controls `metadata` and `metadata.schema_migrations`. Before trusting history, the inspector checks object signatures, rejects non-owner schema and table grants and any column ACL, and verifies that the corresponding runtime role has no effective schema `USAGE` or `CREATE` and no effective table or column privileges. The operator reported live verification of effective privileges and runtime metadata drift rejection on test. The CLI receives a purpose-specific credential over redirected standard input from trusted external composition. [Migration security and recovery](../implementation/08.3.2-migration-infrastructure.md) · [Live evidence](../verification/phase-08.3-live.md)
+The legacy migrator checks the connected database, database owner and authenticated login before using a database-local advisory lock. It assumes the environment's fixed owner through `SET LOCAL ROLE` inside each transaction. Bootstrap requires apply authorisation, with an additional grant for production. The environment owner controls `metadata` and `metadata.schema_migrations`. Before trusting history, the inspector checks object signatures, rejects non-owner schema and table grants and any column ACL, and verifies that the corresponding runtime role has no effective schema `USAGE` or `CREATE` and no effective table or column privileges. The operator reported live verification of effective privileges and runtime metadata drift rejection on test. The CLI receives a purpose-specific credential over redirected standard input from trusted external composition. [Migration security and recovery](../implementation/08.3.2-migration-infrastructure.md) · [Live evidence](../verification/phase-08.3-live.md)
 
 Migration sessions use purpose-bound pools with ambient transaction enlistment disabled. When lock or transaction state is uncertain, Npgsql clears the owning migration pool before disposal. A missing lock acknowledgement leaves cleanup unconfirmed even after the discard callback succeeds. [Pool and cleanup details](../implementation/08.3.2-migration-infrastructure.md#phase-83411-preflight-correction)
 

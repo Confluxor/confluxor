@@ -25,6 +25,9 @@ INITIAL_ADDITIONS = {
 RUNNERS = {
     ".gitattributes", ".gitignore", "global.json", ".gitmodules", "license",
     "scripts/verify.sh", "scripts/verify-milestone-offline.sh",
+    "scripts/check-portable.py", "scripts/check-portable-p2.py",
+    "tools/orchestrixhost/orchestrixhost.cs",
+    "src/orchestrix.persistence.postgresql/portableverificationaccess.cs",
     "scripts/milestone_report.py", "scripts/postgresql/verify-milestone.sh",
     "scripts/postgresql/verify-security.sh",
 }
@@ -33,6 +36,12 @@ BUILD_INPUT = re.compile(
     r"|nuget\.config|packages\.config|packages\.lock\.json|global\.json)\Z"
 )
 INDEPENDENT_TEST = re.compile(r"tests/independent/[a-z0-9_-]+/test_[a-z0-9_]+\.py\Z")
+
+PORTABLE_TEST = re.compile(r"tools/OrchestrixHost/tests/[A-Z][A-Za-z0-9]*Checks\.cs\Z")
+
+
+def independently_added_test(path):
+    return INDEPENDENT_TEST.fullmatch(path) or PORTABLE_TEST.fullmatch(path)
 
 
 def normalized(path):
@@ -48,9 +57,11 @@ def protected(path, previous):
     name = normalized(path)
     if governance(path) or name in RUNNERS or BUILD_INPUT.fullmatch(name.rsplit("/", 1)[-1]):
         return True
-    if name.startswith("tests/"):
+    if name.startswith("tools/orchestrixhost/verification/"):
+        return True
+    if name.startswith(("tests/", "tools/orchestrixhost/tests/")):
         # Isolated files are launched separately. Once accepted, they are protected too.
-        return previous is not None or INDEPENDENT_TEST.fullmatch(path) is None
+        return previous is not None or independently_added_test(path) is None
     if name.startswith("scripts/postgresql/"):
         # setup.py and the operational wrappers are application code exercised by test_offline.py.
         return name not in POSTGRESQL_APPLICATION
@@ -96,7 +107,7 @@ def worktree(repo, base, revision):
     candidates = sorted({entry.decode("utf-8") for entry in paths.split(b"\0") if entry}
                         | {path for path in base if protected(path, base[path])})
     candidates = [path for path in candidates
-                  if protected(path, base.get(path)) or INDEPENDENT_TEST.fullmatch(path)]
+                  if protected(path, base.get(path)) or independently_added_test(path)]
     attributes = subprocess.check_output(
         ["git", "--no-replace-objects", "-C", str(repo), "check-attr", f"--source={revision}",
          "-z", "--stdin", "eol"],
@@ -144,7 +155,7 @@ def changes(base, head, *, initial_audit=False):
         ):
             continue
         unexpected_test_mode = (
-            INDEPENDENT_TEST.fullmatch(path) is not None
+            independently_added_test(path) is not None
             and new is not None and new["mode"] != "100644"
         )
         if protected(path, old) or unexpected_test_mode:

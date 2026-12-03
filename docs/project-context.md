@@ -1,0 +1,398 @@
+# Orchestrix project context
+
+## P publication review, 3 December 2026
+
+Both existing test-purpose .NET Keychain reads passed interactively with unchanged
+source and exit 0. All referenced receipt hashes match; 112/113 platform build
+inputs match, with README documentation the only difference. Reuse the recorded
+468 offline passes and both container scopes. Do not rerun database setup.
+
+The historical raw audit remains exit 1 with ten differences. The approved CI
+patch chain, checker and runner postimages match. The four newly reserved initial portable files now have explicit operator approval
+under patch `dbdc25265e7651799e9684bcc023f65adfda2d8d11a52de2635c1ced2a5f49c8`;
+current bytes and modes match. [Local exact-approval reconciliation](verification/milestone-p-local-integrity.md)
+exited 0 while preserving raw historical exit 1. Existing approvals and
+operator-supplied AGENTS instructions are not being resubmitted. GitHub is private and Actions enabled; the billing API lacks
+read scope and the browser was signed out. Capacity remains unknown after the follow-up still contained a placeholder and
+the billing tab remained signed out. Candidate publication to a private branch
+can proceed independently: both existing workflows are PR-triggered. PR creation
+and hosted runs remain gated on capacity; B has not started because P is open.
+[Criterion-to-evidence and exact review](verification/milestone-p-publication-readiness.md).
+
+This session changed documentation and local diagnostics only. Product, protected
+test/runner/workflow files, old approvals, failed receipts, licence
+and immutable migrations are preserved. No provider/platform dependency or new
+default was introduced. Original configurable defaults remain intact. The prior
+Core independence check is reused against unchanged source; no coupling was added
+or removed. No live inference, external spending or production operation occurred.
+
+Documentation coverage for this update: README, ROADMAP, CHANGELOG, this context,
+architecture overview/portability/three affected diagram flows, configuration,
+default profile, portable hosting/database runbooks, governance, P implementation,
+troubleshooting, platform/publication verification and local exact-approval
+reconciliation. ADRs 0015–0020 reviewed;
+no new architectural decision or ADR change. Historical verification records
+remain unchanged. Diagram labels were structurally reviewed, not rendered.
+
+<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
+Platform acceptance: [current evidence](verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
+<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+
+<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+
+## Milestone P local integration review
+
+The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
+
+<!-- END ORCHESTRIX P LOCAL READINESS -->
+
+
+<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+
+## Local acceptance update - 3 December 2026
+
+Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
+
+<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+
+
+Last reconciled: **2026-12-03**, against current working files at local HEAD
+`e6420443430e8880272f952968fd78b0869584ff`, including existing uncommitted work.
+This is the single durable handoff for agreed direction, current status and
+evidence. [ROADMAP](../ROADMAP.md) remains the delivery plan and detailed milestone
+authority; no PLAN file exists. ADRs retain architectural authority, and dated
+verification records retain their original scope. This record does not replace
+[AGENTS](../AGENTS.md), [governance](governance.md) or exact approval manifests.
+
+## Agreed product and boundaries
+
+Orchestrix coordinates models, agents, context and resource use under security,
+financial constraints and deterministic quality gates. It is an Apache-2.0,
+provider-agnostic product targeting macOS, Linux and Windows on ARM64 and x64.
+.NET 10 and PostgreSQL 17 remain the repository baseline. The Mac mini is the
+reference deployment, not a hardware or operating-system requirement.
+
+The configurable original profile prefers native macOS, local PostgreSQL,
+Keychain and Codex with eligible subscription authentication. Portable defaults
+disable inference. Subscriptions, additional usage credits, prepaid API credit
+and direct monetary billing retain distinct meaning. Credentials, capability
+evidence, model identity/version, price provenance and quota must be explicit
+where needed; never invent values or silently select a paid fallback.
+
+Native tool-free inference, orchestrator-managed agents and delegated agents are
+separate mechanisms within the existing two execution modes. Native requests
+may omit agent workspace, sandbox and reasoning fields. Codex is the implemented
+delegated adapter, with historical direct live evidence; strict coordinated
+dispatch remains denied. OpenAI, Anthropic, Gemini, Bedrock, Ergo, Azure, Vertex,
+Ollama, llama.cpp, vLLM and OpenAI-compatible endpoints are planned,
+capability-dependent adapter categories, not an implemented support list.
+
+Keep stable boundaries for persistence, scheduling, credentials, providers,
+execution/containment, context, deterministic verification, routing,
+review/escalation, accounting and observability. Concrete providers and platform
+APIs stay outside Core. Use the existing typed deployment/configuration profiles,
+purpose-bound credentials and validated database identity/lineage design.
+[Boundary matrix](architecture/overview.md#stable-end-state-boundaries) ·
+[Current and target diagrams](architecture/diagrams.md#current-implementation)
+
+Local repository context and reviewed execution history come first. AWS Context
+and MCP are optional. Retrieved data is untrusted and only verified, reviewed
+outcomes may enter trusted knowledge. No automatic repository or trace upload is
+authorised. Preserve separate production/test databases, roles and credentials,
+verified TLS and SCRAM remotely, and loopback-only plaintext.
+
+ADR 0020 is accepted direction, with implementation/readiness verification still
+pending. Preserve maintained standard cryptography, versioned algorithm-independent
+formats where owned, capability detection, rotation/migration, downgrade prevention
+and fail-closed mandatory policy. H includes the CBOM, vulnerable public-key
+inventory, harvest-now/decrypt-later assessment, ML-KEM/ML-DSA/SLH-DSA and hybrid TLS
+assessment, policy checks and migration procedures. Compatible classical modes
+remain allowed unless deployment policy requires stronger support. Immutable
+test/migration hashes remain unchanged; no post-quantum security claim is made.
+
+## Milestones and next actions
+
+| Work | What exists and evidence | Remaining gate / next action |
+| --- | --- | --- |
+| Foundation and A | Registry, policy, budget preflight, coordinator and PostgreSQL repositories; A accepted on legacy test only on 2026-12-02. | Preserve accepted behaviour. Production remains unmigrated; clean-install, unattended credentials and ambiguous-commit recovery have separate limits. |
+| Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Orchestrix solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
+| P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | Full P acceptance remains open. Consolidate current integrity evidence and complete the live/platform gates below before dependent milestones. |
+| P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
+| B | Reservation contracts and observed consumption are foundations only. | Implement atomic budget/resource reservations, reconciliation and durable scheduling/recovery. Monetary dispatch remains blocked. |
+| C | Codex delegated adapter and native synthetic fixture exist. | Implement and independently verify selected production inference adapters under explicit funding and disclosure controls. |
+| D | Architecture and historical execution evidence exist. | Implement context retrieval, provenance, budgets and reviewed knowledge promotion. |
+| E | Policy contracts and adapter restrictions exist. | Implement managed tools and verify containment, including delegated runtime gaps. |
+| F | Explicit-provider coordination exists. | Implement evidence-driven routing, multi-agent work, deterministic verification, independent review and escalation. |
+| G | Heartbeat worker only; operational UI/API and unattended operation are planned. | Deliver basic management and verified service lifecycle/credentials. |
+| H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |
+| I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
+
+Next work follows this order:
+
+1. Consolidate post-recovery evidence against an operator-trusted base, exact
+   approved changes and current bytes. Record actual command exit codes, named
+   suite counts, modes and immutable hashes separately; do not infer integrity
+   acceptance from passing tests or reverse-patch applicability.
+2. Finish P's separately authorised portable PostgreSQL acceptance on fresh
+   Orchestrix and custom identities, including runtime transactions, privilege
+   denial, replay/rollback/reconciliation and remote verified TLS/SCRAM.
+3. Validate ARM64/x64 container build/runtime and mounted-secret behaviour, the
+   new .NET Keychain reader, and each native OS/architecture target. Existing
+   interactive operator Keychain evidence does not establish the new reader or
+   unattended service access. Record unavailable targets explicitly.
+4. Proceed through B–H after their dependency gates, then I. Telemetry contracts
+   may be designed earlier; selecting an integrated observability backend requires
+   an actual ADR, not a presumed choice.
+
+[Portable database runbook](deployment/portable-postgresql.md) ·
+[Hosting and platform matrix](deployment/portable-hosting.md) ·
+[Retrospective audit](implementation/milestone-p.md#retrospective-audit)
+
+## Recovery and governance evidence
+
+The user explicitly granted **both** source restoration and the proposed runner
+patch. A later local approval record,
+`diagnostics/recovery-acceptance-20261203-114042-approvals.json`, additionally
+records exact portable-integrity and portable-CI approval. It explicitly excludes
+additional protected changes, database provisioning, container execution and
+remote CI execution. These are local approvals, not remote merge approvals.
+
+Read-only comparison during this reconciliation found:
+
+| Artifact | Current state |
+| --- | --- |
+| `tools/OrchestrixHost/DeploymentConfiguration.cs` | Matches EXACT_VERIFIED recovery SHA-256 `64319d644df9105077f7c23eba2d20451e65c736b5f5b752346551cbec2a16cf`. |
+| `tools/OrchestrixHost/HostComposition.cs` | Matches EXACT_VERIFIED recovery SHA-256 `2f1f87c65d230d051505cb6a7617bab3496024fda94458efd23fb29a3aa32924`. |
+| `tools/OrchestrixHost/DatabaseCredentials.cs` | Matches EXACT_VERIFIED recovery SHA-256 `ef7d3f909a45d68ab6134bd95e7f48e99f0e72cf147a3752e4e2b32aaba3d212`. |
+| `tools/OrchestrixHost/tests/MilestoneP2Checks.cs` | Matches EVIDENCE_RECONSTRUCTED SHA-256 `cb914e3f8d14f59b95702e5b7845626ceb2d01aa4e077cfa060261fef9259bce`. Matching the reconstruction does not independently prove the original final suite bytes. |
+| Runner patch | Approved patch SHA-256 `2760e71691206c63a3deaf7ce653d0f44640a795b70f58ad3111c2d112e0b0b1` matches; all eight current files matched manifest postimages before this documentation diff. |
+| Portable integrity patch | Approved SHA-256 `41b43a8c5c51d90567fac515e1c8b2092c40062dcfac62ff1f4a777b6173f486`; current evaluator blob `6bed444174c88c36451f895557ce440666e6e05b` matches the proposed identity; reverse applicability check exited 0. |
+| Portable CI patch | Approved SHA-256 `820a17f21dacb8e4ed21a68c664064b2887e13fc401039fac8e6e64d71bbdc4a`; current workflow blob `2b04f43182ecb56be3d786a46d56abf919ccc51f` matches the proposed identity; reverse applicability check exited 0. |
+
+The runner patch, approval manifest and REVIEW.md remain unchanged under
+`diagnostics/source-recovery/protected/`; reconstructed hashes and provenance
+remain under `diagnostics/source-recovery/reconstructed/`. The latest supplied
+recovery report checked 229 original files: 227 unchanged, authorised concurrent
+AGENTS.md and ROADMAP.md edits, zero unexpected changes. The earlier saved
+recovery summary reported its own unchanged starting-state comparison. These
+are historical snapshots, not a new whole-checkout integrity assertion.
+
+The correction uses `tools/OrchestrixHost/projects/PortableEntryPoint.csproj`
+and disposable outputs for the two Python runners. Never recommend SDK
+conversion against checkout source. The earlier deletion mechanism was not
+independently confirmed. The separate database CLI and container publish path
+retain their documented file-based entry points; the isolated runner result
+does not certify those paths.
+
+## Evidence ledger and limits
+
+| Evidence / provenance | Recorded result and scope |
+| --- | --- |
+| [Milestone A final](verification/milestone-a-final.md), 2026-12-02 | Nine solution projects, zero compiler warnings/errors; 392 offline passes. Operator live run: 48 security checks and 11 persistence groups passed, zero failures/skips, live/logging exit 0. Legacy test migrations 1 and 2 only; production metadata preserved. |
+| [Foundation](verification/orchestrix-foundation.md), 2026-12-03 | 392 existing plus 30 governance = 422 historical offline passes. Local integrity and Core checks passed at that checkpoint. Not a current recovered-tree baseline. |
+| [P](verification/milestone-p.md) and [P.2](verification/milestone-p2.md), 2026-12-03 | Historical offline results and exact commands remain in those records: P reported 447 passes; P.2 reported 447 existing plus 18 new. These preceded recovery and retain their original byte-provenance limitations. Static Compose validation did not run a container. |
+| Isolated recovery REVIEW.md | ARM64 macOS, SDK 10.0.404; seven final successful builds of four distinct SDK projects, zero warnings/errors; 43 cases (25 P, 15 P.2, 3 runner-safety), zero failures/skips and recorded exit 0. Disposable checkout only; no full-product or live acceptance claim. |
+| Later `diagnostics/recovery-acceptance-20261203-114042-*.log` captures | Offline-regression log reports nine solution build outputs, zero warnings/errors, 231 application, 87 persistence and 74 script passes, zero failures/skips, and both legacy migration hashes verified. Separate governance, P, P.2, schema and runner-safety logs report 30, 25, 15, 3 and 3 passes respectively. Architecture log reports the Core check passed. Four profile logs report static validation, including disabled reference Codex. |
+| Missing consolidated acceptance | The later log captures report successful summaries but do not store each outer process exit code or a final current trusted-base Git integrity verdict. No new pass gate or combined total is inferred. Recover that evidence or perform separately scoped follow-up verification. |
+
+The isolated run initially failed two mounted-credential cases beneath
+world-writable `/private/tmp`; the same source, assertions and patch passed
+under the native private temporary base. No independent final original P.2 suite
+hash was found. Do not combine the 43 isolated cases with 422 offline, 48 live
+security or 11 live persistence historical counts into a new baseline.
+
+## Reconciled decisions and unresolved details
+
+| Apparent conflict | Resolution |
+| --- | --- |
+| Earlier subscription-first and Mac-only wording | ADRs 0015/0016 preserve those reference preferences while making providers, hardware and host adapters optional/configurable. Required security and financial controls still apply everywhere. |
+| Foundation reports say the source rename is pending | The recorded exact rebrand approval and commit `1365ce3` are newer. Solution/projects use Orchestrix. Historical commands and deliberate legacy identities remain; `EngineeringOrchestrator.DatabaseMigrator` is also still present in the CLI source and is not silently renamed by this docs task. |
+| Original P record cannot activate alternative identities | ADR 0019 and P.2 implement explicit `portableV1` for fresh targets. Existing legacy deployments retain their own names, markers and migration history. Live portable acceptance is still missing. |
+| Recovery and P.2 reviews ask for approval | Later explicit approvals supersede those historical requests. Hash/postimage comparisons establish application. Keep protected evidence unchanged and link current status here. |
+| Local protection versus GitHub activation | Local integrity/CI patches are present. Hosted execution and publisher-bound remote merge enforcement are not established; H retains all release enforcement criteria. |
+| Earlier README demanded many inline diagrams | Current AGENTS and foundation direction require concise onboarding with detailed linked diagrams. Keep meaningful diagrams in the architecture catalogue. |
+| `observability` schema versus observability platform | Existing typed lifecycle, completion and quota tables are evidence storage. G's basic UI and final I's integrated platform are separate planned deliverables. |
+| Observability selection and thresholds | No backend-selection ADR exists. Grafana, OpenObserve and Prometheus remain candidates. Retention, sample minima, thresholds, alert delivery deadlines and Mac mini resource budgets must be explicitly agreed before acceptance runs. |
+| Cryptographic direction versus verified security | ADR 0020 and existing AGENTS/ROADMAP requirements remain intact. PQ/hybrid capability and end-to-end compatibility are unverified. Immutable integrity hashes are not migration targets. |
+
+Licensing and attribution remain unchanged. The resolved dependency inventory
+is historical; actual container/self-contained release artifacts, upstream notices
+and redistribution obligations need review before release. Cross-platform runtime,
+Windows credential-store support, Linux mounted-file enforcement, unattended
+credentials, same-user isolation and clean-install provisioning remain open.
+The original default behaviour is preserved in configuration; no runtime default,
+provider/platform dependency or production code is changed by this patch.
+Recorded independence checks passed only in their stated offline scope.
+
+## Latest documentation reconciliation
+
+This update adds final I requirements, repairs roadmap/audit navigation, labels
+current and target diagrams, aligns provider planning and records applied recovery
+and governance decisions. Historical evidence and all protected source/test/CI,
+licensing and migration artifacts are preserved. No new architecture backend,
+provider contract, database lineage or cryptographic algorithm was selected.
+
+The session only inspected local files and prepared an in-memory unified diff.
+No repository files were written, builds/tests or SDK conversion executed,
+providers contacted, credentials retrieved, databases mutated, infrastructure
+provisioned, commits/pushes made or external spending incurred. Build/test exit
+codes and compiler/test counts for this session are **not run / not assessed**.
+Read-only documentation validation checked 689 local link/fragment occurrences
+across the 92 proposed repository Markdown files with no unresolved targets.
+The in-memory diff passed `git apply --check --whitespace=error-all` (exit 0).
+Current documentation bytes still match the files read at the start; no patch was
+applied. Mermaid blocks were structurally reviewed, not rendered or certified by
+a parser. These checks are not product tests or milestone acceptance.
+
+## Documentation coverage
+
+The inventory includes all 91 current non-generated repository Markdown files,
+including untracked documentation, plus this new context: 36 existing files
+updated, 55 unchanged with reasons, one context added. There is one applicable
+AGENTS.md and no PLAN or alternative durable context document. All 20 ADRs were
+reviewed; ADR 0020 is preserved. JSON deployment examples and source entry points
+were inspected as evidence and are unchanged. U = updated in this proposed diff;
+R = unchanged with the stated reason. Open acceptance items are unresolved as
+listed above, not silently treated as completed documentation.
+
+| File | Result | Reason |
+| --- | --- | --- |
+| `AGENTS.md` | U | Canonical handoff and preserved milestone order. |
+| `CHANGELOG.md` | U | Documentation reconciliation and applied rebrand status. |
+| `CONTRIBUTING.md` | U | Canonical context in contributor entry points. |
+| `README.md` | U | Product intent, safe onboarding and current/target navigation. |
+| `ROADMAP.md` | U | Applied foundation/P status, restored audit anchor and final I criteria. |
+| `SECURITY.md` | U | Crypto and planned telemetry boundaries without new authority. |
+| `THIRD-PARTY-NOTICES.md` | R | Existing attribution inventory preserved; release-artifact obligations remain open. |
+| `docs/README.md` | U | Canonical index, historical scope and final observability. |
+| `docs/adr/0001-dotnet-and-postgresql.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0002-subscription-first-providers.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0003-codex-discovery-and-execution.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0004-quota-and-cost-accounting.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0005-security-and-spending.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0006-provider-independent-context.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0007-evidence-based-routing.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0008-explicit-tool-authorisation.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0009-context-orchestration.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0010-execution-modes.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0011-provider-registry.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0012-budget-policy.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0013-execution-coordinator.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0014-postgresql-persistence.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0015-hardware-and-platform-independence.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0016-opinionated-defaults-and-architectural-independence.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0017-protected-test-integrity.md` | U | Local application versus H remote enforcement. |
+| `docs/adr/0018-portable-composition-and-database-lineage.md` | U | Applied recovery reference; original decisions retained. |
+| `docs/adr/0019-fresh-portable-postgresql-lineage.md` | R | Existing decision retained; current applicability and supersession reviewed. |
+| `docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md` | R | Accepted crypto requirements preserved verbatim; verification pending. |
+| `docs/architecture/database-security.md` | U | Legacy/live versus portable scope and crypto reference. |
+| `docs/architecture/diagrams.md` | U | Current/target flows, final I and mounted-secret status. |
+| `docs/architecture/overview.md` | U | Stable boundaries, ADR 0020 and future capabilities. |
+| `docs/architecture/platform-portability.md` | U | Recorded evidence and remaining platform gates. |
+| `docs/architecture/providers.md` | U | Planned categories and explicit capability/accounting evidence. |
+| `docs/configuration.md` | U | Preserved typed schema; explicit future data and telemetry requirements. |
+| `docs/deployment/default-profile.md` | U | Preserved default plus planned resource measurements. |
+| `docs/deployment/orchestrix-identifier-transition.md` | U | Applied source rename; legacy compatibility and conditional folder move. |
+| `docs/deployment/portable-hosting.md` | U | Applied CI integration and planned observability operations. |
+| `docs/deployment/portable-postgresql.md` | U | Open live gates and distinct database CLI build scope. |
+| `docs/getting-started.md` | U | Canonical status entry point. |
+| `docs/governance.md` | U | Granted/applied patches versus missing final/remote acceptance. |
+| `docs/implementation/01-environment.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/02-authentication.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/03-discovery.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/04-codex-adapter.md` | U | Historical scope and later direct/coordinated evidence. |
+| `docs/implementation/05-documentation.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/06-live-verification.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.1-execution-contracts.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.2-provider-registry.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.3-execution-policy.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.4-budget-policy.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.5-execution-coordinator.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.6-codex-coordinator.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/07.7.2-policy-clarification.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/08-milestone-a.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/08.1-persistence-contracts.md` | U | Historical namespaces/Phase 9 and current A/B/P mapping. |
+| `docs/implementation/08.2-database-security.md` | R | Detailed historical phase contract retained; current status lives here. |
+| `docs/implementation/08.3.1-npgsql-infrastructure.md` | U | Historical identity/verification scope. |
+| `docs/implementation/08.3.2-migration-infrastructure.md` | U | Current source location and separate lineage reference. |
+| `docs/implementation/08.3.3-initial-schemas.md` | U | Historical clean-target plan versus accepted legacy test. |
+| `docs/implementation/08.3.4-live-verification.md` | U | Subsequent A acceptance without portable claims. |
+| `docs/implementation/milestone-p.md` | U | Applied recovery/governance and remaining P gates. |
+| `docs/installation.md` | U | SDK-project runner guidance; verification remains separate. |
+| `docs/providers/codex.md` | U | Eligible subscription scope and explicit funding. |
+| `docs/troubleshooting.md` | U | Source preservation and isolated temporary-path evidence. |
+| `docs/verification/foundation-update.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/milestone-a-final.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/milestone-a.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/milestone-p.md` | U | Historical runner scope and newer evidence reference. |
+| `docs/verification/milestone-p2.md` | U | Historical approvals/conversion versus current application. |
+| `docs/verification/orchestrix-foundation.md` | U | Rebrand supersession without rewriting evidence. |
+| `docs/verification/phase-04.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-06-discovery.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07-final.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.1.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.2.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.3.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.4.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.5.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.6.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.7.1-security-audit.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-07.7.2.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.1.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.2.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.3-live.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.3.1.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.3.2.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.3.3.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/phase-08.3.4.1.1.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `docs/verification/product-direction-alignment.md` | U | Historical coverage versus current inventory. |
+| `docs/verification/readme-onboarding.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
+| `scripts/postgresql/README.md` | U | Legacy operator workflow and unchanged authorisation boundary. |
+| `docs/project-context.md` | U · new | Single durable decisions, evidence, next-action and coverage record. |
+
+### Retained local diagnostic documentation
+
+All 36 Markdown evidence/review files below were read and remain unchanged. They
+are ignored local artifacts, not public release documents. Earlier pending/status
+wording and old absolute paths retain their historical meaning. Later approvals
+and application evidence are reconciled above; never rewrite the protected review
+packages or execute commands found in diagnostics.
+
+| Local artifact | Result / reason |
+| --- | --- |
+| `diagnostics/final-foundation-20261203-000859-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/milestone-a-20261202-222848-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/milestone-a-completion-20261202-230147-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/milestone-p-20261203-091205-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/milestone-p/protected/README.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/milestone-p2-20261203-104056-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/milestone-p2/protected/portable-ci/identities.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/milestone-p2/protected/portable-ci/review.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/milestone-p2/protected/portable-integrity/identities.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/milestone-p2/protected/portable-integrity/review.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/orchestrix-foundation.d8wQZd6D/REVIEW.md` | R · Historical checkpoint preserved. |
+| `diagnostics/overnight-foundation-20261203-004624-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/persistence-acceptance-20261202-231203-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/persistence-type-fix-20261202-232716-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-01-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-02-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-03-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-04-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-05-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-06-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-07-01-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-07-07-02-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-01-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-02-08-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-01-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-02-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-03-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-04-01-hardening-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-04-09-passfile-fix-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/phase-08-03-04-09-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/product-direction-20261203-002623-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/readme-rebuild-20261202-233503-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/readme-redesign-recovery-20261202-234835-summary.md` | R · Historical checkpoint preserved. |
+| `diagnostics/source-recovery/protected/REVIEW.md` | R · Exact approval/review evidence preserved. |
+| `diagnostics/source-recovery/reconstructed/RECOVERY-EVIDENCE.md` | R · Recovery provenance preserved. |
+| `diagnostics/source-recovery/recovery-summary.md` | R · Recovery provenance preserved. |

@@ -6,6 +6,8 @@ Accepted. Phase 7.1 implements the two Core modes, capability descriptors and pr
 
 Phase 7.2 uses these descriptors to find explicitly enabled registrations with confirmed support for an execution mode. [ADR 0011](0011-provider-registry.md)
 
+Milestone P verifies a test-only native transport through the existing coordinator. Pure inference can omit agent workspace, sandbox and reasoning fields. Explicit enforcement requirements still apply. [ADR 0018](0018-portable-composition-and-database-lineage.md)
+
 ## Context
 
 Different engineering tasks require different execution

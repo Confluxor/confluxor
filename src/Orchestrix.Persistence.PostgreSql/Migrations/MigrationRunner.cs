@@ -64,12 +64,20 @@ public sealed class MigrationRunner
     }
 
     public Task<MigrationResult> RunAsync(PostgreSqlConnectionSource source, MigrationRequest request,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(source.Purpose, request, async token =>
+        CancellationToken cancellationToken = default)
+    {
+        var validation = request.Validate(source.Purpose);
+        if (validation != MigrationError.None)
+            return Task.FromResult(new MigrationResult(validation, Committed: []));
+        if (source.Lineage != _catalog.Lineage)
+            return Task.FromResult(new MigrationResult(MigrationError.InvalidCatalog, Committed: []));
+
+        return RunAsync(source.Purpose, request, async token =>
         {
             var (connection, discard) = await source.OpenMigrationConnectionAsync(token);
-            return new PostgreSqlMigrationSession(connection, source.Purpose, discard);
+            return new PostgreSqlMigrationSession(connection, source.Purpose, discard, source.PortableBoundary);
         }, cancellationToken);
+    }
 
     internal async Task<MigrationResult> RunAsync(PostgreSqlConnectionPurpose purpose, MigrationRequest request,
         Func<CancellationToken, ValueTask<IMigrationSession>> open, CancellationToken cancellationToken)

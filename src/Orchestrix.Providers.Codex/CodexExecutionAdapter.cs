@@ -55,7 +55,7 @@ public sealed class CodexExecutionAdapter : IAgentExecution
             }
             else if (await IsChatGptLoginAsync(workingDirectory, cancellation.Token).ConfigureAwait(false))
             {
-                var execution = await ExecuteProcessAsync(request, workingDirectory, sandbox, output, cancellation.Token)
+                var execution = await ExecuteProcessAsync(request, request.ReasoningEffort, workingDirectory, sandbox, output, cancellation.Token)
                     .ConfigureAwait(false);
                 exitCode = execution.ExitCode;
                 status = execution.Interrupted ? InterruptedStatus(cancellationToken) : output.Classify(exitCode!.Value);
@@ -108,7 +108,7 @@ public sealed class CodexExecutionAdapter : IAgentExecution
     }
 
     private async Task<(int? ExitCode, bool Interrupted, bool PromptSent)> ExecuteProcessAsync(
-        ExecutionRequest request, string workingDirectory, string sandbox,
+        ExecutionRequest request, ReasoningEffort reasoningEffort, string workingDirectory, string sandbox,
         CodexExecOutput output, CancellationToken cancellationToken)
     {
         var startInfo = CodexProcess.CreateStartInfo(options.ExecutablePath, workingDirectory);
@@ -121,7 +121,7 @@ public sealed class CodexExecutionAdapter : IAgentExecution
         startInfo.ArgumentList.Add("--skip-git-repo-check");
         startInfo.ArgumentList.Add($"--model={request.Model}");
         CodexProcess.AddSubscriptionConfiguration(startInfo);
-        CodexProcess.AddConfig(startInfo, $"model_reasoning_effort={JsonSerializer.Serialize(request.ReasoningEffort.Id)}");
+        CodexProcess.AddConfig(startInfo, $"model_reasoning_effort={JsonSerializer.Serialize(reasoningEffort.Id)}");
         CodexProcess.AddConfig(startInfo, "service_tier=\"default\"");
         CodexProcess.AddConfig(startInfo, "features.fast_mode=false");
         CodexProcess.AddConfig(startInfo, "features.ultrafast_mode=false");

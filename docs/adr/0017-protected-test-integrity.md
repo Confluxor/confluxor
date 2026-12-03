@@ -1,7 +1,10 @@
 # ADR 0017 · Protected test integrity
 
-Status: Implemented and offline verified. GitHub activation is pending
-operator approval and verification.
+Status: Implemented with recorded offline evidence. GitHub activation and remote
+merge enforcement are deferred to the mandatory Milestone H release gate.
+Approved local P.2 protection and runner corrections are applied; their scoped
+evidence and remaining final integrity acceptance are in the
+[canonical context](../project-context.md#recovery-and-governance-evidence).
 
 ## Context
 

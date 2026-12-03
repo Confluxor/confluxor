@@ -1,0 +1,24 @@
+{
+  "profile": "portable",
+  "database": {
+    "identity": "orchestrix",
+    "lineage": "portableV1",
+    "credentials": "environment",
+    "connections": [
+      {
+        "purpose": "testMigration",
+        "host": "127.0.0.1",
+        "port": 55432,
+        "tlsMode": "disableOnLoopback",
+        "credentialReference": "ORCHESTRIX_SECRET_TEST_MIGRATION"
+      },
+      {
+        "purpose": "testRuntime",
+        "host": "127.0.0.1",
+        "port": 55432,
+        "tlsMode": "disableOnLoopback",
+        "credentialReference": "ORCHESTRIX_SECRET_TEST_RUNTIME"
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  configuration-check:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile
+    command: ["check", "/app/configuration.json"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: ../docs/deployment/examples/container.json
+        target: /app/configuration.json
+        read_only: true
+        bind:
+          create_host_path: false

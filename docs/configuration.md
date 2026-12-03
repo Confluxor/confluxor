@@ -1,26 +1,49 @@
 # Configuration
 
-## Target precedence and enforcement
+## Precedence and enforcement
 
-Target composition resolves preferences from lowest to highest precedence in this order. The product does not yet implement this profile resolver.
+The [configuration probe](../tools/OrchestrixHost/OrchestrixHost.cs) loads and
+validates settings before registering providers. From lowest to highest, the
+layers are built-in `portable` defaults, the selected profile, one explicitly
+named JSON file, and the documented environment overrides. An unset value
+uses the preceding layer. A supplied section replaces the corresponding
+profile section. The parser rejects unknown keys, duplicates, numeric enums,
+ambiguous settings and null top-level overrides.
 
-1. Product defaults supply baseline preferences.
-2. An explicitly selected deployment profile sets host, database, provider and routing preferences.
-3. User configuration overrides profile preferences where permitted.
-4. Documented environment overrides replace the corresponding user preferences.
-5. Task preferences refine the request within the deployment's authorised choices.
+| Environment override | Effect |
+| --- | --- |
+| `ORCHESTRIX_PROFILE` | Selects `portable` or `macosReference` instead of the profile named in the file. |
+| `ORCHESTRIX_DATA_DIRECTORY` | Replaces the configured data directory with an absolute native path. |
+| `ORCHESTRIX_RECOVERY_DIRECTORY` | Replaces the configured recovery root with an absolute native path. |
 
-Secret configuration is a separate purpose-scoped channel. The configured backend resolves each required credential independently of preference precedence. A missing credential makes the selected provider unavailable or denies the operation. It grants no authority for fallback or spending. Trusted composition builds the registry and platform adapters from validated effective configuration. Mandatory policy applies independently at selection and dispatch. Required capabilities, data-sharing authorisation, availability, budgets, quotas and operator restrictions constrain every preference.
+Profiles remain explicit. `portable` starts with zero providers, no
+database, an OS-selected local application data directory and a recovery
+directory under it. `macosReference` keeps the legacy local PostgreSQL
+purposes, Keychain, the historical recovery root, and disabled Codex as the
+preferred subscription provider. Explicit references supply credentials
+separately and have no fallback. The loader validates path shape without
+creating directories or asserting access permissions. See the
+[original default profile](deployment/default-profile.md).
 
-Target strategies include subscription-first as the intended default, local-first, cost-optimised, quality-optimised, latency-optimised, privacy-first, cloud-only, offline-only, explicit provider selection and custom weighted preferences. Configuration establishes the permitted choices. Task preferences can only select within those choices.
-
-[Original default profile](deployment/default-profile.md) · [Provider composition](architecture/providers.md) · [Platform adapters](architecture/platform-portability.md)
+Routing represents `subscriptionFirst`, `localFirst`, `costFirst`,
+`qualityFirst`, `latencyFirst`, `privacyFirst`, `cloudOnly`,
+`offlineOnly`, `explicitProvider` and `weighted`. Weighted objectives
+must be unique and their weights must be in (0, 1]. Explicit selection
+requires exactly one preferred, enabled provider. The configuration
+rejects enabling Codex with `offlineOnly`. Rankings and task-level
+preferences await routing implementation. Caller grants and the Core
+policy and budget gates apply independently of preferences.
 
 ## Worker and provider enablement
 
-[Worker settings](../src/Orchestrix.Worker/appsettings.json) configure .NET host logging. The heartbeat worker has no database, provider or scheduling composition. [config/providers.json](../config/providers.json) is a scaffold with `maxConcurrentJobs: 2`, zero daily and monthly paid caps and disabled Codex, OpenAI and Bedrock entries with unset models. Edits to that file have no runtime effect.
-
-A library caller registers provider capabilities and an explicit enablement flag with the [provider registry](../src/Orchestrix.Core/ProviderRegistry.cs). The coordinator requires a selected enabled provider and a compatible execution mode. Its optional persistence dependency requires a stable non-empty invocation UUID and a previously registered task.
+The standalone probe consumes [the reference example](../config/providers.json)
+or another explicit configuration file. It can represent local process,
+loopback HTTP and remote HTTPS endpoints. Today the only installed provider
+is the Codex local process adapter, which submits inference remotely.
+Enabling a registration without a matching adapter fails validation.
+Disabled registrations for future adapters are inert. The probe reports
+static registry counts and exits. The [heartbeat worker settings](../src/Orchestrix.Worker/appsettings.json)
+configure only host logging.
 
 ## Execution and spending
 
@@ -49,32 +72,71 @@ Auth and quota discovery can expose account data. Keep command output private an
 
 ## PostgreSQL
 
-[PostgreSqlConnectionOptions](../src/Orchestrix.Persistence.PostgreSql/PostgreSqlConnectionOptions.cs) binds each purpose to a specific database and login. [PostgreSqlConnectionSource](../src/Orchestrix.Persistence.PostgreSql/PostgreSqlConnectionSource.cs) owns one reusable Npgsql pool per configured purpose.
+Use one `database.identity` for the deployment. Without an explicit lineage,
+`legacy` configures the identities accepted by migrations 1 and 2. A fresh
+PostgreSQL 17 database can use `identity: "orchestrix"` or `"custom"` with
+`lineage: "portableV1"`. A custom map specifies separate `production`
+and `test` sets, each with `database`, `owner`, `migrator` and `runtime`.
+With no connection purposes, the original configuration can still validate
+an alternative map as planning data.
+[Portable provisioning](deployment/portable-postgresql.md) ·
+[Identifier compatibility](deployment/orchestrix-identifier-transition.md)
 
-| Purpose | Database | Login | Default max pool | Role limit |
-| --- | --- | --- | ---: | ---: |
-| `ProductionRuntime` | `engineering_orchestrator` | `orchestrator_app` | 10 | 20 |
-| `ProductionMigration` | `engineering_orchestrator` | `orchestrator_migrator` | 1 | 3 |
-| `TestRuntime` | `engineering_orchestrator_test` | `orchestrator_test` | 5 | 10 |
-| `TestMigration` | `engineering_orchestrator_test` | `orchestrator_test_migrator` | 1 | 3 |
+Each connection declares one of `productionRuntime`, `productionMigration`,
+`testRuntime` or `testMigration`, a single TCP `host`, a `port` and an
+explicit `tlsMode`. Remote PostgreSQL requires `verifyFull` and SCRAM.
+`disableOnLoopback` is restricted to loopback. Role-specific pool ceilings
+remain in the [connection adapter](../src/Orchestrix.Persistence.PostgreSql/PostgreSqlConnectionOptions.cs).
+The existing migrator and acceptance commands retain their explicit legacy
+loopback paths.
 
-Host defaults to `localhost`, port to `5432`, connection timeout to 5 seconds, command timeout to 30 seconds and minimum pool size to 0. The library requires explicit `VerifyFull` or `DisableOnLoopback` and SCRAM-SHA-256. `VerifyFull` checks the server certificate and hostname. `DisableOnLoopback` requires a loopback address and maps `localhost` to `127.0.0.1`. The migrator uses the loopback profile. The operator runbook covers the local deployment. Portable credential selection and remote deployment automation are planned. Remote PostgreSQL requires appropriate authentication and verified TLS. Preserve the separate test and production connection purposes. [Platform portability](architecture/platform-portability.md#postgresql-deployment-boundary) [Database security](architecture/database-security.md)
+Select one credential backend per deployment. `environment` requires a unique
+`credentialReference` beginning with `ORCHESTRIX_SECRET_` for each purpose.
+Inject values only into the trusted process. The Codex subprocess strips
+this prefix. `legacyKeychain` selects the existing service and account pairs
+by purpose and requires native macOS plus literal loopback. The new .NET
+reader has static configuration evidence and successful interactive reads of both existing test-purpose entries. [Current acceptance](verification/milestone-p-publication-readiness.md) does not establish unattended or production-purpose access. The existing interactive
+[operator workflow](../scripts/postgresql/README.md#native-keychain-retrieval)
+has earlier live evidence. `none` is valid for an empty connection list.
+The static probe reads no credentials. For `mountedSecret`, set
+`database.mountedSecretDirectory` to an absolute path and each
+`credentialReference` to a unique lowercase basename of at most 80
+characters. Start the basename with a letter and use letters, digits,
+hyphens and underscores. The reader opens each component from an already
+verified directory descriptor. Symlinks, traversal, group/world-writable
+directories and untrusted ownership are refused. Files require a single
+link, the process effective UID, mode 0400 or 0600, and a single nonblank
+UTF-8 line of up to 4096 total bytes including any terminal newline.
+The administrator must present distinct backing files and rotate them
+atomically. The application writes no credential files.
 
-The application supplies the password to the pool separately. Migration and verification use dedicated logins. Migration CLI stdin is redirected, with a 15-second credential read limit and exactly 64 ASCII hexadecimal characters followed by EOF or a line ending. There is no worker credential reader. The provisioning script uses the private Swift Keychain helper. The security verifier can use `--credential-backend swift` (default) or `native`. The milestone harness requires `native`. Interactive native retrieval is live verified. [Credential runbook](../scripts/postgresql/README.md#native-keychain-retrieval)
+The mounted backend supports macOS ARM64/x64 on ownership-enforcing
+APFS with deny-only extended ACLs, and Linux ARM64/x64 with the required
+native ABI and ext, XFS, Btrfs, tmpfs or overlay filesystem. Linux refuses
+filesystem types without established permission semantics. On Windows
+select an explicit supported backend. Mounted secrets were exercised
+with synthetic files on macOS ARM64. Other platforms and container-mounted
+secret runtime behaviour require their own acceptance. The default
+Compose probe mounts public configuration alone.
+[Platform targets](architecture/platform-portability.md) ·
+[macOS ACL API](https://github.com/apple-oss-distributions/Libc/blob/main/posix1e/acl_entry.c) ·
+[Linux file metadata API](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h)
 
 ## Configuration and composition diagram
 
-**Target composition.** The original defaults are replaceable preferences. Effective configuration determines which implementations are available to Core. Task preferences refine eligible options. Mandatory security, capability, disclosure, quota, budget and operator gates govern execution. Missing credentials confer no fallback or spending authority. [Precedence and routing strategies](configuration.md#target-precedence-and-enforcement) · [Original default profile](deployment/default-profile.md)
+The composition probe validates the implemented settings without acquiring
+a provider or a credential. Trusted execution supplies a separate grant to
+the policy gates. [Provider lifecycle](architecture/providers.md#registration-and-lifecycle)
 
 ```mermaid
 flowchart TB
-    DEFAULT["P · Product defaults and original reference profile"] --> OVERRIDE["P · Selected deployment profile and user overrides"]
-    OVERRIDE --> ENV["P · Explicit environment overrides"]
-    ENV --> EFFECTIVE["P · Validated effective configuration"]
-    EFFECTIVE --> COMPOSE["P · Trusted composition root"]
+    DEFAULT["I · Safe defaults and selected profile"] --> OVERRIDE["I · Explicit configuration file"]
+    OVERRIDE --> ENV["I · Documented environment overrides"]
+    ENV --> EFFECTIVE["I · Validated effective configuration"]
+    EFFECTIVE --> COMPOSE["I · Composition and static startup validation"]
     COMPOSE --> REG["I · Provider registry"]
-    COMPOSE --> HOST["P · Platform adapters"]
-    HOST --> SECRET["X · Explicit purpose-bound secret backend"]
+    COMPOSE --> HOST["I · Host paths and capability checks"]
+    HOST --> SECRET["I · Purpose-bound credential backends"]
     REG --> CORE["I · Provider-independent orchestration core"]
     HOST -->|"Capabilities and infrastructure contracts"| CORE
     TASK["X · Task preferences and caller grants"] --> CORE
@@ -85,35 +147,35 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class REG,CORE,POLICY,EXEC,STOP implemented
-    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,HOST planned
-    class SECRET,TASK external
+    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,REG,HOST,SECRET,CORE,POLICY,EXEC,STOP implemented
+    class TASK external
 ```
 
 ## Configuration examples
 
-The current [provider configuration scaffold](../config/providers.json) contains disabled entries, unset models and zero paid caps. This is an excerpt. The worker does not read this file. Trusted library composition supplies actual registry enablement, policy and budget settings.
+- [macOS reference with disabled Codex](../config/providers.json)
+- [Portable configuration with a verified-TLS test connection and an environment reference](deployment/examples/portable.json)
+- [Fresh portable PostgreSQL test configuration](deployment/examples/portable-postgresql-test.json)
+- [Container probe with inference and persistence disabled](deployment/examples/container.json)
 
-```json
-{
-  "maxConcurrentJobs": 2,
-  "paidDailyCapUsd": 0,
-  "paidMonthlyCapUsd": 0,
-  "providers": {
-    "codex": { "enabled": false, "authentication": "chatgpt", "model": null }
-  }
-}
-```
+Run `python3 -I -B scripts/check-portable.py check <file>` from the checkout.
+Use `python` on Windows. The portable and container examples use illustrative
+settings without initiating connections.
 
-[Worker settings](../src/Orchestrix.Worker/appsettings.json) configure host logging. The default file contains the following values.
+## Planned configuration extensions
 
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.Hosting.Lifetime": "Information"
-    }
-  }
-}
-```
+Use the existing typed deployment/profile schema as the starting contract.
+Provider/model identity, reported version, capability evidence, pricing source
+and effective date, funding mode and quota provenance must be explicit when
+applicable. The current parser does not implement a general pricing catalogue
+or the future adapters: do not insert invented keys, model IDs, prices or quotas
+into its examples. Unknown data stays unknown and denies an operation when
+required by policy. Eligible Codex subscription authentication is one configurable
+default; subscription entitlement, API credit and direct billing are independent.
+
+Future observability configuration will cover backend selection, correlation,
+redaction, access, retention, evaluation baseline versions, drift thresholds,
+sample minima, alerts and resource budgets. These settings remain planned and
+have no settled schema or default values. Cryptographic minimum policy and
+capability discovery follow ADR 0020 without changing immutable hashes.
+[Canonical context](project-context.md) · [Final observability requirements](../ROADMAP.md#milestone-i--observability-platform)

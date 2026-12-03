@@ -41,6 +41,35 @@ human review, including the PostgreSQL scripts exercised as subjects of tests.
 The Core dependency check looks for direct references and selected concrete
 provider or platform APIs. It is a narrow guard against obvious coupling.
 
+## Additive portable suites
+
+The accepted portable tests run via `scripts/check-portable.py tests`
+and the approved six-platform candidate job. Additive .NET suites live
+under `tools/OrchestrixHost/tests/` as standalone `*Checks.cs` file
+applications. Run them with `python3 -I -B scripts/check-portable-p2.py`
+or `python` on Windows. Both portable runners compile the entry points
+with the conventional SDK project. Declare any new compile inputs and
+project references there. New Python checks follow the existing
+`tests/independent/<suite>/test_<name>.py` convention.
+
+The original P.2 synthetic exercise found a protection gap for file-based
+portable entry points, fixtures and Python runners. The exact integrity and
+candidate CI patches in `diagnostics/milestone-p2/protected/` were subsequently
+approved and applied. The approved source restoration and runner correction are
+also applied; approval is not being requested again. The pre-reconciliation
+comparison matched all runner-manifest postimages, and both governance patches
+reverse-check successfully.
+The [context evidence record](project-context.md#recovery-and-governance-evidence)
+distinguishes these read-only comparisons from execution and final Git acceptance.
+
+Existing portable fixtures, runners and verification paths are reserved by the
+current checker; conventionally named additive .NET suites retain the reviewed
+addition rule and later changes require exact approval. Stored local logs report
+regression and governance tests passing. A consolidated current trusted-base Git
+integrity result remains an open evidence item. Candidate hosted execution and
+remote enforcement are unverified. The trusted evaluator still reads candidate
+trees without executing them; local approval is not a GitHub merge approval.
+
 ## Trusted evaluation and exact approval
 
 The [trusted integrity workflow](../.github/workflows/test-integrity.yml)
@@ -89,7 +118,9 @@ application code trustworthy or prove that all program paths are portable.
 
 ## Operator activation
 
-Only the operator may perform this setup. The workflow and ruleset are
+Activation is deferred to the mandatory Milestone H public-release gate. Local
+guardrails do not provide remote merge enforcement. Only the operator may perform
+this setup. The workflow and ruleset are
 prepared locally. GitHub plan, identity separation, Actions policy and
 enforcement have yet to be verified. Private-repository branch rulesets and
 environment secrets depend on plan. If the required controls are unavailable,
@@ -197,3 +228,19 @@ gh api "repos/$repo/rules/branches/main"
 [GitHub ruleset API](https://docs.github.com/en/rest/repos/rules) ·
 [Trusted event semantics](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) ·
 [Check publishing API](https://docs.github.com/en/rest/checks/runs)
+
+## P publication reconciliation, 3 December 2026
+
+The approved two-stage candidate workflow patch chain, checker patch and runner
+postimages match current bytes. Current AGENTS instructions were supplied in full
+by the operator. The expanded checker additionally reports four previously
+uncommitted portable verification/entry-point files as protected additions. The operator subsequently approved their exact initial admission under patch
+`dbdc25265e7651799e9684bcc023f65adfda2d8d11a52de2635c1ced2a5f49c8`.
+Current bytes and modes match. The local disposition is recorded separately in
+[exact-approval reconciliation](verification/milestone-p-local-integrity.md). [Current gate and review](verification/milestone-p-publication-readiness.md).
+
+The raw audit against `1365ce36cd84a3e68fda39ebe8262ae89ebf3c22` remains exit 1
+with ten differences. It is not rebased to HEAD or relabelled PASS. Local exact approvals are reconciled;
+recheck the committed candidate identities before publication. Existing approvals
+are retained; no checker, assertion, fixture, registration or workflow was edited
+in this reconciliation. Local admission does not activate H's remote merge gate.
