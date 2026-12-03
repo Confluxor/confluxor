@@ -5,11 +5,12 @@
 
 - Verify the exact published P closure tip `bda2994` with 656 hosted passes,
   zero failures and 12 scoped skips; preserve the private, unmerged PR.
-- Implement the B candidate: atomic typed resource reservations, durable queue,
+- Implement Milestone B: atomic typed resource reservations, durable queue,
   fenced leases, deferral/recovery, append-only settlement and coordinator handoff.
   Add immutable migrations 3/1003 without changing prior SQL or enabling paid
-  invocation. Exact protected catalog approval is applied; 507 offline tests and 18 local
-  database groups pass. Hosted B acceptance and closure publication are pending. [B evidence](docs/verification/milestone-b.md)
+  invocation. Exact protected catalog approval is applied; 507 offline tests, 18 local
+  database groups and 890 hosted executions pass with 12 documented platform skips.
+  Accept B in its documented scope and publish its private branch; C has not started. [B evidence](docs/verification/milestone-b.md)
 
 
 - Accept Milestone P's documented implementation scope after six native hosted

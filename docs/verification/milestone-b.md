@@ -1,9 +1,68 @@
 # Milestone B verification status
 
-**Local acceptance passed; hosted candidate verification pending.** The exact
-three-file patch was approved, all preimages verified, applied, and all postimages
-and modes verified. Both affected suites and full regression passed. No previously
-passing protected test failed. B remains private and unmerged; no C work is authorized.
+**Accepted within documented B scope; private and unmerged.** Exact protected
+approval is applied. Full local regression, retained database acceptance and all six
+native hosted targets passed. No protected test failed. Milestone C has not started.
+
+## Exact candidate hosted acceptance
+
+Candidate `d2f004784e7b2ac28ee64bd3fd1893ee73fde3d0`, tree
+`50e4bc9a6fbcb1a060bb78846c7b6170493e3709`, passed
+[run 47188101684](https://github.com/mmeshref/orchestrix/actions/runs/47188101684)
+on [private draft PR #2](https://github.com/mmeshref/orchestrix/pull/2).
+Every job checked out test merge `64554d9875ab00fdb2b4660628fefb1b14432452`, whose
+parents are main `e6420443430e8880272f952968fd78b0869584ff` and that exact candidate.
+Its tree is identical to the candidate tree. The archived logs verify actual runtime
+identifiers and architectures, not merely runner labels.
+
+| Native target | Verified RID / architecture | Passed | Failed | Skipped |
+| --- | --- | --- | --- | --- |
+| macOS ARM64 | `osx-arm64` / `arm64` | 79 | 0 | 0 |
+| macOS x64 | `osx-x64` / `x64` | 79 | 0 | 0 |
+| Linux x64 | `linux-x64` / `x64` | 78 | 0 | 1 |
+| Linux ARM64 | `linux-arm64` / `arm64` | 78 | 0 | 1 |
+| Windows x64 | `win-x64` / `x64` | 74 | 0 | 5 |
+| Windows ARM64 | `win-arm64` / `arm64` | 74 | 0 | 5 |
+| Full reference regression | macOS ARM64 | 392 | 0 | 0 |
+| Independent Python suites | Linux x64 | 36 | 0 | 0 |
+| Core architecture gate | Linux x64 | Gate passed | — | — |
+
+**Hosted total: 890 passed, zero failed, 12 skipped; all nine jobs passed.** Each
+native target passed all 39 new B checks, the 25 baseline checks and its applicable
+P.2 checks. Linux skips only the macOS ACL case. Windows skips the five unsupported
+mounted-secret filesystem runtime cases while its capability-denial check passes.
+These are unchanged P scope boundaries; no new B test was skipped. Configuration
+probes passed on every target. The reference build reports nine solution projects;
+all 45 build commands report zero compiler warnings/errors. The checkout action's
+Node runtime deprecation warning is separate from compiler/test results.
+
+The log archive SHA-256 is
+`379ba92bcf58472686e2a6278050edc3880d126cc01b28b61648795712511f3d`.
+The sanitized run/job/merge metadata SHA-256 is
+`45c6d7845bd508662abaabd1a94f7602caf76b9740e58b967191039fe101e725`.
+Raw logs remain local. The first log-parser attempt did not recognize Windows'
+quoted `git.exe` path; the corrected parser verified the same immutable archive.
+This was not a product or protected-test failure.
+
+The separate trusted-integrity run `47188101765` failed at App-token creation
+because `client-id` was empty. It did not evaluate the candidate and is not a PASS.
+This is H's previously recorded operator activation gate; local exact approval
+reconciliation remains a separate acceptance requirement and passes.
+
+## B criteria mapped to evidence
+
+| Criterion | Implementation and acceptance evidence |
+| --- | --- |
+| Atomic budgets and resource reservations | `SchedulingTransaction` plus transactional PostgreSQL storage; all matching scopes reserved together; 20 competing database admissions across two pools respect capacity two. |
+| Distinct accounting units | Explicit currency, credits, quota windows, tokens, duration, attempts and occupancy; additive unit/funding rejection checks pass on six native targets. |
+| Actual-use reconciliation | Append-only numerical evidence, retained unknown holds, final usage counted once and overruns recorded; pure and both-lineage live checks pass. |
+| Durable queue, eligibility and deferral | Persisted references, priorities and explicit eligibility; restart/deferral checks pass. Trusted composition supplies current grants; no prompt or credential is persisted. |
+| Leases and crash recovery | Unique token/epoch fencing; expired undispatched work requeues within claim limits; dispatch intent never becomes automatic retry authority. |
+| Idempotency and uncertainty | Exact replays cannot invoke again or double-count settlement. Both database lineages retain real committed intent when application acknowledgement is lost. |
+| Execution integration | Existing coordinator receives only fresh acknowledged intent; real database/synthetic-provider handoff passes. Policy and monetary denials remain intact. |
+| Migration/security compatibility | New 3/1003 SQL only; old hashes unchanged; replay, rollback and runtime privilege denials pass on both local lineages. |
+| Independence, defaults and cryptographic agility | Core check passes; no new dependency or platform coupling; configurable bounds and original defaults preserved; versioned owned formats and immutable hashes retained, no PQ claim. |
+| Governance and publication | Exact approved three-file identities match; historical raw receipts preserved; candidate and closure use the private B branch without merge or C work. |
 
 ## Verified predecessor
 
@@ -115,13 +174,26 @@ The legacy A live harness now explicitly selects only migrations through 2, pres
 its original checksum-authorized boundary. B's separate disposable-test entry point
 does not authorize reference or production migrations.
 
-## Remaining acceptance
+## Closure publication and stop boundary
 
-Publish the locally accepted candidate privately to trigger the existing six-target
-workflow, verify its exact checkout/tree, architecture and actual counts, then record
-and publish B closure. Any later closure documentation tip needs its own required
-hosted checks. No merge, public release, live inference or additional spending is
-part of B acceptance. Milestone C must not start.
+The source candidate above is accepted and privately published. This documentation
+closure changes no product or protected inputs. Its own required hosted workflow
+must also pass before the final B acceptance report. The report and immutable local
+closure receipt identify the final tip and run; [PR check history](https://github.com/mmeshref/orchestrix/pull/2/checks)
+retains that separate exact-tree result. No source/test suite is silently attributed
+to a different tree.
+
+Before this closure push, billing showed $1.51/$12 included compute used,
+**$10.49 remaining**, $0 billable Actions usage and the unchanged $0 paid budget.
+No live inference, additional spending, production/reference database mutation,
+credential change, merge or public release occurred. Stop after B; do not start C.
+
+Known limits remain the single transition lock/full-ledger load, unmeasured
+high-volume performance and retention, external database deployments, unattended
+operation and actual provider usage. Monetary invocation remains disabled. Local
+PostgreSQL acknowledgement injection follows a real commit; it is not a new claim
+of PostgreSQL wire-level COMMIT fault acceptance. Provider and OS independence do
+not establish acceptance for every optional deployment adapter.
 
 Detailed logs, commands, hashes and checkpoints remain local under
 `diagnostics/b-acceptance-20261203T193355Z/` and the retained

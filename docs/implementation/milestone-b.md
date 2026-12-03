@@ -1,10 +1,10 @@
 # Milestone B · Atomic accounting and durable scheduling
 
-**Local acceptance passed; hosted candidate verification pending.** P's closure commit
+**Accepted within documented B scope.** P's closure commit
 `bda2994d386031d83e3162023910827a366a06e2` passed its own hosted run before this
 work began on `milestone/b-accounting-scheduling-20261203`. Main remains unmerged.
 The exact three-file protected patch is approved, applied and verified. Full local
-regression passes; the published candidate must pass hosted verification before closure. [Current evidence](../verification/milestone-b.md)
+regression and six native hosted targets pass; B is published privately and unmerged. [Current evidence](../verification/milestone-b.md)
 
 ## Implemented behavior
 
@@ -90,6 +90,6 @@ adapters remain intentionally optional. Independence validation and the precise
 platform evidence are recorded in the verification report.
 
 The single lock and full-ledger load have no demonstrated high-volume throughput
-or retention acceptance. Real provider usage, external database networks, hosted
-OS acceptance for B and external deployment acceptance remain separate claims. Unknown-use holds
+or retention acceptance. Real provider usage, external database networks, external
+database deployments and high-volume performance remain outside this acceptance. Unknown-use holds
 require trusted reconciliation; no administrative release bypass is supplied.

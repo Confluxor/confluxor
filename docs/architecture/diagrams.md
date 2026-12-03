@@ -23,7 +23,7 @@ linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 flowchart LR
     CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
     CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
-    CALLER --> SCHEDULER["I · B candidate scheduling/accounting<br/>Local verification · acceptance pending"]
+    CALLER --> SCHEDULER["I · B scheduling/accounting<br/>Accepted · local database and hosted evidence"]
     SCHEDULER --> CORE
     SCHEDULER --> STORE
     REG --> CORE
@@ -50,7 +50,7 @@ to dispatch, upload context, change a baseline or spend.
 ```mermaid
 flowchart TB
     OP["X · Operator: scoped access, disclosure and funding"] --> UI["P · G management API and basic UI"]
-    UI --> SCHED["I · B scheduling candidate<br/>Acceptance pending"]
+    UI --> SCHED["I · B scheduling<br/>Accepted in documented scope"]
     PROFILE["I · Typed deployment configuration"] --> ADAPT["I/P · Credential, provider and host adapters"]
     SCHED --> CTX["P · D permitted repository and reviewed-history context"]
     CTX --> ROUTE["P · F eligible-route ranking"]
@@ -64,7 +64,7 @@ flowchart TB
     REVIEW -->|"Authority or evidence missing"| OP
     REVIEW -->|"Verified and reviewed outcomes only"| KNOW["P · Trusted knowledge"]
     KNOW --> CTX
-    COORD --> ACCOUNT["I · Usage evidence and B reconciliation candidate"]
+    COORD --> ACCOUNT["I · Usage evidence and B reconciliation"]
     SCHED --> DB["I/P · Persistence boundary and durable evidence"]
     ACCOUNT --> DB
     REVIEW --> DB
@@ -123,13 +123,13 @@ flowchart LR
     CLI["I · Codex smoke CLI"]
     UI["P · Dashboard and management API"]
     SUB["P · General task submission"]
-    SCHED["I · B scheduling candidate<br/>Acceptance pending"]
+    SCHED["I · B scheduling<br/>Accepted in documented scope"]
     ROUTE["P · Evidence-driven routing"]
     CTX["P · Context orchestration"]
     COORD["I · Execution coordinator"]
     POLICY["I · Execution policy"]
     BUDGET["I · Budget preflight"]
-    RESERVE["I · B reservation candidate"]
+    RESERVE["I · B atomic reservations"]
     REG["I · Provider registry"]
     CX["L · Codex adapter"]
     NATIVE["P · Native provider adapters"]
@@ -167,7 +167,7 @@ flowchart LR
 
 ## Execution lifecycle
 
-The implemented sequence is a library call with an explicitly selected provider. General submission and routing remain planned; the B candidate can precede the call with durable admission. The planned context stage applies its own data-access rules and prepares approved input before dispatch. Optional result acceptance is implemented. Independent engineering verification remains planned. B accounting has local evidence and pending acceptance; monetary invocation is disabled.
+The implemented sequence is a library call with an explicitly selected provider. General submission and routing remain planned; the B scheduler can precede the call with durable admission. The planned context stage applies its own data-access rules and prepares approved input before dispatch. Optional result acceptance is implemented. Independent engineering verification remains planned. B accounting has scoped acceptance; monetary invocation is disabled.
 
 ```mermaid
 sequenceDiagram
@@ -435,7 +435,7 @@ flowchart LR
     class Op,Host,Key,External,Inference,Onward external
 ```
 
-Dedicated roles enforce database purpose and peer/SCRAM scope. The provider boundary requires confirmed preventive enforcement for omitted access and for exact access limits. Codex sandbox settings and retrospective telemetry do not establish those controls. The coordinator blocks monetary dispatch while B acceptance and preventive monetary execution controls remain unverified. [PostgreSQL boundary](database-security.md) · [Execution policy](../adr/0008-explicit-tool-authorisation.md) · [Spending policy](../adr/0012-budget-policy.md)
+Dedicated roles enforce database purpose and peer/SCRAM scope. The provider boundary requires confirmed preventive enforcement for omitted access and for exact access limits. Codex sandbox settings and retrospective telemetry do not establish those controls. The coordinator blocks monetary dispatch while preventive monetary execution controls remain unverified. [PostgreSQL boundary](database-security.md) · [Execution policy](../adr/0008-explicit-tool-authorisation.md) · [Spending policy](../adr/0012-budget-policy.md)
 
 ## Detailed system and capability views
 
@@ -448,7 +448,7 @@ flowchart TB
     CLI["I · Smoke CLI"] -->|"Explicit provider"| COORD["I · Execution coordinator"]
     CLI -.-> SUB["P · General task submission"]
     UI["P · Dashboard and API"] --> SUB
-    SUB --> SCHED["I · B scheduling candidate<br/>Acceptance pending"]
+    SUB --> SCHED["I · B scheduling<br/>Accepted in documented scope"]
     SCHED --> ROUTE["P · Intelligent model router"]
     ROUTE --> CTX["P · Context orchestrator"]
     CTX --> COORD
@@ -484,15 +484,15 @@ flowchart TB
 
 ### End-to-end execution sequence
 
-The B candidate now wraps the existing coordinator with durable admission and
+The B scheduler now wraps the existing coordinator with durable admission and
 settlement. Context retrieval, general task submission and routing remain planned.
 Local tests exercise this entire path with a synthetic provider and real PostgreSQL;
-full B acceptance is pending.
+B acceptance is recorded in the verification report.
 
 ```mermaid
 sequenceDiagram
     participant C as Trusted caller
-    participant S as B candidate scheduler
+    participant S as B scheduler
     participant DB as Test PostgreSQL
     participant R as Trusted exact-version resolver
     participant O as Existing coordinator
@@ -580,11 +580,11 @@ flowchart TB
     SELECT -.->|"Recheck budget before dispatch"| POLICY
     POLICY -->|"Eligible supported funding and fresh evidence"| RUN["I · Gated execution"]
     POLICY -->|"Denied or approval required"| STOP["I · Hold dispatch"]
-    SCHED["I · B candidate admission"] --> HOLD["I · Atomic reservations"]
+    SCHED["I · B admission"] --> HOLD["I · Atomic reservations"]
     HOLD --> POLICY
     RUN --> USED["I · Observed resource consumption"]
     USED --> FINAL["L · Atomic execution finalisation on test"]
-    USED --> RECON["I · B reconciliation candidate"]
+    USED --> RECON["I · B reconciliation"]
     HOLD --> RECON
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
@@ -628,13 +628,13 @@ flowchart TB
 
 ### Durable task lifecycle
 
-The B candidate persists the accounting lifecycle below. `Completed` means
+The B scheduler persists the accounting lifecycle below. `Completed` means
 terminal numerical accounting, not successful task output. The separate execution
 record supplies that outcome. Unknown dispatch is never automatically retried.
 
 ```mermaid
 stateDiagram-v2
-    state "B candidate · Durable accounting job" as Scheduler {
+    state "B · Durable accounting job" as Scheduler {
         [*] --> Queued
         Queued --> Leased : eligible; atomically reserve
         Queued --> Deferred : known capacity exhaustion
@@ -669,7 +669,7 @@ A durable `Started` record is acknowledged intent. An `Interrupted` outcome can 
 
 ### PostgreSQL persistence architecture
 
-**Legacy lineage live verified on test.** Both lineages use the A application objects shown here; P verified both locally. B adds the separately illustrated accounting objects below and has local candidate evidence. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
+**Legacy lineage live verified on test.** Both lineages use the A application objects shown here; P verified both locally. B adds the separately illustrated accounting objects below with scoped local database and hosted acceptance. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
 
 ```mermaid
 erDiagram
@@ -899,7 +899,7 @@ flowchart TB
 
 ## B durable scheduling and uncertainty
 
-Implemented candidate with full local regression; hosted acceptance/publication pending.
+Accepted with full local regression, scoped database checks and six native hosted targets.
 Provider calls remain outside database transactions. Accounting completion and
 execution success are separate outcomes.
 
@@ -920,7 +920,7 @@ flowchart TD
     Settle -->|"Terminal known usage"| Closed["Record actuals and release holds"]
 ```
 
-## B candidate relational storage
+## B relational storage
 
 Both new migrations share this DDL. Runtime cannot delete these rows, update
 capacity definitions, rewrite work identities or alter settlement events. The

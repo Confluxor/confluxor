@@ -1,7 +1,7 @@
 # ADR 0021 · Atomic accounting and durable scheduling
 
-**Status:** Implemented and locally verified; Milestone B hosted acceptance and
-closure publication are pending. This extends
+**Status:** Accepted. Milestone B has full local regression, scoped real PostgreSQL
+evidence and six native hosted targets. The private branch is unmerged. This extends
 [ADR 0004](0004-quota-and-cost-accounting.md), [ADR 0012](0012-budget-policy.md),
 [ADR 0014](0014-postgresql-persistence.md) and
 [ADR 0019](0019-fresh-portable-postgresql-lineage.md).

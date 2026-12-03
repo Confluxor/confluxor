@@ -2,7 +2,7 @@
 
 [Milestone P acceptance and exact hosted evidence](verification/milestone-p-closure.md)
 is the accepted platform checkpoint. [B implementation](implementation/milestone-b.md)
-and [local acceptance and hosted gate](verification/milestone-b.md) describe current work.
+and [B acceptance evidence](verification/milestone-b.md) describe current work.
 Earlier verification records retain their
 original scope and results.
 

@@ -59,11 +59,11 @@ Operational retention, financial record retention, crash recovery and reconcilia
 
 [ADR 0016](0016-opinionated-defaults-and-architectural-independence.md) retains these decisions and clarifies that local PostgreSQL is the original profile preference. Remote, managed and containerised deployments remain targets. The remote verified-TLS path lacks live deployment evidence.
 
-## Milestone B candidate update
+## Milestone B acceptance update
 
 [ADR 0021](0021-atomic-accounting-and-durable-scheduling.md) extends this decision
 with atomic reservations, durable eligibility/leases and idempotent reconciliation.
 New migrations 3/1003 preserve earlier immutable SQL. Implementation has local
-verification and full regression; exact protected-test approval is applied.
-Hosted acceptance and closure publication remain pending. Monetary dispatch remains disabled. Earlier phase statements above retain
+database verification, full regression and six native hosted targets; exact
+protected-test approval is applied and the private B branch is published. Monetary dispatch remains disabled. Earlier phase statements above retain
 their historical scope. [B evidence](../verification/milestone-b.md)

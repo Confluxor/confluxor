@@ -77,7 +77,7 @@ Migration 2 checks its effective owner, application schema grants and table defa
 
 The repository uses local transactions independent of ambient transactions and suppresses raw connection and SQL errors. The native Keychain backend uses a 20-second lookup deadline, private pipes and exact operator-provisioned service and account pairs. It preserves case in the 64 ASCII hexadecimal bytes and reports fixed failure classifications. The process may prompt under the interactive user's existing access policy. No unattended service access has been established. The live acceptance wrapper performs observational production checks, verifies test runtime privileges and uses the test owner for exact fixture cleanup. Metadata stays owner-only. [Detailed mappings and verification](../implementation/08-milestone-a.md)
 
-## B candidate object access
+## B object access
 
 New migrations 3/1003 add five scheduling/accounting tables. Runtime can read them,
 insert accounts/jobs/reservations/events, and update only counters and mutable

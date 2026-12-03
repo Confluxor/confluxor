@@ -13,7 +13,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | --- | --- | --- |
 | A | PostgreSQL persistence, immutable migrations, scoped repositories, opt-in coordinator persistence and acceptance harness | **Accepted within test scope.** [Implementation](docs/implementation/08-milestone-a.md) · [Final evidence](docs/verification/milestone-a-final.md) |
 | P | Platform and Provider Independence | **Accepted in documented P scope** · [Closure](docs/verification/milestone-p-closure.md) · [Scope](#milestone-p--platform-and-provider-independence) |
-| B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | **Local acceptance passed; hosted candidate verification pending.** [Evidence and exact approval gate](docs/verification/milestone-b.md) |
+| B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | **Accepted within documented B scope.** [Evidence and exact approval gate](docs/verification/milestone-b.md) |
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | Planned |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | Planned |
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | Planned |
@@ -61,20 +61,20 @@ The initial implementation established the Apple Silicon development environment
 
 Milestone A records 392 offline tests across nine solution projects, 48 live operational security assertions and 11 live persistence groups. No required checks failed or were skipped. The test database has migrations 1 and 2. Production remains unmigrated. Interactive native Keychain retrieval passed. Clean-install provisioning, unattended Keychain retrieval and same-user process isolation remain open. [Final acceptance](docs/verification/milestone-a-final.md)
 
-B implements atomic reservation and reconciliation with local evidence; full acceptance is pending. Monetary dispatch remains disabled. Coordinated Codex dispatch remains gated on confirmed preventive controls. Routing must treat policy compatibility as mandatory and use trusted evidence for provider and model selection. Repository context and reviewed execution evidence come first. Transfers to external context services require authorisation.
+B has accepted atomic reservation and reconciliation with local database and native hosted evidence. Monetary dispatch remains disabled. Coordinated Codex dispatch remains gated on confirmed preventive controls. Routing must treat policy compatibility as mandatory and use trusted evidence for provider and model selection. Repository context and reviewed execution evidence come first. Transfers to external context services require authorisation.
 
 The project is licensed under Apache-2.0. The repository remains private and public release requires explicit operator approval. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
 
 ## Implementation roadmap diagram
 
-The diagram shows milestone order. Milestone A is accepted within test scope. Milestone P is accepted and its published closure tip passed hosted checks. B is implemented locally with acceptance pending; C through I remain planned. Completed foundation work is not reset.
+The diagram shows milestone order. Milestone A is accepted within test scope. Milestone P is accepted and its published closure tip passed hosted checks. B is accepted with local database and six-target hosted evidence; C through I remain planned. Completed foundation work is not reset.
 
 ```mermaid
 flowchart TB
     A["A · Persistence<br/>Accepted within test scope"] --> INTEGRITY["Test integrity · local gate present"]
     INTEGRITY --> BRAND["Approved internal rebrand and README onboarding · present"]
     BRAND --> PORT["P · Platform and Provider Independence<br/>Accepted · published closure tip hosted verified"]
-    PORT --> B["B · Atomic budget and scheduling<br/>Local acceptance passed · hosted pending"]
+    PORT --> B["B · Atomic budget and scheduling<br/>Accepted · local database and six native targets"]
     B --> C["C · Native inference adapters"]
     C --> D["D · Context intelligence"]
     D --> E["E · Managed tools and containment"]
@@ -87,7 +87,8 @@ flowchart TB
     classDef partial fill:#eaf2ff,stroke:#3563a1,color:#14263f
     class A live
     class PORT live
-    class B,INTEGRITY,BRAND partial
+    class B live
+    class INTEGRITY,BRAND partial
     class C,D,E,F,G,H,OBS planned
 ```
 
@@ -169,7 +170,7 @@ rather than custom cryptographic algorithms.
 
 ### Requirements by milestone
 
-- [ ] **Milestone B:** Preserve algorithm-independent and versioned
+- [x] **Milestone B:** Preserve algorithm-independent and versioned
   persistent security formats where applicable.
 - [ ] **Milestone C:** Assess provider transport cryptographic
   capabilities and limitations.

@@ -151,7 +151,7 @@ to work around that restriction. Use operator-provided remaining capacity or an
 existing authenticated billing session before CI. A passing regression does not
 resolve protected-file admission. [Current acceptance and retained limits](verification/milestone-p-closure.md).
 
-## B candidate scheduling
+## B scheduling
 
 - `MissingCapacity` after a window expires requires a newly configured explicit
   window; do not invent a quota reset or remove a historical constraint.

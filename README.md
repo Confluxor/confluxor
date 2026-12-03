@@ -16,8 +16,9 @@ remains [planned](docs/project-context.md#milestones-and-next-actions).
 This repository is private pending operator-approved public release. Milestone P
 has [scoped acceptance](docs/verification/milestone-p-closure.md) on its private
 branch; its closure tip passed hosted verification and main is not merged.
-[B accounting and scheduling](docs/implementation/milestone-b.md) is implemented
-and locally verified; hosted acceptance of its published candidate remains pending.
+[B accounting and scheduling](docs/implementation/milestone-b.md) is accepted
+with local database evidence and six native hosted targets. Its private branch is
+published; Milestone C has not started.
 
 ## Table of Contents
 
@@ -38,7 +39,7 @@ repository is required.
 ```bash
 git clone https://github.com/mmeshref/orchestrix.git orchestrix
 cd orchestrix
-git switch milestone/p-acceptance-20261203
+git switch milestone/b-accounting-scheduling-20261203
 ```
 
 ```bash
@@ -72,8 +73,9 @@ planned.
   PostgreSQL adapter. Milestone A has live acceptance evidence in the
   reference test environment. Production remains unmigrated.
 - Reserve resource capacity atomically, persist queued work and fenced leases, and
-  reconcile known or uncertain usage through the B library candidate. Local tests
-  passed; B is not yet accepted or published. Monetary invocation remains disabled.
+  reconcile known or uncertain usage through the B library. Local database and six
+  native hosted suites passed.
+  Monetary invocation remains disabled.
 - Exercise native tool-free execution through a test-only transport alongside
   the delegated Codex fixtures. Production native inference adapters remain planned.
 
@@ -85,13 +87,13 @@ planned.
 **Current implementation.** The worker is separate from the library coordinator.
 The [planned end state](docs/architecture/diagrams.md#planned-end-state) adds
 management, context, agents, verification, routing and final observability.
-The B scheduling library has local evidence; its broader acceptance is pending.
+The B scheduling library has scoped local database and six-target hosted acceptance.
 
 ```mermaid
 flowchart LR
     Profile["Deployment profile and settings"] --> Host["Composition and startup check"]
     Host --> Registry["Provider registry"]
-    Caller["Trusted library caller"] --> Queue["B candidate · Durable scheduling and accounting"]
+    Caller["Trusted library caller"] --> Queue["Durable scheduling and accounting"]
     Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
     Registry --> Core
     Core --> Provider["Optional adapter<br/>Codex production · native fixture in tests"]
