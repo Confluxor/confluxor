@@ -76,3 +76,14 @@ PostgreSQL 17 normally grants `PUBLIC EXECUTE` on new routines and `PUBLIC USAGE
 Migration 2 checks its effective owner, application schema grants and table defaults. Each environment's existing non-login owner owns the new tables and the execution transition trigger. Each runtime gets `SELECT` and `INSERT` on its own projects, tasks, attempts, lifecycle stages, completions, consumption and quota observations. For executions it gets `SELECT`, `INSERT` on the five immutable identity and creation columns, and `UPDATE` only on state, version and completion time. The invoker trigger enforces one-way, versioned transitions and checks the required attempt or settlement rows. Runtime cannot invoke it directly, own, truncate or delete the records, or update evidence. No default CRUD grants or sequences are added. `PUBLIC` and cross-environment roles retain their restrictions. Runtime privileges isolate environments and protect history from update or deletion. The application remains responsible for which facts it appends.
 
 The repository uses local transactions independent of ambient transactions and suppresses raw connection and SQL errors. The native Keychain backend uses a 20-second lookup deadline, private pipes and exact operator-provisioned service and account pairs. It preserves case in the 64 ASCII hexadecimal bytes and reports fixed failure classifications. The process may prompt under the interactive user's existing access policy. No unattended service access has been established. The live acceptance wrapper performs observational production checks, verifies test runtime privileges and uses the test owner for exact fixture cleanup. Metadata stays owner-only. [Detailed mappings and verification](../implementation/08-milestone-a.md)
+
+## B candidate object access
+
+New migrations 3/1003 add five scheduling/accounting tables. Runtime can read them,
+insert accounts/jobs/reservations/events, and update only counters and mutable
+lease/job fields. Capacity definitions, work identity/version and settlement evidence
+are immutable to runtime; deletion and schema changes are denied. One locked
+scheduler row serializes cross-account transitions. The existing portable boundary
+checks the correct pre/post-B object and column grant sets. Both lineages passed
+local synthetic-credential privilege tests; external deployment acceptance remains
+separate. [Decision](../adr/0021-atomic-accounting-and-durable-scheduling.md)

@@ -55,7 +55,7 @@ internal static class PortableBoundarySql
         FROM target d
         """;
 
-    // $3: metadata bootstrapped. $4: namespace migration applied. $5: persistence migration applied.
+    // $3: metadata bootstrapped. $4: namespace migration. $5: persistence. $6: scheduling.
     internal static string Schema { get; } = $$"""
         WITH identities AS (
             SELECT o.oid AS owner_oid, r.oid AS runtime_oid
@@ -68,13 +68,29 @@ internal static class PortableBoundarySql
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
                    ('accounting', 'execution_consumption'), ('observability', 'execution_stages'),
                    ('observability', 'execution_completions'), ('observability', 'quota_observations')
+            UNION ALL SELECT namespace, name FROM (VALUES
+                ('accounting', 'capacity_accounts'), ('orchestration', 'scheduled_jobs'),
+                ('accounting', 'resource_reservations'), ('accounting', 'settlement_events'),
+                ('orchestration', 'scheduler_state')
+            ) scheduling(namespace, name) WHERE $6
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i'
-        ), execution_columns(name, privilege) AS (
-            VALUES ('execution_id', 'INSERT'), ('task_key', 'INSERT'), ('provider_id', 'INSERT'),
-                   ('mode', 'INSERT'), ('created_at', 'INSERT'), ('state', 'UPDATE'),
-                   ('version', 'UPDATE'), ('finished_at', 'UPDATE')
+        ), permitted_columns(table_name, name, privilege) AS (
+            SELECT 'executions', name, privilege FROM (VALUES
+                ('execution_id', 'INSERT'), ('task_key', 'INSERT'), ('provider_id', 'INSERT'),
+                ('mode', 'INSERT'), ('created_at', 'INSERT'), ('state', 'UPDATE'),
+                ('version', 'UPDATE'), ('finished_at', 'UPDATE')
+            ) execution_columns(name, privilege)
+            UNION ALL SELECT table_name, name, 'UPDATE' FROM (VALUES
+                ('capacity_accounts', 'consumed'), ('capacity_accounts', 'reserved'),
+                ('scheduled_jobs', 'eligible_at'), ('scheduled_jobs', 'state'), ('scheduled_jobs', 'claims'),
+                ('scheduled_jobs', 'version'), ('scheduled_jobs', 'lease_owner'), ('scheduled_jobs', 'lease_token'),
+                ('scheduled_jobs', 'lease_epoch'), ('scheduled_jobs', 'lease_expires_at'), ('scheduled_jobs', 'dispatch_id'),
+                ('scheduled_jobs', 'terminal_confirmed'), ('scheduled_jobs', 'reason'),
+                ('resource_reservations', 'held_amount'), ('resource_reservations', 'actual_amount'),
+                ('scheduler_state', 'version'), ('scheduler_state', 'last_transition_at')
+            ) scheduling_columns(table_name, name) WHERE $6
         ), application_functions AS (
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
         ), metadata AS (
@@ -141,7 +157,7 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
-           AND (SELECT count(*) FROM tables) = CASE WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM tables) = CASE WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p
@@ -159,25 +175,27 @@ internal static class PortableBoundarySql
                   OR t.relowner <> i.owner_oid OR t.relkind <> 'r' OR t.relpersistence <> 'p'
                   OR t.relrowsecurity OR t.relforcerowsecurity OR t.relispartition
                   OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
-                  OR (t.relname <> 'executions' AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
+                  OR (t.relname NOT IN ('executions', 'scheduler_state') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
                   OR EXISTS (
                       SELECT FROM aclexplode(COALESCE(t.relacl, acldefault('r', t.relowner))) a
                       WHERE a.grantee <> i.owner_oid
                         AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid OR a.is_grantable
-                             OR (a.privilege_type <> 'SELECT' AND (t.relname = 'executions' OR a.privilege_type <> 'INSERT')))
+                             OR (a.privilege_type <> 'SELECT' AND (t.relname IN ('executions', 'scheduler_state') OR a.privilege_type <> 'INSERT')))
                   )
                   OR EXISTS (
                       SELECT FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
                       WHERE c.attrelid = t.oid
-                        AND (t.relname <> 'executions' OR a.grantee <> i.runtime_oid
+                        AND (a.grantee <> i.runtime_oid
                              OR a.grantor <> i.owner_oid OR a.is_grantable
-                             OR (c.attname::text, a.privilege_type) NOT IN (SELECT name, privilege FROM execution_columns))
+                             OR (t.relname::text, c.attname::text, a.privilege_type) NOT IN (SELECT table_name, name, privilege FROM permitted_columns))
                   )
-                  OR (t.relname = 'executions' AND 8 <> (
-                      SELECT count(*) FROM execution_columns e JOIN pg_attribute a
-                        ON a.attrelid = t.oid AND a.attname::text = e.name AND NOT a.attisdropped
-                      WHERE has_column_privilege(i.runtime_oid, t.oid, a.attnum, e.privilege)
-                  ))
+                  OR EXISTS (
+                      SELECT FROM permitted_columns e WHERE e.table_name = t.relname::text
+                        AND NOT EXISTS (
+                            SELECT FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname::text = e.name
+                              AND NOT a.attisdropped AND has_column_privilege(i.runtime_oid, t.oid, a.attnum, e.privilege)
+                        )
+                  )
            )
            AND (SELECT count(*) FROM pg_trigger t
                 JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal) = CASE WHEN $5 THEN 1 ELSE 0 END

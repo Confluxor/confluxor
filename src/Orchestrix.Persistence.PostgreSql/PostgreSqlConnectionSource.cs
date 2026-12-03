@@ -84,8 +84,11 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
             using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
             await configure.ExecuteNonQueryAsync(token);
+            using var scheduling = PostgreSqlMigrationSession.Command(connection, transaction,
+                "SELECT to_regclass('orchestration.scheduler_state') IS NOT NULL");
+            var schedulingExists = await scheduling.ExecuteScalarAsync(token) is true;
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
-                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token))
+                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token, schedulingExists))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;

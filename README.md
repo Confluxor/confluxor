@@ -15,7 +15,9 @@ remains [planned](docs/project-context.md#milestones-and-next-actions).
 
 This repository is private pending operator-approved public release. Milestone P
 has [scoped acceptance](docs/verification/milestone-p-closure.md) on its private
-branch; main is not merged. B follows the verified P publication.
+branch; its closure tip passed hosted verification and main is not merged.
+[B accounting and scheduling](docs/implementation/milestone-b.md) is implemented
+and locally verified; hosted acceptance of its published candidate remains pending.
 
 ## Table of Contents
 
@@ -69,6 +71,9 @@ planned.
 - Record execution intent, lifecycle stages and outcomes through an opt-in
   PostgreSQL adapter. Milestone A has live acceptance evidence in the
   reference test environment. Production remains unmigrated.
+- Reserve resource capacity atomically, persist queued work and fenced leases, and
+  reconcile known or uncertain usage through the B library candidate. Local tests
+  passed; B is not yet accepted or published. Monetary invocation remains disabled.
 - Exercise native tool-free execution through a test-only transport alongside
   the delegated Codex fixtures. Production native inference adapters remain planned.
 
@@ -79,16 +84,19 @@ planned.
 
 **Current implementation.** The worker is separate from the library coordinator.
 The [planned end state](docs/architecture/diagrams.md#planned-end-state) adds
-scheduling, context, agents, verification, routing and final observability.
+management, context, agents, verification, routing and final observability.
+The B scheduling library has local evidence; its broader acceptance is pending.
 
 ```mermaid
 flowchart LR
     Profile["Deployment profile and settings"] --> Host["Composition and startup check"]
     Host --> Registry["Provider registry"]
-    Caller["Trusted library caller"] --> Core["Core coordinator<br/>Execution, access and budget policy"]
+    Caller["Trusted library caller"] --> Queue["B candidate · Durable scheduling and accounting"]
+    Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
     Registry --> Core
     Core --> Provider["Optional adapter<br/>Codex production · native fixture in tests"]
     Core --> Store["Optional PostgreSQL persistence"]
+    Queue --> Store
     ConfiguredMigration["Operator migration CLI"] --> Store
     Worker["Worker"] --> Heartbeat["Heartbeat logs"]
 ```
@@ -103,7 +111,7 @@ flowchart LR
 | Providers | Codex discovery and delegated execution. The native test adapter is available only to the offline suite. |
 | Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
 | Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
-| Persistence | Legacy deployments retain migrations 1 and 2. Fresh PostgreSQL 17 targets can explicitly select the portable lineage and default or custom identities. Local default/custom portable database, TLS, isolation and migration-fault acceptance is recorded. External target-network acceptance is unverified. |
+| Persistence | Existing deployments retain their applied SQL. B adds immutable 3/1003 migrations, verified only in disposable local test databases. P accepted legacy and portable identities, TLS/isolation and migration recovery in its recorded scope. External target-network acceptance is unverified. |
 
 [Provider ecosystem](docs/architecture/providers.md#provider-ecosystem) ·
 [Default profile](docs/deployment/default-profile.md) ·

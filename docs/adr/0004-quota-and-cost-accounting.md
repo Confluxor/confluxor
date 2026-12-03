@@ -9,3 +9,12 @@ Track paid spend and monetary credit in their native currency. Routing must hand
 Phase 7.6 records the transport's local receipt of Codex quota responses and notifications independently of provider-generated timestamps. An explicit read establishes the snapshot freshness time. Sparse notifications preserve the age of inherited fields. Notification-only snapshots have no aggregate timestamp adequate for coordinated budget checks. Cached access preserves observation age. Credit-balance differences are reported as observations in Codex usage credits. Monetary valuation and attribution to a single request remain unavailable. [Quota provenance](../implementation/07.6-codex-coordinator.md#quota-provenance)
 
 Phase 8.1 stores typed observed-resource evidence separately from estimates. Finalisation and its consumption record must commit together. Interrupted dispatch can leave unknown consumption. No quota percentage or usage-credit value is interpreted as money or attributed from a quota delta. [ADR 0014](0014-postgresql-persistence.md)
+
+## Milestone B candidate update
+
+[ADR 0021](0021-atomic-accounting-and-durable-scheduling.md) extends this decision
+with atomic reservations, durable eligibility/leases and idempotent reconciliation.
+New migrations 3/1003 preserve earlier immutable SQL. Implementation has local
+verification and full regression; exact protected-test approval is applied.
+Hosted acceptance and closure publication remain pending. Monetary dispatch remains disabled. Earlier phase statements above retain
+their historical scope. [B evidence](../verification/milestone-b.md)

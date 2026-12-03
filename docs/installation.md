@@ -193,3 +193,11 @@ dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile
 ```
 
 [Worker startup troubleshooting](troubleshooting.md#worker-startup) · [Full troubleshooting guide](troubleshooting.md)
+
+## B candidate verification boundary
+
+The B branch adds library accounting/scheduling and migrations 3/1003, with no new
+startup command or default. Published P onboarding above remains applicable to its
+branch. The exact protected catalog patch is approved and full local regression passes.
+Hosted B acceptance remains pending; local database evidence is recorded separately.
+[Current B status](verification/milestone-b.md)

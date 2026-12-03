@@ -1,6 +1,83 @@
 # Orchestrix project context
 
-## P accepted candidate and closure publication, 3 December 2026
+## B local acceptance passed; hosted candidate gate pending, 3 December 2026
+
+The operator approved exact patch
+`a322c45e900c3e2468a384e5883804d42e6293ec7ea60c24decf5632029eec2e`.
+All three preimages, postimages and Git modes match; application and reverse check
+exited 0. Existing filesystem permissions are preserved. The 87 persistence and
+15 P.2 tests passed, followed by full local regression: **507 offline tests**, zero
+failures/skips, nine solution projects and zero compiler warnings/errors. The
+unchanged database source/fixture and receipt hashes retain **18 local PostgreSQL
+acceptance groups** without reprovisioning. Package audit network warnings from
+sandboxed portable restores were resolved through a normal approved network build.
+
+Historical integrity evidence is preserved: raw exit 1 with the same ten P entries
+plus two approved historical test differences. The supplemental accepted-P comparison
+finds all three approved B changes; exact reconciliation exits 0. This does not
+rebaseline the checker or claim the remote integrity App is active. Its H gate remains.
+
+B is on `milestone/b-accounting-scheduling-20261203`, based on hosted-verified P
+closure `bda2994`. Local acceptance authorizes private candidate publication for the
+required hosted matrix; B closure must wait for its exact tree. GitHub remains
+private, main/P unchanged and unmerged. Billing verified $11.02 included compute
+remaining and an unchanged $0 paid Actions budget before this publication.
+No inference, new spending, production change or C implementation occurred.
+
+[Verification and commands](verification/milestone-b.md) ·
+[Exact approval ledger](verification/milestone-b-integrity.md) ·
+[Implementation/architecture limits](implementation/milestone-b.md)
+
+Documentation coverage and independence review below remain applicable. Current
+status in this section supersedes the retained historical checkpoint sections.
+
+
+## Historical B approval checkpoint, 3 December 2026
+
+P closure commit `bda2994d386031d83e3162023910827a366a06e2` passed its own
+[hosted run](https://github.com/mmeshref/orchestrix/actions/runs/47163642452):
+656 passed, zero failed, 12 scoped platform skips, all nine jobs successful.
+The test-merge parents and exact tree matched that closure candidate. The private
+[P draft PR](https://github.com/mmeshref/orchestrix/pull/1) remains unmerged; main
+is unchanged. Included Actions capacity was verified before both P runs. The
+existing $0 paid budget was unchanged. Remote integrity App activation still fails
+before evaluation and remains H's previously documented operator gate.
+
+B began only after that result on `milestone/b-accounting-scheduling-20261203`.
+The candidate implements atomic typed capacity/reservation accounting, durable
+queue/eligibility, fenced leases, pre-dispatch deferral, crash recovery, append-only
+idempotent settlement and an existing-coordinator handoff. New migrations 3/1003
+share identity-neutral DDL and preserve prior SQL. Nine solution projects build
+with exit 0 and zero warnings/errors. Local evidence is 405 offline plus 18 disposable
+PostgreSQL checks passed; zero final failures/skips. No protected test failed.
+[Implementation](implementation/milestone-b.md) · [Detailed evidence](verification/milestone-b.md)
+
+B is not accepted, committed or pushed. One exact protected-test review patch
+remains unapplied and awaits operator approval:
+`a322c45e900c3e2468a384e5883804d42e6293ec7ea60c24decf5632029eec2e`,
+under local `diagnostics/b-migration-protected-review-20261203T173700Z/`.
+It extends two catalog expectations and preserves the A live harness's original
+migration authority. The 87-test persistence and 15-test P.2 suites, full regression,
+B hosted matrix and publication await that approval. Do not treat earlier P approval
+as approval for these new changes. No production/database credential changes,
+live inference, additional spending, merge or public release occurred.
+
+Architecture: ADR 0021 records the single-lock correctness-first adapter and its
+throughput/retention limitations. No new provider/platform dependency enters Core;
+Npgsql remains optional infrastructure. All new operational bounds are explicit;
+subscription-first/macOS defaults are unchanged. Independence check passed. No
+new packages or cryptographic algorithms were introduced; no PQ security is claimed.
+
+Documentation coverage: README, roadmap, changelog, context/index, B implementation
+and verification, overview/current/target/queue diagrams, database security,
+configuration, installation, migration guidance, troubleshooting, and ADR 0021;
+status extensions to ADRs 0004/0012/0014/0019. ADRs 0013/0016/0018/0020, default profile,
+provider architecture, startup scripts and licensing/notices were reviewed and need
+no behavioral change. Raw diagnostics remain local. Earlier entries below are
+historical and do not override this status.
+
+
+## Historical P accepted candidate and closure preparation, 3 December 2026
 
 The published candidate `ec082d992aa674f73d1688935cdad83c95cefac1` passed all nine
 [hosted verification jobs](https://github.com/mmeshref/orchestrix/actions/runs/47161302133),
@@ -153,7 +230,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Orchestrix solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
 | P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | P criteria accepted in the closure record above. Verify the documentation publication tip before branching B. |
 | P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
-| B | Reservation contracts and observed consumption are foundations only. | Implement atomic budget/resource reservations, reconciliation and durable scheduling/recovery. Monetary dispatch remains blocked. |
+| B | Local acceptance: 507 offline + 18 database checks; exact approval applied. | Complete exact-tree hosted verification and closure publication; do not start C. Monetary dispatch remains blocked. |
 | C | Codex delegated adapter and native synthetic fixture exist. | Implement and independently verify selected production inference adapters under explicit funding and disclosure controls. |
 | D | Architecture and historical execution evidence exist. | Implement context retrieval, provenance, budgets and reviewed knowledge promotion. |
 | E | Policy contracts and adapter restrictions exist. | Implement managed tools and verify containment, including delegated runtime gaps. |

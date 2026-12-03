@@ -11,3 +11,12 @@ Keep preflight pure and leave direct provider invocation behavior intact. The co
 Phase 8.1 defines atomic storage of the execution outcome and observed consumption. This is evidence for future reconciliation. Phase 9 retains responsibility for atomic reservations and settlement, and monetary dispatch remains disabled. [ADR 0014](0014-postgresql-persistence.md)
 
 The current [roadmap](../../ROADMAP.md) assigns the historical Phase 9 reservation and reconciliation work to Milestone B.
+
+## Milestone B candidate update
+
+[ADR 0021](0021-atomic-accounting-and-durable-scheduling.md) extends this decision
+with atomic reservations, durable eligibility/leases and idempotent reconciliation.
+New migrations 3/1003 preserve earlier immutable SQL. Implementation has local
+verification and full regression; exact protected-test approval is applied.
+Hosted acceptance and closure publication remain pending. Monetary dispatch remains disabled. Earlier phase statements above retain
+their historical scope. [B evidence](../verification/milestone-b.md)

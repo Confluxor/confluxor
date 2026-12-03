@@ -114,8 +114,8 @@ static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
 {
     var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
     var first = Row(catalog.Migrations[0]);
-    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L]));
-    Check(MigrationPlan.Create(catalog, [first]).Pending.Single().Id == 1002);
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L]));
     foreach (var row in new[]
     {
         Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
@@ -148,9 +148,10 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
 {
     var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
     var result = await Run(session);
-    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L]));
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L]));
     Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
-        "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit", "unlock"]));
+        "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
+        "write", "sql:1003", "record:1003", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

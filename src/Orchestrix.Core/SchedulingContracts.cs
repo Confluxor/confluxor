@@ -1,0 +1,105 @@
+using System.Collections.Immutable;
+
+namespace Orchestrix.Core.Scheduling;
+
+public enum ResourceKind
+{
+    MonetarySpend, PrepaidDebit, UsageCredits, SubscriptionPercent,
+    InputTokens, OutputTokens, TotalTokens, DurationTicks, Attempts,
+    ConcurrentExecutions, LocalComputeSlots
+}
+
+public enum CapacityScope { Global, Provider, Project, Task, Daily, Monthly }
+public enum ScheduledState { Queued, Deferred, Leased, Dispatching, ReconciliationRequired, Completed, Cancelled, Rejected }
+public enum SchedulingStatus { Applied, AlreadyApplied, Conflict, NotFound, Denied, Deferred, NoEligibleWork }
+public enum SchedulingReason
+{
+    None, InvalidInput, MissingCapacity, MissingEstimate, CapacityExhausted, NotEligible,
+    LeaseExpired, StaleLease, AttemptLimit, UnknownConsumption, UncertainDispatch,
+    ResourceOverrun, PolicyDenied, PolicyDeferred, WorkUnavailable, Replay, Cancelled
+}
+
+/// <summary>Currency, usage credits and provider quota windows are distinct resource identities.</summary>
+public sealed record ResourceKey(ResourceKind Kind, string? Currency = null, string? QuotaWindow = null);
+public sealed record ResourceQuantity(ResourceKey Resource, decimal Amount);
+public sealed record ResourceObservation(ResourceKey Resource, decimal? Amount);
+
+/// <summary>Immutable operator capacity. An additional matching limit can only constrain admission.</summary>
+public sealed record CapacityDefinition(Guid Id, CapacityScope Scope, string? ScopeId,
+    ResourceKey Resource, decimal Limit, decimal InitialConsumed = 0,
+    DateTimeOffset? StartsAt = null, DateTimeOffset? EndsAt = null, string? TaskProjectId = null);
+public sealed record CapacityAccount(CapacityDefinition Definition, decimal Consumed, decimal Reserved);
+
+/// <summary>
+/// A durable work reference, never a prompt, credential, access grant or provider payload.
+/// Trusted composition must resolve this exact version and re-evaluate its authority before dispatch.
+/// </summary>
+public sealed record ScheduledWork(Guid Id, string ProviderId, string TaskId, string? ProjectId,
+    string WorkReference, string WorkVersion, ExecutionFunding Funding,
+    ImmutableArray<ResourceQuantity> Resources, DateTimeOffset EligibleAt, int Priority = 0, int MaximumClaims = 3);
+
+public sealed record LeaseIdentity(Guid JobId, string WorkerId, Guid Token, long Epoch);
+public sealed record ScheduledJob(ScheduledWork Work, ScheduledState State, DateTimeOffset EnqueuedAt,
+    DateTimeOffset? EligibleAt, int Claims, long Version, LeaseIdentity? Lease = null,
+    DateTimeOffset? LeaseExpiresAt = null, Guid? DispatchId = null, bool TerminalConfirmed = false,
+    SchedulingReason Reason = SchedulingReason.None);
+public sealed record ResourceReservation(Guid JobId, long Epoch, Guid AccountId, decimal Reserved,
+    decimal Held, decimal? Actual);
+
+/// <summary>Versioned, append-only numerical evidence. Unknown amounts retain their reservations.</summary>
+public sealed record SettlementEvidence(Guid Id, Guid JobId, bool TerminalConfirmed,
+    ImmutableArray<ResourceObservation> Observations, string EvidenceReference, int FormatVersion = 1);
+public sealed record RecordedSettlement(SettlementEvidence Evidence, DateTimeOffset RecordedAt);
+
+public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts,
+    ImmutableArray<ScheduledJob> Jobs, ImmutableArray<ResourceReservation> Reservations,
+    ImmutableArray<RecordedSettlement> Settlements)
+{
+    public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
+}
+
+public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason Reason = SchedulingReason.None,
+    ScheduledJob? Job = null);
+
+/// <summary>
+/// Serializes a pure state transition and commits all resulting reservations, queue and settlement
+/// changes atomically. A failed acknowledgement may follow a successful commit: inspect by identity,
+/// and never infer authority to dispatch from a replay. Provider calls must remain outside this callback.
+/// </summary>
+public interface IAtomicSchedulingStorage
+{
+    Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default);
+    Task<SchedulingSnapshot> ReadAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Durable admission and recovery facade; the storage adapter supplies the transaction clock.</summary>
+public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
+{
+    private readonly IAtomicSchedulingStorage storage = storage ?? throw new ArgumentNullException(nameof(storage));
+
+    public Task<SchedulingResult> ConfigureAsync(CapacityDefinition capacity, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Configure(capacity), token);
+    public Task<SchedulingResult> EnqueueAsync(ScheduledWork work, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Enqueue(work), token);
+    public Task<SchedulingResult> AcquireAsync(Guid jobId, string worker, Guid leaseToken, TimeSpan leaseDuration,
+        CancellationToken token = default) => storage.TransactAsync(tx => tx.Acquire(jobId, worker, leaseToken, leaseDuration), token);
+    public Task<SchedulingResult> RenewAsync(LeaseIdentity lease, TimeSpan duration, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Renew(lease, duration), token);
+    public Task<SchedulingResult> DispatchAsync(LeaseIdentity lease, Guid dispatchId, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Dispatch(lease, dispatchId), token);
+    public Task<SchedulingResult> DeferAsync(LeaseIdentity lease, DateTimeOffset? until, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Defer(lease, until), token);
+    public Task<SchedulingResult> WakeAsync(Guid jobId, DateTimeOffset eligibleAt, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Wake(jobId, eligibleAt), token);
+    public Task<ImmutableArray<ScheduledJob>> EligibleAsync(int limit = 100, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Eligible(limit), token);
+    public Task<SchedulingResult> CancelAsync(Guid jobId, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Cancel(jobId), token);
+    public Task<SchedulingResult> SettleAsync(LeaseIdentity lease, SettlementEvidence evidence,
+        CancellationToken token = default) => storage.TransactAsync(tx => tx.Settle(lease, evidence), token);
+    /// <summary>Trusted reconciliation requires attributable evidence; it never redispatches a job.</summary>
+    public Task<SchedulingResult> ReconcileAsync(SettlementEvidence evidence, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.Reconcile(evidence), token);
+    public Task<int> RecoverAsync(CancellationToken token = default) => storage.TransactAsync(tx => tx.Recover(), token);
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => storage.ReadAsync(token);
+}

@@ -183,3 +183,12 @@ sample minima, alerts and resource budgets. These settings remain planned and
 have no settled schema or default values. Cryptographic minimum policy and
 capability discovery follow ADR 0020 without changing immutable hashes.
 [Canonical context](project-context.md) · [Final observability requirements](../ROADMAP.md#milestone-i--observability-platform)
+
+## B scheduling configuration boundary
+
+The B candidate takes explicit typed capacity definitions, resource bounds, UTC
+windows, priorities, claim limits and lease durations through its library API.
+The deployment JSON schema has no new scheduling keys. Trusted composition supplies
+an exact-version work resolver and fresh grants; persisted references carry no
+authority. Existing defaults and configuration precedence are unchanged.
+[Composition and limitations](implementation/milestone-b.md#composition-and-controls)

@@ -150,3 +150,19 @@ and explicitly required the `user` scope. Do not refresh scopes or change billin
 to work around that restriction. Use operator-provided remaining capacity or an
 existing authenticated billing session before CI. A passing regression does not
 resolve protected-file admission. [Current acceptance and retained limits](verification/milestone-p-closure.md).
+
+## B candidate scheduling
+
+- `MissingCapacity` after a window expires requires a newly configured explicit
+  window; do not invent a quota reset or remove a historical constraint.
+- `ReconciliationRequired` retains uncertain capacity. Inspect the stable job and
+  dispatch identity and provide attributable numerical evidence. Replaying a
+  dispatch acknowledgement never grants permission to invoke again.
+- A completed accounting job may have a denied or failed execution outcome.
+  Inspect its linked execution record. Unknown use is not zero use.
+- The exact B migration catalog patch is approved and applied. Any further
+  protected change still requires its own exact approval; preserve historical
+  audit output independently of regression counts. [Current verification gate](verification/milestone-b.md)
+- NuGet audit NU1900 from restricted network access is not a clean audited build.
+  Use the normal sandbox approval path to reach the configured feed and retain
+  both attempts; never disable auditing as a workaround.

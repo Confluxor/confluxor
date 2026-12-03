@@ -17,9 +17,9 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 
 | Component | Current responsibility | Target direction |
 | --- | --- | --- |
-| [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination and optional persistence contracts | Provider-independent orchestration across verified mechanisms, with routing and durable scheduling |
+| [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B candidate scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
 | [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
-| [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, and scoped persistence repositories | External deployment acceptance, durable scheduling and accounting |
+| [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and full B acceptance |
 | [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
 | [Host infrastructure](platform-portability.md#planned-infrastructure-boundaries) | OS and architecture detection, native path settings, purpose-bound environment, Keychain and mounted credential readers and provider-specific subprocess handling | Verified portable isolation, other credential stores and service management |
 
@@ -97,6 +97,7 @@ Milestone P verifies configurable composition and contract independence on ARM64
 18. [Portable composition and database identity lineage](../adr/0018-portable-composition-and-database-lineage.md)
 19. [Fresh portable PostgreSQL lineage](../adr/0019-fresh-portable-postgresql-lineage.md)
 20. [Cryptographic agility and post-quantum readiness](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
+21. [Atomic accounting and durable scheduling](../adr/0021-atomic-accounting-and-durable-scheduling.md)
 
 ## Capability overview
 
@@ -116,8 +117,8 @@ Milestone P verifies configurable composition and contract independence on ARM64
 | Idempotency | **Implemented · live verified on test** | Stable invocation identity, exact write replay detection and conflicting-write rejection. |
 | Optimistic concurrency | **Implemented · live verified on test** | Expected-version checks on execution transitions. |
 | Atomic execution finalisation | **Implemented · live verified on test** | Terminal state, completion evidence and observed consumption commit together. Quota append is independent. |
-| Atomic financial reservations | **Planned · B** | Reserve and reconcile spend across concurrent executions. Monetary dispatch is currently blocked. |
-| Durable scheduling | **Planned · B** | Eligibility, leases, deferral and recovery. |
+| Atomic financial reservations | **B candidate · local verification** | Atomic cross-account reservation and idempotent actual-use reconciliation. Full acceptance pending; monetary dispatch remains blocked. |
+| Durable scheduling | **B candidate · local verification** | Durable eligibility, fenced leases, pre-dispatch deferral and uncertainty recovery. Hosted B acceptance pending. |
 | Context intelligence | **Planned · D** | Local sources and reviewed history first, with provenance, ranking and token allocation. |
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
 | Intelligent routing | **Planned · F** | Select eligible provider and model using reviewed outcome evidence. |
@@ -141,7 +142,7 @@ Milestone P verifies configurable composition and contract independence on ARM64
 | Durable execution intent | With persistence configured, the coordinator records an invocation and acknowledges a fresh attempt before dispatch. |
 | No automatic redispatch after uncertainty | The coordinator stops on an unconfirmed write or replay and allows investigation by invocation UUID. Scheduler recovery and reconciliation are planned. |
 | Exact resource accounting | Preserve observed token counts, duration and consumption in their native units. Unknown observations stay unknown. |
-| Separate quota, credits and currency | Subscription windows, usage credits, prepaid currency and metered currency remain distinct. Atomic financial enforcement is planned. |
+| Separate quota, credits and currency | Subscription windows, usage credits, prepaid currency and metered currency remain distinct. B has locally verified atomic admission/settlement; paid provider dispatch remains disabled. |
 | Context provenance | Planned retrieval preserves source identity, permissions and freshness before context assembly. |
 | Verification before knowledge promotion | Planned shared knowledge accepts verified, reviewed outcomes with provenance. |
 | Test and production isolation | The reference local deployment uses distinct databases, owners, runtime logins and migrator logins. Peer and SCRAM authentication and default-deny access are documented and checked. |
@@ -206,4 +207,13 @@ Milestone P verifies configurable composition and contract independence on ARM64
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
 - **Codex preventive containment remains outstanding.** Strict coordinated execution is denied. Hard prevention of usage-credit consumption remains unverified, and subscription quota checks are non-atomic.
 - **Execution and storage have separate failure boundaries.** Provider inference lies outside database transactions. Ambiguous commit recovery has offline evidence only.
-- **The worker is a scaffold.** Native and local adapters, durable scheduling, atomic financial reservations, context assembly, managed agents and management interfaces remain planned.
+- **The worker is a scaffold.** B scheduling/accounting exists as a library candidate; native/local adapters, context assembly, managed agents and management interfaces remain planned.
+
+## B candidate scheduling boundary
+
+Core now supplies provider-independent atomic accounting and durable scheduling
+contracts/transitions, plus an explicit handoff to the existing coordinator.
+PostgreSQL implements the optional storage contract. Full local offline regression and disposable
+database evidence passed; hosted B verification and closure are pending.
+No worker service or management API is enabled. [Implementation](../implementation/milestone-b.md)
+· [Evidence](../verification/milestone-b.md) · [ADR 0021](../adr/0021-atomic-accounting-and-durable-scheduling.md)

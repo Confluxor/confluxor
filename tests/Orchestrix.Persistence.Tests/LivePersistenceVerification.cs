@@ -45,7 +45,8 @@ internal static partial class LivePersistenceVerification
         try
         {
             report.At("LoadMigrationCatalog");
-            var catalog = MigrationCatalog.LoadEmbedded();
+            // This legacy acceptance command authorises only its pinned Milestone A migrations.
+            var catalog = new MigrationCatalog(MigrationCatalog.LoadEmbedded().Migrations.Where(item => item.Id <= 2));
             Check(catalog.Migrations.Select(item => item.Id).SequenceEqual([1L, 2L]) &&
                 catalog.Migrations[0].Checksum == InitialChecksum && checksum == ExecutionChecksum &&
                 catalog.Migrations[1].Checksum == ExecutionChecksum);

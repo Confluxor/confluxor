@@ -1,0 +1,215 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Npgsql;
+using NpgsqlTypes;
+using Orchestrix.Core;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+/// <summary>
+/// The runtime store also owns atomic scheduling transitions. The singleton row serializes all
+/// admissions and settlements across processes. Provider work never runs inside this transaction.
+/// </summary>
+public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicSchedulingStorage
+{
+    private static readonly JsonSerializerOptions SchedulingJson = new()
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 8
+    };
+
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        return UseAsync(async (connection, markCommitting, token) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, token);
+            var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
+                ?? throw new InvalidOperationException("The database clock is unavailable."));
+            var before = await LoadSchedulingAsync(db, token);
+            var changes = new SchedulingTransaction(before, new DateTimeOffset(now));
+            var result = transition(changes);
+            var after = changes.Snapshot;
+            // Revalidate the complete ledger before publishing any transition.
+            _ = new SchedulingTransaction(after, new DateTimeOffset(now));
+            await SaveSchedulingAsync(db, before, after, token);
+            if (await db.ExecuteAsync("""
+                UPDATE orchestration.scheduler_state SET version = version + 1, last_transition_at = $1
+                WHERE singleton AND format_version = 1
+                """, token, Time(new DateTimeOffset(now))) != 1)
+                throw new InvalidOperationException("The scheduling state is unavailable.");
+            token.ThrowIfCancellationRequested();
+            markCommitting();
+            await transaction.CommitAsync(token);
+            return result;
+        }, cancellationToken);
+    }
+
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken cancellationToken = default) =>
+        UseAsync(async (connection, markCommitting, token) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", token);
+            await CheckSchedulingFormatAsync(db, false, token);
+            var snapshot = await LoadSchedulingAsync(db, token);
+            _ = new SchedulingTransaction(snapshot, new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            await transaction.RollbackAsync(token);
+            return snapshot;
+        }, cancellationToken);
+
+    private static async Task CheckSchedulingFormatAsync(Session db, bool write, CancellationToken token)
+    {
+        var sql = write
+            ? "SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR UPDATE"
+            : "SELECT format_version FROM orchestration.scheduler_state WHERE singleton";
+        if (await db.ScalarAsync(sql, token) is not short version || version != SchedulingTransaction.FormatVersion)
+            throw new InvalidOperationException("Unsupported scheduling storage format.");
+    }
+
+    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token)
+    {
+        var accounts = ImmutableArray.CreateBuilder<CapacityAccount>();
+        using (var command = db.Command("""
+            SELECT account_id, scope, scope_id, task_project_id, resource_kind, currency, quota_window,
+                capacity, initial_consumed, consumed, reserved, starts_at, ends_at FROM accounting.capacity_accounts
+            """))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                accounts.Add(new(new(reader.GetGuid(0), (CapacityScope)reader.GetInt16(1), OptionalText(reader, 2),
+                    new((ResourceKind)reader.GetInt16(4), OptionalText(reader, 5), OptionalText(reader, 6)),
+                    reader.GetDecimal(7), reader.GetDecimal(8), OptionalTime(reader, 11), OptionalTime(reader, 12),
+                    OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10)));
+
+        var jobs = ImmutableArray.CreateBuilder<ScheduledJob>();
+        using (var command = db.Command("""
+            SELECT j.job_id, t.task_id, t.project_id, j.provider_id, j.work_reference, j.work_version, j.format_version,
+                j.funding, j.resource_bounds::text, j.requested_eligible_at, j.priority, j.maximum_claims,
+                j.enqueued_at, j.eligible_at, j.state, j.claims, j.version, j.lease_owner, j.lease_token, j.lease_epoch,
+                j.lease_expires_at, j.dispatch_id, j.terminal_confirmed, j.reason
+            FROM orchestration.scheduled_jobs j JOIN orchestration.tasks t USING (task_key)
+            """))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+            {
+                if (reader.GetInt16(6) != SchedulingTransaction.FormatVersion)
+                    throw new InvalidOperationException("Unsupported scheduled work format.");
+                var id = reader.GetGuid(0);
+                var work = new ScheduledWork(id, reader.GetString(3), reader.GetString(1), OptionalText(reader, 2),
+                    reader.GetString(4), reader.GetString(5), (ExecutionFunding)reader.GetInt16(7),
+                    JsonSerializer.Deserialize<ImmutableArray<ResourceQuantity>>(reader.GetString(8), SchedulingJson),
+                    reader.GetFieldValue<DateTimeOffset>(9), reader.GetInt32(10), reader.GetInt32(11));
+                var lease = reader.IsDBNull(17) ? null : new LeaseIdentity(id, reader.GetString(17), reader.GetGuid(18), reader.GetInt64(19));
+                jobs.Add(new(work, (ScheduledState)reader.GetInt16(14), reader.GetFieldValue<DateTimeOffset>(12),
+                    OptionalTime(reader, 13), reader.GetInt32(15), reader.GetInt64(16), lease, OptionalTime(reader, 20),
+                    reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23)));
+            }
+
+        var reservations = ImmutableArray.CreateBuilder<ResourceReservation>();
+        using (var command = db.Command("""
+            SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount
+            FROM accounting.resource_reservations
+            """))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                reservations.Add(new(reader.GetGuid(0), reader.GetInt64(1), reader.GetGuid(2), reader.GetDecimal(3),
+                    reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5)));
+
+        var settlements = ImmutableArray.CreateBuilder<RecordedSettlement>();
+        using (var command = db.Command("""
+            SELECT event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at
+            FROM accounting.settlement_events
+            """))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
+                    JsonSerializer.Deserialize<ImmutableArray<ResourceObservation>>(reader.GetString(4), SchedulingJson),
+                    reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
+        return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable());
+    }
+
+    private static async Task SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
+    {
+        var oldAccounts = before.Accounts.ToDictionary(x => x.Definition.Id);
+        foreach (var account in after.Accounts)
+        {
+            var d = account.Definition;
+            if (!oldAccounts.TryGetValue(d.Id, out var old))
+                await RequireOneAsync(db, """
+                    INSERT INTO accounting.capacity_accounts (account_id, scope, scope_id, task_project_id, resource_kind,
+                        currency, quota_window, capacity, initial_consumed, consumed, reserved, starts_at, ends_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                    """, token, Uuid(d.Id), Small((short)d.Scope), Text(d.ScopeId), Text(d.TaskProjectId), Small((short)d.Resource.Kind),
+                    Text(d.Resource.Currency), Text(d.Resource.QuotaWindow), Number(d.Limit), Number(d.InitialConsumed),
+                    Number(account.Consumed), Number(account.Reserved), Time(d.StartsAt), Time(d.EndsAt));
+            else if (account != old)
+                await RequireOneAsync(db, "UPDATE accounting.capacity_accounts SET consumed = $2, reserved = $3 WHERE account_id = $1",
+                    token, Uuid(d.Id), Number(account.Consumed), Number(account.Reserved));
+        }
+        var oldJobs = before.Jobs.ToDictionary(x => x.Work.Id);
+        foreach (var job in after.Jobs)
+        {
+            var w = job.Work;
+            if (!oldJobs.TryGetValue(w.Id, out var old))
+                await RequireOneAsync(db, """
+                    INSERT INTO orchestration.scheduled_jobs (job_id, task_key, provider_id, work_reference, work_version,
+                        format_version, funding, resource_bounds, requested_eligible_at, priority, maximum_claims,
+                        enqueued_at, eligible_at, state, claims, version, lease_owner, lease_token, lease_epoch,
+                        lease_expires_at, dispatch_id, terminal_confirmed, reason)
+                    SELECT $1, task_key, $4, $5, $6, 1, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                        $17, $18, $19, $20, $21, $22, $23
+                    FROM orchestration.tasks WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
+                    """, token, Uuid(w.Id), Text(w.TaskId), Text(w.ProjectId), Text(w.ProviderId), Text(w.WorkReference), Text(w.WorkVersion),
+                    Small((short)w.Funding), Json(JsonSerializer.Serialize(w.Resources, SchedulingJson)), Time(w.EligibleAt),
+                    Int(w.Priority), Int(w.MaximumClaims), Time(job.EnqueuedAt), Time(job.EligibleAt), Small((short)job.State),
+                    Int(job.Claims), Big(job.Version), Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch),
+                    Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason));
+            else if (job != old)
+                await RequireOneAsync(db, """
+                    UPDATE orchestration.scheduled_jobs SET eligible_at = $2, state = $3, claims = $4, version = $5,
+                        lease_owner = $6, lease_token = $7, lease_epoch = $8, lease_expires_at = $9, dispatch_id = $10,
+                        terminal_confirmed = $11, reason = $12 WHERE job_id = $1 AND version = $13
+                    """, token, Uuid(w.Id), Time(job.EligibleAt), Small((short)job.State), Int(job.Claims), Big(job.Version),
+                    Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch), Time(job.LeaseExpiresAt),
+                    Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Big(old.Version));
+        }
+        var oldRows = before.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
+        foreach (var row in after.Reservations)
+        {
+            if (!oldRows.TryGetValue((row.JobId, row.Epoch, row.AccountId), out var old))
+                await RequireOneAsync(db, """
+                    INSERT INTO accounting.resource_reservations (job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Reserved), Number(row.Held), Number(row.Actual));
+            else if (row != old)
+                await RequireOneAsync(db, """
+                    UPDATE accounting.resource_reservations SET held_amount = $4, actual_amount = $5
+                    WHERE job_id = $1 AND lease_epoch = $2 AND account_id = $3
+                    """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Held), Number(row.Actual));
+        }
+        var oldEvents = before.Settlements.Select(x => x.Evidence.Id).ToHashSet();
+        foreach (var item in after.Settlements.Where(x => !oldEvents.Contains(x.Evidence.Id)))
+        {
+            var e = item.Evidence;
+            await RequireOneAsync(db, """
+                INSERT INTO accounting.settlement_events (event_id, job_id, format_version, terminal_confirmed, observations, evidence_reference, recorded_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                """, token, Uuid(e.Id), Uuid(e.JobId), Small((short)e.FormatVersion), Bool(e.TerminalConfirmed),
+                Json(JsonSerializer.Serialize(e.Observations, SchedulingJson)), Text(e.EvidenceReference), Time(item.RecordedAt));
+        }
+    }
+
+    private static async Task RequireOneAsync(Session db, string sql, CancellationToken token, params NpgsqlParameter[] parameters)
+    {
+        if (await db.ExecuteAsync(sql, token, parameters) != 1)
+            throw new InvalidOperationException("The scheduling transition could not be recorded.");
+    }
+    private static NpgsqlParameter Int(int value) => Param(NpgsqlDbType.Integer, value);
+    private static NpgsqlParameter Bool(bool value) => Param(NpgsqlDbType.Boolean, value);
+    private static string? OptionalText(NpgsqlDataReader reader, int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
+    private static DateTimeOffset? OptionalTime(NpgsqlDataReader reader, int index) => reader.IsDBNull(index) ? null : reader.GetFieldValue<DateTimeOffset>(index);
+}

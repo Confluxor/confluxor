@@ -56,7 +56,8 @@ public sealed partial class MigrationCatalog
     private static readonly Dictionary<long, (string Name, string Checksum)> PortableBaseline = new()
     {
         [1001] = ("initial_schemas", "66a6824688eb62456c9aa3edb289a3bf0a6a84839e62d81681c4b059e2d9964e"),
-        [1002] = ("execution_persistence", "6cc6f38a19835af29d4fc2366bd587799372d5a9b5135dfd10e7c98b4be6bae3")
+        [1002] = ("execution_persistence", "6cc6f38a19835af29d4fc2366bd587799372d5a9b5135dfd10e7c98b4be6bae3"),
+        [1003] = ("durable_scheduling_accounting", "7fd3e8c76d4d62bac65ecdb5f2f712625786849f680cebe48c154af8f8ff68f6")
     };
     public ImmutableArray<MigrationDefinition> Migrations { get; }
     public PostgreSqlMigrationLineage Lineage { get; }
@@ -87,6 +88,10 @@ public sealed partial class MigrationCatalog
         if (catalog.Migrations.IsEmpty ||
             (lineage == PostgreSqlMigrationLineage.PortableV1 && catalog.Migrations.Length != PortableBaseline.Count))
             throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded migration lineage is empty.");
+        if (lineage == PostgreSqlMigrationLineage.Legacy &&
+            !catalog.Migrations.Any(m => m.Id == 3 && m.Name == "durable_scheduling_accounting" &&
+                m.Checksum == "7c09ec3f0f1f7a17e97bfc20ce2ecb68b1e2845f4c01140bcc3c0c46829c1405"))
+            throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded scheduling migration is invalid.");
         return catalog;
     }
 

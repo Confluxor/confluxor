@@ -1,0 +1,477 @@
+using System.Collections.Immutable;
+
+namespace Orchestrix.Core.Scheduling;
+
+/// <summary>Provider/OS independent transitions. Only an atomic storage adapter may publish a snapshot.</summary>
+public sealed class SchedulingTransaction
+{
+    private readonly Dictionary<Guid, CapacityAccount> accounts;
+    private readonly Dictionary<Guid, ScheduledJob> jobs;
+    private readonly Dictionary<(Guid Job, long Epoch, Guid Account), ResourceReservation> reservations;
+    private readonly Dictionary<Guid, RecordedSettlement> settlements;
+    private readonly DateTimeOffset now;
+    public const int FormatVersion = 1;
+    private const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
+
+    public SchedulingTransaction(SchedulingSnapshot snapshot, DateTimeOffset transactionTime)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        now = Instant(transactionTime);
+        accounts = snapshot.Accounts.ToDictionary(x => x.Definition.Id);
+        jobs = snapshot.Jobs.ToDictionary(x => x.Work.Id);
+        reservations = snapshot.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
+        settlements = snapshot.Settlements.ToDictionary(x => x.Evidence.Id);
+        ValidateSnapshot();
+    }
+
+    public SchedulingSnapshot Snapshot => new(
+        accounts.Values.OrderBy(x => x.Definition.Id).ToImmutableArray(),
+        jobs.Values.OrderBy(x => x.Work.Id).ToImmutableArray(),
+        reservations.Values.OrderBy(x => x.JobId).ThenBy(x => x.Epoch).ThenBy(x => x.AccountId).ToImmutableArray(),
+        settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray());
+
+    public SchedulingResult Configure(CapacityDefinition definition)
+    {
+        Validate(definition);
+        if (accounts.TryGetValue(definition.Id, out var existing))
+            return new(existing.Definition == definition ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict);
+        accounts.Add(definition.Id, new(definition, definition.InitialConsumed, 0));
+        WakeCapacityWaiters();
+        return new(SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Enqueue(ScheduledWork work)
+    {
+        Validate(work);
+        if (jobs.TryGetValue(work.Id, out var old))
+            return new(SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
+                SchedulingReason.Replay, old);
+        var job = new ScheduledJob(work, ScheduledState.Queued, now, Instant(work.EligibleAt), 0, 1);
+        jobs.Add(work.Id, job);
+        return new(SchedulingStatus.Applied, Job: job);
+    }
+
+    public ImmutableArray<ScheduledJob> Eligible(int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
+        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now)
+            .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
+            .Take(limit).ToImmutableArray();
+    }
+
+    public SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration)
+    {
+        Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
+        if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
+        if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
+            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
+        if (jobs.Values.Any(j => j.Lease?.Token == leaseToken)) return new(SchedulingStatus.Conflict);
+        if (job.State is not (ScheduledState.Queued or ScheduledState.Deferred) || job.EligibleAt is null || job.EligibleAt > now)
+            return new(SchedulingStatus.Denied, SchedulingReason.NotEligible, job);
+        if (job.Claims >= job.Work.MaximumClaims)
+            return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
+                Version = job.Version + 1 }, SchedulingStatus.Denied);
+
+        var scoped = accounts.Values.Where(a => MatchesScope(a.Definition, job.Work) &&
+            ApplicableFunding(a.Definition.Resource.Kind, job.Work.Funding)).ToArray();
+        // Expiration is not permission to discard a configured constraint. A new period must
+        // be explicitly supplied; no quota reset or calendar budget is invented here.
+        if (scoped.GroupBy(a => (a.Definition.Scope, a.Definition.ScopeId, a.Definition.TaskProjectId,
+                a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition))))
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+        var relevant = scoped.Where(a => Active(a.Definition)).ToArray();
+        var quantities = job.Work.Resources.ToDictionary(q => q.Resource, q => q.Amount);
+        var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
+        quantities[concurrency] = 1;
+        if (!relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Global) ||
+            !relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Provider))
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+        foreach (var demand in quantities)
+            if (!relevant.Any(a => a.Definition.Resource == demand.Key))
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+        foreach (var account in relevant)
+        {
+            // Every applicable configured limit is mandatory, including incompatible currencies/windows.
+            if (!quantities.TryGetValue(account.Definition.Resource, out var amount))
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job);
+            if (amount > account.Definition.Limit - account.Consumed - account.Reserved)
+            {
+                DateTimeOffset? reset = account.Definition.EndsAt;
+                return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,
+                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+            }
+        }
+        if (job.Work.Funding is ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit)
+        {
+            var kind = job.Work.Funding == ExecutionFunding.MeteredMonetary ? ResourceKind.MonetarySpend : ResourceKind.PrepaidDebit;
+            if (!relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Global) ||
+                !relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Provider))
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+        }
+        var epoch = (long)job.Claims + 1;
+        var expires = now.Add(duration);
+        foreach (var account in relevant)
+        {
+            var amount = quantities[account.Definition.Resource];
+            accounts[account.Definition.Id] = account with { Reserved = checked(account.Reserved + amount) };
+            reservations.Add((id, epoch, account.Definition.Id), new(id, epoch, account.Definition.Id, amount, amount, null));
+        }
+        return Save(job with { State = ScheduledState.Leased, Lease = new(id, worker, leaseToken, epoch),
+            LeaseExpiresAt = expires, Claims = job.Claims + 1, Version = job.Version + 1,
+            Reason = SchedulingReason.None }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Renew(LeaseIdentity lease, TimeSpan duration)
+    {
+        LeaseDuration(duration);
+        if (CheckLease(lease, out var job) is { } failure) return failure;
+        if (job!.State is not (ScheduledState.Leased or ScheduledState.Dispatching))
+            return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease, job);
+        return Save(job with { LeaseExpiresAt = now.Add(duration), Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Dispatch(LeaseIdentity lease, Guid dispatchId)
+    {
+        Nonempty(dispatchId);
+        if (!jobs.TryGetValue(lease.JobId, out var existing)) return new(SchedulingStatus.NotFound);
+        if (existing.Lease == lease && existing.DispatchId == dispatchId)
+            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
+        if (CheckLease(lease, out var job) is { } failure) return failure;
+        if (job!.State != ScheduledState.Leased || job.DispatchId is not null ||
+            jobs.Values.Any(j => j.DispatchId == dispatchId))
+            return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
+        return Save(job with { State = ScheduledState.Dispatching, DispatchId = dispatchId,
+            Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Defer(LeaseIdentity lease, DateTimeOffset? until)
+    {
+        if (until is { } instant) { Instant(instant); if (instant <= now) throw new ArgumentException("Deferral must be in the future."); }
+        if (CheckLease(lease, out var job) is { } failure) return failure;
+        if (job!.State != ScheduledState.Leased) return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
+        ReleaseBeforeDispatch(job);
+        return Save(job with { State = ScheduledState.Deferred, EligibleAt = until, Lease = null, LeaseExpiresAt = null,
+            Reason = SchedulingReason.PolicyDeferred, Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Wake(Guid id, DateTimeOffset eligibleAt)
+    {
+        eligibleAt = Instant(eligibleAt);
+        if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
+        if (job.State != ScheduledState.Deferred) return new(SchedulingStatus.Conflict, Job: job);
+        return Save(job with { EligibleAt = eligibleAt, Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Cancel(Guid id)
+    {
+        if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
+        if (job.State == ScheduledState.Cancelled) return new(SchedulingStatus.AlreadyApplied, Job: job);
+        if (job.State is ScheduledState.Completed or ScheduledState.Rejected) return new(SchedulingStatus.Conflict, Job: job);
+        if (job.DispatchId is not null)
+            return Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
+                Version = job.Version + 1 }, SchedulingStatus.Applied);
+        ReleaseBeforeDispatch(job);
+        return Save(job with { State = ScheduledState.Cancelled, TerminalConfirmed = true, Lease = null,
+            LeaseExpiresAt = null, Reason = SchedulingReason.Cancelled, Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    public SchedulingResult Settle(LeaseIdentity lease, SettlementEvidence evidence)
+    {
+        Validate(evidence);
+        if (Replay(evidence) is { } replay) return replay;
+        if (lease.JobId != evidence.JobId) return new(SchedulingStatus.Conflict);
+        if (CheckLease(lease, out var job) is { } failure) return failure;
+        if (job!.State != ScheduledState.Dispatching) return new(SchedulingStatus.Conflict, Job: job);
+        return ApplySettlement(job, evidence);
+    }
+
+    public SchedulingResult Reconcile(SettlementEvidence evidence)
+    {
+        Validate(evidence);
+        if (Replay(evidence) is { } replay) return replay;
+        if (!jobs.TryGetValue(evidence.JobId, out var job)) return new(SchedulingStatus.NotFound);
+        if (job.DispatchId is null || job.State is not (ScheduledState.ReconciliationRequired or ScheduledState.Dispatching or ScheduledState.Completed))
+            return new(SchedulingStatus.Conflict, Job: job);
+        return ApplySettlement(job, evidence);
+    }
+
+    public int Recover()
+    {
+        var recovered = 0;
+        foreach (var job in jobs.Values.ToArray())
+        {
+            if (job.State is not (ScheduledState.Leased or ScheduledState.Dispatching) || job.LeaseExpiresAt > now) continue;
+            if (job.DispatchId is not null)
+                Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
+                    Version = job.Version + 1 }, SchedulingStatus.Applied);
+            else
+            {
+                ReleaseBeforeDispatch(job);
+                Save(job with { State = job.Claims < job.Work.MaximumClaims ? ScheduledState.Queued : ScheduledState.Rejected,
+                    EligibleAt = now, Lease = null, LeaseExpiresAt = null, Version = job.Version + 1,
+                    Reason = job.Claims < job.Work.MaximumClaims ? SchedulingReason.LeaseExpired : SchedulingReason.AttemptLimit }, SchedulingStatus.Applied);
+            }
+            recovered++;
+        }
+        return recovered;
+    }
+
+    private SchedulingResult ApplySettlement(ScheduledJob job, SettlementEvidence evidence)
+    {
+        var active = reservations.Values.Where(r => r.JobId == job.Work.Id && r.Epoch == job.Lease!.Epoch).ToArray();
+        var observations = evidence.Observations.ToDictionary(x => x.Resource, x => x.Amount);
+        var resources = active.Select(r => accounts[r.AccountId].Definition.Resource).ToHashSet();
+        if (observations.Keys.Any(k => !resources.Contains(k) || Occupancy(k.Kind)))
+            return new(SchedulingStatus.Conflict, SchedulingReason.InvalidInput, job);
+        if (job.TerminalConfirmed && !evidence.TerminalConfirmed)
+            return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
+        // Validate the entire update before changing any capacity or reservation.
+        foreach (var row in active)
+        {
+            var key = accounts[row.AccountId].Definition.Resource;
+            if (row.Actual is { } known && observations.TryGetValue(key, out var supplied) && supplied is { } value && value != known)
+                return new(SchedulingStatus.Conflict, SchedulingReason.Replay, job);
+        }
+        var terminal = job.TerminalConfirmed || evidence.TerminalConfirmed;
+        var overrun = false;
+        foreach (var row in active)
+        {
+            var account = accounts[row.AccountId]; var key = account.Definition.Resource;
+            var actual = row.Actual;
+            if (Occupancy(key.Kind)) { if (terminal) actual = 0; }
+            else if (terminal && observations.TryGetValue(key, out var observed) && observed is not null) actual = observed;
+            // Nonterminal observations cannot release the capacity of an operation still running.
+            var held = terminal && actual is not null ? 0 : row.Held;
+            var consumedDelta = (actual ?? 0) - (row.Actual ?? 0);
+            var updated = account with { Reserved = account.Reserved - row.Held + held,
+                Consumed = checked(account.Consumed + consumedDelta) };
+            accounts[row.AccountId] = updated;
+            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = held, Actual = actual };
+            overrun |= actual > row.Reserved || updated.Consumed > updated.Definition.Limit;
+        }
+        settlements.Add(evidence.Id, new(evidence, now));
+        var unresolved = !terminal || active.Any(row => reservations[(row.JobId, row.Epoch, row.AccountId)].Actual is null);
+        var result = Save(job with { TerminalConfirmed = terminal,
+            State = unresolved ? ScheduledState.ReconciliationRequired : ScheduledState.Completed,
+            Reason = !terminal ? SchedulingReason.UncertainDispatch : unresolved ? SchedulingReason.UnknownConsumption :
+                overrun ? SchedulingReason.ResourceOverrun : SchedulingReason.None, Version = job.Version + 1 }, SchedulingStatus.Applied);
+        WakeCapacityWaiters();
+        return result;
+    }
+
+    private void ReleaseBeforeDispatch(ScheduledJob job)
+    {
+        if (job.DispatchId is not null) throw new InvalidOperationException("A dispatch requires reconciliation.");
+        foreach (var row in reservations.Values.Where(r => r.JobId == job.Work.Id && r.Actual is null).ToArray())
+        {
+            var account = accounts[row.AccountId];
+            accounts[row.AccountId] = account with { Reserved = account.Reserved - row.Held };
+            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = 0, Actual = 0 };
+        }
+        WakeCapacityWaiters();
+    }
+
+    private void WakeCapacityWaiters()
+    {
+        foreach (var job in jobs.Values.Where(j => j.State == ScheduledState.Deferred && j.Reason == SchedulingReason.CapacityExhausted).ToArray())
+            jobs[job.Work.Id] = job with { EligibleAt = now, Version = job.Version + 1 };
+    }
+
+    private SchedulingResult? Replay(SettlementEvidence evidence)
+    {
+        if (!settlements.TryGetValue(evidence.Id, out var previous)) return null;
+        return new(SameEvidence(previous.Evidence, evidence) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
+            SchedulingReason.Replay, jobs.GetValueOrDefault(evidence.JobId));
+    }
+
+    private SchedulingResult? CheckLease(LeaseIdentity lease, out ScheduledJob? job)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (!jobs.TryGetValue(lease.JobId, out job)) return new(SchedulingStatus.NotFound);
+        if (job.Lease != lease) return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease, job);
+        if (job.LeaseExpiresAt <= now) return new(SchedulingStatus.Denied, SchedulingReason.LeaseExpired, job);
+        return null;
+    }
+
+    private SchedulingResult Save(ScheduledJob job, SchedulingStatus status)
+    {
+        jobs[job.Work.Id] = job;
+        return new(status, job.Reason, job);
+    }
+
+    private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
+    private static bool MatchesScope(CapacityDefinition d, ScheduledWork w) => d.Scope switch
+    {
+        CapacityScope.Global or CapacityScope.Daily or CapacityScope.Monthly => true,
+        CapacityScope.Provider => d.ScopeId == w.ProviderId,
+        CapacityScope.Project => d.ScopeId == w.ProjectId,
+        CapacityScope.Task => d.ScopeId == w.TaskId && d.TaskProjectId == w.ProjectId,
+        _ => false
+    };
+    private static bool Occupancy(ResourceKind kind) => kind is ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots;
+    private static bool Money(ResourceKind kind) => kind is ResourceKind.MonetarySpend or ResourceKind.PrepaidDebit;
+    private static bool ApplicableFunding(ResourceKind kind, ExecutionFunding funding) => kind switch
+    {
+        ResourceKind.MonetarySpend => funding == ExecutionFunding.MeteredMonetary,
+        ResourceKind.PrepaidDebit => funding == ExecutionFunding.PrepaidMonetaryCredit,
+        ResourceKind.UsageCredits or ResourceKind.SubscriptionPercent => funding == ExecutionFunding.Subscription,
+        ResourceKind.LocalComputeSlots => funding == ExecutionFunding.Local,
+        _ => true
+    };
+    private static bool SameWork(ScheduledWork a, ScheduledWork b) => a with { Resources = [] } == b with { Resources = [] }
+        && a.Resources.SequenceEqual(b.Resources);
+    private static bool SameEvidence(SettlementEvidence a, SettlementEvidence b) => a with { Observations = [] } == b with { Observations = [] }
+        && a.Observations.SequenceEqual(b.Observations);
+
+    private void ValidateSnapshot()
+    {
+        foreach (var account in accounts.Values)
+        {
+            Validate(account.Definition);
+            var rows = reservations.Values.Where(r => r.AccountId == account.Definition.Id).ToArray();
+            if (account.Reserved < 0 || account.Consumed < 0 || rows.Sum(r => r.Held) != account.Reserved ||
+                account.Definition.InitialConsumed + rows.Sum(r => r.Actual ?? 0) != account.Consumed)
+                throw new InvalidOperationException("Inconsistent durable resource accounting.");
+        }
+        foreach (var job in jobs.Values)
+        {
+            Validate(job.Work);
+            Instant(job.EnqueuedAt);
+            if (job.EligibleAt is { } eligible) Instant(eligible);
+            if (job.LeaseExpiresAt is { } expires) Instant(expires);
+            if (job.Lease is { } owner) Identifier(owner.WorkerId);
+            if (!Enum.IsDefined(job.State) || !Enum.IsDefined(job.Reason) || job.Version < 1 || job.Claims < 0 ||
+                job.Claims > job.Work.MaximumClaims || (job.Lease is { } lease &&
+                    (lease.JobId != job.Work.Id || lease.Epoch != job.Claims || lease.Token == Guid.Empty || job.LeaseExpiresAt is null)) ||
+                (job.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired && job.Lease is null) ||
+                (job.DispatchId is not null && (job.Lease is null || job.DispatchId == Guid.Empty)) ||
+                ((job.Lease is null) != (job.LeaseExpiresAt is null)) ||
+                (job.State is ScheduledState.Dispatching or ScheduledState.ReconciliationRequired or ScheduledState.Completed && job.DispatchId is null) ||
+                (job.State is ScheduledState.Queued or ScheduledState.Deferred or ScheduledState.Cancelled or ScheduledState.Rejected && job.Lease is not null) ||
+                (job.State == ScheduledState.Completed && !job.TerminalConfirmed))
+                throw new InvalidOperationException("Invalid durable scheduling state.");
+            var rows = reservations.Values.Where(r => r.JobId == job.Work.Id).ToArray();
+            if (rows.Any(r => (r.Epoch < job.Claims || job.State is ScheduledState.Cancelled or ScheduledState.Deferred or ScheduledState.Queued or ScheduledState.Rejected)
+                    && (r.Held != 0 || r.Actual != 0)) ||
+                (job.State == ScheduledState.Completed && rows.Any(r => r.Held != 0 || r.Actual is null)) ||
+                (job.State is ScheduledState.Leased or ScheduledState.Dispatching && rows.Any(r => r.Epoch == job.Claims &&
+                    (r.Actual is not null || r.Held != r.Reserved))))
+                throw new InvalidOperationException("Reservation state disagrees with its durable job.");
+        }
+        foreach (var row in reservations.Values)
+            if (!accounts.ContainsKey(row.AccountId) || !jobs.ContainsKey(row.JobId) || row.Epoch < 1 ||
+                row.Epoch > jobs[row.JobId].Claims || row.Reserved < 0 || row.Held < 0 || row.Held > row.Reserved || row.Actual < 0)
+                throw new InvalidOperationException("Invalid durable reservation.");
+        foreach (var settlement in settlements.Values)
+        {
+            Validate(settlement.Evidence); Instant(settlement.RecordedAt);
+            if (!jobs.TryGetValue(settlement.Evidence.JobId, out var job) || job.DispatchId is null)
+                throw new InvalidOperationException("Settlement evidence has no dispatched job.");
+        }
+    }
+
+    private static void Validate(CapacityDefinition d)
+    {
+        ArgumentNullException.ThrowIfNull(d); Nonempty(d.Id); Validate(d.Resource); Quantity(d.Limit); Quantity(d.InitialConsumed);
+        if (!Money(d.Resource.Kind) && d.Resource.Kind != ResourceKind.UsageCredits &&
+            (decimal.Truncate(d.Limit) != d.Limit || decimal.Truncate(d.InitialConsumed) != d.InitialConsumed))
+            throw new ArgumentException("Resource capacity must be integral.");
+        if (!Enum.IsDefined(d.Scope)) throw new ArgumentException("Invalid capacity scope.");
+        if (d.Scope is CapacityScope.Provider or CapacityScope.Project or CapacityScope.Task) Identifier(d.ScopeId);
+        else if (d.ScopeId is not null) throw new ArgumentException("Unexpected scope identifier.");
+        if (d.TaskProjectId is not null) { Identifier(d.TaskProjectId); if (d.Scope != CapacityScope.Task) throw new ArgumentException("Unexpected project scope."); }
+        if ((d.StartsAt is null) != (d.EndsAt is null) || d.StartsAt >= d.EndsAt) throw new ArgumentException("Invalid capacity window.");
+        if (d.StartsAt is { } start) { Instant(start); Instant(d.EndsAt!.Value); }
+        if (d.Scope is CapacityScope.Daily or CapacityScope.Monthly && d.StartsAt is null)
+            throw new ArgumentException("Calendar capacity requires an explicit window.");
+        if (d.Scope == CapacityScope.Daily && (d.StartsAt!.Value.TimeOfDay != TimeSpan.Zero || d.EndsAt != d.StartsAt.Value.AddDays(1)))
+            throw new ArgumentException("Daily capacity requires a UTC day.");
+        if (d.Scope == CapacityScope.Monthly && (d.StartsAt!.Value.Day != 1 || d.StartsAt.Value.TimeOfDay != TimeSpan.Zero || d.EndsAt != d.StartsAt.Value.AddMonths(1)))
+            throw new ArgumentException("Monthly capacity requires a UTC calendar month.");
+        if (d.Resource.Kind == ResourceKind.SubscriptionPercent && (d.Scope != CapacityScope.Provider || d.EndsAt is null || d.Limit > 100 || d.InitialConsumed > 100))
+            throw new ArgumentException("Subscription capacity requires a provider window and percentages.");
+        if (Occupancy(d.Resource.Kind) && d.InitialConsumed != 0) throw new ArgumentException("Occupancy is reserved, not consumed.");
+    }
+
+    private static void Validate(ScheduledWork w)
+    {
+        ArgumentNullException.ThrowIfNull(w); Nonempty(w.Id); Identifier(w.ProviderId); Identifier(w.TaskId);
+        if (w.ProjectId is not null) Identifier(w.ProjectId);
+        Identifier(w.WorkReference); Identifier(w.WorkVersion); Instant(w.EligibleAt);
+        if (!Enum.IsDefined(w.Funding) || w.Funding == ExecutionFunding.Unknown || w.MaximumClaims is < 1 or > 100 || w.Priority is < 0 or > 1000 || w.Resources.IsDefault)
+            throw new ArgumentException("Invalid work definition.");
+        var keys = new HashSet<ResourceKey>();
+        foreach (var item in w.Resources)
+        {
+            ArgumentNullException.ThrowIfNull(item); Validate(item.Resource); Quantity(item.Amount);
+            if (!keys.Add(item.Resource)) throw new ArgumentException("Duplicate resource estimate.");
+            if (item.Resource.Kind == ResourceKind.ConcurrentExecutions && item.Amount != 1)
+                throw new ArgumentException("One execution occupies one concurrency slot.");
+            if ((item.Resource.Kind == ResourceKind.MonetarySpend && w.Funding != ExecutionFunding.MeteredMonetary) ||
+                (item.Resource.Kind == ResourceKind.PrepaidDebit && w.Funding != ExecutionFunding.PrepaidMonetaryCredit) ||
+                (item.Resource.Kind is ResourceKind.UsageCredits or ResourceKind.SubscriptionPercent && w.Funding != ExecutionFunding.Subscription) ||
+                (item.Resource.Kind == ResourceKind.LocalComputeSlots && w.Funding != ExecutionFunding.Local))
+                throw new ArgumentException("Resource estimate and funding disagree.");
+            if (!Money(item.Resource.Kind) && item.Resource.Kind != ResourceKind.UsageCredits && decimal.Truncate(item.Amount) != item.Amount)
+                throw new ArgumentException("Resource count must be integral.");
+            if (item.Resource.Kind == ResourceKind.SubscriptionPercent && item.Amount > 100) throw new ArgumentException("Invalid quota estimate.");
+        }
+        if (w.Funding == ExecutionFunding.MeteredMonetary && !keys.Any(k => k.Kind == ResourceKind.MonetarySpend) ||
+            w.Funding == ExecutionFunding.PrepaidMonetaryCredit && !keys.Any(k => k.Kind == ResourceKind.PrepaidDebit))
+            throw new ArgumentException("Monetary work requires its own currency estimate.");
+    }
+
+    private static void Validate(SettlementEvidence e)
+    {
+        ArgumentNullException.ThrowIfNull(e); Nonempty(e.Id); Nonempty(e.JobId); Identifier(e.EvidenceReference);
+        if (e.FormatVersion != FormatVersion || e.Observations.IsDefault) throw new ArgumentException("Unsupported settlement format.");
+        var seen = new HashSet<ResourceKey>();
+        foreach (var observation in e.Observations)
+        {
+            Validate(observation.Resource);
+            if (!seen.Add(observation.Resource)) throw new ArgumentException("Duplicate observation.");
+            if (observation.Amount is { } amount)
+            {
+                Quantity(amount);
+                if (!Money(observation.Resource.Kind) && observation.Resource.Kind != ResourceKind.UsageCredits && decimal.Truncate(amount) != amount)
+                    throw new ArgumentException("Resource observation must be integral.");
+            }
+        }
+    }
+
+    private static void Validate(ResourceKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!Enum.IsDefined(key.Kind)) throw new ArgumentException("Unknown resource kind.");
+        if (Money(key.Kind))
+        {
+            if (key.Currency is not { Length: 3 } currency || currency.Any(c => c is < 'A' or > 'Z'))
+                throw new ArgumentException("Money requires an explicit uppercase currency.");
+        }
+        else if (key.Currency is not null) throw new ArgumentException("Nonmonetary resources have no currency.");
+        if (key.Kind == ResourceKind.SubscriptionPercent) Identifier(key.QuotaWindow);
+        else if (key.QuotaWindow is not null) throw new ArgumentException("Only subscription percentages have a quota window.");
+    }
+
+    private static void Quantity(decimal amount)
+    {
+        if (amount is < 0 or > MaximumQuantity) throw new ArgumentOutOfRangeException(nameof(amount));
+    }
+    private static void Nonempty(Guid id) { if (id == Guid.Empty) throw new ArgumentException("A nonempty identity is required."); }
+    private static void Identifier(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 200 || value.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/')))
+            throw new ArgumentException("A bounded opaque identifier is required.");
+    }
+    private static void LeaseDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.FromSeconds(1) || duration > TimeSpan.FromHours(1)) throw new ArgumentOutOfRangeException(nameof(duration));
+    }
+    private static DateTimeOffset Instant(DateTimeOffset value)
+    {
+        if (value.Offset != TimeSpan.Zero || value == DateTimeOffset.MinValue || value == DateTimeOffset.MaxValue || value.Ticks % TimeSpan.TicksPerMicrosecond != 0)
+            throw new ArgumentException("A finite UTC instant with microsecond precision is required.");
+        return value;
+    }
+}

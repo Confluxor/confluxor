@@ -58,3 +58,12 @@ Phase 8.3.4.9.2 keeps the provisioning verifier and adoption gate subject to the
 Operational retention, financial record retention, crash recovery and reconciliation require deployment policies or future milestones. Production remains outside live acceptance for this migration.
 
 [ADR 0016](0016-opinionated-defaults-and-architectural-independence.md) retains these decisions and clarifies that local PostgreSQL is the original profile preference. Remote, managed and containerised deployments remain targets. The remote verified-TLS path lacks live deployment evidence.
+
+## Milestone B candidate update
+
+[ADR 0021](0021-atomic-accounting-and-durable-scheduling.md) extends this decision
+with atomic reservations, durable eligibility/leases and idempotent reconciliation.
+New migrations 3/1003 preserve earlier immutable SQL. Implementation has local
+verification and full regression; exact protected-test approval is applied.
+Hosted acceptance and closure publication remain pending. Monetary dispatch remains disabled. Earlier phase statements above retain
+their historical scope. [B evidence](../verification/milestone-b.md)

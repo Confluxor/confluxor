@@ -23,6 +23,9 @@ linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 flowchart LR
     CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
     CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
+    CALLER --> SCHEDULER["I · B candidate scheduling/accounting<br/>Local verification · acceptance pending"]
+    SCHEDULER --> CORE
+    SCHEDULER --> STORE
     REG --> CORE
     CORE --> ADAPTER["I · Codex adapter or test-only native fixture"]
     CORE --> STORE["I · Optional persistence contracts"]
@@ -32,7 +35,7 @@ flowchart LR
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CFG,HOST,REG,CORE,ADAPTER,STORE,CREDS,WORKER,BEAT implemented
+    class CFG,HOST,REG,CORE,ADAPTER,STORE,CREDS,WORKER,BEAT,SCHEDULER implemented
     class PG live
     class CALLER external
 ```
@@ -47,7 +50,7 @@ to dispatch, upload context, change a baseline or spend.
 ```mermaid
 flowchart TB
     OP["X · Operator: scoped access, disclosure and funding"] --> UI["P · G management API and basic UI"]
-    UI --> SCHED["P · B durable scheduling and resource reservations"]
+    UI --> SCHED["I · B scheduling candidate<br/>Acceptance pending"]
     PROFILE["I · Typed deployment configuration"] --> ADAPT["I/P · Credential, provider and host adapters"]
     SCHED --> CTX["P · D permitted repository and reviewed-history context"]
     CTX --> ROUTE["P · F eligible-route ranking"]
@@ -61,7 +64,7 @@ flowchart TB
     REVIEW -->|"Authority or evidence missing"| OP
     REVIEW -->|"Verified and reviewed outcomes only"| KNOW["P · Trusted knowledge"]
     KNOW --> CTX
-    COORD --> ACCOUNT["I/P · Usage evidence and B atomic reconciliation"]
+    COORD --> ACCOUNT["I · Usage evidence and B reconciliation candidate"]
     SCHED --> DB["I/P · Persistence boundary and durable evidence"]
     ACCOUNT --> DB
     REVIEW --> DB
@@ -74,7 +77,8 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class PROFILE implemented
-    class UI,SCHED,ADAPT,CTX,ROUTE,COORD,NATIVE,AGENT,VERIFY,REVIEW,KNOW,ACCOUNT,DB,REDACT,OBS,EVAL,H planned
+    class UI,ADAPT,CTX,ROUTE,COORD,NATIVE,AGENT,VERIFY,REVIEW,KNOW,DB,REDACT,OBS,EVAL,H planned
+    class SCHED,ACCOUNT implemented
     class OP external
 ```
 
@@ -119,13 +123,13 @@ flowchart LR
     CLI["I · Codex smoke CLI"]
     UI["P · Dashboard and management API"]
     SUB["P · General task submission"]
-    SCHED["P · Durable scheduler"]
+    SCHED["I · B scheduling candidate<br/>Acceptance pending"]
     ROUTE["P · Evidence-driven routing"]
     CTX["P · Context orchestration"]
     COORD["I · Execution coordinator"]
     POLICY["I · Execution policy"]
     BUDGET["I · Budget preflight"]
-    RESERVE["P · Atomic budget reservations"]
+    RESERVE["I · B reservation candidate"]
     REG["I · Provider registry"]
     CX["L · Codex adapter"]
     NATIVE["P · Native provider adapters"]
@@ -135,7 +139,7 @@ flowchart LR
     CONTEXT["X · Optional context services and MCP"]
     UI --> SUB --> SCHED --> ROUTE --> CTX --> COORD
     CLI -->|"Smoke request via library"| COORD
-    SCHED -.->|"Future scheduler state"| SQL
+    SCHED -->|"Atomic queue and accounting"| SQL
     ROUTE -.->|"Reviewed outcomes"| OBS
     CTX -.-> CONTEXT
     COORD --> POLICY
@@ -156,13 +160,14 @@ flowchart LR
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CLI,COORD,POLICY,BUDGET,REG,OBS,COMPOSE,PLATFORM implemented
     class CX,SQL live
-    class UI,SUB,SCHED,ROUTE,CTX,RESERVE,NATIVE,FINALOBS planned
+    class UI,SUB,ROUTE,CTX,NATIVE,FINALOBS planned
+    class SCHED,RESERVE implemented
     class SERVICES,CONTEXT external
 ```
 
 ## Execution lifecycle
 
-The implemented sequence is a library call with an explicitly selected provider. Planned submission, scheduling and routing precede the call. The planned context stage applies its own data-access rules and prepares approved input before dispatch. Optional result acceptance is implemented. Independent verification and atomic monetary accounting are planned.
+The implemented sequence is a library call with an explicitly selected provider. General submission and routing remain planned; the B candidate can precede the call with durable admission. The planned context stage applies its own data-access rules and prepares approved input before dispatch. Optional result acceptance is implemented. Independent engineering verification remains planned. B accounting has local evidence and pending acceptance; monetary invocation is disabled.
 
 ```mermaid
 sequenceDiagram
@@ -430,7 +435,7 @@ flowchart LR
     class Op,Host,Key,External,Inference,Onward external
 ```
 
-Dedicated roles enforce database purpose and peer/SCRAM scope. The provider boundary requires confirmed preventive enforcement for omitted access and for exact access limits. Codex sandbox settings and retrospective telemetry do not establish those controls. The coordinator blocks monetary dispatch while atomic reservations are pending. [PostgreSQL boundary](database-security.md) · [Execution policy](../adr/0008-explicit-tool-authorisation.md) · [Spending policy](../adr/0012-budget-policy.md)
+Dedicated roles enforce database purpose and peer/SCRAM scope. The provider boundary requires confirmed preventive enforcement for omitted access and for exact access limits. Codex sandbox settings and retrospective telemetry do not establish those controls. The coordinator blocks monetary dispatch while B acceptance and preventive monetary execution controls remain unverified. [PostgreSQL boundary](database-security.md) · [Execution policy](../adr/0008-explicit-tool-authorisation.md) · [Spending policy](../adr/0012-budget-policy.md)
 
 ## Detailed system and capability views
 
@@ -443,7 +448,7 @@ flowchart TB
     CLI["I · Smoke CLI"] -->|"Explicit provider"| COORD["I · Execution coordinator"]
     CLI -.-> SUB["P · General task submission"]
     UI["P · Dashboard and API"] --> SUB
-    SUB --> SCHED["P · Durable scheduler"]
+    SUB --> SCHED["I · B scheduling candidate<br/>Acceptance pending"]
     SCHED --> ROUTE["P · Intelligent model router"]
     ROUTE --> CTX["P · Context orchestrator"]
     CTX --> COORD
@@ -461,7 +466,7 @@ flowchart TB
     NATIVE --> BACKENDS
     COORD --> OBS["I · Typed lifecycle and resource evidence"]
     OBS --> PG["L · PostgreSQL persistence on test"]
-    SCHED -.->|"Future task leases"| PG
+    SCHED -->|"Durable fenced leases"| PG
     PG -.-> EVAL["P · Evaluation of reviewed outcomes"]
     EVAL -.-> ROUTE
     OBS -.-> FINALOBS["P · I integrated observability after H"]
@@ -472,41 +477,44 @@ flowchart TB
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CLI,COORD,POLICY,BUDGET,REG,OBS,COMPOSE,PLATFORM implemented
     class CODEX,PG live
-    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,FINALOBS planned
+    class UI,SUB,ROUTE,CTX,MANAGED,NATIVE,EVAL,FINALOBS planned
+    class SCHED implemented
     class BACKENDS external
 ```
 
 ### End-to-end execution sequence
 
-This sequence layers planned scheduling, context and financial governance around the existing coordinator. The implemented path takes a caller-selected provider. With persistence enabled, the caller supplies a registered task and a stable invocation UUID, and dispatch requires a freshly acknowledged start intent.
+The B candidate now wraps the existing coordinator with durable admission and
+settlement. Context retrieval, general task submission and routing remain planned.
+Local tests exercise this entire path with a synthetic provider and real PostgreSQL;
+full B acceptance is pending.
 
 ```mermaid
 sequenceDiagram
-    participant C as Caller
-    participant S as P · Scheduler
-    participant DB as L · Test PostgreSQL
-    participant O as I · Coordinator
-    participant P as Provider adapter
-    C->>S: P · Submit task
-    S->>DB: P · Persist scheduler intent and lease eligible task
-    S->>S: P · Retrieve approved context and identify candidate
-    S->>O: P · Hand off task and candidate
-    Note over C,O: I · Current entry takes an explicit provider from the caller
-    Note over O,P: I · Static registry metadata is available before acquisition
-    O->>DB: I · With persistence, create pending execution
-    O->>O: I · Evaluate execution policy and initial budget
-    O->>P: I · Acquire selected provider and check runtime evidence
-    P-->>O: I · Health and applicable model or quota evidence
-    O->>O: I · Evaluate fresh budget and funding authorisation
-    O->>DB: P · Reserve resources atomically when required
-    O->>DB: I · With persistence, record and acknowledge dispatch intent
-    O->>P: I · Dispatch once if eligible
-    P-->>O: Provider result and available telemetry
-    O->>O: I · Check result requirements and account for observed resources
-    Note over O: P · Independent verification
-    O->>DB: I · Atomically settle execution evidence and consumption
-    O->>DB: P · Reconcile financial reservation
-    O-->>C: I · Deliver coordinated result or explicit uncertainty
+    participant C as Trusted caller
+    participant S as B candidate scheduler
+    participant DB as Test PostgreSQL
+    participant R as Trusted exact-version resolver
+    participant O as Existing coordinator
+    participant P as Explicit provider
+    C->>S: Enqueue opaque work reference and resource bounds
+    S->>DB: Atomically reserve accounts and acquire fenced lease
+    S->>R: Resolve exact version and fresh grants
+    R-->>S: Bound request or unavailable
+    S->>DB: Record and acknowledge fresh dispatch intent
+    S->>O: Hand off one explicitly selected proposal
+    O->>DB: Create pending execution with dispatch identity
+    O->>O: Evaluate static policy and initial budget
+    O->>P: Acquire eligible provider and check runtime evidence
+    P-->>O: Health and applicable model/quota evidence
+    O->>O: Evaluate fresh budget and authority
+    O->>DB: Acknowledge execution start intent
+    O->>P: Invoke once if every gate passes
+    P-->>O: Result and available numerical usage
+    O->>DB: Persist execution outcome and consumption
+    O-->>S: Result or explicit uncertainty
+    S->>DB: Idempotent settlement; retain unknown holds
+    S-->>C: Execution outcome and accounting status
 ```
 
 [Coordinator contract and ordering](../adr/0013-execution-coordinator.md) · [Durable execution and settlement](../implementation/08-milestone-a.md#coordinator-integration)
@@ -572,18 +580,18 @@ flowchart TB
     SELECT -.->|"Recheck budget before dispatch"| POLICY
     POLICY -->|"Eligible supported funding and fresh evidence"| RUN["I · Gated execution"]
     POLICY -->|"Denied or approval required"| STOP["I · Hold dispatch"]
-    POLICY -.->|"Future monetary path"| HOLD["P · Atomic reservations"]
-    HOLD -.-> RUN
+    SCHED["I · B candidate admission"] --> HOLD["I · Atomic reservations"]
+    HOLD --> POLICY
     RUN --> USED["I · Observed resource consumption"]
     USED --> FINAL["L · Atomic execution finalisation on test"]
-    USED -.-> RECON["P · Financial reconciliation"]
-    HOLD -.-> RECON
+    USED --> RECON["I · B reconciliation candidate"]
+    HOLD --> RECON
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
-    class QUOTA,MONEY,LIMITS,POLICY,RUN,STOP,USED implemented
+    class QUOTA,MONEY,LIMITS,POLICY,RUN,STOP,USED,SCHED,HOLD,RECON implemented
     class FINAL live
-    class HOLD,RECON,STRATEGY,SELECT planned
+    class STRATEGY,SELECT planned
 ```
 
 [Independent quota and monetary accounting](../adr/0004-quota-and-cost-accounting.md) · [Deterministic budget preflight](../adr/0012-budget-policy.md)
@@ -620,26 +628,28 @@ flowchart TB
 
 ### Durable task lifecycle
 
-The planned scheduler states represent a task over time. Existing persistence states represent one execution invocation. A lost dispatch or commit acknowledgement can also require inspection of the original invocation even when its final stored state is unknown.
+The B candidate persists the accounting lifecycle below. `Completed` means
+terminal numerical accounting, not successful task output. The separate execution
+record supplies that outcome. Unknown dispatch is never automatically retried.
 
 ```mermaid
 stateDiagram-v2
-    state "P · Scheduler task lifecycle" as Scheduler {
-        [*] --> Submitted
-        Submitted --> Eligible : prerequisites met
-        Submitted --> Deferred : wait for capacity or approval
-        Deferred --> Eligible : prerequisites now met
-        Eligible --> Leased : acquire lease for eligible work
-        Leased --> Executing : start invocation after policy checks
-        Executing --> TaskCompleted : accepted result
-        Executing --> TaskFailed : known failure
-        Executing --> Uncertain : dispatch or settlement unknown
-        Submitted --> TaskCancelled : cancel before dispatch
-        Deferred --> TaskCancelled : cancel while waiting
-        Eligible --> TaskCancelled : cancel before leasing
-        Executing --> TaskCancelled : confirmed cancellation
-        Uncertain --> TaskCompleted : reconcile confirmed success
-        Uncertain --> TaskFailed : reconcile confirmed failure
+    state "B candidate · Durable accounting job" as Scheduler {
+        [*] --> Queued
+        Queued --> Leased : eligible; atomically reserve
+        Queued --> Deferred : known capacity exhaustion
+        Deferred --> Leased : explicitly eligible; capacity available
+        Leased --> Deferred : pre-dispatch policy/work deferral
+        Leased --> Queued : expired before intent; claims remain
+        Leased --> Rejected : expired; claim limit reached
+        Leased --> Dispatching : fresh acknowledged intent
+        Dispatching --> ReconciliationRequired : uncertainty or unknown usage
+        Dispatching --> Completed : terminal known usage
+        ReconciliationRequired --> Completed : attributable final evidence
+        Queued --> Cancelled : cancel before intent
+        Deferred --> Cancelled : cancel before intent
+        Leased --> Cancelled : release undispatched holds
+        Dispatching --> ReconciliationRequired : cancellation after intent
     }
     state "I · Persisted execution lifecycle" as Execution {
         [*] --> Pending
@@ -659,7 +669,7 @@ A durable `Started` record is acknowledged intent. An `Interrupted` outcome can 
 
 ### PostgreSQL persistence architecture
 
-**Legacy lineage live verified on test.** Both lineages use the application schemas, tables and foreign keys shown here. The portable lineage has offline parity evidence. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
+**Legacy lineage live verified on test.** Both lineages use the A application objects shown here; P verified both locally. B adds the separately illustrated accounting objects below and has local candidate evidence. The migrator bootstraps `metadata.schema_migrations` separately to track immutable migration history. Policy and budget decisions are typed evidence within completion rows.
 
 ```mermaid
 erDiagram
@@ -885,4 +895,48 @@ flowchart TB
     class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS implemented
     class ISO,SVC,FUTURE planned
     class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
+```
+
+## B durable scheduling and uncertainty
+
+Implemented candidate with full local regression; hosted acceptance/publication pending.
+Provider calls remain outside database transactions. Accounting completion and
+execution success are separate outcomes.
+
+```mermaid
+flowchart TD
+    Reference["Trusted exact-version work reference"] --> Queue["Persist queue and eligibility"]
+    Queue --> Reserve["Atomic all-account reservation + fenced lease"]
+    Reserve --> Resolve["Resolve current request and grants"]
+    Resolve --> Intent["Fresh acknowledged dispatch intent"]
+    Intent --> Coordinator["Existing policy and durable coordinator"]
+    Coordinator --> Provider["Explicit eligible provider"]
+    Provider --> Evidence["Attributable numerical result evidence"]
+    Evidence --> Settle["Atomic idempotent settlement"]
+    Reserve -->|"Lease expires before intent"| Requeue["Release holds; bounded requeue"]
+    Intent -->|"Crash, timeout or lost acknowledgement"| Hold["Hold uncertain resources; no redispatch"]
+    Hold --> Reconcile["Trusted late evidence"] --> Settle
+    Settle -->|"Unknown usage"| Hold
+    Settle -->|"Terminal known usage"| Closed["Record actuals and release holds"]
+```
+
+## B candidate relational storage
+
+Both new migrations share this DDL. Runtime cannot delete these rows, update
+capacity definitions, rewrite work identities or alter settlement events. The
+scheduler singleton serializes transitions. Dispatch IDs correlate with execution
+records but intentionally have no foreign key: intent can precede execution creation.
+
+```mermaid
+erDiagram
+    TASKS ||--o{ SCHEDULED_JOBS : owns
+    SCHEDULED_JOBS ||--o{ RESOURCE_RESERVATIONS : claims
+    CAPACITY_ACCOUNTS ||--o{ RESOURCE_RESERVATIONS : constrains
+    SCHEDULED_JOBS ||--o{ SETTLEMENT_EVENTS : records
+    SCHEDULER_STATE {
+        boolean singleton PK
+        smallint format_version
+        bigint version
+        timestamptz last_transition_at
+    }
 ```

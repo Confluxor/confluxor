@@ -235,3 +235,17 @@ the normal sandbox approval mechanism allowed the test-only retry. No database
 connection, production-purpose read, credential change or persistent access grant
 was performed by the agent. Earlier approximately 20-second failures remain
 preserved with unknown cause. [Scoped evidence](../verification/milestone-p-publication-readiness.md).
+
+## B candidate migration extension
+
+On the B implementation branch, the full embedded catalog contains 1001–1003
+(portable) or 1–3 (legacy). A fresh apply therefore proposes three migrations;
+an accepted P database proposes only the new scheduling/accounting migration.
+The earlier two-migration command output above describes the published P branch.
+The original SQL and history checksums are unchanged. Do not apply B to an existing
+database until its acceptance and environment-specific authorization are complete.
+No existing reference or production database was changed by B verification.
+
+The existing A live harness retains its original authorization boundary; its exact
+protected update is approved and applied. B uses a separate explicit disposable-test
+entry point. [B schema and local evidence](../verification/milestone-b.md)
