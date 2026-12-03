@@ -14,9 +14,13 @@ current bytes and modes match. [Local exact-approval reconciliation](verificatio
 exited 0 while preserving raw historical exit 1. Existing approvals and
 operator-supplied AGENTS instructions are not being resubmitted. GitHub is private and Actions enabled; the billing API lacks
 read scope and the browser was signed out. Capacity remains unknown after the follow-up still contained a placeholder and
-the billing tab remained signed out. Candidate publication to a private branch
-can proceed independently: both existing workflows are PR-triggered. PR creation
-and hosted runs remain gated on capacity; B has not started because P is open.
+the billing tab remained signed out. The [source candidate](https://github.com/mmeshref/orchestrix/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) was committed and pushed to
+`milestone/p-acceptance-20261203`; commit and push exited 0 and the remote ref
+matched. The exact tree is `15def95b150cd1396cd280d0e417367ec90a54c2`.
+Both existing workflows are PR-triggered, and no push run was created. The PR
+body is prepared locally. PR creation and hosted runs remain gated on capacity;
+B has not started because P is open. Any subsequent documentation-only tip must
+receive the required hosted checks when the PR is opened.
 [Criterion-to-evidence and exact review](verification/milestone-p-publication-readiness.md).
 
 This session changed documentation and local diagnostics only. Product, protected

@@ -1,9 +1,12 @@
 # Milestone P publication readiness — 3 December 2026
 
 **P awaits hosted acceptance; B has not started.** Exact initial protected
-admission is now approved and reconciled. The candidate derives from
-`e6420443430e8880272f952968fd78b0869584ff` and is prepared for the private
-`milestone/p-acceptance-20261203` branch. PR creation is gated on verified included
+admission is now approved and reconciled. The [source candidate](https://github.com/mmeshref/orchestrix/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) derives from
+`e6420443430e8880272f952968fd78b0869584ff` and is published on the private
+`milestone/p-acceptance-20261203` branch. Its tree is
+`15def95b150cd1396cd280d0e417367ec90a54c2`; commit and push exited 0 and the
+remote SHA matched. This documentation follow-up does not claim CI acceptance
+for either commit; the PR must test its actual final candidate. PR creation is gated on verified included
 Actions capacity. No merge, visibility change or release is authorised. Existing
 user changes are preserved and only reviewed milestone files are selected.
 
@@ -99,9 +102,11 @@ the publication candidate. Current evidence identities:
 
 1. Exact initial admission is approved and reconciled. Verify existing Actions
    capacity without expanding credentials, changing visibility or purchasing usage.
-2. Complete candidate review, stage only selected milestone files and sanitised
-   summaries, create the dedicated P branch, commit and push to the existing private
-   origin. Do not push main. Open the authorised PR for the existing workflow.
+2. The source candidate is reviewed and published on the dedicated private P
+   branch: 91 explicitly selected files, no raw diagnostics or credential files.
+   Staged/committed tree and exact approvals matched; 620 local link/fragment
+   checks passed. After capacity verification, open the prepared PR for the
+   existing workflow against the actual final candidate. Main remains unchanged.
 3. Verify every required job's actual architecture, counts, denials and checkout
    identity on that candidate. Reconcile any closure-only commit under its own
    required checks, then publish truthful P closure on that branch.

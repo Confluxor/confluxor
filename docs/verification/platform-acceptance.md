@@ -1,5 +1,11 @@
 # Platform acceptance
 
+The [source candidate](https://github.com/mmeshref/orchestrix/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) is published on
+`milestone/p-acceptance-20261203`. Commit/push exited 0 and its remote SHA matched.
+No PR or hosted acceptance was started; verified included Actions capacity is
+the remaining operator input. Exact protected approval is reconciled separately
+from raw historical exit 1. B has not started.
+
 Latest batch: [diagnostics/platform-acceptance-20261203T162023Z-495cbd61eb0b/summary.md](../../diagnostics/platform-acceptance-20261203T162023Z-495cbd61eb0b/summary.md)
 
 | Target | Recorded status |

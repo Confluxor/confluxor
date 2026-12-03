@@ -15,6 +15,11 @@ The local database, TLS, environment-isolation, mounted-secret, and migration fa
 
 ## Unreleased
 
+- Publish the reviewed P source candidate on the private
+  `milestone/p-acceptance-20261203` branch after exact protected admission.
+  Hosted checks await verified included Actions capacity; P remains open and
+  B is not started. No merge, release or visibility change occurred.
+
 - Verify both interactive test-purpose .NET Keychain reads with unchanged source;
   revalidate retained receipt hashes and source inputs without repeating completed
   builds or suites. Record the operator’s exact approval of four initial protected
