@@ -5,6 +5,7 @@
   <img alt="C Sharp" src="https://img.shields.io/badge/C%23-net10.0-512BD4">
   <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1">
   <img alt="Npgsql 10.0.4" src="https://img.shields.io/badge/Npgsql-10.0.4-4169E1">
+  <a href="LICENSE"><img alt="Licence Apache 2.0" src="https://img.shields.io/badge/Licence-Apache%202.0-2D6A4F"></a>
   <img alt="Reference host Apple Silicon macOS" src="https://img.shields.io/badge/Reference%20host-Apple%20Silicon%20macOS-343B46">
 </p>
 
@@ -23,7 +24,7 @@
 
 ## Project identity
 
-Engineering Orchestrator is a .NET platform being developed for open-source release. It gives engineering teams a control plane for model-backed work across subscriptions, commercial APIs and agent runtimes. Developers integrate against common execution contracts, operators govern access and budget, and contributors can add backends without embedding provider rules throughout the application.
+Engineering Orchestrator is an open-source, hardware-independent .NET orchestration platform. The repository is private pending operator approval for public release. It gives engineering teams a control plane for model-backed work across subscriptions, commercial APIs and agent runtimes. Developers integrate against common execution contracts, operators govern access and budget, and contributors can add backends without embedding provider rules throughout the application.
 
 The same engineering task may need a different model, context window or tool boundary depending on its inputs and risk. A provider-independent contract lets callers express those requirements before dispatch. The target is to prefer eligible subscription capacity and consider commercial APIs when expressly authorised. Local inference and AWS integrations are optional.
 
@@ -36,7 +37,8 @@ Relevant context determines what the model can reason about. Security policy det
 | Provider abstraction and registry | **Implemented · offline verified** | Separate health, model, quota and execution contracts. Explicit enablement and lazy acquisition. |
 | Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
 | Native inference | **Contract implemented · adapters planned** | `PureInference` represents native tool-free calls. OpenAI API and AWS Bedrock adapters are planned. |
-| Local inference | **Planned · optional** | A local runtime may be integrated behind the same provider contracts. |
+| Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
+| Cross-platform deployment | **Reference macOS ARM64 · other targets planned** | Shared .NET orchestration logic. Portable credential and host adapters, native installation automation, images and cross-platform acceptance are Milestone P scope. |
 | Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
 | Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
 | Budget and quota evaluation | **Implemented · offline verified** | Deterministic preflight checks explicit grants, estimates, quota freshness and reserve, and configured ceilings. |
@@ -62,7 +64,7 @@ Relevant context determines what the model can reason about. Security policy det
 
 ### 1. System architecture
 
-The target control plane connects general task submission to durable scheduling. Today, the smoke CLI calls the coordinator library directly, with an explicit provider selection.
+The target control plane connects general task submission to durable scheduling. Today, the smoke CLI calls the coordinator library directly with an explicit provider selection. Provider and infrastructure adapters sit outside Core.
 
 ```mermaid
 flowchart TB
@@ -79,6 +81,7 @@ flowchart TB
     COORD -.-> MANAGED["P · Managed agent runtime"]
     MANAGED --> NATIVE["P · Native provider adapters"]
     REG -.-> NATIVE
+    COORD -.-> PLATFORM["P · Platform capability and infrastructure boundary"]
     REG --> CODEX["L · Codex discovery and direct adapter"]
     CODEX --> BACKENDS["X · Provider runtimes and model services"]
     NATIVE --> BACKENDS
@@ -93,7 +96,7 @@ flowchart TB
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
     class CODEX,PG live
-    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL planned
+    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,PLATFORM planned
     class BACKENDS external
 ```
 
@@ -335,7 +338,7 @@ Tasks may be project-scoped or unscoped. Quota rows can stand alone, or referenc
 
 ### 9. Deployment architecture
 
-Apple Silicon macOS is the reference host. The worker exists as a standalone hosted heartbeat. The smoke CLI and database tooling are separate entry points.
+This view records the macOS ARM64 reference workflow and shows future integration paths. See the cross-platform deployment diagram below for the targets. The standalone worker is a heartbeat. The smoke CLI and database tooling are separate entry points.
 
 ```mermaid
 flowchart TB
@@ -346,25 +349,25 @@ flowchart TB
         KEYCHAIN["X · macOS Keychain"]
         PG["X · PostgreSQL 17<br/>L · Test persistence"]
         CODEX["X · Codex CLI and app-server"]
-        LOCAL["P/X · Optional local inference runtime"]
-        LIB -->|"Interactive operator credential retrieval"| KEYCHAIN
-        LIB -->|"Npgsql and operator tooling"| PG
+        DBTOOLS["I · Migrator and database tooling"]
+        DBTOOLS -->|"L · Interactive operator credential retrieval"| KEYCHAIN
+        DBTOOLS -->|"Npgsql and operator tooling"| PG
         LIB -->|"Discovery and delegated adapter"| CODEX
-        LIB -.-> LOCAL
     end
     API -.->|"Future runtime wiring"| WORKER
     CODEX -->|"ChatGPT subscription"| SUB["X · Codex service"]
-    LIB -.-> OPENAI["P/X · OpenAI API"]
-    LIB -.-> BEDROCK["P/X · AWS Bedrock"]
-    LIB -.-> ERGO["P/X · Amazon Ergo"]
+    LIB -.-> NATIVE["P · Optional native provider adapters"]
+    NATIVE -.-> LOCAL["X · Local inference runtime"]
+    NATIVE -.-> CLOUD["X · Cloud inference services"]
+    DBTOOLS -.-> DBTARGET["X · Local, containerised, remote or managed PostgreSQL<br/>P · Portable deployment paths"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class WORKER,LIB implemented
+    class WORKER,LIB,DBTOOLS implemented
     class PG live
-    class REMOTE,API,LOCAL,OPENAI,BEDROCK,ERGO planned
-    class KEYCHAIN,CODEX,SUB external
+    class REMOTE,API,NATIVE planned
+    class KEYCHAIN,CODEX,SUB,LOCAL,CLOUD,DBTARGET external
 ```
 
 ### 10. Security and trust boundaries
@@ -383,7 +386,11 @@ flowchart TB
     SPEND --> BUDGET
     BUDGET -->|"Authorised supported funding"| ADAPTER["I · Provider dispatch boundary"]
     ADAPTER -.-> CONTAIN["P · Verified runtime containment"]
-    OP --> STORE["X · Credential storage in macOS Keychain"]
+    OP --> STORE["X · Reference macOS Keychain"]
+    OP -.-> PORTABLE["P · Purpose-bound portable credential adapters"]
+    PORTABLE -.-> DBCONN["I · Connection policy<br/>Verified TLS remotely · plaintext only on loopback"]
+    DBCONN --> TESTROLES
+    DBCONN --> PRODROLES
     STORE --> TESTROLES["L · Test runtime and migrator roles"]
     STORE --> PRODROLES["L · Production runtime and migrator roles"]
     TESTROLES --> TEST["L · Test database<br/>Migrations 1 and 2 applied"]
@@ -392,9 +399,9 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER implemented
+    class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER,DBCONN implemented
     class TESTROLES,PRODROLES,TEST,PROD live
-    class CONTAIN planned
+    class CONTAIN,PORTABLE planned
     class STORE external
 ```
 
@@ -402,6 +409,101 @@ flowchart TB
 > Codex sandbox settings and retrospective telemetry provide limited evidence. The strict coordinated profile denies dispatch because confirmed preventive tool and disclosure controls are required. Same-user process isolation remains outstanding. [Policy clarification](docs/implementation/07.7.2-policy-clarification.md) · [Database security](docs/architecture/database-security.md)
 
 [Detailed architecture diagrams](docs/architecture/diagrams.md) · [Architecture decisions](docs/architecture/overview.md#architecture-decisions)
+
+### 11. Cross-platform deployment architecture
+
+Milestone P targets the same .NET core for native and containerised deployments. The native ARM64 macOS reference workflow has offline and scoped live evidence.
+
+```mermaid
+flowchart TB
+    MAC["L · macOS ARM64 reference"] --> HOST["P · Deployment composition"]
+    MACX["P · Native macOS x64"] --> HOST
+    LIN["P · Linux ARM64 and x64"] --> HOST
+    WIN["P · Windows ARM64 and x64"] --> HOST
+    DOCKER["P · Docker ARM64 and x64"] --> HOST
+    K8S["P · Kubernetes"] --> HOST
+    HOST --> CORE["I · Shared .NET orchestration core"]
+    HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
+    ADAPT --> OS["X · OS and container capabilities"]
+    HOST -.-> DB["X · PostgreSQL<br/>P · Portable deployment paths"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class MACX,LIN,WIN,DOCKER,K8S,HOST,ADAPT planned
+    class MAC live
+    class OS,DB external
+```
+
+### 12. Hardware-independent inference architecture
+
+Core policy and provider contracts run on the orchestration host. Inference hardware belongs to the selected runtime. In the target design, a CPU-only orchestration host can send an authorised request to a remote GPU server. Current strict coordinated Codex dispatch is denied.
+
+```mermaid
+flowchart LR
+    subgraph HOST["Orchestration host · no GPU required"]
+        CORE["I · Policy and provider interfaces"]
+        CODEX["L · Codex discovery and earlier direct execution"]
+        LOCAL["P · Local inference adapter"]
+        REMOTE["P · Remote inference adapters"]
+        CORE --> CODEX
+        CORE -.-> LOCAL
+        CORE -.-> REMOTE
+    end
+    LOCAL -.-> CPU["X · Local CPU inference"]
+    LOCAL -.-> GPU["X · Local accelerator<br/>Apple Silicon or NVIDIA, AMD or Intel GPU"]
+    REMOTE -.-> SERVER["X · Remote inference server<br/>CPU or GPU"]
+    REMOTE -.-> CLOUD["X · Cloud inference API"]
+    CODEX --> SUB["X · Subscription-backed agent provider"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class CODEX live
+    class LOCAL,REMOTE planned
+    class CPU,GPU,SERVER,CLOUD,SUB external
+```
+
+### 13. Platform abstraction architecture
+
+Milestone P defines host composition and selects adapters using explicit configuration and detected capabilities. The operation is denied if a required security control is unavailable or unverified. Milestone E covers managed tools and execution containment.
+
+```mermaid
+flowchart TB
+    CORE["I · Core execution policy"] --> GATE["P · Host capability detection and adapter selection"]
+    GATE --> CRED["P · Credential retrieval"]
+    GATE --> PROC["P · Process execution and lifecycle"]
+    GATE --> ISO["P · Execution isolation"]
+    GATE --> FS["P · Filesystem conventions"]
+    GATE --> SVC["P · Service management"]
+    CRED --> STORES["X · Keychain, Credential Manager, Secret Service<br/>Mounted files, explicit environment, external secret managers"]
+    PROC --> NATIVE["X · Native processes and container runtimes"]
+    ISO --> SANDBOX["X · Platform sandbox and container controls"]
+    FS --> PATHS["X · Host path, permissions and containment semantics"]
+    SVC --> SERVICE["X · launchd, systemd, Windows Services<br/>Container lifecycle"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class GATE,CRED,PROC,ISO,FS,SVC planned
+    class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
+```
+
+### Deployment target matrix
+
+| Target | Verification scope |
+| --- | --- |
+| Native macOS ARM64 and x64 | ARM64 reference setup has offline and scoped live evidence. Native x64 is planned. |
+| Native Linux ARM64 and x64 | Planned. |
+| Native Windows ARM64 and x64 | Planned. |
+| Docker ARM64 and x64, Docker Compose and Kubernetes | Planned. |
+| Bare-metal servers and virtual machines | Targets subject to OS, architecture and capability verification. |
+| CPU-only and GPU-equipped hosts | Both are targets. GPUs are optional and used by inference runtimes. |
+
+Additional architectures depend on runtime and dependency support. [Detailed platform design](docs/architecture/platform-portability.md) · [Installation targets](docs/installation.md#installation-targets)
 
 ## Provider ecosystem
 
@@ -411,7 +513,8 @@ flowchart TB
 | OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
 | AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
 | Amazon Ergo | Future integration candidate. | **Planned.** Adapter and execution contract remain to be established. |
-| Local inference | Optional native provider backed by a local runtime. | **Planned.** Runtime selection and deployment remain open. |
+| Local inference | Optional native provider backed by CPU or accelerator runtimes such as llama.cpp, Ollama or MLX. | **Potential integrations.** Runtime selection and verification remain open. |
+| Remote inference servers | A native adapter may connect to runtimes such as vLLM or OpenAI-compatible endpoints running on independently provisioned hardware. | **Potential integrations.** Endpoint and runtime compatibility remain unverified. |
 
 **Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](docs/adr/0010-execution-modes.md) · [Codex provider](docs/providers/codex.md)
 
@@ -419,6 +522,7 @@ flowchart TB
 
 | Principle | Enforcement and direction |
 | --- | --- |
+| Hardware and OS independence | Keep portable business logic, configuration and filesystem handling in the core design. Select host adapters by capability and require equivalent security guarantees on every platform. |
 | Provider independence | Core defines execution, discovery and persistence contracts. Codex and PostgreSQL details live in separate projects. |
 | Explicit authorisation and default deny | Trusted callers grant modes, resource access and funding explicitly. Incompatible or unconfirmed required capabilities stop execution before acquisition. |
 | Conservative capability claims | Declaration, runtime observations and retrospective telemetry have different evidentiary weight. Preventive enforcement requires confirmation. |
@@ -443,7 +547,7 @@ flowchart TB
 | Python | 3.9 or later. | Required for full offline verification and PostgreSQL operator tooling. |
 | Bash and Git | Existing shell tooling and Git checkout, with no project version pins. | Required for repository workflows and script verification. |
 | Homebrew | The bootstrap uses formulas for missing dependencies. | Used for automated setup on native Apple Silicon macOS and the reference PostgreSQL deployment. Existing compatible tools can satisfy the offline profile. |
-| macOS Keychain and Swift | Keychain for local PostgreSQL credentials, with a Swift helper for provisioning. | Required for the relevant database operator workflows. Apple's Swift compiler is needed when building the helper. |
+| macOS Keychain and Swift | Keychain for local PostgreSQL credentials, with a Swift helper for provisioning. | Required by the current macOS database operator workflows. Apple's Swift compiler is needed when building the helper. |
 | Codex CLI | `0.173.0` is a recorded reference version. | Required for live Codex discovery and delegated execution only. |
 | AWS CLI and local runtimes | Optional future integrations. | Outside the offline baseline. |
 
@@ -471,7 +575,13 @@ dotnet run --project tools/CodexSmokeTest --no-build --
 
 The verifier builds all solution projects with NuGet auditing enabled, runs two .NET test harnesses and the Python script suite, and checks both migration hashes and Git whitespace. Tests use synthetic fixtures and require no provider login, PostgreSQL server or inference. Package restore and advisory checks can contact configured NuGet feeds.
 
+### Other installation targets
+
+Native macOS x64, Linux and Windows installation automation, Docker Compose, Kubernetes and a cross-platform manual .NET deployment path are planned. The commands here describe the ARM64 macOS reference workflow. [Installation targets and prerequisites](docs/installation.md#installation-targets)
+
 ### Full database integration setup
+
+PostgreSQL is a portable persistence dependency. Local, containerised, remote and managed deployments are targets. Keep test and production databases, roles and credentials separate. Remote connections require appropriate authentication and verified TLS. The plaintext exception remains loopback-only. The current migrator and live runbook use the local profile. [Database portability](docs/architecture/platform-portability.md#postgresql-deployment-boundary)
 
 Use the [installation guide](docs/installation.md#database-integration) and [PostgreSQL runbook](scripts/postgresql/README.md) for a dedicated PostgreSQL 17 cluster. On the reference host, `bash scripts/bootstrap.sh --check` checks full-profile dependencies without installing packages. The full profile checks Codex as well as PostgreSQL tools. Database acceptance itself requires no Codex login.
 
@@ -565,6 +675,8 @@ The numbers below are the **recorded Milestone A acceptance checkpoint**. They d
 
 Live groups covered migration preflight and checksums, runtime privileges, fixture isolation and cleanup, repository roundtrips, idempotency and concurrency, atomic finalisation, quota history and transaction rollback. Interactive native Keychain retrieval passed. Test has migrations 1 and 2 applied. Production remains unmigrated. [Final acceptance evidence](docs/verification/milestone-a-final.md) · [Earlier Codex verification scope](docs/verification/phase-07-final.md)
 
+[Foundation update offline verification](docs/verification/foundation-update.md)
+
 ## Repository structure
 
 ```text
@@ -599,13 +711,14 @@ Live groups covered migration preflight and checksums, runtime privileges, fixtu
 
 ## Roadmap
 
-### 11. Implementation roadmap
+### 14. Implementation roadmap
 
-The diagram shows milestone order. Milestone A is accepted within the test scope. B through H are planned.
+The diagram shows milestone order. Milestone A is accepted within the test scope. P is the next planned milestone, followed by B through H.
 
 ```mermaid
 flowchart TB
-    A["A · Persistence<br/>Accepted within test scope"] --> B["B · Atomic budget and scheduling"]
+    A["A · Persistence<br/>Accepted within test scope"] --> PORT["P · Cross-platform foundation"]
+    PORT --> B["B · Atomic budget and scheduling"]
     B --> C["C · Native inference adapters"]
     C --> D["D · Context intelligence"]
     D --> E["E · Managed tools and containment"]
@@ -615,24 +728,26 @@ flowchart TB
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     class A live
-    class B,C,D,E,F,G,H planned
+    class PORT,B,C,D,E,F,G,H planned
 ```
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | A | Versioned PostgreSQL storage, scoped repositories, opt-in durable execution and acceptance harness. | **Accepted within test scope** |
-| B | Atomic budget reservations and reconciliation, durable scheduling, leases and recovery. | **Planned · next** |
+| P | Platform dependency audit, capability detection, portable credentials and database connectivity, native installation, Docker images and Compose, and cross-platform CI and acceptance. | **Planned · next** |
+| B | Atomic budget reservations and reconciliation, durable scheduling, leases and recovery. | **Planned** |
 | C | Native inference for authorised commercial APIs, with optional AWS and local adapters. | **Planned** |
 | D | Repository and reviewed-history retrieval, context assembly and optional AWS Context or MCP integrations. | **Planned** |
 | E | Explicitly authorised managed tools and verification of Codex preventive containment. | **Planned** |
 | F | Evidence-driven provider and model routing, multi-agent execution and independent verification. | **Planned** |
 | G | Dashboard, management API and unattended operation. | **Planned** |
-| H | Hardening, comparative benchmarks, portability and operator-approved release. | **Planned** |
+| H | Hardening, comparative benchmarks and operator-approved public release. | **Planned** |
 
 [Project roadmap](ROADMAP.md)
 
 ## Known limitations
 
+- **Cross-platform verification is pending.** The project has ARM64 macOS reference evidence. Native Linux and Windows, macOS x64, containers and remote PostgreSQL await their respective verification.
 - **Production remains unmigrated.** Production composition, rollout and writes require explicit operator authorisation.
 - **Unattended credential access is unverified.** The live evidence covers interactive native Keychain retrieval. Same-user process isolation remains outstanding.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
@@ -644,4 +759,4 @@ flowchart TB
 
 Follow the [contribution guide](CONTRIBUTING.md) and [repository agent instructions](AGENTS.md). Use synthetic fixtures, keep provider-specific behaviour behind Core contracts and document what your change actually verifies. Report security issues via the [private reporting process](SECURITY.md#reporting-a-vulnerability).
 
-Open-source release is intended. The project currently has no licence, and public release requires explicit operator approval.
+The project uses the Apache License, Version 2.0 (`Apache-2.0`). Under Section 5, contributions intentionally submitted for inclusion come under Apache-2.0 unless the submitter explicitly states otherwise. Separate agreements with the licensor retain their terms. The repository remains private and public release requires explicit operator approval. [LICENSE](LICENSE) · [NOTICE](NOTICE) · [COPYRIGHT](COPYRIGHT) · [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

@@ -8,7 +8,24 @@ orchestration platform.
 Prioritise subscription-backed remote inference, inexpensive
 commercial APIs and evidence-driven model routing.
 
-Local model inference is optional.
+Local model inference is optional. The Apple Silicon Mac mini is the
+reference development environment.
+
+## Permanent platform requirements
+
+- Keep the core operating-system independent and business logic CPU-architecture independent.
+- Keep providers and credential backends replaceable through infrastructure boundaries.
+- Keep GPUs, Apple Silicon, macOS Keychain, Homebrew, Codex, local inference and individual cloud providers optional.
+- Use portable filesystem and configuration APIs. Validate access, permissions and path containment under host semantics.
+- Detect required capabilities before execution. Apply equivalent secure defaults across native and containerised deployments. Deny operations when a required control is unavailable or unverified.
+- Preserve production and test database isolation. Require verified TLS and appropriate authentication for remote PostgreSQL. Limit plaintext PostgreSQL to loopback.
+
+## Licensing and attribution
+
+- Preserve Apache-2.0 project licensing and the authoritative root LICENSE bytes.
+- Preserve NOTICE and its applicable attribution. Maintain COPYRIGHT and THIRD-PARTY-NOTICES.md.
+- Review resolved direct and transitive dependency licences, upstream notices and redistribution obligations when updating dependencies or deployment artifacts. Record missing evidence explicitly.
+- Require explicit operator approval before any public release or visibility change.
 
 ## Source of truth
 
@@ -72,6 +89,7 @@ session-specific restrictions on live checks and test database changes.
 - Prefer targeted tests before full regression testing.
 - For sandboxed builds use single-node MSBuild where needed.
 - Never disable security checks as a permanent workaround.
+- Test platform-dependent changes across the affected OS, architecture and deployment matrix. Preserve macOS reference coverage and record targets with missing evidence.
 
 ## Documentation definition of done
 
@@ -103,7 +121,7 @@ milestone notices and evidence in implementation and verification documents.
 
 Maintain README.md as a comprehensive standalone overview of the platform,
 including onboarding, configuration, architecture, operational limits and
-verification scope. Preserve at least ten complete inline GitHub-compatible
+verification scope. Preserve at least fourteen meaningful, complete inline GitHub-compatible
 Mermaid diagrams and the detailed capability matrix. For each milestone,
 review the diagrams and matrix against the implementation and evidence,
 and update affected flows, boundaries and status labels. Keep current,

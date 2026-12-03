@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt Apache-2.0 for Engineering Orchestrator. Add copyright and attribution records, a resolved NuGet licence inventory and default licence metadata for the solution projects. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+- Establish hardware and platform independence as an architectural requirement and schedule Milestone P before B. Document portable deployment, inference and infrastructure boundaries while retaining the verified macOS and PostgreSQL test scope. [Portability ADR](docs/adr/0015-hardware-and-platform-independence.md) · [Foundation evidence](docs/verification/foundation-update.md)
+
 - Rebuild the project README, architecture diagrams and developer onboarding for the accepted Milestone A test checkpoint. Add offline and non-installing bootstrap profiles and offline diagnostics. [Verification](docs/verification/readme-onboarding.md)
 
 - Record final Milestone A test acceptance with 392 offline tests, 48 live security assertions and 11 live persistence groups passed. Production remains unmigrated. [Final evidence](docs/verification/milestone-a-final.md)

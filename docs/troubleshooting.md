@@ -4,6 +4,7 @@
 
 | Symptom | Action |
 | --- | --- |
+| Bootstrap reports that automatic installation requires native Apple Silicon macOS | The current script accepts Darwin ARM64 only. Native installation automation and validation for other targets remain in Milestone P. [Installation targets](installation.md#installation-targets) |
 | Bootstrap passes but a new command still resolves to the wrong .NET or PostgreSQL version | Bootstrap changes PATH in its own process. Apply the applicable versioned Homebrew PATH entries in your shell, then run `bash scripts/doctor.sh --offline`. [PATH setup](installation.md#path-setup) |
 | Offline diagnostics fail on Python | Put Python 3.9 or later on PATH as `python3`. Check the same terminal you plan to use for verification. [Dependencies](installation.md#prerequisites) |
 | The full doctor fails before database or Codex setup | The full mode probes the local PostgreSQL listener and Codex login status. Use `bash scripts/doctor.sh --offline` for the offline workflow. [Database integration](installation.md#database-integration) |

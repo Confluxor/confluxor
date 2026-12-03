@@ -1,5 +1,7 @@
 * text=auto
 
+LICENSE -text
+
 *.cs text eol=lf
 *.csproj text eol=lf
 *.sln text eol=lf

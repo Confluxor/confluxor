@@ -2,7 +2,7 @@
 
 See the [architecture diagrams](diagrams.md) and [documentation index](../README.md).
 
-Engineering Orchestrator is a control plane for remote inference. Its design prioritises subscription capacity, explicitly budgeted API access and measurable routing outcomes. The Apple Silicon host is the initial deployment environment. AWS and local inference are optional.
+Engineering Orchestrator is an open-source, hardware-independent control plane for model-backed engineering work. Its design prioritises subscription capacity, explicitly budgeted API access and measurable routing outcomes. The .NET core remains independent of host operating system, CPU architecture, provider and credential backend. The Apple Silicon Mac mini is the reference development environment. Native and containerised targets use common orchestration contracts and platform adapters, with equivalent security gates. AWS and local inference are optional. [Platform portability](platform-portability.md) · [Portability ADR](../adr/0015-hardware-and-platform-independence.md)
 
 | Component | Current responsibility |
 | --- | --- |
@@ -56,6 +56,7 @@ Phase 8.3.4.9.2 separates the operator security verifier's empty-database provis
 12. [Deterministic budget preflight](../adr/0012-budget-policy.md)
 13. [Provider-independent execution coordination](../adr/0013-execution-coordinator.md)
 14. [PostgreSQL persistence](../adr/0014-postgresql-persistence.md)
+15. [Hardware and platform independence](../adr/0015-hardware-and-platform-independence.md)
 
 Phase 7.6 adds optional model and reasoning-effort validation after static authorisation, before quota-gated dispatch. The coordinator consumes an explicit Codex quota read with a local receipt timestamp and checks optional retrospective response, tool, token and post-quota requirements. Reported quota evidence contains numeric windows, status and provenance. The registry owns the sole provider instance. Codex agent execution supplies sandbox configuration and telemetry. The smoke request is denied before acquisition because the adapter lacks confirmed preventive controls required by the access policy. [Phase 7.6 implementation](../implementation/07.6-codex-coordinator.md)
 

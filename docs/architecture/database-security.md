@@ -1,6 +1,6 @@
 # Local PostgreSQL security
 
-The Phase 8.2 setup targets a dedicated PostgreSQL 17 cluster on Apple Silicon macOS. The reported manual host runs Homebrew PostgreSQL 17.12 on localhost:5432 with the `/tmp` Unix socket, TLS disabled and SCRAM-SHA-256 password encryption. The repository runbook reproduces the configuration for an explicit maintenance window. [Operator runbook](../../scripts/postgresql/README.md)
+The Phase 8.2 reference setup targets a dedicated PostgreSQL 17 cluster on Apple Silicon macOS. The reported manual host runs Homebrew PostgreSQL 17.12 on localhost:5432 with the `/tmp` Unix socket, TLS disabled and SCRAM-SHA-256 password encryption. The repository runbook reproduces the configuration for an explicit maintenance window. [Operator runbook](../../scripts/postgresql/README.md)
 
 | Database | Owning role | Migration login and connection limit | Runtime login and connection limit |
 | --- | --- | --- | --- |
@@ -19,6 +19,8 @@ The original six rules used trust for ordinary sessions and physical replication
 | `orchestrator_test_migrator` | `engineering-orchestrator.postgresql.test-migrator` |
 
 Each login gets an independent 256-bit random password represented as 64 lowercase hexadecimal characters. The provisioner derives a SCRAM verifier from an independent 128-bit salt and 4096 PBKDF2-HMAC-SHA-256 iterations. It computes the stored key as SHA-256 of the HMAC Client Key and the server key as the HMAC Server Key. PostgreSQL accepts the already-formatted verifier. The native Swift helper stores values in the existing macOS Keychain. Pipes keep passwords out of terminal output, command arguments, shell history, environment variables, plaintext files, Git, LLM prompts and script diagnostics. Verifiers are sensitive and are streamed to PostgreSQL as SQL on standard input with session-local logging and activity safeguards. PostgreSQL keeps its verifier in the authentication catalog and may retain it in protected cluster backups and WAL. [PostgreSQL 17 password authentication](https://www.postgresql.org/docs/17/auth-password.html) · [Apple Keychain lookup](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
+
+Local, containerised, remote and managed PostgreSQL are deployment targets. Future deployment paths must preserve the production and test boundaries below. The Npgsql adapter supports certificate and hostname verification for remote connections and restricts plaintext to loopback. Remote deployments require appropriate authentication and verified TLS. The migrator and operator runbook use the local profile. Remote provisioning and end-to-end verification remain planned. [Database portability](platform-portability.md#postgresql-deployment-boundary)
 
 ## Isolation limits
 

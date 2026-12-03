@@ -43,6 +43,7 @@ flowchart LR
     COORD --> REG
     REG --> CX --> SERVICES
     REG -.-> NATIVE -.-> SERVICES
+    COORD -.-> PLATFORM["P · Host capability and infrastructure composition"]
     COORD --> OBS --> SQL
     COORD -->|"Opt-in execution persistence"| SQL
 ```
@@ -145,9 +146,11 @@ flowchart TB
 
 ## Reference deployment
 
+This is the Apple Silicon macOS reference workflow. The target deployment diagram below shows the wider platform direction.
+
 ```mermaid
 flowchart LR
-    subgraph Mini["X · Apple Silicon Mac mini"]
+    subgraph Mini["X · Apple Silicon Mac mini reference host"]
         subgraph Mac["X · macOS host"]
             Worker["I · .NET worker heartbeat"]
             Management["P · Management interface"]
@@ -167,6 +170,88 @@ flowchart LR
     Codex --> Remote["X · Subscription inference service"]
     Services["X · Other external inference services"]
     Worker -.->|"P · Future native provider wiring"| Services
+```
+
+## Cross-platform deployment architecture
+
+Milestone P targets the same .NET core for native and containerised deployments. The native ARM64 macOS reference workflow has offline and scoped live evidence.
+
+```mermaid
+flowchart TB
+    MAC["L · macOS ARM64 reference"] --> HOST["P · Deployment composition"]
+    MACX["P · Native macOS x64"] --> HOST
+    LIN["P · Linux ARM64 and x64"] --> HOST
+    WIN["P · Windows ARM64 and x64"] --> HOST
+    DOCKER["P · Docker ARM64 and x64"] --> HOST
+    K8S["P · Kubernetes"] --> HOST
+    HOST --> CORE["I · Shared .NET orchestration core"]
+    HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
+    ADAPT --> OS["X · OS and container capabilities"]
+    HOST -.-> DB["X · PostgreSQL<br/>P · Portable deployment paths"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class MACX,LIN,WIN,DOCKER,K8S,HOST,ADAPT planned
+    class MAC live
+    class OS,DB external
+```
+
+## Hardware-independent inference architecture
+
+Core policy and provider contracts run on the orchestration host. Inference hardware belongs to the selected runtime. In the target design, a CPU-only orchestration host can send an authorised request to a remote GPU server. Current strict coordinated Codex dispatch is denied.
+
+```mermaid
+flowchart LR
+    subgraph HOST["Orchestration host · no GPU required"]
+        CORE["I · Policy and provider interfaces"]
+        CODEX["L · Codex discovery and earlier direct execution"]
+        LOCAL["P · Local inference adapter"]
+        REMOTE["P · Remote inference adapters"]
+        CORE --> CODEX
+        CORE -.-> LOCAL
+        CORE -.-> REMOTE
+    end
+    LOCAL -.-> CPU["X · Local CPU inference"]
+    LOCAL -.-> GPU["X · Local accelerator<br/>Apple Silicon or NVIDIA, AMD or Intel GPU"]
+    REMOTE -.-> SERVER["X · Remote inference server<br/>CPU or GPU"]
+    REMOTE -.-> CLOUD["X · Cloud inference API"]
+    CODEX --> SUB["X · Subscription-backed agent provider"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class CODEX live
+    class LOCAL,REMOTE planned
+    class CPU,GPU,SERVER,CLOUD,SUB external
+```
+
+## Platform abstraction architecture
+
+Milestone P defines host composition and selects adapters using explicit configuration and detected capabilities. The operation is denied if a required security control is unavailable or unverified. Milestone E covers managed tools and execution containment.
+
+```mermaid
+flowchart TB
+    CORE["I · Core execution policy"] --> GATE["P · Host capability detection and adapter selection"]
+    GATE --> CRED["P · Credential retrieval"]
+    GATE --> PROC["P · Process execution and lifecycle"]
+    GATE --> ISO["P · Execution isolation"]
+    GATE --> FS["P · Filesystem conventions"]
+    GATE --> SVC["P · Service management"]
+    CRED --> STORES["X · Keychain, Credential Manager, Secret Service<br/>Mounted files, explicit environment, external secret managers"]
+    PROC --> NATIVE["X · Native processes and container runtimes"]
+    ISO --> SANDBOX["X · Platform sandbox and container controls"]
+    FS --> PATHS["X · Host path, permissions and containment semantics"]
+    SVC --> SERVICE["X · launchd, systemd, Windows Services<br/>Container lifecycle"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CORE implemented
+    class GATE,CRED,PROC,ISO,FS,SVC planned
+    class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
 ```
 
 ## Security and trust boundaries
@@ -191,6 +276,10 @@ flowchart LR
         Onward["X · Tools and other destinations"]
     end
     Op -->|"Distinct task and spending grants"| Gate
+    Op -.-> Portable["P · Portable purpose-bound credential adapters"]
+    Portable -.-> TLS["I · Verified TLS remotely<br/>Plaintext only on loopback"]
+    TLS --> Test
+    TLS --> Prod
     Adapter -->|"Authorised inference input"| Inference
     Adapter -.->|"Separate task grants and preventive enforcement required"| Onward
     Reserve["P · Atomic monetary spending authorisation"]

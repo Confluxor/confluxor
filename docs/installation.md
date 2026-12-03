@@ -2,7 +2,22 @@
 
 ## Prerequisites
 
-The automated bootstrap targets native Apple Silicon macOS. A reference installation used a 24 GB Apple Silicon Mac mini. There is no established hardware minimum.
+The automated bootstrap currently runs on native Apple Silicon macOS. A reference installation used a 24 GB Apple Silicon Mac mini. There is no established product hardware minimum. The full offline verification and scoped live acceptance evidence apply to the reference environment. [Verification](verification/milestone-a-final.md)
+
+## Installation targets
+
+| Option | Availability |
+| --- | --- |
+| Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. An x64 installation workflow and verification remain planned. |
+| Native Linux | ARM64 and x64 install automation and verification are planned. |
+| Native Windows | ARM64 and x64 install automation and verification are planned. |
+| Docker Compose | ARM64 and x64 images and a Compose deployment are planned. |
+| Kubernetes | Target deployment. Manifests, setup and acceptance are planned. |
+| Manual .NET deployment | The solution build and run commands below are available in the reference workflow. A documented, verified manual deployment path across target platforms is planned. |
+
+Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain are dependencies of the corresponding live workflows. Both are optional for the offline profile. [Platform support and evidence](architecture/platform-portability.md#target-support-and-evidence)
+
+### Reference tool requirements
 
 | Profile | Requirements |
 | --- | --- |
@@ -48,7 +63,7 @@ export PATH="$(brew --prefix)/opt/dotnet@10/bin:$PATH"
 export DOTNET_ROOT="$(brew --prefix)/opt/dotnet@10/libexec"
 ```
 
-Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Other platforms can try the offline verifier with equivalent tools. Automated installation and full live verification are scoped to the reference platform.
+Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Equivalent tools on other platforms are candidates for Milestone P validation. Automated installation and full live verification are scoped to the reference platform.
 
 ## Database integration
 
