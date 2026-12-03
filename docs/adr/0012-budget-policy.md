@@ -9,3 +9,5 @@ Monetary requests need a currency-matched estimate and a finite caller-authorise
 Keep preflight pure and leave direct provider invocation behavior intact. The coordinator binds authorisations to the selected execution. Monetary dispatch stays disabled pending atomic reservations and reconciliation. Subscription quotas remain non-atomic. Budget estimates carry no provider-side guarantee. [Policy details](../implementation/07.4-budget-policy.md)
 
 Phase 8.1 defines atomic storage of the execution outcome and observed consumption. This is evidence for future reconciliation. Phase 9 retains responsibility for atomic reservations and settlement, and monetary dispatch remains disabled. [ADR 0014](0014-postgresql-persistence.md)
+
+The current [roadmap](../../ROADMAP.md) assigns the historical Phase 9 reservation and reconciliation work to Milestone B.

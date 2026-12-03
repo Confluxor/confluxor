@@ -9,7 +9,37 @@ The status tags carry the same meaning in each diagram.
 | P | Planned |
 | X | External dependency or operator |
 
+Flowcharts use blue for implemented, green for scoped live evidence, amber for planned components and grey for external components. Neutral schema nodes depict stored objects or fields.
+
 An integration marked **L** inherits the limits of its evidence. PostgreSQL acceptance covers test. Codex discovery and earlier direct adapter execution have separate evidence. The coordinated Codex smoke path remains denied. [Milestone A evidence](../verification/milestone-a-final.md) · [Codex capabilities](../providers/codex.md)
+
+## Configuration and composition
+
+The target precedence and composition model builds on the existing registry and Core policy. Secret retrieval uses an explicitly configured backend. Task preferences are request inputs, and mandatory policy governs dispatch. [Configuration precedence](../configuration.md#target-precedence-and-enforcement) · [Original default profile](../deployment/default-profile.md)
+
+```mermaid
+flowchart TB
+    DEFAULT["P · Product defaults and original reference profile"] --> OVERRIDE["P · Selected deployment profile and user overrides"]
+    OVERRIDE --> ENV["P · Explicit environment overrides"]
+    ENV --> EFFECTIVE["P · Validated effective configuration"]
+    EFFECTIVE --> COMPOSE["P · Trusted composition root"]
+    COMPOSE --> REG["I · Provider registry"]
+    COMPOSE --> HOST["P · Platform adapters"]
+    HOST --> SECRET["X · Explicit purpose-bound secret backend"]
+    REG --> CORE["I · Provider-independent orchestration core"]
+    HOST -->|"Capabilities and infrastructure contracts"| CORE
+    TASK["X · Task preferences and caller grants"] --> CORE
+    CORE --> POLICY["I · Mandatory security and budget gates"]
+    POLICY -->|"Eligible and authorised"| EXEC["I · Single eligible dispatch"]
+    POLICY -->|"Evidence or authority missing"| STOP["I · Hold dispatch"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class REG,CORE,POLICY,EXEC,STOP implemented
+    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,HOST planned
+    class SECRET,TASK external
+```
 
 ## Overall system
 
@@ -43,9 +73,19 @@ flowchart LR
     COORD --> REG
     REG --> CX --> SERVICES
     REG -.-> NATIVE -.-> SERVICES
-    COORD -.-> PLATFORM["P · Host capability and infrastructure composition"]
+    COMPOSE["P · Configuration-driven composition"] -.-> REG
+    COMPOSE -.-> PLATFORM["P · Platform adapters"]
+    PLATFORM -.->|"Capability evidence"| COORD
     COORD --> OBS --> SQL
     COORD -->|"Opt-in execution persistence"| SQL
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
+    class CX,SQL live
+    class UI,SUB,SCHED,ROUTE,CTX,RESERVE,NATIVE,COMPOSE,PLATFORM planned
+    class SERVICES,CONTEXT external
 ```
 
 ## Execution lifecycle
@@ -63,6 +103,8 @@ sequenceDiagram
     participant Store as L · Test persistence
     alt Planned workflow
         Caller->>Queue: Submit and schedule work
+        Queue->>Ctx: Retrieve and scope context for the proposed recipient
+        Ctx-->>Queue: Approved input
         Queue->>Coord: Propose a routed execution
     else Current library entry point
         Caller->>Coord: Submit an explicitly selected proposal
@@ -83,10 +125,6 @@ sequenceDiagram
             Coord-->>Caller: Runtime denial
         else Runtime gates pass
             Note over Gates,Store: P · Reserve monetary budget and reconcile after execution
-            opt Planned context stage
-                Coord->>Ctx: Retrieve authorised local and reviewed context
-                Ctx-->>Coord: Approved input for selected recipient
-            end
             opt Persistence enabled
                 Coord->>Store: Record dispatch intent
                 Store-->>Coord: Acknowledge intent or block dispatch
@@ -109,7 +147,8 @@ Migration 1 creates the three application schemas. Migration 2 creates the eight
 
 ```mermaid
 flowchart TB
-    R["L · PostgreSqlOrchestrationPersistence"]
+    R["L · PostgreSQL persistence on test"]
+    Core["I · Optional Core persistence contract"] --> R
     M["L · DatabaseMigrator and migration runner"]
     subgraph O["orchestration"]
         Project["projects"]
@@ -142,6 +181,12 @@ flowchart TB
     Stage -->|"Execution and sequence"| Exec
     Completion -->|"Execution key"| Exec
     Quota -->|"Optional execution and provider pair"| Exec
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class Core implemented
+    class R,M live
 ```
 
 ## Reference deployment
@@ -150,6 +195,8 @@ This is the Apple Silicon macOS reference workflow. The target deployment diagra
 
 ```mermaid
 flowchart LR
+    Profile["P · Configurable reference profile"] -.-> Worker
+    Service["X · Native macOS service manager"] -.->|"P · Managed startup"| Worker
     subgraph Mini["X · Apple Silicon Mac mini reference host"]
         subgraph Mac["X · macOS host"]
             Worker["I · .NET worker heartbeat"]
@@ -170,6 +217,14 @@ flowchart LR
     Codex --> Remote["X · Subscription inference service"]
     Services["X · Other external inference services"]
     Worker -.->|"P · Future native provider wiring"| Services
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class Worker,Tools implemented
+    class DB live
+    class Profile,Management,Local planned
+    class Mini,Mac,Service,Keychain,Codex,Remote,Services external
 ```
 
 ## Cross-platform deployment architecture
@@ -184,6 +239,8 @@ flowchart TB
     WIN["P · Windows ARM64 and x64"] --> HOST
     DOCKER["P · Docker ARM64 and x64"] --> HOST
     K8S["P · Kubernetes"] --> HOST
+    BARE["P · Bare metal and virtual machines"] --> HOST
+    OTHER["P · Other runtime-supported architectures"] --> HOST
     HOST --> CORE["I · Shared .NET orchestration core"]
     HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
     ADAPT --> OS["X · OS and container capabilities"]
@@ -193,7 +250,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CORE implemented
-    class MACX,LIN,WIN,DOCKER,K8S,HOST,ADAPT planned
+    class MACX,LIN,WIN,DOCKER,K8S,BARE,OTHER,HOST,ADAPT planned
     class MAC live
     class OS,DB external
 ```
@@ -209,9 +266,10 @@ flowchart LR
         CODEX["L · Codex discovery and earlier direct execution"]
         LOCAL["P · Local inference adapter"]
         REMOTE["P · Remote inference adapters"]
-        CORE --> CODEX
-        CORE -.-> LOCAL
-        CORE -.-> REMOTE
+        CORE --> REG["I · Registry and capability contracts"]
+        REG --> CODEX
+        REG -.-> LOCAL
+        REG -.-> REMOTE
     end
     LOCAL -.-> CPU["X · Local CPU inference"]
     LOCAL -.-> GPU["X · Local accelerator<br/>Apple Silicon or NVIDIA, AMD or Intel GPU"]
@@ -222,7 +280,7 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
+    class CORE,REG implemented
     class CODEX live
     class LOCAL,REMOTE planned
     class CPU,GPU,SERVER,CLOUD,SUB external
@@ -234,7 +292,9 @@ Milestone P defines host composition and selects adapters using explicit configu
 
 ```mermaid
 flowchart TB
-    CORE["I · Core execution policy"] --> GATE["P · Host capability detection and adapter selection"]
+    CONFIG["P · Effective deployment configuration"] --> ROOT["P · Host composition"]
+    ROOT --> GATE["P · Host capability detection and adapter selection"]
+    GATE -->|"Evidence for required controls"| CORE["I · Core execution policy"]
     GATE --> CRED["P · Credential retrieval"]
     GATE --> PROC["P · Process execution and lifecycle"]
     GATE --> ISO["P · Execution isolation"]
@@ -250,7 +310,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CORE implemented
-    class GATE,CRED,PROC,ISO,FS,SVC planned
+    class CONFIG,ROOT,GATE,CRED,PROC,ISO,FS,SVC planned
     class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
 ```
 
@@ -259,6 +319,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     Op["X · Trusted caller or operator"]
+    Conn["I · Verified TLS remotely<br/>Plaintext only on loopback"]
     subgraph Host["X · Local macOS service owner"]
         Key["X · Keychain credential store"]
         Inject["L · Purpose-bound credential retrieval"]
@@ -267,8 +328,6 @@ flowchart LR
         Test["L · Test DB, owner, migrator and runtime"]
         Prod["I · Separate production DB and roles"]
         Key --> Inject
-        Inject -->|"Test credentials"| Test
-        Inject -->|"Production credentials for observational checks"| Prod
         Gate -->|"Eligible execution only"| Adapter
     end
     subgraph External["X · External trust domain"]
@@ -277,13 +336,22 @@ flowchart LR
     end
     Op -->|"Distinct task and spending grants"| Gate
     Op -.-> Portable["P · Portable purpose-bound credential adapters"]
-    Portable -.-> TLS["I · Verified TLS remotely<br/>Plaintext only on loopback"]
-    TLS --> Test
-    TLS --> Prod
+    Portable -.-> Conn
+    Inject --> Conn
+    Conn -->|"Test credentials"| Test
+    Conn -->|"Production credentials for observational checks"| Prod
     Adapter -->|"Authorised inference input"| Inference
     Adapter -.->|"Separate task grants and preventive enforcement required"| Onward
     Reserve["P · Atomic monetary spending authorisation"]
     Gate -.-> Reserve
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class Gate,Adapter,Conn,Prod implemented
+    class Inject,Test live
+    class Portable,Reserve planned
+    class Op,Host,Key,External,Inference,Onward external
 ```
 
 Dedicated roles enforce database purpose and peer/SCRAM scope. The provider boundary requires confirmed preventive enforcement for omitted access and for exact access limits. Codex sandbox settings and retrospective telemetry do not establish those controls. The coordinator blocks monetary dispatch while atomic reservations are pending. [PostgreSQL boundary](database-security.md) · [Execution policy](../adr/0008-explicit-tool-authorisation.md) · [Spending policy](../adr/0012-budget-policy.md)

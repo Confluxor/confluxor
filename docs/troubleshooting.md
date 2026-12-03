@@ -58,6 +58,8 @@
 
 ## Worker startup
 
+Editing the provider JSON scaffold changes no runtime behaviour. The current worker hosts a heartbeat and has no provider or database composition. Use the documented entry points for the capability you want to check. [Current configuration](configuration.md#worker-and-provider-enablement) · [CLI tools](../README.md#diagnostics-and-current-cli-tools)
+
 In the restricted verification sandbox, the worker produced no logs with default configuration reload. A process-local .NET host setting allowed startup and a clean shutdown. Use it for a heartbeat check if the same symptom occurs.
 
 ```bash

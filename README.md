@@ -24,11 +24,13 @@
 
 ## Project identity
 
-Engineering Orchestrator is an open-source, hardware-independent .NET orchestration platform. The repository is private pending operator approval for public release. It gives engineering teams a control plane for model-backed work across subscriptions, commercial APIs and agent runtimes. Developers integrate against common execution contracts, operators govern access and budget, and contributors can add backends without embedding provider rules throughout the application.
+Engineering Orchestrator is a general-purpose, open-source .NET orchestration platform designed for independence from providers, hardware, operating systems and deployment models. The repository is private pending operator approval for public release. It gives engineering teams a control plane for model-backed work across subscriptions, commercial APIs and agent runtimes. Developers integrate against common execution contracts, operators govern access and budget, and contributors can add backends without embedding provider rules throughout the application.
 
-The same engineering task may need a different model, context window or tool boundary depending on its inputs and risk. A provider-independent contract lets callers express those requirements before dispatch. The target is to prefer eligible subscription capacity and consider commercial APIs when expressly authorised. Local inference and AWS integrations are optional.
+The same engineering task may need a different model, context window or tool boundary depending on its inputs and risk. A provider-independent contract lets callers express those requirements before dispatch. The intended default prefers eligible subscription capacity and Codex, with explicitly budgeted commercial API access. The original profile uses an always-on Apple Silicon Mac mini, native macOS, local PostgreSQL and macOS Keychain, with native service management planned. AWS Bedrock, Ergo and local inference are optional. Alternative profiles can select different preferences as configuration-driven composition becomes available. [Original default profile](docs/deployment/default-profile.md)
 
 Relevant context determines what the model can reason about. Security policy determines what data can be disclosed and which actions the runtime may take. Budget policy determines which resources are authorised. Verification and durable execution evidence let operators distinguish a provider response, a locally accepted result and an outcome that still needs investigation.
+
+**Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.**
 
 ## Capability overview
 
@@ -39,9 +41,11 @@ Relevant context determines what the model can reason about. Security policy det
 | Native inference | **Contract implemented · adapters planned** | `PureInference` represents native tool-free calls. OpenAI API and AWS Bedrock adapters are planned. |
 | Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
 | Cross-platform deployment | **Reference macOS ARM64 · other targets planned** | Shared .NET orchestration logic. Portable credential and host adapters, native installation automation, images and cross-platform acceptance are Milestone P scope. |
+| Profile-driven composition | **Planned · P** | The current worker has no provider or database wiring. Library callers compose registrations explicitly. |
 | Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
 | Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
 | Budget and quota evaluation | **Implemented · offline verified** | Deterministic preflight checks explicit grants, estimates, quota freshness and reserve, and configured ceilings. |
+| Provider and platform independence | **Acceptance planned · P** | Dependency enforcement, retrospective audit and contract verification across two substantially different execution mechanisms. |
 | Durable persistence | **Implemented · live verified on test** | PostgreSQL store for execution, lifecycle, policy, consumption and quota evidence. Coordinator persistence is opt-in. |
 | Idempotency | **Implemented · live verified on test** | Stable invocation identity, exact write replay detection and conflicting-write rejection. |
 | Optimistic concurrency | **Implemented · live verified on test** | Expected-version checks on execution transitions. |
@@ -56,7 +60,7 @@ Relevant context determines what the model can reason about. Security policy det
 | Management dashboard and API | **Planned · G** | Submit and inspect tasks through management interfaces. |
 | Unattended operation | **Planned · G** | Operational hosting and credential access. The current worker is a heartbeat scaffold. |
 
-[Architecture overview and ADR index](docs/architecture/overview.md) · [Milestone A implementation](docs/implementation/08-milestone-a.md)
+[Architecture overview and ADR index](docs/architecture/overview.md) · [Provider architecture](docs/architecture/providers.md) · [Milestone A implementation](docs/implementation/08-milestone-a.md)
 
 ## Architecture
 
@@ -81,7 +85,9 @@ flowchart TB
     COORD -.-> MANAGED["P · Managed agent runtime"]
     MANAGED --> NATIVE["P · Native provider adapters"]
     REG -.-> NATIVE
-    COORD -.-> PLATFORM["P · Platform capability and infrastructure boundary"]
+    COMPOSE["P · Configuration-driven composition"] -.-> REG
+    COMPOSE -.-> PLATFORM["P · Platform adapters"]
+    PLATFORM -.->|"Host capability evidence"| COORD
     REG --> CODEX["L · Codex discovery and direct adapter"]
     CODEX --> BACKENDS["X · Provider runtimes and model services"]
     NATIVE --> BACKENDS
@@ -96,7 +102,7 @@ flowchart TB
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CLI,COORD,POLICY,BUDGET,REG,OBS implemented
     class CODEX,PG live
-    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,PLATFORM planned
+    class UI,SUB,SCHED,ROUTE,CTX,MANAGED,NATIVE,EVAL,COMPOSE,PLATFORM planned
     class BACKENDS external
 ```
 
@@ -116,6 +122,7 @@ sequenceDiagram
     S->>S: P · Retrieve approved context and identify candidate
     S->>O: P · Hand off task and candidate
     Note over C,O: I · Current entry takes an explicit provider from the caller
+    Note over O,P: I · Static registry metadata is available before acquisition
     O->>DB: I · With persistence, create pending execution
     O->>O: I · Evaluate execution policy and initial budget
     O->>P: I · Acquire selected provider and check runtime evidence
@@ -141,14 +148,15 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     TASK["Task complexity, required capabilities<br/>and context requirements"] --> FIT["Filter by mechanism, model capability<br/>and context capacity"]
-    SECURITY["Security constraints and verified controls"] --> FIT
+    SECURITY["Security, disclosure grants, operator restrictions<br/>and verified controls"] --> FIT
     FIT --> CAPACITY["Check provider availability, subscription<br/>quota and authorised monetary budget"]
     CAPACITY --> ELIGIBLE{"Any eligible provider and model?"}
     ELIGIBLE -->|"No"| DECIDE["Deny for mandatory constraints<br/>or defer for transient capacity"]
+    PREF["Configured strategy and task preferences"] -.->|"Rank eligible routes only"| RANK
     ELIGIBLE -->|"Yes"| RANK["Rank against latency and quality<br/>requirements using reviewed evidence"]
     RANK --> SELECT["Propose route and record rationale"]
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
-    class TASK,FIT,SECURITY,CAPACITY,ELIGIBLE,DECIDE,RANK,SELECT planned
+    class TASK,FIT,SECURITY,CAPACITY,ELIGIBLE,DECIDE,PREF,RANK,SELECT planned
 ```
 
 [Evidence-based routing ADR](docs/adr/0007-evidence-based-routing.md)
@@ -162,18 +170,20 @@ flowchart TB
     REPO["Local repository context"] --> RET["P · Retrieve permitted context"]
     ARCH["Architecture docs and ADRs"] --> RET
     HISTORY["Reviewed historical execution knowledge"] --> RET
-    AWS["X · Optional AWS Context"] -.-> RET
-    MCP["X · Optional MCP context providers"] -.-> RET
-    RET --> PROV["Validate provenance and freshness"]
+    AWS["X · Optional AWS Context"] -.-> EXT["P · Verify external retrieval authorisation"]
+    MCP["X · Optional MCP context providers"] -.-> EXT
+    EXT -.-> RET
+    RET --> PROV["Validate provenance, freshness and access"]
     PROV --> RANK["Rank relevance"]
     RANK --> TOK["Allocate token budget"]
-    TOK --> ASM["Assemble context for approved recipient"]
+    TOK --> DISC["Check disclosure grants for selected recipient"]
+    DISC --> ASM["Assemble approved context"]
     ASM --> EXEC["Execution feedback"]
     EXEC --> REVIEW["Verify and review before knowledge promotion"]
     REVIEW --> HISTORY
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class REPO,ARCH,HISTORY,RET,PROV,RANK,TOK,ASM,EXEC,REVIEW planned
+    class REPO,ARCH,HISTORY,EXT,RET,PROV,RANK,TOK,DISC,ASM,EXEC,REVIEW planned
     class AWS,MCP external
 ```
 
@@ -188,7 +198,9 @@ flowchart TB
     QUOTA["Subscription quota and usage credits"] --> POLICY["I · Budget policy evaluation"]
     MONEY["Monetary budgets and spending grants"] --> POLICY
     LIMITS["Token budgets, execution time<br/>and attempt limits"] --> POLICY
-    POLICY -->|"Eligible supported path"| RUN["I · Gated execution"]
+    STRATEGY["P · Routing preferences"] -.->|"Rank eligible routes only"| SELECT["P · Proposed provider and model"]
+    SELECT -.->|"Recheck budget before dispatch"| POLICY
+    POLICY -->|"Eligible supported funding and fresh evidence"| RUN["I · Gated execution"]
     POLICY -->|"Denied or approval required"| STOP["I · Hold dispatch"]
     POLICY -.->|"Future monetary path"| HOLD["P · Atomic reservations"]
     HOLD -.-> RUN
@@ -201,7 +213,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     class QUOTA,MONEY,LIMITS,POLICY,RUN,STOP,USED implemented
     class FINAL live
-    class HOLD,RECON planned
+    class HOLD,RECON,STRATEGY,SELECT planned
 ```
 
 [Independent quota and monetary accounting](docs/adr/0004-quota-and-cost-accounting.md) · [Deterministic budget preflight](docs/adr/0012-budget-policy.md)
@@ -215,14 +227,15 @@ flowchart TB
     HUMAN["Human approval boundary"] -->|"Grant task scope"| COORD["I · Execution coordinator<br/>P · Multi-agent coordination"]
     COORD -.->|"Escalate when approval is required"| HUMAN
     CTX["P · Context orchestration"] -->|"Approved context"| COORD
-    COORD --> PLAN["P · Planning agent"]
+    COORD -->|"Evaluate scope and provider for each role"| GATES["I · Execution and budget checks"]
+    GATES -->|"Eligible"| PLAN["P · Planning agent"]
     PLAN -->|"Plan and acceptance criteria"| COORD
-    COORD --> BUILD["P · Implementation agent"]
-    COORD --> SPEC["P · Specialist agents"]
+    GATES -->|"Eligible"| BUILD["P · Implementation agent"]
+    GATES -->|"Eligible"| SPEC["P · Specialist agents"]
     BUILD --> EVIDENCE["Shared durable evidence<br/>L · Execution records · P · Agent handoffs"]
     SPEC --> EVIDENCE
-    COORD --> REVIEW["P · Review agent"]
-    COORD --> TEST["P · Testing agent"]
+    GATES -->|"Eligible"| REVIEW["P · Review agent"]
+    GATES -->|"Eligible"| TEST["P · Testing agent"]
     EVIDENCE -->|"Change and prior results"| REVIEW
     EVIDENCE -->|"Acceptance criteria and change"| TEST
     REVIEW -->|"Review findings"| EVIDENCE
@@ -230,7 +243,7 @@ flowchart TB
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
-    class COORD implemented
+    class COORD,GATES implemented
     class EVIDENCE live
     class HUMAN,CTX,PLAN,BUILD,SPEC,REVIEW,TEST planned
 ```
@@ -246,8 +259,8 @@ stateDiagram-v2
         Submitted --> Eligible : prerequisites met
         Submitted --> Deferred : wait for capacity or approval
         Deferred --> Eligible : prerequisites now met
-        Eligible --> Leased : acquire lease
-        Leased --> Executing : start invocation
+        Eligible --> Leased : acquire lease for eligible work
+        Leased --> Executing : start invocation after policy checks
         Executing --> TaskCompleted : accepted result
         Executing --> TaskFailed : known failure
         Executing --> Uncertain : dispatch or settlement unknown
@@ -321,6 +334,7 @@ erDiagram
         bigint input_tokens
         numeric additional_usage_credits
         numeric metered_amount
+        text metered_currency
     }
     QUOTA_OBSERVATIONS["observability.quota_observations"] {
         uuid observation_id PK
@@ -342,6 +356,8 @@ This view records the macOS ARM64 reference workflow and shows future integratio
 
 ```mermaid
 flowchart TB
+    PROFILE["P · Configurable reference profile"] -.-> WORKER
+    SERVICE["X · Native macOS service manager"] -.->|"P · Managed startup"| WORKER
     REMOTE["P · Remote operator access"] -.-> API["P · Management dashboard and API"]
     subgraph HOST["X · Apple Silicon macOS reference host"]
         WORKER["I · .NET worker heartbeat"]
@@ -366,8 +382,8 @@ flowchart TB
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class WORKER,LIB,DBTOOLS implemented
     class PG live
-    class REMOTE,API,NATIVE planned
-    class KEYCHAIN,CODEX,SUB,LOCAL,CLOUD,DBTARGET external
+    class PROFILE,REMOTE,API,NATIVE planned
+    class KEYCHAIN,CODEX,SUB,LOCAL,CLOUD,DBTARGET,SERVICE external
 ```
 
 ### 10. Security and trust boundaries
@@ -387,12 +403,12 @@ flowchart TB
     BUDGET -->|"Authorised supported funding"| ADAPTER["I · Provider dispatch boundary"]
     ADAPTER -.-> CONTAIN["P · Verified runtime containment"]
     OP --> STORE["X · Reference macOS Keychain"]
+    STORE --> RETRIEVE["L · Scoped interactive credential retrieval"]
     OP -.-> PORTABLE["P · Purpose-bound portable credential adapters"]
     PORTABLE -.-> DBCONN["I · Connection policy<br/>Verified TLS remotely · plaintext only on loopback"]
-    DBCONN --> TESTROLES
-    DBCONN --> PRODROLES
-    STORE --> TESTROLES["L · Test runtime and migrator roles"]
-    STORE --> PRODROLES["L · Production runtime and migrator roles"]
+    RETRIEVE --> DBCONN
+    DBCONN --> TESTROLES["L · Test runtime and migrator roles"]
+    DBCONN --> PRODROLES["L · Production runtime and migrator roles"]
     TESTROLES --> TEST["L · Test database<br/>Migrations 1 and 2 applied"]
     PRODROLES --> PROD["L · Production isolation checked<br/>Production remains unmigrated"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
@@ -400,7 +416,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class DISC,TOOLS,SPEND,POLICY,CAPS,BUDGET,ADAPTER,DBCONN implemented
-    class TESTROLES,PRODROLES,TEST,PROD live
+    class RETRIEVE,TESTROLES,PRODROLES,TEST,PROD live
     class CONTAIN,PORTABLE planned
     class STORE external
 ```
@@ -422,6 +438,8 @@ flowchart TB
     WIN["P · Windows ARM64 and x64"] --> HOST
     DOCKER["P · Docker ARM64 and x64"] --> HOST
     K8S["P · Kubernetes"] --> HOST
+    BARE["P · Bare metal and virtual machines"] --> HOST
+    OTHER["P · Other runtime-supported architectures"] --> HOST
     HOST --> CORE["I · Shared .NET orchestration core"]
     HOST --> ADAPT["P · Platform-specific infrastructure adapters"]
     ADAPT --> OS["X · OS and container capabilities"]
@@ -431,7 +449,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CORE implemented
-    class MACX,LIN,WIN,DOCKER,K8S,HOST,ADAPT planned
+    class MACX,LIN,WIN,DOCKER,K8S,BARE,OTHER,HOST,ADAPT planned
     class MAC live
     class OS,DB external
 ```
@@ -447,9 +465,10 @@ flowchart LR
         CODEX["L · Codex discovery and earlier direct execution"]
         LOCAL["P · Local inference adapter"]
         REMOTE["P · Remote inference adapters"]
-        CORE --> CODEX
-        CORE -.-> LOCAL
-        CORE -.-> REMOTE
+        CORE --> REG["I · Registry and capability contracts"]
+        REG --> CODEX
+        REG -.-> LOCAL
+        REG -.-> REMOTE
     end
     LOCAL -.-> CPU["X · Local CPU inference"]
     LOCAL -.-> GPU["X · Local accelerator<br/>Apple Silicon or NVIDIA, AMD or Intel GPU"]
@@ -460,7 +479,7 @@ flowchart LR
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE implemented
+    class CORE,REG implemented
     class CODEX live
     class LOCAL,REMOTE planned
     class CPU,GPU,SERVER,CLOUD,SUB external
@@ -472,7 +491,9 @@ Milestone P defines host composition and selects adapters using explicit configu
 
 ```mermaid
 flowchart TB
-    CORE["I · Core execution policy"] --> GATE["P · Host capability detection and adapter selection"]
+    CONFIG["P · Effective deployment configuration"] --> ROOT["P · Host composition"]
+    ROOT --> GATE["P · Host capability detection and adapter selection"]
+    GATE -->|"Evidence for required controls"| CORE["I · Core execution policy"]
     GATE --> CRED["P · Credential retrieval"]
     GATE --> PROC["P · Process execution and lifecycle"]
     GATE --> ISO["P · Execution isolation"]
@@ -488,7 +509,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CORE implemented
-    class GATE,CRED,PROC,ISO,FS,SVC planned
+    class CONFIG,ROOT,GATE,CRED,PROC,ISO,FS,SVC planned
     class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
 ```
 
@@ -512,11 +533,12 @@ Additional architectures depend on runtime and dependency support. [Detailed pla
 | Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
 | OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
 | AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
-| Amazon Ergo | Future integration candidate. | **Planned.** Adapter and execution contract remain to be established. |
+| Ergo | Future integration candidate. | **Potential.** Adapter and execution contract remain to be established. |
+| Other commercial and managed services | Anthropic, Gemini, Azure AI and Vertex AI. | **Potential integrations.** Contracts and compatibility await evaluation. |
 | Local inference | Optional native provider backed by CPU or accelerator runtimes such as llama.cpp, Ollama or MLX. | **Potential integrations.** Runtime selection and verification remain open. |
 | Remote inference servers | A native adapter may connect to runtimes such as vLLM or OpenAI-compatible endpoints running on independently provisioned hardware. | **Potential integrations.** Endpoint and runtime compatibility remain unverified. |
 
-**Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](docs/adr/0010-execution-modes.md) · [Codex provider](docs/providers/codex.md)
+**Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](docs/adr/0010-execution-modes.md) · [Provider architecture](docs/architecture/providers.md) · [Codex provider](docs/providers/codex.md)
 
 ## Engineering principles
 
@@ -621,6 +643,34 @@ dotnet run --project src/Orchestrator.Worker --no-build --no-launch-profile
 
 ## Configuration
 
+### Configuration and default profile
+
+**Target composition.** The original defaults are replaceable preferences. Effective configuration determines which implementations are available to Core. Task preferences refine eligible options. Mandatory security, capability, disclosure, quota, budget and operator gates govern execution. Missing credentials confer no fallback or spending authority. [Precedence and routing strategies](docs/configuration.md#target-precedence-and-enforcement) · [Original default profile](docs/deployment/default-profile.md)
+
+```mermaid
+flowchart TB
+    DEFAULT["P · Product defaults and original reference profile"] --> OVERRIDE["P · Selected deployment profile and user overrides"]
+    OVERRIDE --> ENV["P · Explicit environment overrides"]
+    ENV --> EFFECTIVE["P · Validated effective configuration"]
+    EFFECTIVE --> COMPOSE["P · Trusted composition root"]
+    COMPOSE --> REG["I · Provider registry"]
+    COMPOSE --> HOST["P · Platform adapters"]
+    HOST --> SECRET["X · Explicit purpose-bound secret backend"]
+    REG --> CORE["I · Provider-independent orchestration core"]
+    HOST -->|"Capabilities and infrastructure contracts"| CORE
+    TASK["X · Task preferences and caller grants"] --> CORE
+    CORE --> POLICY["I · Mandatory security and budget gates"]
+    POLICY -->|"Eligible and authorised"| EXEC["I · Single eligible dispatch"]
+    POLICY -->|"Evidence or authority missing"| STOP["I · Hold dispatch"]
+    classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    classDef live fill:#e8f5ed,stroke:#328359,color:#173923
+    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
+    classDef external fill:#eef0f4,stroke:#68758a,color:#253040
+    class REG,CORE,POLICY,EXEC,STOP implemented
+    class DEFAULT,OVERRIDE,ENV,EFFECTIVE,COMPOSE,HOST planned
+    class SECRET,TASK external
+```
+
 The current [provider configuration scaffold](config/providers.json) contains disabled entries, unset models and zero paid caps. This is an excerpt. The worker does not read this file. Trusted library composition supplies actual registry enablement, policy and budget settings.
 
 ```json
@@ -675,7 +725,7 @@ The numbers below are the **recorded Milestone A acceptance checkpoint**. They d
 
 Live groups covered migration preflight and checksums, runtime privileges, fixture isolation and cleanup, repository roundtrips, idempotency and concurrency, atomic finalisation, quota history and transaction rollback. Interactive native Keychain retrieval passed. Test has migrations 1 and 2 applied. Production remains unmigrated. [Final acceptance evidence](docs/verification/milestone-a-final.md) · [Earlier Codex verification scope](docs/verification/phase-07-final.md)
 
-[Foundation update offline verification](docs/verification/foundation-update.md)
+[Foundation update offline verification](docs/verification/foundation-update.md) · [Product direction alignment and coverage](docs/verification/product-direction-alignment.md)
 
 ## Repository structure
 
@@ -717,7 +767,7 @@ The diagram shows milestone order. Milestone A is accepted within the test scope
 
 ```mermaid
 flowchart TB
-    A["A · Persistence<br/>Accepted within test scope"] --> PORT["P · Cross-platform foundation"]
+    A["A · Persistence<br/>Accepted within test scope"] --> PORT["P · Platform and Provider Independence<br/>Retrospective audit and portability"]
     PORT --> B["B · Atomic budget and scheduling"]
     B --> C["C · Native inference adapters"]
     C --> D["D · Context intelligence"]
@@ -734,11 +784,11 @@ flowchart TB
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | A | Versioned PostgreSQL storage, scoped repositories, opt-in durable execution and acceptance harness. | **Accepted within test scope** |
-| P | Platform dependency audit, capability detection, portable credentials and database connectivity, native installation, Docker images and Compose, and cross-platform CI and acceptance. | **Planned · next** |
+| P | Platform and Provider Independence, including a retrospective foundation and Milestone A audit, coupling corrections, configurable composition, independent provider contract checks and portable deployment verification. | **Planned · next** |
 | B | Atomic budget reservations and reconciliation, durable scheduling, leases and recovery. | **Planned** |
 | C | Native inference for authorised commercial APIs, with optional AWS and local adapters. | **Planned** |
 | D | Repository and reviewed-history retrieval, context assembly and optional AWS Context or MCP integrations. | **Planned** |
-| E | Explicitly authorised managed tools and verification of Codex preventive containment. | **Planned** |
+| E | Explicitly authorised managed tools and verification of preventive containment, including Codex compatibility. | **Planned** |
 | F | Evidence-driven provider and model routing, multi-agent execution and independent verification. | **Planned** |
 | G | Dashboard, management API and unattended operation. | **Planned** |
 | H | Hardening, comparative benchmarks and operator-approved public release. | **Planned** |

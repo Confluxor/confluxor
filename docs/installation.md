@@ -63,7 +63,7 @@ export PATH="$(brew --prefix)/opt/dotnet@10/bin:$PATH"
 export DOTNET_ROOT="$(brew --prefix)/opt/dotnet@10/libexec"
 ```
 
-Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Equivalent tools on other platforms are candidates for Milestone P validation. Automated installation and full live verification are scoped to the reference platform.
+Open a new shell after changing login configuration, apply the PATH settings there if needed, and run `bash scripts/doctor.sh --offline` from the checkout. Run `bash scripts/verify-milestone-offline.sh` to build and verify the solution. The default tests use synthetic fixtures. Package restore and auditing may contact configured NuGet feeds. Equivalent tools on other platforms are candidates for Milestone P validation. The [original default profile](deployment/default-profile.md) records the reference choices. [Platform portability](architecture/platform-portability.md) records alternative deployment targets and evidence. Automated installation and full live verification are scoped to the reference platform.
 
 ## Database integration
 

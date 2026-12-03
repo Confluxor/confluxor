@@ -1,6 +1,6 @@
 # Foundation update verification
 
-The operator selected Apache-2.0 and accepted the hardware-independent architecture. This update covers licensing, attribution, package metadata and documentation. [Portability ADR](../adr/0015-hardware-and-platform-independence.md) · [Milestone P scope](../../ROADMAP.md#milestone-p--cross-platform-foundation)
+The operator selected Apache-2.0 and accepted the hardware-independent architecture. This update covers licensing, attribution, package metadata and documentation. [Portability ADR](../adr/0015-hardware-and-platform-independence.md) · [Milestone P scope](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
 
 ## Offline results
 

@@ -87,4 +87,4 @@ test-environment persistence scope.
 
 ## Next milestone
 
-Milestone B: atomic budget accounting and durable scheduling.
+At this checkpoint Milestone B was next for atomic budget accounting and durable scheduling. The [current roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence) places Milestone P before B. This sequencing preserves the accepted test scope above.

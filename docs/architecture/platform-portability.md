@@ -1,6 +1,6 @@
 # Platform portability
 
-Engineering Orchestrator is an open-source, hardware-independent .NET orchestration platform. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--cross-platform-foundation)
+Engineering Orchestrator is an open-source, hardware-independent .NET orchestration platform. The design keeps OS-specific infrastructure at the edges and uses common Core contracts for execution policy, provider selection and orchestration. The Apple Silicon Mac mini provides the reference development and verification environment. The design below is accepted direction for Milestone P and subsequent milestones. [Original default profile](../deployment/default-profile.md) · [ADR 0015](../adr/0015-hardware-and-platform-independence.md) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md) · [Roadmap](../../ROADMAP.md#milestone-p--platform-and-provider-independence)
 
 ## Target support and evidence
 

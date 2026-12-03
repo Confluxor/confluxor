@@ -54,3 +54,5 @@ Phase 8.3.4.9.2 keeps the provisioning verifier and adoption gate subject to the
 - Keep interactive Keychain compatibility in operator tooling. Use the explicitly selected native backend for existing credentials in the milestone command. Use a bounded private pipe and preserve case in 64-byte ASCII hexadecimal credentials through the operator tools. Report fixed native failure classifications. Unattended service credential access requires its own verified deployment design. [Apple Keychain implementations](https://developer.apple.com/documentation/Technotes/tn3137-on-mac-keychains)
 
 Operational retention, financial record retention, crash recovery and reconciliation require deployment policies or future milestones. Production remains outside live acceptance for this migration.
+
+[ADR 0016](0016-opinionated-defaults-and-architectural-independence.md) retains these decisions and clarifies that local PostgreSQL is the original profile preference. Remote, managed and containerised deployments remain targets. The remote verified-TLS path lacks live deployment evidence.

@@ -1,5 +1,21 @@
 # Configuration
 
+## Target precedence and enforcement
+
+Target composition resolves preferences from lowest to highest precedence in this order. The product does not yet implement this profile resolver.
+
+1. Product defaults supply baseline preferences.
+2. An explicitly selected deployment profile sets host, database, provider and routing preferences.
+3. User configuration overrides profile preferences where permitted.
+4. Documented environment overrides replace the corresponding user preferences.
+5. Task preferences refine the request within the deployment's authorised choices.
+
+Secret configuration is a separate purpose-scoped channel. The configured backend resolves each required credential independently of preference precedence. A missing credential makes the selected provider unavailable or denies the operation. It grants no authority for fallback or spending. Trusted composition builds the registry and platform adapters from validated effective configuration. Mandatory policy applies independently at selection and dispatch. Required capabilities, data-sharing authorisation, availability, budgets, quotas and operator restrictions constrain every preference.
+
+Target strategies include subscription-first as the intended default, local-first, cost-optimised, quality-optimised, latency-optimised, privacy-first, cloud-only, offline-only, explicit provider selection and custom weighted preferences. Configuration establishes the permitted choices. Task preferences can only select within those choices.
+
+[Original default profile](deployment/default-profile.md) · [Provider composition](architecture/providers.md) · [Platform adapters](architecture/platform-portability.md)
+
 ## Worker and provider enablement
 
 [Worker settings](../src/Orchestrator.Worker/appsettings.json) configure .NET host logging. The heartbeat worker has no database, provider or scheduling composition. [config/providers.json](../config/providers.json) is a scaffold with `maxConcurrentJobs: 2`, zero daily and monthly paid caps and disabled Codex, OpenAI and Bedrock entries with unset models. Edits to that file have no runtime effect.

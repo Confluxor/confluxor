@@ -1,5 +1,7 @@
 # Milestone A · PostgreSQL persistence
 
+The accepted test scope is the baseline for the [planned Milestone P retrospective audit](../../ROADMAP.md#retrospective-foundation-and-milestone-a-audit). The acceptance evidence below describes the persistence milestone and stays in force.
+
 Milestone A implements the remaining Phase 8 storage, coordinator and operator verification paths. The operator reported 48 of 48 operational security assertions passed and migrations 1 and 2 applied to test only. After correcting the initial repository round-trip failure, all 11 live persistence groups passed and Milestone A was accepted in test scope. [Final acceptance](../verification/milestone-a-final.md) · [Earlier verification evidence](../verification/milestone-a.md) · [ADR 0014](../adr/0014-postgresql-persistence.md)
 
 ## Storage and exposure

@@ -3,26 +3,49 @@
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | A | PostgreSQL persistence, immutable migrations, scoped repositories, opt-in coordinator persistence and acceptance harness | **Accepted within test scope.** [Implementation](docs/implementation/08-milestone-a.md) · [Final evidence](docs/verification/milestone-a-final.md) |
-| P | Cross-platform foundation | **Planned, next** · [Scope](#milestone-p--cross-platform-foundation) |
+| P | Platform and Provider Independence | **Planned, next** · [Scope](#milestone-p--platform-and-provider-independence) |
 | B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | Planned |
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | Planned |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | Planned |
-| E | Managed agent tools with explicit authorisation and verified Codex containment | Planned |
+| E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | Planned |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | Planned |
 | G | Dashboard, management API and unattended operation | Planned |
 | H | Hardening, benchmarking and operator-approved public release | Planned |
 
-## Milestone P – Cross-platform foundation
+## Milestone P – Platform and Provider Independence
 
-Milestone P establishes and verifies the first portable deployment baseline while preserving the existing macOS workflow.
+Milestone P is planned next and establishes the verified independence baseline before dependent functionality. Preserve the accepted Milestone A test scope and original reference workflow. Apply the [product direction ADR](docs/adr/0016-opinionated-defaults-and-architectural-independence.md) and [platform decisions](docs/adr/0015-hardware-and-platform-independence.md).
 
-- Audit platform dependencies and validate compatible tool and runtime versions on each target.
-- Implement capability detection, a portable credential abstraction and portable database connectivity under the existing security boundaries.
-- Provide native installation automation, ARM64 and x64 Docker images, and Docker Compose.
-- Add cross-platform CI and verify macOS, Linux and Windows, with explicit ARM64 and x64 evidence and regression coverage for the reference macOS workflow.
-- Define the Kubernetes and manual .NET deployment paths and record coverage for each deployment mode as it is verified.
+### Retrospective foundation and Milestone A audit
 
-Native inference adapters remain in C. Managed tools and execution containment remain in E. [Portability ADR](docs/adr/0015-hardware-and-platform-independence.md) · [Platform architecture](docs/architecture/platform-portability.md)
+- Inspect Core project references and source for concrete provider dependencies, hardcoded provider identifiers, mandatory Codex assumptions and subscription-specific fields or assumptions in generic contracts.
+- Inspect coordinator, persistence and budget policy paths for provider-specific logic in generic components. Distinguish legitimate subscription accounting and adapter-specific implementation from inappropriate coupling.
+- Inspect composition, bootstrap and storage boundaries for mandatory macOS dependencies, hardcoded CPU or GPU assumptions, fixed credential backends, non-portable paths and defaults that cannot be overridden.
+- Audit generic coordination, policy, budget, registry and persistence tests housed in provider-specific projects. Keep provider-specific tests with their adapter.
+- Correct confirmed coupling before dependent functionality is built. Preserve Milestone A functionality and legitimate provider-specific adapters. Keep applied migration bytes immutable and use new migrations for any necessary schema changes. Run focused and full regression verification for modified functionality.
+
+Initial source observations for the audit include a Core project with zero concrete provider references, explicit caller-selected smoke composition, subscription-oriented contracts and policy in Core, generic fixture suites in the Codex test project, an inactive provider configuration scaffold and reference-specific bootstrap and database operator tooling. These observations define audit inputs. P must determine the necessary corrections and verify them.
+
+### Implementation scope
+
+- Establish deterministic, configuration-driven defaults, provider registration and host adapter selection. Add dependency enforcement and independent provider contract verification.
+- Add platform capability detection, credential abstraction and portable database connectivity under existing security boundaries. Validate cross-platform tool and runtime dependencies.
+- Provide native and containerised deployment foundations, ARM64 and x64 Docker images and Compose. Define Kubernetes and manual .NET deployment paths and verify claimed support.
+- Add cross-platform CI and record OS, architecture and deployment-specific evidence, including reference macOS regression coverage.
+
+### Milestone P acceptance criteria
+
+All criteria below require fresh evidence. They remain open.
+
+| Area | Required evidence |
+| --- | --- |
+| Core dependency boundary | Core builds without concrete provider dependencies. Adding a provider requires no provider-specific Core changes. Automated architecture checks enforce the boundary. |
+| Configured composition | Application starts with zero inference providers enabled. Offline operation works without Codex. Alternative providers are selectable through configuration. Confirm the original default preferences remain available and overridable. |
+| Provider contracts | Generic orchestration tests use generic or fake providers. Provider-specific tests remain isolated. Unsupported required capabilities fail safely. Validate the abstraction independently with at least two substantially different execution mechanisms. Synthetic fixtures can prove contract behaviour. Live support claims require separate evidence. |
+| Security and finance | Routing preferences cannot bypass security, disclosure grants, budget, quota or operator restrictions. Subscription credits and monetary cost remain distinct. No automatic unauthorised fallback or spending. |
+| Portability | Verify each claimed OS, architecture and deployment mode. Check host-semantic paths, credential access, capability detection, least privilege, production/test isolation and verified remote TLS where applicable. Record missing platform evidence. |
+
+Production native inference adapters remain in C. Managed tools and execution containment remain in E. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
 
 ## Historical foundation
 

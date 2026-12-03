@@ -11,6 +11,17 @@ commercial APIs and evidence-driven model routing.
 Local model inference is optional. The Apple Silicon Mac mini is the
 reference development environment.
 
+## Product defaults and architectural independence
+
+This section is authoritative and supersedes conflicting earlier instructions. Follow [ADR 0016](docs/adr/0016-opinionated-defaults-and-architectural-independence.md) in every implementation session.
+
+- Preserve the [original default use case](docs/deployment/default-profile.md), including subscription-first and the native macOS reference workflow. Keep defaults configurable and distinguish them from architectural requirements.
+- Keep concrete providers outside Core and platform-specific dependencies behind adapters. Keep subscriptions, hardware choices and individual integrations optional.
+- Compose providers and platform adapters from configuration. Validate capability-based execution and preserve mandatory security, disclosure, credential and financial boundaries across deployments.
+- Audit new work for inappropriate provider and platform coupling. Correct confirmed historical coupling when encountered within the authorised scope. Preserve accepted behaviour and avoid unnecessary refactoring of legitimate adapters.
+- Distinguish implemented, verified and target design. Maintain README, every affected diagram, and configuration and deployment guidance. Review all affected ADRs and Markdown documents.
+- In each milestone report state whether provider-specific or platform-specific dependencies were introduced, whether new defaults are configurable, whether the original default behaviour was preserved, whether independence checks passed, what coupling remains, and what documentation and diagrams were reviewed and updated.
+
 ## Permanent platform requirements
 
 - Keep the core operating-system independent and business logic CPU-architecture independent.

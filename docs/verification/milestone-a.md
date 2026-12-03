@@ -1,6 +1,6 @@
 # Milestone A verification
 
-Live acceptance remains pending. PostgreSQL 17.12 and migrations 1 and 2 applied on test only are the operator-reported baseline.
+Earlier checkpoint. Live acceptance was pending at this point. See [final acceptance](#final-acceptance) below. PostgreSQL 17.12 and migrations 1 and 2 applied on test only are the operator-reported baseline.
 
 ## Operator-reported live evidence
 

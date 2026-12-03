@@ -1,6 +1,6 @@
 # ADR 0015: Hardware and platform independence
 
-**Status** Accepted architectural direction. Implementation and platform acceptance belong to [Milestone P](../../ROADMAP.md#milestone-p--cross-platform-foundation).
+**Status** Accepted architectural direction. Implementation and platform acceptance belong to [Milestone P](../../ROADMAP.md#milestone-p--platform-and-provider-independence).
 
 ## Context
 
@@ -19,3 +19,7 @@ The Apple Silicon Mac mini is the reference development and test environment. Th
 ## Consequences
 
 Milestone P audits platform dependencies, defines capability checks and the host adapter boundaries, builds installation and deployment tooling, and gathers cross-platform verification without regressing the macOS reference workflow. Provider adapters and managed execution containment retain their separate roadmap gates. Verified platform support requires evidence for specific operating systems, architectures and deployment modes. [Platform architecture](../architecture/platform-portability.md) · [Roadmap](../../ROADMAP.md)
+
+## Product direction clarification
+
+[ADR 0016](0016-opinionated-defaults-and-architectural-independence.md) preserves this portability decision and establishes the Mac mini workflow as an overridable default profile. It expands Milestone P to cover provider independence and the retrospective foundation and Milestone A audit. Equivalent security controls and evidence for each supported target remain mandatory.
