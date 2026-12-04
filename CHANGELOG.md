@@ -7,6 +7,11 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Draft optional Jira, GitHub and synthetic work sources, durable sync cursors,
+  verified account mappings, task ownership history and API backlog views.
+  Existing scheduler checks now bind imported work to its current backlog
+  revision. Offline integration and live pilot verification are pending.
+
 - Draft T01 workspace membership with revisioned audit, scoped administration,
   revocation checks for admitted work, issuer client allowlists and browser
   PKCE sign-in. [Implementation and open gates](docs/implementation/milestone-t01.md)

@@ -1,5 +1,21 @@
 # Orchestrix project context
 
+## T02 draft checkpoint
+
+The operator's integration receipt supersedes the T01 draft status below.
+T01 integrated on main at `4e4c779e1a41f794533cd9aa4f9831fd5ba196c4`.
+Prior evidence covers synthetic HTTPS identity and separate PostgreSQL checks.
+Live tenant sign-in and production acceptance remain open.
+
+[T02](implementation/milestone-t02.md) adds optional sources and an atomic
+canonical backlog with unexecuted fixtures. ADR 0027 records the source and
+ownership model. The coverage review included README, roadmap, configuration,
+troubleshooting, architecture overview and diagrams, portable PostgreSQL,
+the original default profile, operating rules, the team specification and
+ADRs 0016, 0021, 0025 and 0026. The operating rules and team specification
+continue to state the target policy. The subscription-first reference
+profile and earlier evidence retain their recorded scope.
+
 ## T01 draft checkpoint
 
 The operator handoff records accepted CORE at

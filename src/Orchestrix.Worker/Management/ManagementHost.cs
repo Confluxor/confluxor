@@ -10,12 +10,14 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Worker.WorkSources;
 
 namespace Orchestrix.Worker.Management;
 
 public static class ManagementHost
 {
-    public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null)
+    public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null,
+        IEnumerable<WorkSourceAdapter>? workSources = null)
     {
         try
         {
@@ -48,6 +50,15 @@ public static class ManagementHost
             var bootstrapAdmin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN");
             if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
                 throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
+            var sourceProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES");
+            if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
+                (sourceProfile is not null && workSources is not null))
+                throw new InvalidOperationException("Work sources require workspace management and one configuration source.");
+            using var sourceHttp = sourceProfile is null ? null : WorkSourceConfiguration.CreateClient();
+            var clock = TimeProvider.System;
+            if (sourceProfile is not null)
+                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
+            var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock);
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
@@ -142,6 +153,8 @@ public static class ManagementHost
                 MapIdentity(app, identity, questions);
                 if (workspaceEnabled)
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
+                if (backlog is not null)
+                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock);
             }
             if (telemetry is not null)
             {
@@ -160,6 +173,17 @@ public static class ManagementHost
                 var status = await scheduling!.TransactAsync(tx => tx.BootstrapWorkspace(workspace, administrator), deadline.Token);
                 if (status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
                     throw new InvalidOperationException("Workspace bootstrap was denied.");
+            }
+            if (backlog is not null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await backlog.InitializeAsync(deadline.Token);
+            }
+            else if (workspaceEnabled)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if ((await scheduling!.ReadAsync(deadline.Token)).WorkSources.Any(source => source.Enabled))
+                    await new WorkSourceBacklog(scheduling, [], clock).InitializeAsync(deadline.Token);
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();

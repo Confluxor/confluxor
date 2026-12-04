@@ -62,7 +62,9 @@ public sealed partial class SchedulingTransaction
         if (!jobs.TryGetValue(jobId, out var job)) return new(SchedulingStatus.NotFound);
         if (job.State == ScheduledState.AwaitingClarification && CurrentQuestion(jobId) is { } open &&
             open.Inputs.Authority.Scope == inputs.Authority.Scope && open.Inputs.Definition?.Step == inputs.Definition?.Step)
-            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
+            return BacklogAllows(open.Inputs.Authority)
+                ? new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job)
+                : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (!job.Governed || job.Version != version || job.State is not (ScheduledState.Queued or ScheduledState.Leased) ||
             job.DispatchId is not null || !MatchesScope(job.Work, inputs) ||
             (job.Lease is { } lease && CheckLease(lease, out _) is not null))
@@ -104,6 +106,7 @@ public sealed partial class SchedulingTransaction
         var current = clarifications.LastOrDefault(item => item.JobId == jobId);
         if (!jobs.TryGetValue(jobId, out var job) || current is null ||
             !MayActInWorkspace(scope.Workspace, actor) || !current.Inputs.Authority.MayAnswer(scope, actor) ||
+            !BacklogAllows(current.Inputs.Authority) ||
             string.IsNullOrWhiteSpace(replacementRevision) || replacementRevision.Length > 256 || replacementRevision == scope.Revision)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (current.Kind == ClarificationEventKind.Superseded || job.Version != version ||
@@ -121,7 +124,7 @@ public sealed partial class SchedulingTransaction
 
     public ClarificationEvent? ReadQuestion(Guid jobId, StepInputScope scope, Guid actor) =>
         MayActInWorkspace(scope.Workspace, actor) && CurrentQuestion(jobId) is { } question &&
-            question.Inputs.Authority.MayAnswer(scope, actor) ? question : null;
+            BacklogAllows(question.Inputs.Authority) && question.Inputs.Authority.MayAnswer(scope, actor) ? question : null;
 
     public SchedulingResult AnswerQuestion(Guid jobId, long version, StepInputScope scope, Guid actor,
         IReadOnlyDictionary<string, string> answers)
@@ -181,7 +184,8 @@ public sealed partial class SchedulingTransaction
         if (!jobs.TryGetValue(jobId, out var job) || ReadQuestion(jobId, scope, actor) is not { } question ||
             question.Inputs.Authority.Owner != actor || owner == Guid.Empty || delegates.IsDefault ||
             !MayActInWorkspace(scope.Workspace, owner) ||
-            delegates.Any(id => id == Guid.Empty || !MayActInWorkspace(scope.Workspace, id)))
+            delegates.Any(id => id == Guid.Empty || !MayActInWorkspace(scope.Workspace, id)) ||
+            !BacklogAllows(question.Inputs.Authority with { Owner = owner, Delegates = delegates }))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Version != version || job.State != ScheduledState.AwaitingClarification)
             return new(SchedulingStatus.Conflict, Job: job);

@@ -27,8 +27,8 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 The supplied integration handoff establishes accepted C–I at `f0a6aca`.
 The operator handoff records CORE accepted at `b9d1505` within its scoped
 integration evidence. See the [canonical context](docs/project-context.md#t01-draft-checkpoint).
-The [T01 draft](docs/implementation/milestone-t01.md) adds workspace membership
-and revocation with review and verification pending.
+T01 integrated workspace membership and revocation within the operator's
+recorded scope. [Canonical context](docs/project-context.md#t02-draft-checkpoint)
 
 DOCS drafts the design reconciliation and RULES carries the separate operating
 rules update.
@@ -37,8 +37,9 @@ The acceptance records for A, P and B retain their existing scope.
 | Stage | Planned result and gate |
 | --- | --- |
 | CORE | Reuse integrated contracts and close gaps in durable clarification, verified ownership, shared authentication and restart-safe resumption. Accept independently of optional clients. |
-| T01 | Workspace membership and revocation, scoped identity and crypto checks. Draft source and fixtures. |
-| T02–T03 | Scoped Jira/GitHub issue import, then member credit grants and settlement through the B ledger. |
+| T01 | Integrated workspace membership, revocation and scoped identity. Live tenant acceptance remains open. |
+| T02 | [Draft work sources and backlog](docs/implementation/milestone-t02.md). Offline integration and live pilot acceptance pending. |
+| T03 | Member credit grants and settlement through the B ledger. |
 | T04–T06 | Analyze, Assist and Build under the shared gate, then exact-revision draft PR approval and publishing, then optional portal and engineer CLI with API parity. |
 | T07 | Package and rehearse the Builvero EC2 pilot. Record target-specific identity, funding, containment, recovery and authorised live evidence before acceptance. |
 | T08 | Optional rebuildable adoption and outcome reporting, deterministic coaching, scoped admin drill-down and provider-neutral export. Accept formulas, replay, independent client access, disclosure suppression and sparse-data handling with synthetic fixtures first. |

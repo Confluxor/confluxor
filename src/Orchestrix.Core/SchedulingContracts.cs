@@ -59,6 +59,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 
     public ImmutableArray<MembershipEvent> MembershipEvents { get; init; } = [];
 
+    public ImmutableArray<WorkSourceState> WorkSources { get; init; } = [];
+
     public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
 }
 

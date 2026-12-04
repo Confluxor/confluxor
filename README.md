@@ -31,8 +31,10 @@ checks, queue benchmarks, recovery and private release gates.
 over G and typed cost, quality and drift projections for supplied evidence.
 [CORE](docs/implementation/milestone-core.md) integrated governed scheduling,
 durable clarification and opt-in direct API identity. The
-[T01 draft](docs/implementation/milestone-t01.md) adds workspace membership,
-client allowlists and revocation checks. T01 verification is pending.
+[integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
+membership, client allowlists and revocation checks within its accepted scope.
+[T02](docs/implementation/milestone-t02.md) drafts an optional server-side
+Jira and GitHub backlog. T02 integration verification is pending.
 
 ## Table of Contents
 
@@ -156,8 +158,10 @@ flowchart LR
     Worker --> Management["G draft · HTTPS loopback dashboard and API"]
     Management --> Checks["G draft · Local restartable queue checks"]
     Management --> Journal["I draft · Scoped in-memory task observations"]
-    Management --> Membership["T01 draft · Workspace roles and membership"]
+    Management --> Membership["T01 · Workspace roles and membership"]
     Membership --> Queue
+    Membership --> Backlog["T02 draft · Scoped backlog and source revisions"]
+    Backlog --> Store
 ```
 
 [Architecture overview](docs/architecture/overview.md) ·

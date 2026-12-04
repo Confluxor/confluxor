@@ -1,0 +1,81 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Worker.WorkSources;
+
+namespace Orchestrix.Worker.Management;
+
+public static class BacklogApi
+{
+    public static void Map(WebApplication app, IAtomicSchedulingStorage storage, WorkSourceBacklog backlog,
+        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, TimeProvider clock)
+    {
+        const string root = "/api/v1/workspaces/{workspace:guid}";
+        const string tasks = root + "/backlog";
+        const string sources = root + "/work-sources/{connection:guid}";
+        app.MapGet(tasks, (HttpContext context, Guid workspace, Guid? after, int? limit) =>
+            Read(context, "workspace:read", (tx, actor) =>
+                tx.ReadBacklog(workspace, actor, after ?? Guid.Empty, limit ?? 50)));
+        app.MapGet(tasks + "/{task:guid}", (HttpContext context, Guid workspace, Guid task) =>
+            Read(context, "workspace:read", (tx, actor) => tx.ReadBacklogItem(workspace, actor, task)));
+        app.MapGet(sources, (HttpContext context, Guid workspace, Guid connection, string container) =>
+            Read(context, "workspace:admin", (tx, actor) =>
+                tx.ReadWorkSource(new(workspace, connection, container), actor) is { } state
+                    ? new { state.Version, state.Availability, state.FreshUntil, state.RetryAt, More = state.Cursor is not null }
+                    : null));
+        app.MapGet(sources + "/history", (HttpContext context, Guid workspace, Guid connection, string container) =>
+            Read(context, "workspace:admin", (tx, actor) => tx.ReadBacklogHistory(new(workspace, connection, container), actor)));
+        app.MapPost(sources + "/sync", async (HttpContext context, Guid workspace, Guid connection, string container, bool? reconcile) =>
+        {
+            if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
+            if (HasBody(context)) return Results.BadRequest();
+            var result = await backlog.SyncAsync(new(workspace, connection, container), actor.PrincipalId,
+                context.RequestAborted, reconcile ?? false);
+            if (result.RetryAt is { } retry)
+                context.Response.Headers["Retry-After"] = retry.ToString("R", CultureInfo.InvariantCulture);
+            return result.Status switch
+            {
+                SchedulingStatus.Deferred => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+                SchedulingStatus.Applied => Results.Json(new { result.More, result.Unavailable }),
+                _ => MutationResult(result.Status)
+            };
+        });
+        app.MapPut(sources + "/mapping", (HttpContext context, Guid workspace, Guid connection, string container,
+            string account, Guid? verifiedPrincipal, long version) => Mutate(context, (tx, actor) =>
+            verifiedPrincipal is { } target && !identity.IsVerifiedUser(target) ? SchedulingStatus.Denied :
+                tx.SetSourceMapping(new(workspace, connection, container), actor, account, verifiedPrincipal, version)));
+        app.MapPut(tasks + "/{task:guid}/assignment", (HttpContext context, Guid workspace, Guid task,
+            string revision, Guid? owner, Guid? delegatePrincipal) => Mutate(context, (tx, actor) =>
+            (owner is { } candidate && !identity.IsVerifiedUser(candidate)) ||
+            (delegatePrincipal is { } delegated && !identity.IsVerifiedUser(delegated)) ? SchedulingStatus.Denied :
+                tx.SetTaskAssignment(workspace, actor, task, revision, owner, delegatePrincipal)));
+
+        ApiActor? Actor(HttpContext context, string scope) =>
+            identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
+
+        async Task<IResult> Read(HttpContext context, string scope, Func<SchedulingTransaction, Guid, object?> query)
+        {
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var tx = new SchedulingTransaction(await storage.ReadAsync(context.RequestAborted), clock.GetUtcNow());
+            return query(tx, actor.PrincipalId) is { } data ? Results.Json(data) : Results.NotFound();
+        }
+
+        async Task<IResult> Mutate(HttpContext context, Func<SchedulingTransaction, Guid, SchedulingStatus> change)
+        {
+            if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
+            if (HasBody(context)) return Results.BadRequest();
+            return MutationResult(await storage.TransactAsync(tx => change(tx, actor.PrincipalId), context.RequestAborted));
+        }
+    }
+
+    private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||
+        context.Request.Headers.ContainsKey("Transfer-Encoding");
+
+    private static IResult MutationResult(SchedulingStatus status) => status switch
+    {
+        SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
+        SchedulingStatus.Conflict => Results.Conflict(),
+        _ => Results.NotFound()
+    };
+}

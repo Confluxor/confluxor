@@ -92,6 +92,21 @@ flowchart LR
 
 [T01 implementation and integration gates](../implementation/milestone-t01.md)
 
+## T02 draft boundaries
+
+```mermaid
+flowchart LR
+    CLIENT["Portal, CLI or API client"] --> API["Management backlog API"]
+    API --> ID["T01 canonical principal and workspace role"]
+    ID --> STORE["Atomic store · tasks, ownership history, page checkpoint"]
+    API --> ADAPTER["Configured Jira, GitHub or synthetic adapter"]
+    ADAPTER -->|"Read authorised container"| SOURCE["External issue data"]
+    ADAPTER -->|"Commit page and cursor together"| STORE
+    STORE -->|"Current task revision and ownership"| GATE["CORE prerequisite and B dispatch checks"]
+```
+
+[T02 implementation](../implementation/milestone-t02.md)
+
 ## Milestone I evidence boundary
 
 ```mermaid

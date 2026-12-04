@@ -271,3 +271,13 @@ Runtime uses the existing verified TLS connection and the scheduler's
 serialization row. Disable and drain workspace work before any rollback.
 Preserve the membership journal and prevent older writers from bypassing the
 revocation checks. [T01 implementation and review](../implementation/milestone-t01.md)
+
+## T02 draft migration
+
+The optional backlog uses the existing atomic scheduling storage. Upgrade the
+portable lineage through 1006 before starting the T02 scheduler build against
+that database. Legacy lineage uses migration 6. Keep previous SQL and
+migration records intact. Integration must verify both lineages and the
+runtime role's limited work-source table grants in a separate test database.
+
+[T02 integration checks](../implementation/milestone-t02.md)

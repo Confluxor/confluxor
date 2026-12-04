@@ -26,6 +26,9 @@ public sealed partial class SchedulingTransaction
         memberships = membershipEvents.GroupBy(e => (e.Membership.Workspace, e.Membership.Principal))
             .ToDictionary(group => group.Key, group => group.MaxBy(e => e.Membership.Revision)!.Membership);
         workspaces = memberships.Keys.Select(key => key.Workspace).ToHashSet();
+        workSources = snapshot.WorkSources.ToDictionary(source => source.Registration.Key);
+        importedTaskSources = snapshot.WorkSources.SelectMany(source => source.Tasks)
+            .ToDictionary(task => task.Id, task => task.Source);
         ValidateMembershipHistory();
         ValidateSnapshot();
     }
@@ -37,7 +40,8 @@ public sealed partial class SchedulingTransaction
         settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray())
         {
             Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
-            MembershipEvents = membershipEvents.ToImmutableArray()
+            MembershipEvents = membershipEvents.ToImmutableArray(),
+            WorkSources = workSources.Values.ToImmutableArray()
         };
 
     public SchedulingResult Configure(CapacityDefinition definition)
@@ -57,6 +61,8 @@ public sealed partial class SchedulingTransaction
     private SchedulingResult Enqueue(ScheduledWork work, bool governed)
     {
         Validate(work);
+        if (!governed && IsImportedTask(work.TaskId))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(work.Id, out var old))
             return new(old.Governed == governed && SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
                 SchedulingReason.Replay, old);

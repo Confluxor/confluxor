@@ -32,7 +32,13 @@ CORE verifies the API access token and resolves a canonical actor. The T01
 workspace gate checks active membership in the same scheduling state that
 controls queued and resumed work. Membership administration and task-owner
 question authority have distinct rules. PostgreSQL is an optional adapter
-for the atomic store. See the [T01 draft boundary](diagrams.md#t01-draft-boundaries).
+for the atomic store. See the [T01 boundary](diagrams.md#t01-draft-boundaries).
+
+T02 drafts a server-side backlog over the same atomic store. Configured
+adapters read only approved Jira projects or GitHub repositories. Clients use
+the scoped management API. Task revision, ownership and freshness participate
+in the scheduler's existing authority checks.
+[T02 boundaries](diagrams.md#t02-draft-boundaries)
 
 ## Stable end-state boundaries
 

@@ -87,6 +87,7 @@ public sealed partial class SchedulingTransaction
     internal bool BindMembership(ScheduledStepInputs inputs, bool requireWorkspace, out ScheduledStepInputs bound)
     {
         bound = inputs with { MembershipRevision = null };
+        if (!BacklogAllows(inputs.Authority)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return !requireWorkspace;
         if (FindMembership(workspace, inputs.Authority.Requester) is not { Status: MembershipStatus.Active } member)
@@ -97,6 +98,7 @@ public sealed partial class SchedulingTransaction
 
     private bool MembershipAllows(ScheduledStepInputs inputs)
     {
+        if (!BacklogAllows(inputs.Authority)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return inputs.MembershipRevision is null;
         return inputs.MembershipRevision is { } revision &&
@@ -123,8 +125,8 @@ public sealed partial class SchedulingTransaction
         job.DispatchId == dispatchId && job.LeaseExpiresAt > now && MembershipAllows(job);
 
     private bool MembershipAllows(ScheduledJob job) =>
-        !job.Governed || clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&
-            MembershipAllows(checkpoint.Inputs);
+        job.Governed ? clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&
+            MembershipAllows(checkpoint.Inputs) : !IsImportedTask(job.Work.TaskId);
 
     private bool MayActInWorkspace(string scope, Guid actor) =>
         !TryWorkspace(scope, out var workspace) || !workspaces.Contains(workspace) || IsActiveMember(workspace, actor);

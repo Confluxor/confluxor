@@ -145,12 +145,44 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 memberships.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
                     (WorkspaceRole)reader.GetInt16(3), (MembershipStatus)reader.GetInt16(4)),
                     reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)));
+        var sources = ImmutableArray.CreateBuilder<WorkSourceState>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.work_sources') IS NOT NULL", token) is true)
+        {
+            using (var command = db.Command("""
+                SELECT workspace_id, connection_id, container_id, payload::text
+                FROM orchestration.work_sources ORDER BY workspace_id, connection_id, container_id
+                """))
+            await using (var reader = await command.ExecuteReaderAsync(token))
+                while (await reader.ReadAsync(token))
+                {
+                    var source = JsonSerializer.Deserialize<WorkSourceState>(reader.GetString(3), SchedulingJson);
+                    if (source is null || source.Registration.Key != new WorkSourceKey(reader.GetGuid(0),
+                            reader.GetGuid(1), reader.GetString(2)))
+                        throw new InvalidOperationException("Invalid work source state.");
+                    sources.Add(source);
+                }
+        }
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
-        { Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable() };
+        {
+            Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
+            WorkSources = sources.ToImmutable()
+        };
     }
 
     private static async Task SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
     {
+        var oldSources = before.WorkSources.ToDictionary(source => source.Registration.Key);
+        foreach (var source in after.WorkSources)
+        {
+            var key = source.Registration.Key;
+            if (ReferenceEquals(source, oldSources.GetValueOrDefault(key))) continue;
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.work_sources (workspace_id, connection_id, container_id, payload)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (workspace_id, connection_id, container_id) DO UPDATE SET payload = EXCLUDED.payload
+                """, token, Uuid(key.Workspace), Uuid(key.Connection), Text(key.Container),
+                Json(JsonSerializer.Serialize(source, SchedulingJson)));
+        }
         foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
         {
             var member = item.Membership;

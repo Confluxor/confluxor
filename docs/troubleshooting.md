@@ -288,3 +288,20 @@ capacity. Keep ambiguous dispatches in the B reconciliation flow.
 - A held pre-dispatch lease expires through B recovery. If the membership
   revision changed, use a fresh authorised admission. Reconcile any uncertain
   dispatch before retrying. [T01 operational details](implementation/milestone-t01.md)
+
+## Work source sync (T02 draft)
+
+A sync response with `more=true` requires another sync call for that
+container. After HTTP 429, wait for `Retry-After` and retry the same
+container. If a response was lost, inspect the source status and continue
+from the stored cursor. The server resumes its stored scan type until the
+cursor finishes or expires.
+
+An unavailable or stale backlog item is blocked from owner-dependent work.
+Confirm the configured service grant and complete a full reconciliation.
+Review `Unmapped`, `Ambiguous` or `Conflict` in the workspace administrator's
+backlog. Verify the provider's immutable account ID against the canonical
+member before linking or explicitly assigning the task. For a conflict, clear
+or align the local assignment with current verified source ownership.
+
+[T02 configuration](configuration.md#work-sources-t02-draft)

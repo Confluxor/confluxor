@@ -327,3 +327,49 @@ issuer requires a `Clients` array with the trusted public or confidential
 application IDs. The resource and scopes remain specific to the shared API.
 Role and membership changes use the scoped management routes. See the
 [operator bootstrap, routes and client policy](implementation/milestone-t01.md).
+
+## Work sources (T02 draft)
+
+Set `ORCHESTRIX_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
+management worker profile. Enable T01 workspace management and use an atomic
+storage adapter. The PostgreSQL path requires lineage migration 6 or 1006 as
+appropriate. Leave the setting absent to keep the backlog routes disabled.
+An explicitly empty array disables existing source registrations and keeps the
+backlog routes available for administrator review.
+
+Each entry supplies `kind` (`jira`, `github` or `synthetic`), `workspace`,
+`connectionId`, `container`, `readers` and `freshnessMinutes` (1–60).
+Workspace and connection are UUIDs. Readers are canonical principal UUIDs
+explicitly authorised for the container by the operator. A Jira entry also
+supplies the Atlassian cloud UUID as `cloud` and its site label as `site`.
+Its container is the immutable numeric project ID. A GitHub entry supplies
+`owner` and `repository`. Its container is the immutable numeric repository
+ID. GitHub.com and Jira Cloud are the supplied network implementations. The
+synthetic entry has two generated fixture pages with no upstream transport.
+
+For a network entry, `credential` names a purpose-bound variable beginning
+with `ORCHESTRIX_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
+through the trusted supervisor and scope it to read the authorised project or
+repository only. The server uses Atlassian OAuth access tokens and GitHub REST
+read tokens. Rotation requires refreshing the injected runtime credential and
+reconciling the affected container. Apply one authoritative profile across
+management instances sharing the scheduler store. Allocate a new connection
+ID if the configured binding changes.
+
+Backlog reads use `workspace:read` and the routes
+`GET /api/v1/workspaces/{workspace}/backlog` and
+`GET /api/v1/workspaces/{workspace}/backlog/{task}`. List accepts `limit` and
+`after` using the last returned task ID. Administrative routes use
+`workspace:admin` and require an active administrator role. The base route
+`/api/v1/workspaces/{workspace}/work-sources/{connection}` takes
+`container` as a query parameter. GET returns sync status and version.
+POST to `/sync` imports one page and can take `reconcile=true` to begin a
+full inventory. PUT to `/mapping` takes `account`, `version` and optionally
+`verifiedPrincipal`. Omitting the principal revokes the mapping. GET
+`/history` reads the container's audit history. PUT
+`/backlog/{task}/assignment` under the workspace takes the current `revision`
+with optional `owner` and `delegatePrincipal`. Omitting both clears the
+local assignment. Administrative mutations use query parameters and an
+empty request body.
+
+[T02 implementation and integration checks](implementation/milestone-t02.md)

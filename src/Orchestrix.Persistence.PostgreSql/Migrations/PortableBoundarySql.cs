@@ -75,6 +75,7 @@ internal static class PortableBoundarySql
             ) scheduling(namespace, name) WHERE $6
             UNION ALL SELECT 'orchestration', 'clarification_events' WHERE $7
             UNION ALL SELECT 'orchestration', 'workspace_membership_events' WHERE $8
+            UNION ALL SELECT 'orchestration', 'work_sources' WHERE $9
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i'
@@ -93,6 +94,7 @@ internal static class PortableBoundarySql
                 ('resource_reservations', 'held_amount'), ('resource_reservations', 'actual_amount'),
                 ('scheduler_state', 'version'), ('scheduler_state', 'last_transition_at')
             ) scheduling_columns(table_name, name) WHERE $6
+            UNION ALL SELECT 'work_sources', 'payload', 'UPDATE' WHERE $9
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'SELECT' WHERE $7
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'INSERT' WHERE $7
         ), application_functions AS (
