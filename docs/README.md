@@ -31,3 +31,7 @@ commands and counts. Use current installation guides to run commands.
 | Implementation and evidence | [Roadmap](../ROADMAP.md), [implementation history](implementation/), [Milestone P](implementation/milestone-p.md), [Milestone P.2 evidence](verification/milestone-p2.md), [Milestone A acceptance](verification/milestone-a-final.md), [Orchestrix foundation verification](verification/orchestrix-foundation.md), [verification history](verification/) |
 | Final observability | [Milestone I acceptance](../ROADMAP.md#milestone-i--observability-platform), [planned architecture](architecture/diagrams.md#planned-end-state) |
 | Licensing | [Apache-2.0 licence](../LICENSE), [notices](../NOTICE), [copyright](../COPYRIGHT), [third-party attributions](../THIRD-PARTY-NOTICES.md) |
+
+<!-- orchestrix-team:operating-rules-index -->
+[Operating rules and decision ownership](operating-rules.md)
+<!-- /orchestrix-team:operating-rules-index -->

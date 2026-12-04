@@ -68,6 +68,22 @@ and [delivery gates](ROADMAP.md#team-platform-delivery). The Builvero pilot,
 its shared API, portal and engineer CLI are planned. Local onboarding above
 still uses the subscription-first macOS reference profile.
 
+<!-- orchestrix-team:operating-rules -->
+## Rules everyone can rely on
+
+These rules describe the intended system. A capability is ready only when its milestone has evidence.
+
+1. **The task owner decides what the work means.** Orchestrix checks the ticket, permitted code and reviewed evidence before each dependent step. If a required fact is missing or two sources disagree, it saves its place, asks the owner or their authorised delegate, and waits. Silence is never an answer.
+2. **Automation has a boundary.** Analyze explains the work and its risks. Assist guides the engineer through it. Build produces a reviewable change. None of these gives permission to spend outside a limit, widen scope, deploy, or publish.
+3. **The same rules apply from every client.** The portal is optional. Engineers can use the CLI, a customer portal or the API. Orchestrix owns identity, permissions, execution, accounting and evidence. Ticket text, a display name or a model response cannot grant authority.
+4. **Credits and work are traceable.** The system reserves credit before paid work and records actual usage. Unknown costs stay open for reconciliation. The pilot begins with a one-off allowance; an admin can add or revoke unused credit.
+5. **A draft is not an accepted change.** An engineer reviews the exact revision and approves draft PR publication separately. Changing the revision invalidates that approval. Checks and human review precede a merge.
+
+6. **Use AI reports for coaching.** Count accepted work, show missing evidence, and distinguish a correct pause from an avoidable gap. Compare like tasks before suggesting changes.
+
+[Read the operating rules, examples and exceptions](docs/operating-rules.md).
+<!-- /orchestrix-team:operating-rules -->
+
 ## Capabilities
 
 - Define execution requirements, register providers and evaluate authorisation
