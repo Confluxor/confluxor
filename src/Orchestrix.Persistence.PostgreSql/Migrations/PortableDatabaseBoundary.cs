@@ -35,11 +35,11 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
     }
 
     internal async Task<bool> VerifySchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        bool metadataExists, bool schemasExist, bool tablesExist, CancellationToken token, bool schedulingExists = false)
+        bool metadataExists, bool schemasExist, bool tablesExist, CancellationToken token, bool schedulingExists = false, bool clarificationExists = false)
     {
         using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.Schema);
         AddText(command, Owner, Runtime);
-        foreach (var expected in new[] { metadataExists, schemasExist, tablesExist, schedulingExists })
+        foreach (var expected in new[] { metadataExists, schemasExist, tablesExist, schedulingExists, clarificationExists })
             command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = expected });
         return await command.ExecuteScalarAsync(token) is true;
     }
