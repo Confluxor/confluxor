@@ -263,7 +263,7 @@ internal static class PostgreSqlRepositoryTests
     private static Task MigrationTwoEmbedsRelationalAndPrivilegeBoundaries()
     {
         var migrations = MigrationCatalog.LoadEmbedded().Migrations;
-        Check(migrations.Select(item => item.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L]), "Ordered embedded migrations including durable scheduling, accounting, clarification, workspace membership and work sources.");
+        Check(migrations.Select(item => item.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L]), "Ordered embedded migrations including durable scheduling, accounting, clarification, workspace membership, work sources and member credits.");
         Check(migrations[0].Checksum == "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8" &&
             migrations[1].Checksum == "6561a864038f48d92bdb6470eb148b5fc0a48e58314c33e44f4500ab1ca24021",
             "Both applied migrations must retain their exact bytes in the build.");

@@ -117,9 +117,12 @@ var portableMigrations = MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineag
 Check(legacyMigrations[4] is { Id: 5, Name: "workspace_membership" } &&
     portableMigrations[4] is { Id: 1005, Name: "workspace_membership" },
     "Both lineages preserve the membership migration in its original position.");
-Check(legacyMigrations.Last() is { Id: 6, Name: "work_sources" } &&
-    portableMigrations.Last() is { Id: 1006, Name: "work_sources" },
-    "Both lineages append the work-source migration.");
+Check(legacyMigrations[5] is { Id: 6, Name: "work_sources" } &&
+    portableMigrations[5] is { Id: 1006, Name: "work_sources" },
+    "Both lineages preserve the work-source migration in its original position.");
+Check(legacyMigrations.Last() is { Id: 7, Name: "member_credits" } &&
+    portableMigrations.Last() is { Id: 1007, Name: "member_credits" },
+    "Both lineages append the member-credit migration.");
 return 0;
 
 ScheduledWork Work() => new(Guid.NewGuid(), "fixture", scope.Task, null, "synthetic", scope.Revision,
