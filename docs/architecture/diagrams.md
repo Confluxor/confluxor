@@ -8,6 +8,7 @@ The status tags carry the same meaning in each diagram.
 | L | Implemented integration or control with live evidence in the stated scope |
 | P | Planned |
 | X | External dependency or operator |
+| D | Private candidate with execution evidence pending |
 
 Flowcharts use blue for implemented, green for scoped live evidence, amber for planned components and grey for external components. Neutral schema nodes depict stored objects or fields.
 
@@ -15,7 +16,7 @@ An integration marked **L** inherits the limits of its evidence. PostgreSQL acce
 
 ## Current implementation
 
-The probe composes registrations; it does not start the worker or dispatch jobs.
+The static probe composes registrations. The C host draft adds a separate explicit inference command.
 Solid arrows below describe implemented paths, with live scope confined to the
 linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 
@@ -27,7 +28,9 @@ flowchart LR
     SCHEDULER --> CORE
     SCHEDULER --> STORE
     REG --> CORE
-    CORE --> ADAPTER["I · Codex adapter or test-only native fixture"]
+    CORE --> ADAPTER["I · Codex adapter or synthetic native fixture"]
+    CORE --> CHAT["D · C loopback chat adapter"]
+    CHAT -->|"HTTP · pinned literal loopback"| LISTENER["X · Trusted local inference listener"]
     CORE --> STORE["I · Optional persistence contracts"]
     STORE --> PG["L · Legacy and portable PostgreSQL<br/>Local test scope"]
     CREDS["I · Purpose-bound credential adapters"] --> PG
@@ -37,7 +40,7 @@ flowchart LR
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class CFG,HOST,REG,CORE,ADAPTER,STORE,CREDS,WORKER,BEAT,SCHEDULER implemented
     class PG live
-    class CALLER external
+    class CALLER,LISTENER external
 ```
 
 ## Planned end state
@@ -72,7 +75,7 @@ flowchart TB
     CTX --> ROUTE["P · F eligible-route ranking"]
     ROUTE --> COORD["I/P · Policy-bound coordination"]
     ADAPT --> COORD
-    COORD --> NATIVE["P · C native inference adapters"]
+    COORD --> NATIVE["D/P · C loopback chat draft and planned adapters"]
     COORD --> AGENT["P · E managed tools or verified delegated containment"]
     NATIVE --> VERIFY["P · F deterministic verification"]
     AGENT --> VERIFY
@@ -152,7 +155,7 @@ flowchart LR
     RESERVE["I · B atomic reservations"]
     REG["I · Provider registry"]
     CX["L · Codex adapter"]
-    NATIVE["P · Native provider adapters"]
+    NATIVE["D/P · Loopback chat draft and planned native adapters"]
     SQL["L · PostgreSQL persistence on test"]
     OBS["I · Typed lifecycle and quota evidence"]
     SERVICES["X · Remote inference services"]
@@ -483,7 +486,7 @@ flowchart TB
     COORD --> BUDGET["I · Budget preflight engine"]
     COORD --> REG["I · Provider registry"]
     COORD -.-> MANAGED["P · Managed agent runtime"]
-    MANAGED --> NATIVE["P · Native provider adapters"]
+    MANAGED --> NATIVE["D/P · Loopback chat draft and planned native adapters"]
     REG -.-> NATIVE
     COMPOSE["I · Static configuration-driven registration"] --> REG
     COMPOSE --> PLATFORM["I · Host settings and credential boundary"]
@@ -781,7 +784,7 @@ flowchart TB
     end
     API -.->|"Future runtime wiring"| WORKER
     CODEX -->|"ChatGPT subscription"| SUB["X · Codex service"]
-    LIB -.-> NATIVE["P · Optional native provider adapters"]
+    LIB -.-> NATIVE["D/P · Optional loopback chat draft and planned native adapters"]
     NATIVE -.-> LOCAL["X · Local inference runtime"]
     NATIVE -.-> CLOUD["X · Cloud inference services"]
     DBTOOLS --> DBTARGET["X · Local, containerised, remote or managed PostgreSQL<br/>Local portable lineage verified · external target acceptance pending"]

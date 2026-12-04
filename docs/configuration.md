@@ -42,8 +42,8 @@ policy and budget gates apply independently of preferences.
 
 The standalone probe consumes [the reference example](../config/providers.json)
 or another explicit configuration file. It can represent local process,
-loopback HTTP and remote HTTPS endpoints. Today the only installed provider
-is the Codex local process adapter, which submits inference remotely.
+loopback HTTP and remote HTTPS endpoints. Codex uses a local process for
+remote inference. The C candidate adds optional local loopback chat.
 Enabling a registration without a matching adapter fails validation.
 Disabled registrations for future adapters are inert. The probe reports
 static registry counts and exits. The [heartbeat worker settings](../src/Orchestrix.Worker/appsettings.json)
@@ -203,3 +203,47 @@ and recheck current membership, revoked grants and capability evidence at
 each effect. Clients select among eligible options through the API. Review
 the target contract before adding keys to the current schema.
 [Configuration and extension contracts](team-platform/spec.md#configuration-and-extension-contracts)
+
+## Loopback chat draft
+
+An OpenAI-compatible adapter can be declared in the portable or reference
+profile. This example declares a disabled registration.
+
+```json
+{
+  "profile": "portable",
+  "resources": { "allowLocal": true, "maximumDurationSeconds": 120 },
+  "providers": [
+    {
+      "id": "local-chat",
+      "adapter": "openai-compatible",
+      "enabled": false,
+      "endpoint": { "kind": "localHttp", "address": "http://127.0.0.1:9000/v1/chat/completions" }
+    }
+  ]
+}
+```
+
+Before enabling, confirm that the listener is an isolated, tool-free,
+non-billable local runtime with no onward disclosure or external side effects.
+Set both `enabled` and `isolatedLocalInferenceConfirmed` to `true` on the
+registration only when that deployment evidence exists. `resources.allowLocal`
+must be enabled and `cloudOnly` is incompatible. An IPv4 or IPv6 literal loopback
+address is required. Use the full chat path, with a sibling `/v1/models` health
+route. Hostname resolution, proxies, TLS endpoints, credentials, redirects and
+alternate providers are outside this profile.
+
+After operator approval and verification, run the explicit invocation below
+with approved prompt text on stdin and a model ID valid at the configured listener.
+The flag authorises the prompt submission and declares one available local
+slot for the invocation. Outputs go to stdout and diagnostics to stderr.
+The one-shot tool does not open PostgreSQL. Use B durable scheduling for shared
+capacity and persistent reconciliation.
+
+```sh
+dotnet run --file tools/OrchestrixHost/OrchestrixHost.cs -- infer config.json local-chat MODEL --approve-one-local-slot < prompt.txt
+```
+
+See the [C implementation](implementation/milestone-c.md) for the supported
+response subset and the [transport decision](adr/0022-loopback-chat-inference.md)
+for trust and cryptographic assumptions.

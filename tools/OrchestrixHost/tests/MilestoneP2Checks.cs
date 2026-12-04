@@ -7,6 +7,7 @@
 #:project ../../../src/Orchestrix.Core/Orchestrix.Core.csproj
 #:project ../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj
 #:project ../../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj
+#:project ../../../src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj
 
 using System.Diagnostics;
 using Orchestrix.Host;

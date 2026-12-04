@@ -13,12 +13,11 @@ constraints and deterministic quality gates. The current .NET 10 foundation
 implements execution, policy and persistence contracts; the complete workflow
 remains [planned](docs/project-context.md#milestones-and-next-actions).
 
-This repository is private pending operator-approved public release. Milestone P
-has [scoped acceptance](docs/verification/milestone-p-closure.md) on its private
-branch; its closure tip passed hosted verification and main is not merged.
-[B accounting and scheduling](docs/implementation/milestone-b.md) is accepted
-with local database evidence and six native hosted targets. Its private branch is
-published; Milestone C has not started.
+This repository is private pending operator-approved public release.
+[Milestone P](docs/verification/milestone-p-closure.md) and
+[B accounting and scheduling](docs/implementation/milestone-b.md) have landed
+on main. [Milestone C](docs/implementation/milestone-c.md) has a private,
+unverified candidate for explicit local chat inference.
 
 ## Table of Contents
 
@@ -98,7 +97,8 @@ These rules describe the intended system. A capability is ready only when its mi
   native hosted suites passed.
   Monetary invocation remains disabled.
 - Exercise native tool-free execution through a test-only transport alongside
-  the delegated Codex fixtures. Production native inference adapters remain planned.
+  the delegated Codex fixtures. C adds a draft production adapter for explicit
+  [loopback chat](docs/configuration.md#loopback-chat-draft).
 
 [Detailed capability matrix](docs/architecture/overview.md#capability-overview) ·
 [Milestone A evidence](docs/verification/milestone-a-final.md)
@@ -118,12 +118,13 @@ The B scheduling library has scoped local database and six-target hosted accepta
 
 ```mermaid
 flowchart LR
-    Profile["Deployment profile and settings"] --> Host["Composition and startup check"]
+    Profile["Deployment profile and settings"] --> Host["Host composition and static check"]
     Host --> Registry["Provider registry"]
     Caller["Trusted library caller"] --> Queue["Durable scheduling and accounting"]
     Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
     Registry --> Core
-    Core --> Provider["Optional adapter<br/>Codex production · native fixture in tests"]
+    Core --> Provider["Optional adapters<br/>Codex · C loopback chat draft"]
+    Host -->|"Explicit C inference command"| Core
     Core --> Store["Optional PostgreSQL persistence"]
     Queue --> Store
     ConfiguredMigration["Operator migration CLI"] --> Store
@@ -144,7 +145,7 @@ review and usage evidence. The chart examples contain synthetic data.
 
 | Area | Current scope |
 | --- | --- |
-| Providers | Codex discovery and delegated execution. The native test adapter is available only to the offline suite. |
+| Providers | Codex discovery and delegated execution. Optional loopback chat is drafted and awaits execution evidence. |
 | Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
 | Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
 | Persistence | Existing deployments retain their applied SQL. B adds immutable 3/1003 migrations, verified only in disposable local test databases. P accepted legacy and portable identities, TLS/isolation and migration recovery in its recorded scope. External target-network acceptance is unverified. |

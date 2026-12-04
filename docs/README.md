@@ -2,7 +2,8 @@
 
 [Milestone P acceptance and exact hosted evidence](verification/milestone-p-closure.md)
 is the accepted platform checkpoint. [B implementation](implementation/milestone-b.md)
-and [B acceptance evidence](verification/milestone-b.md) describe current work.
+and [B acceptance evidence](verification/milestone-b.md) describe accounting and scheduling.
+The [Milestone C draft](implementation/milestone-c.md) adds optional loopback chat.
 Earlier verification records retain their
 original scope and results.
 

@@ -19,6 +19,9 @@
 !src/Orchestrix.Providers.Codex
 !src/Orchestrix.Providers.Codex/*.cs
 !src/Orchestrix.Providers.Codex/*.csproj
+!src/Orchestrix.Providers.OpenAICompatible
+!src/Orchestrix.Providers.OpenAICompatible/*.cs
+!src/Orchestrix.Providers.OpenAICompatible/*.csproj
 !tools
 !tools/OrchestrixHost
 !tools/OrchestrixHost/*.cs

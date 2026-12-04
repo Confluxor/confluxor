@@ -18,7 +18,7 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 | Component | Current responsibility | Target direction |
 | --- | --- | --- |
 | [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
-| [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
+| [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution. C drafts optional loopback chat. | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
 | [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and performance acceptance |
 | [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
 | [Host infrastructure](platform-portability.md#planned-infrastructure-boundaries) | OS and architecture detection, native path settings, purpose-bound environment, Keychain and mounted credential readers and provider-specific subprocess handling | Verified portable isolation, other credential stores and service management |
@@ -50,7 +50,7 @@ or services already exist. Keep their concrete implementations replaceable.
 
 The current coordinator accepts an explicitly selected provider and one execution proposal. It verifies static policy and initial budget before acquisition. It checks health and applicable catalogue and quota evidence and evaluates fresh budget before a single eligible dispatch. The caller can opt into persistence by registering a task and supplying a stable invocation UUID. Dispatch then requires fresh acknowledged intent. Result acceptance and observed consumption remain distinct from provider status. Lost acknowledgements or unconfirmed outcomes require reconciliation by invocation identity. [Lifecycle diagrams](diagrams.md#execution-lifecycle) · [Coordinator record](../implementation/07.5-execution-coordinator.md)
 
-Native pure inference now has a tool-free in-process fixture that omits agent fields. Orchestrator-managed agents remain planned. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
+P verifies a tool-free native fixture. The C candidate composes a separate loopback chat adapter for explicitly selected pure inference. Orchestrator-managed agents remain planned. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
 
 ### Planned shared workflow
 
@@ -90,7 +90,7 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. Production native inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C drafts an opt-in loopback native inference adapter. Context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Planned T08 adoption and outcome reporting
 
@@ -142,7 +142,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | --- | --- | --- |
 | Provider abstraction and registry | **Implemented · offline verified** | Separate health, model, quota and execution contracts. Explicit enablement and lazy acquisition. |
 | Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
-| Native inference | **Offline verified with test-only transport** | Native requests can omit agent fields. Production adapters are planned. |
+| Native inference | **C draft · P synthetic evidence** | Native requests can omit agent fields. Explicit loopback chat awaits verification. |
 | Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
 | Cross-platform deployment | **Six native targets verified in portable scope** | Portable probe/policy suites passed on macOS, Linux and Windows ARM64/x64. Container evidence is separate; service hosting and optional deployment targets retain their own gates. |
 | Profile-driven composition | **Offline verified on six native targets** | A standalone probe validates settings and composes the registry. The heartbeat worker remains separate. |
@@ -244,7 +244,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
 - **Codex preventive containment remains outstanding.** Strict coordinated execution is denied. Hard prevention of usage-credit consumption remains unverified, and subscription quota checks are non-atomic.
 - **Execution and storage have separate failure boundaries.** Provider inference lies outside database transactions. B has local evidence for lost application acknowledgement after a real commit; this does not establish provider completion or new PostgreSQL wire-level fault acceptance.
-- **The worker is a scaffold.** B scheduling/accounting is an accepted library path; native/local adapters, context assembly, managed agents and management interfaces remain planned.
+- **The worker is a scaffold.** B scheduling/accounting is an accepted library path. The C host draft composes loopback chat. Context assembly, managed agents and management interfaces remain planned.
 
 ## B scheduling boundary
 

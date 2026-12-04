@@ -14,7 +14,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | A | PostgreSQL persistence, immutable migrations, scoped repositories, opt-in coordinator persistence and acceptance harness | **Accepted within test scope.** [Implementation](docs/implementation/08-milestone-a.md) · [Final evidence](docs/verification/milestone-a-final.md) |
 | P | Platform and Provider Independence | **Accepted in documented P scope** · [Closure](docs/verification/milestone-p-closure.md) · [Scope](#milestone-p--platform-and-provider-independence) |
 | B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | **Accepted within documented B scope.** [Evidence and exact approval gate](docs/verification/milestone-b.md) |
-| C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | Planned |
+| C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | [Loopback chat draft](docs/implementation/milestone-c.md). Verification and wider provider acceptance pending. |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | Planned |
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | Planned |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | Planned |
@@ -64,7 +64,7 @@ admission is reconciled. Six native hosted targets passed on the published candi
 | Native and container deployment | Native macOS/Linux/Windows ARM64/x64 portable suites passed; Linux ARM64/x64 containers separately verified, with container x64 emulated. Unattended services remain G work. |
 | Test extensibility and CI | 656 hosted passes, zero failures, 12 documented platform skips; raw historical integrity exit 1 preserved alongside local exact reconciliation exit 0. Remote App activation failed before evaluation and remains the existing H enforcement gate. |
 
-Production native inference adapters remain in C. Managed tools and execution containment remain in E. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
+C has a private draft for loopback chat. Managed tools and execution containment remain in E. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
 
 ### Retrospective foundation and Milestone A audit
 
@@ -90,7 +90,7 @@ The project is licensed under Apache-2.0. The repository remains private and pub
 
 ## Implementation roadmap diagram
 
-The diagram shows milestone order. Milestone A is accepted within test scope. Milestone P is accepted and its published closure tip passed hosted checks. B is accepted with local database and six-target hosted evidence; C through I remain planned. Completed foundation work is not reset.
+The diagram shows milestone order. Milestone A is accepted within test scope. P and B have landed on main. Their earlier acceptance records retain their original scope. C has a private unverified draft. D through I remain planned. Completed foundation work is not reset.
 
 ```mermaid
 flowchart TB
@@ -98,7 +98,7 @@ flowchart TB
     INTEGRITY --> BRAND["Approved internal rebrand and README onboarding · present"]
     BRAND --> PORT["P · Platform and Provider Independence<br/>Accepted · published closure tip hosted verified"]
     PORT --> B["B · Atomic budget and scheduling<br/>Accepted · local database and six native targets"]
-    B --> C["C · Native inference adapters"]
+    B --> C["C · Native inference adapters<br/>Loopback chat draft · verification pending"]
     C --> D["D · Context intelligence"]
     D --> E["E · Managed tools and containment"]
     E --> F["F · Routing and multi-agent execution"]
@@ -115,13 +115,14 @@ flowchart TB
     class PORT live
     class B live
     class INTEGRITY,BRAND partial
-    class C,D,E,F,G,H,OBS,CORE,TEAM,REPORT planned
+    class C partial
+    class D,E,F,G,H,OBS,CORE,TEAM,REPORT planned
 ```
 
 ## Milestones B–H delivery boundaries
 
 The existing ADRs and detailed implementation contracts remain authoritative.
-These planned deliverables extend them without replacing the typed profile,
+These deliverables extend them without replacing the typed profile,
 execution, persistence or database-lineage designs.
 
 | Milestone | Required deliverables and acceptance direction |

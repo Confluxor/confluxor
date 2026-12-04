@@ -6,6 +6,7 @@ COPY global.json Directory.Build.targets LICENSE NOTICE COPYRIGHT THIRD-PARTY-NO
 COPY src/Orchestrix.Core/ src/Orchestrix.Core/
 COPY src/Orchestrix.Persistence.PostgreSql/ src/Orchestrix.Persistence.PostgreSql/
 COPY src/Orchestrix.Providers.Codex/ src/Orchestrix.Providers.Codex/
+COPY src/Orchestrix.Providers.OpenAICompatible/ src/Orchestrix.Providers.OpenAICompatible/
 COPY tools/OrchestrixHost/*.cs tools/OrchestrixHost/
 COPY tools/DatabaseMigrator/MigratorCli.cs tools/DatabaseMigrator/
 RUN dotnet publish tools/OrchestrixHost/OrchestrixHost.cs -c Release --no-self-contained -o /out \

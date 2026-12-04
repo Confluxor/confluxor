@@ -14,7 +14,7 @@ Declare support only for capabilities the adapter implements. Preserve supported
 
 | Mechanism | Contract and enforcement | Status |
 | --- | --- | --- |
-| Native pure inference | `PureInference` for tool-free model execution | Offline synthetic transport through the normal coordinator. Production adapters are planned. |
+| Native pure inference | `PureInference` for tool-free model execution | P has offline synthetic transport evidence. C drafts the loopback chat adapter through the same coordinator. |
 | Orchestrator-managed agents | `AgentExecution` with task tool mediation and policy enforcement in the orchestrator | Planned. |
 | Delegated external agents | `AgentExecution` with enforcement supplied by the selected runtime and verified for the requested scope | Codex adapter implemented. Live discovery and earlier direct agent execution have evidence. Strict coordinated dispatch is denied. |
 
@@ -28,7 +28,7 @@ Adapters translate reported data with explicit units and provenance. Keep quota 
 
 ## Integration scope and extension
 
-The target categories are subscription-backed services, commercial APIs, managed cloud inference, local inference, remote self-hosted inference and custom providers. Codex is the first implemented adapter and the original profile's preferred provider. OpenAI API and optional AWS Bedrock adapters are planned. Anthropic, Gemini, Ergo, Azure AI, Vertex AI, Ollama, llama.cpp, vLLM and OpenAI-compatible endpoints are planned adapter categories whose concrete contracts and support depend on integration and verification. No model ID, price, quota, version or capability is implied by inclusion.
+The target categories are subscription-backed services, commercial APIs, managed cloud inference, local inference, remote self-hosted inference and custom providers. Codex is the first implemented adapter and the original profile's preferred provider. OpenAI API and optional AWS Bedrock adapters are planned. C drafts an OpenAI-compatible loopback subset. Anthropic, Gemini, Ergo, Azure AI, Vertex AI, and dedicated Ollama, llama.cpp and vLLM integrations remain capability-dependent. No model ID, price, quota, version or capability is implied by inclusion.
 
 Implement the relevant existing contracts outside Core. Keep provider authentication, transport, configuration and error mapping with the adapter. Add its registrations at the composition root and keep generic coordination tests on synthetic providers. Adapter contract tests should verify descriptor/interface agreement, fail-closed unsupported modes and controls, authentication failures, health, cancellation, cleanup, redacted errors and usage provenance. The [Milestone P suite](../verification/milestone-p.md) exercises native inference offline alongside the protected delegated-adapter fixtures. Live scope requires separate authorisation and recorded evidence.
 
@@ -37,6 +37,7 @@ Implement the relevant existing contracts outside Core. Keep provider authentica
 | Integration | Mechanism | Availability |
 | --- | --- | --- |
 | Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
+| OpenAI-compatible local chat | Tool-free, non-streaming chat on an explicitly selected loopback listener. | **C draft.** Protocol and live runtime acceptance pending. |
 | OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
 | AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
 | Ergo | Planned adapter category. | **Planned · capability-dependent.** Adapter and execution contract remain to be established. |

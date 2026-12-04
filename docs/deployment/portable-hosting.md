@@ -128,3 +128,14 @@ for region, model, price, identity issuer, repo and source scope, networking,
 capacity, retention and backup recovery. Rehearse restart, restore and
 uncertain-effect reconciliation in an approved disposable environment
 before any live acceptance. [Operator decisions and evidence](../team-platform/spec.md#deployment-decisions-still-required-before-a-live-pilot)
+
+## Draft local inference boundary
+
+The container candidate includes the same optional loopback chat adapter as
+the native host. The literal address resolves inside the orchestration
+process's network namespace. An ordinary peer container or the host's own
+loopback listener is outside that namespace. Use a deployment with the trusted
+inference listener on the same loopback, and verify the effective isolation
+before confirming local inference. The default container command remains a
+static check. Cross-platform and container execution for C are pending.
+[Configuration and explicit invocation](../configuration.md#loopback-chat-draft)

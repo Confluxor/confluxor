@@ -32,7 +32,28 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Milestone B accepted and privately published, 3 December 2026
+## Current status · Milestone C candidate
+
+P and B have landed on main per the operator. Historical acceptance and
+publication receipts below preserve the status at the time they were recorded.
+The ancestry and inherited code in this private checkout are unverified for C.
+
+C drafts an explicitly enabled, isolated loopback OpenAI-compatible chat adapter.
+The static host command stays inactive and the explicit inference command uses
+the Core coordinator. B's existing durable interfaces accept the same adapter
+and observed usage. Core has no new provider or platform dependency. The original
+subscription-first/macOS defaults still apply, while loopback settings are opt-in.
+Runtime and architecture-independence checks are deferred. There are no C live
+results or merge approvals.
+
+Documentation coverage includes README, roadmap, changelog, configuration,
+portable deployment, troubleshooting, architecture overview/provider diagrams,
+draft ADR 0022 and the C implementation and verification records. The receipt
+lists the exact protected inputs requiring operator review at merge.
+[C implementation](implementation/milestone-c.md) · [Draft receipt](verification/milestone-c.md)
+
+
+## Historical B acceptance and private publication, 3 December 2026
 
 B's exact source candidate `d2f004784e7b2ac28ee64bd3fd1893ee73fde3d0`
 (tree `50e4bc9a6fbcb1a060bb78846c7b6170493e3709`) passed all nine jobs in
@@ -277,10 +298,10 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | --- | --- | --- |
 | Foundation and A | Registry, policy, budget preflight, coordinator and PostgreSQL repositories; A accepted on legacy test only on 2026-12-02. | Preserve accepted behaviour. Production remains unmigrated; clean-install, unattended credentials and ambiguous-commit recovery have separate limits. |
 | Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Orchestrix solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
-| P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | P criteria accepted in the closure record above. Verify the documentation publication tip before branching B. |
+| P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | Landed on main per the operator. Preserve the scope and provenance of the closure record above. |
 | P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
-| B | Accepted: 507 offline, 18 local database groups, 890 hosted passes and 12 scoped skips. | Publish/check the documentation closure tip; stop before C. Monetary dispatch remains blocked. |
-| C | Codex delegated adapter and native synthetic fixture exist. | Implement and independently verify selected production inference adapters under explicit funding and disclosure controls. |
+| B | Landed on main per the operator. Historical acceptance records 507 offline, 18 local database groups, 890 hosted passes and 12 scoped skips. | Monetary dispatch remains blocked. |
+| C | Candidate loopback chat adapter, host command, B scheduling composition and synthetic tests. | Execute deferred checks, review protected inputs at merge, and separately authorise runtime acceptance. |
 | D | Architecture and historical execution evidence exist. | Implement context retrieval, provenance, budgets and reviewed knowledge promotion. |
 | E | Policy contracts and adapter restrictions exist. | Implement managed tools and verify containment, including delegated runtime gaps. |
 | F | Explicit-provider coordination exists. | Implement evidence-driven routing, multi-agent work, deterministic verification, independent review and escalation. |
@@ -288,7 +309,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |
 | I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
 
-Next work follows this order:
+Historical P-era work order, superseded by the current status above:
 
 1. Consolidate post-recovery evidence against an operator-trusted base, exact
    approved changes and current bytes. Record actual command exit codes, named

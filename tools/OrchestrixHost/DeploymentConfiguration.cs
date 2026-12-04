@@ -42,7 +42,10 @@ internal enum EndpointKind { LocalProcess, LocalHttp, RemoteHttps }
 
 internal sealed record ExecutionEndpoint(EndpointKind Kind, string? Address = null, string? Executable = null);
 
-internal sealed record ProviderConfiguration(string Id, string Adapter, bool Enabled, ExecutionEndpoint Endpoint);
+internal sealed record ProviderConfiguration(string Id, string Adapter, bool Enabled, ExecutionEndpoint Endpoint)
+{
+    public bool IsolatedLocalInferenceConfirmed { get; init; }
+}
 
 internal sealed record ResourcePolicy
 {

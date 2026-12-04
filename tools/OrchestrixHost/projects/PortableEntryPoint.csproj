@@ -20,6 +20,7 @@
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
+    <ProjectReference Include="../../../src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
   </ItemGroup>
 </Project>

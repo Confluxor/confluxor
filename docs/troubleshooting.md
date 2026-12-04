@@ -178,3 +178,15 @@ retrying. Missing usage stays unresolved and may retain a hold. For T08,
 inspect cohort maturity, missing links and metering coverage before
 interpreting a suppressed or incomplete rate.
 [State transitions](team-platform/spec.md#what-happens-when-information-is-missing)
+
+## Draft loopback chat
+
+If static composition rejects the registration, check the exact
+`/v1/chat/completions` path, literal loopback address, local resource policy and
+operator isolation confirmation. If coordination reports provider unavailable,
+check that the intended listener serves HTTP 200 at `/v1/models` in the same
+network namespace. A redirect is a failure. Invalid output can indicate
+streaming, a tool result, truncation or an incompatible wire response. For
+absent usage, check the runtime's reported inclusive prompt and completion
+counters. Review uncertain dispatch before resubmitting after cancellation or
+a timeout. [Scope and limitations](implementation/milestone-c.md)

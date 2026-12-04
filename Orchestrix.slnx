@@ -3,6 +3,7 @@
     <Project Path="src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <Project Path="src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
     <Project Path="src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
+    <Project Path="src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />
     <Project Path="src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -8,6 +8,8 @@ Phase 7.2 uses these descriptors to find explicitly enabled registrations with c
 
 Milestone P verifies a test-only native transport through the existing coordinator. Pure inference can omit agent workspace, sandbox and reasoning fields. Explicit enforcement requirements still apply. [ADR 0018](0018-portable-composition-and-database-lineage.md)
 
+C drafts a production pure-inference transport for explicit loopback chat. [ADR 0022](0022-loopback-chat-inference.md)
+
 ## Context
 
 Different engineering tasks require different execution

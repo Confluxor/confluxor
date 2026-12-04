@@ -7,6 +7,11 @@
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
 
+- Record P and B as landed on main. Draft Milestone C's optional loopback
+  chat adapter, explicit host invocation, B scheduling composition and
+  synthetic provider contract checks. All C execution evidence and protected
+  review are pending. [C draft receipt](docs/verification/milestone-c.md)
+
 - Verify the exact published P closure tip `bda2994` with 656 hosted passes,
   zero failures and 12 scoped skips; preserve the private, unmerged PR.
 - Implement Milestone B: atomic typed resource reservations, durable queue,
