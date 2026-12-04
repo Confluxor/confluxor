@@ -6,6 +6,11 @@
 - Document the planned team platform and Builvero pilot, including shared
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
+
+- Draft Milestone E managed operation grants for read-only repository text
+  snapshots and fixed synthetic execution. Codex remains gated before strict
+  coordinated acquisition. [E draft receipt](docs/verification/milestone-e.md)
+
 - Draft Milestone D's scoped local repository and reviewed history retrieval,
   explicit knowledge promotion, deterministic ranking and output limits.
   Synthetic acceptance and protected merge review remain pending.

@@ -201,3 +201,11 @@ search filtering, or a byte limit too small for the first Unicode scalar.
 A denied promotion requires a matching trusted review of the exact scoped
 summary and valid observation, verification and review times.
 [Local context behaviour](implementation/milestone-d.md#retrieval-behaviour)
+
+## Managed tools draft
+
+For `Denied`, check the task's exact operation and case-sensitive target grant.
+For `Unsupported`, check the operation's access envelope. For `Unavailable`,
+check the trusted text projection for the granted key. Strict coordinated
+Codex denial indicates missing preventive capabilities or policy binding.
+[Managed tool policy and delegated evidence](implementation/milestone-e.md)

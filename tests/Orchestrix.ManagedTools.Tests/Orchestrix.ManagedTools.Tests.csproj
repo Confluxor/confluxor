@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
+  </ItemGroup>
+  <Target Name="BuildOfflineTests" Condition="'$(VSTestNoBuild)' != 'true'" DependsOnTargets="Build" />
+  <Target Name="RunOfflineTests" BeforeTargets="VSTest" DependsOnTargets="BuildOfflineTests">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot;" />
+  </Target>
+</Project>

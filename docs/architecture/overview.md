@@ -38,7 +38,7 @@ or services already exist. Keep their concrete implementations replaceable.
 | Credentials and deployment | Typed profiles compose purpose-bound backends outside Core. Host capability and permission checks must fail closed. Credential rotation and service access need deployment evidence. |
 | Providers | Registry and adapters own capability, authentication, transport and usage translation. Native inference needs no agent fields; managed and delegated agent mechanisms keep separate containment obligations. |
 | Context intelligence | D retrieves permitted repository content and reviewed history, validates provenance/freshness and budgets context before authorised disclosure. |
-| Agent execution and containment | E mediates managed tools and verifies delegated-runtime controls across filesystem, processes, network and external effects. Configuration switches are not enforcement evidence. |
+| Agent execution and containment | The E draft mediates exact snapshot reads and fixed synthetic execution. Delegated runtime admission requires preventive evidence across filesystem, processes, network, disclosure and external effects. [E scope](../implementation/milestone-e.md) |
 | Deterministic verification | Existing policy and result checks are a foundation. F's engineering workflow runs reproducible build/test and acceptance gates independently of model claims, preserving protected test integrity. |
 | Routing | F filters by mandatory capability, security, disclosure and funding gates before ranking by reviewed quality, latency and cost evidence. |
 | Review and escalation | F records independent review and human intervention; unresolved quality, authority or evidence gaps hold work for review. G exposes operational status without granting new permissions. |

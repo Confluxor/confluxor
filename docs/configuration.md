@@ -256,3 +256,9 @@ limits. Set `IncludeReviewedHistory` to false to exclude history. To enable
 explicit promotion, supply an authority backed by trusted review records.
 There are no new startup flags or deployment settings. The original inference
 and deployment defaults are preserved. [Local context configuration](implementation/milestone-d.md#library-entry-point)
+
+## Managed tools draft
+
+Trusted hosts can explicitly compose the E library with a repository text
+projection and exact per-session operation grants. The existing deployment
+profiles do not register it. [Composition and limits](implementation/milestone-e.md)

@@ -23,3 +23,7 @@ overhead on this reference Mac mini against explicit workload and retention
 budgets. Grafana, OpenObserve and Prometheus remain candidates; this profile
 selects none. [Planned acceptance](../../ROADMAP.md#milestone-i--observability-platform)
 · [Current context](../project-context.md)
+
+The E managed-tool draft is available through explicit trusted library
+composition. The reference profile has no managed-tool registration.
+[Milestone E](../implementation/milestone-e.md)

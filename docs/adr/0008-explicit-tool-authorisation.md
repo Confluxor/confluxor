@@ -55,3 +55,11 @@ Execution becomes more predictable, auditable and portable.
 Provider capabilities must be verified before unattended use.
 
 Unsupported policies must fail closed.
+
+## Milestone E draft
+
+The standalone managed path binds explicit operation and target grants in a
+trusted, task-local session. It restricts repository inspection to immutable
+projected text and supplies a fixed synthetic operation with no external
+capabilities. The managed path does not change provider descriptors or
+coordinated delegation requirements. [Scope and limitations](../implementation/milestone-e.md)

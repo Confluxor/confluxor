@@ -9,6 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Orchestrix.Context.Tests/Orchestrix.Context.Tests.csproj" />
+    <Project Path="tests/Orchestrix.ManagedTools.Tests/Orchestrix.ManagedTools.Tests.csproj" />
     <Project Path="tests/Orchestrix.Persistence.Tests/Orchestrix.Persistence.Tests.csproj" />
     <Project Path="tests/Orchestrix.Providers.Codex.Tests/Orchestrix.Providers.Codex.Tests.csproj" />
   </Folder>

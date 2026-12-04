@@ -19,6 +19,8 @@ This repository is private pending operator-approved public release.
 on main. [Milestone C](docs/implementation/milestone-c.md) has a private,
 unverified candidate for explicit local chat inference. [Milestone D](docs/implementation/milestone-d.md)
 drafts opt-in local context retrieval and reviewed knowledge promotion.
+[Milestone E](docs/implementation/milestone-e.md) drafts opt-in managed tools
+for exact reads from supplied repository snapshots and fixed synthetic execution.
 
 ## Table of Contents
 
@@ -125,6 +127,8 @@ flowchart LR
     Profile["Deployment profile and settings"] --> Host["Host composition and static check"]
     Host --> Registry["Provider registry"]
     Caller["Trusted library caller"] --> Context["D draft · Local reference retrieval"]
+    Caller --> Managed["E draft · Managed operation and target grants"]
+    Managed --> Snapshot["E draft · Immutable repository text or synthetic response"]
     Caller --> Queue["Durable scheduling and accounting"]
     Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
     Registry --> Core

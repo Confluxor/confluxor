@@ -322,7 +322,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | B | Landed on main per the operator. Historical acceptance records 507 offline, 18 local database groups, 890 hosted passes and 12 scoped skips. | Monetary dispatch remains blocked. |
 | C | Candidate loopback chat adapter, host command, B scheduling composition and synthetic tests. | Execute deferred checks, review protected inputs at merge, and separately authorise runtime acceptance. |
 | D | Private draft for local context and reviewed knowledge. | Run offline and platform acceptance, compare representative tasks, and review protected additions at merge. |
-| E | Policy contracts and adapter restrictions exist. | Implement managed tools and verify containment, including delegated runtime gaps. |
+| E | Private draft for managed snapshot text reads and fixed synthetic execution. Existing strict Codex gate retained. | Run deferred synthetic and regression checks, review protected inputs at merge, and require containment evidence before broader activation. |
 | F | Explicit-provider coordination exists. | Implement evidence-driven routing, multi-agent work, deterministic verification, independent review and escalation. |
 | G | Heartbeat worker only; operational UI/API and unattended operation are planned. | Deliver basic management and verified service lifecycle/credentials. |
 | H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |

@@ -24,6 +24,8 @@ linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 flowchart LR
     CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
     CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
+    CALLER --> MANAGED["D · Exact managed operation and target grants"]
+    MANAGED --> PROJECTION["D · Snapshot lookup or synthetic result"]
     CALLER --> LOCALCTX["D · Scoped local reference retrieval"]
     CALLER --> SCHEDULER["I · B scheduling/accounting<br/>Accepted · local database and hosted evidence"]
     SCHEDULER --> CORE
@@ -77,7 +79,7 @@ flowchart TB
     ROUTE --> COORD["I/P · Policy-bound coordination"]
     ADAPT --> COORD
     COORD --> NATIVE["D/P · C loopback chat draft and planned adapters"]
-    COORD --> AGENT["P · E managed tools or verified delegated containment"]
+    COORD --> AGENT["P · Integrated managed agents or verified delegated containment"]
     NATIVE --> VERIFY["P · F deterministic verification"]
     AGENT --> VERIFY
     VERIFY --> REVIEW["P · Independent review and escalation"]

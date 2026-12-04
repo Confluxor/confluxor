@@ -16,7 +16,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | **Accepted within documented B scope.** [Evidence and exact approval gate](docs/verification/milestone-b.md) |
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | [Loopback chat draft](docs/implementation/milestone-c.md). Verification and wider provider acceptance pending. |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | [Local retrieval draft](docs/implementation/milestone-d.md). Offline acceptance pending. |
-| E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | Planned |
+| E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | [Managed tools draft](docs/implementation/milestone-e.md). Runtime and containment acceptance pending. |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | Planned |
 | G | Dashboard, management API and unattended operation | Planned |
 | H | Hardening, benchmarking and operator-approved public release | Planned |
@@ -64,7 +64,7 @@ admission is reconciled. Six native hosted targets passed on the published candi
 | Native and container deployment | Native macOS/Linux/Windows ARM64/x64 portable suites passed; Linux ARM64/x64 containers separately verified, with container x64 emulated. Unattended services remain G work. |
 | Test extensibility and CI | 656 hosted passes, zero failures, 12 documented platform skips; raw historical integrity exit 1 preserved alongside local exact reconciliation exit 0. Remote App activation failed before evaluation and remains the existing H enforcement gate. |
 
-C has a private draft for loopback chat. Managed tools and execution containment remain in E. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
+C has a private draft for loopback chat. E drafts snapshot-based managed operations. Additional tools and delegated containment require evidence. [Provider architecture](docs/architecture/providers.md) · [Platform architecture](docs/architecture/platform-portability.md)
 
 ### Retrospective foundation and Milestone A audit
 

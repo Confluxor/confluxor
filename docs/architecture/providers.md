@@ -15,7 +15,7 @@ Declare support only for capabilities the adapter implements. Preserve supported
 | Mechanism | Contract and enforcement | Status |
 | --- | --- | --- |
 | Native pure inference | `PureInference` for tool-free model execution | P has offline synthetic transport evidence. C drafts the loopback chat adapter through the same coordinator. |
-| Orchestrator-managed agents | `AgentExecution` with task tool mediation and policy enforcement in the orchestrator | Planned. |
+| Orchestrator-managed agents | `AgentExecution` with task tool mediation and policy enforcement in the orchestrator | E drafts a standalone managed tool boundary for snapshot reads and fixed synthetic execution. Agent loop integration remains planned. |
 | Delegated external agents | `AgentExecution` with enforcement supplied by the selected runtime and verified for the requested scope | Codex adapter implemented. Live discovery and earlier direct agent execution have evidence. Strict coordinated dispatch is denied. |
 
 [Execution mode decision](../adr/0010-execution-modes.md) · [Codex technical reference](../providers/codex.md)
