@@ -120,9 +120,15 @@ Check(legacyMigrations[4] is { Id: 5, Name: "workspace_membership" } &&
 Check(legacyMigrations[5] is { Id: 6, Name: "work_sources" } &&
     portableMigrations[5] is { Id: 1006, Name: "work_sources" },
     "Both lineages preserve the work-source migration in its original position.");
-Check(legacyMigrations.Last() is { Id: 7, Name: "member_credits" } &&
-    portableMigrations.Last() is { Id: 1007, Name: "member_credits" },
-    "Both lineages append the member-credit migration.");
+Check(legacyMigrations[6] is { Id: 7, Name: "member_credits" } &&
+    portableMigrations[6] is { Id: 1007, Name: "member_credits" },
+    "Both lineages preserve the member-credit migration in its original position.");
+Check(legacyMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
+        (8, "draft_publication"), (9, "draft_publication_events"), (10, "reporting_events")]) &&
+    portableMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
+        (1008, "draft_publication"), (1009, "draft_publication_events"), (1010, "reporting_events")]),
+    "Only the exact approved draft, claim and reporting migrations follow member credits.");
+Console.WriteLine("PASS T01MembershipChecks scenario");
 return 0;
 
 ScheduledWork Work() => new(Guid.NewGuid(), "fixture", scope.Task, null, "synthetic", scope.Revision,
