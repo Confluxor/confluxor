@@ -183,8 +183,15 @@ public static class WorkspaceClientApi
                 !Guid.TryParse(input.Authority.Scope.Task, out var taskId) || task.HasValue && taskId != task.Value ||
                 tx.ReadBacklogItem(workspace, actor, taskId) is not { Issue: not null } item)
                 continue;
+            if (job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) continue;
+            var invalidOutput = job.State == ScheduledState.Completed && snapshot.Settlements.Any(s =>
+                s.Evidence.JobId == job.Work.Id && s.Evidence.EvidenceReference.StartsWith("v02-invalid-output:", StringComparison.Ordinal));
+            var failedVerification = job.State == ScheduledState.Completed && job.Reason == SchedulingReason.WorkUnavailable &&
+                snapshot.Settlements.Any(s => s.Evidence.JobId == job.Work.Id &&
+                    s.Evidence.EvidenceReference.StartsWith("v02-verification-failed:", StringComparison.Ordinal));
             yield return new(job.Work.Id, taskId, input.Authority.Scope.Revision, input.Authority.Requester,
-                input.Definition.Mode.ToString(), job.State.ToString(), job.Reason.ToString(), job.Version,
+                input.Definition.Mode.ToString(), invalidOutput || failedVerification ? "Failed" : job.State.ToString(),
+                invalidOutput ? "InvalidEngineeringOutput" : failedVerification ? "VerificationFailed" : job.Reason.ToString(), job.Version,
                 job.EnqueuedAt, item.Revision != input.Authority.Scope.Revision ||
                     item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
         }

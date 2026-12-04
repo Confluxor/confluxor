@@ -89,6 +89,15 @@ Check(defaultInterrupted.ExpectedAttempts==2 && defaultInterrupted.KnownAttempts
 receipts.Records.Clear();
 var syntheticService=new OutcomeReportingService(store,journal,receipts,config with {Workspaces=[config.Workspaces[0] with {SyntheticRuns=[run]}]},clock:new Clock(store.Now));
 Check((await syntheticService.ReadAsync(workspace,engineer,"self",null,new DateOnly(2026,11,30),default))!.Report!.Outcomes.Admitted==0,"trusted synthetic classification excludes cohort");
+var rehearsalStore = new Store { Snapshot = store.Snapshot with
+{
+    Jobs = store.Snapshot.Jobs.Select(j => j.Work.Id == run
+        ? j with { Work = j.Work with { ProviderId = "offline-rehearsal", WorkReference = "v02:catalog:Analyze" } }
+        : j).ToImmutableArray()
+} };
+var rehearsalReports = new OutcomeReportingService(rehearsalStore, journal, receipts, config, clock: new Clock(store.Now));
+Check((await rehearsalReports.ReadAsync(workspace,engineer,"self",null,new DateOnly(2026,11,30),default))!.Report!.Outcomes.Admitted == 0,
+    "stock deterministic rehearsal has no real human outcome even without configured run exclusion");
 var issuers=new Identities(store.Now,new(){["admin"]=admin,["engineer"]=engineer,["reporter"]=engineer,["delegate"]=delegated,["stranger"]=stranger});
 var identity=new ManagementIdentity(new ScopedApiIdentity(issuers,new(TimeSpan.FromMinutes(5),CryptoRequirement.Classical,CryptoRequirement.Classical),new Clock(store.Now)),[issuers],"fixture-api");
 var builder=WebApplication.CreateBuilder();builder.Logging.ClearProviders();

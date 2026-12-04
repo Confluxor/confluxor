@@ -53,7 +53,7 @@ public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<Loc
 
     private static bool Oid(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigit);
 
-    private static bool Matches(string raw, IReadOnlyList<ReviewFileChange> changes, int oidLength)
+    internal static bool Matches(string raw, IReadOnlyList<ReviewFileChange> changes, int oidLength)
     {
         var expected = changes.ToDictionary(c => c.Path, StringComparer.Ordinal);
         var directories = new HashSet<string>(StringComparer.Ordinal);

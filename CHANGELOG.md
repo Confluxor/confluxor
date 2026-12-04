@@ -1,5 +1,7 @@
 # Changelog
 
+V02 adds a unified regression inventory, isolated Codex child environments and an opt-in engineering rehearsal through the management worker. See [V02 verification](docs/verification/v02-runtime-acceptance.md).
+
 CORE draft adds revision-bound prerequisites, durable clarification in both
 database lineages, scoped management identity and synthetic checks.
 Durable workflow and identity integration remain open.

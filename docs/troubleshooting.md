@@ -388,3 +388,9 @@ including export. Do not reset a release to obtain a second precise view. Author
 self records and corrections remain separate. Retention applies to the original task
 admission and whole reporting correction stream; a recent retry cannot resurrect an
 expired intake. [Reporting policy](../deploy/reporting/README.md).
+
+### Engineering rehearsal
+
+A 404 on submission can mean the durable workspace service has no active matching source binding or the authenticated requester no longer owns the issue. Inspect the configured workspace, connection, container, source freshness and current assignee. A persisted connector absent from the startup work-source profile can be disabled. A waiting question holds no dispatch authority; use its current revision and authorized respondent before continuing. For an interrupted author/reviewer dispatch, inspect the persisted intent, settlement and private output reference. Do not replay a provider invocation solely because the HTTP response was lost.
+
+If a disposable HTTPS API works with a test client but the CLI cannot select a workspace, verify the certificate subject alternative name and trust chain for the exact origin. The [CLI guide](../tools/OrchestrixCli/README.md) documents process-scoped loopback CA trust. Never disable certificate verification.

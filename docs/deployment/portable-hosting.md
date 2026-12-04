@@ -207,3 +207,7 @@ installation. The interactive login session is ephemeral. Browser public clients
 need issuer CORS and exact callback registration; those live deployment gates remain
 open. No remotely accessible listener, public ingress, live issuer or EC2 service
 is enabled by selecting a portal.
+
+### V02 native engineering rehearsal
+
+The optional engineering catalog is loaded by the Worker `manage` entry point. The reference rehearsal uses portable test-runtime database identities on 127.0.0.1, a private artifact directory, the configured bare Git object store and a verified workspace principal. See the [installation and acceptance instructions](../../deploy/engineering/README.md). The server resolves the task from the backlog. Supplying candidate bytes or check commands in a client submission is unsupported.

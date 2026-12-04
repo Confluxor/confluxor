@@ -31,6 +31,7 @@ Commands inside the session:
 | --- | --- |
 | `task list` / `task show TASK` | Scoped assigned/delegated backlog |
 | `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
+| `run output TASK RUN` | Read the durable Analyze or Assist result when the engineering profile is enabled |
 | `run show TASK RUN` / `run history TASK` | Current run / task run list |
 | `questions list` | Current scoped questions |
 | `questions answer RUN FILE` | Submit versioned JSON answer file |
@@ -98,3 +99,5 @@ Outcome FILE contains `operation`, `expectedRevision`, `run`, `candidateDigest`,
 Use current task evidence for exact revision/digest values. Submission is server-owned.
 The interactive client requires an explicit confirmation; machine mode cannot submit
 human outcome evidence. [Policy and API contract](../../deploy/reporting/README.md).
+
+For a disposable IPv4 loopback server with its own private development trust root, machine mode accepts `--loopback-ca /absolute/path/to/public-ca.pem` before `--origin`. It validates the TLS chain and server name using that root only for the explicit 127.0.0.1 API connection. The client does not install the certificate, trust a remote origin with this option or use the root for identity-provider traffic.

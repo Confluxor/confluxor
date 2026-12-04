@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Orchestrix.Core/Orchestrix.Core.csproj" />
+    <ProjectReference Include="../Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
     <ProjectReference Include="../Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />

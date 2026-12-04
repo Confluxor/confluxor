@@ -206,3 +206,7 @@ Six native hosted targets passed; local database evidence is recorded separately
 ## Planned engineer CLI
 
 The standalone engineer CLI and optional portal are T06 deliverables. The existing probe, smoke CLI and database migrator are operator tools. See the [team delivery sequence](../ROADMAP.md#team-platform-delivery).
+
+### V02 reference runtime
+
+The stock management host can run the [engineering rehearsal](../deploy/engineering/README.md) after the documented isolated database, repository, identity, work-source and artifact directories have been provisioned. The [installed reference acceptance procedure](verification/v02-runtime-acceptance.md) uses disposable prerequisites. Real subscription inference remains gated. The standalone [engineer CLI](../tools/OrchestrixCli/README.md) is available from source.

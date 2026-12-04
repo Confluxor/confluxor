@@ -1183,3 +1183,23 @@ There is no reporting-to-execution authority path. Human acceptance is distinct 
 job completion and PR publication. The optional journal never rewrites accounting.
 A sink is explicitly supplied by trusted integration; no vendor connector or background
 transmission is registered. [ADR 0034](../adr/0034-rebuildable-outcome-reporting.md).
+
+### V02 stock engineering runtime
+
+```mermaid
+flowchart LR
+  Engineer[CLI / portal / API] --> Host[Management host]
+  Host --> Auth[Current identity, backlog and revision]
+  Auth --> Gate[Clarification and atomic admission]
+  Gate --> PG[(Existing scheduling and accounting store)]
+  PG --> Pump[Governed worker]
+  Pump --> Context[Allowlisted Git blobs and scoped prior approvals]
+  Context --> Strict[Subscription admission denied before acquisition]
+  Context --> Rehearsal[In-process deterministic rehearsal]
+  Rehearsal --> Stage[Separate author and reviewer dispatch receipts]
+  Stage --> Verify[Server-defined data check]
+  Verify --> Candidate[Private reviewed artifact and Git commit]
+  Candidate --> Manifest[Exact review and explicit approval]
+```
+
+The configured local rehearsal has no hosted publisher. [Stage design](../adr/0035-governed-engineering-stages.md) · [Executable reference acceptance](../verification/v02-runtime-acceptance.md)

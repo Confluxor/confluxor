@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "profile": "offline-rehearsal",
+  "workspace": "6cc810ce-c3c2-4dba-9967-6672fcdd8d4a",
+  "connection": "f32d96f6-33ee-4f68-9ace-55b0cbddcbe1",
+  "container": "team/release",
+  "repository": "release",
+  "bareRepository": "/srv/orchestrix/rehearsal/objects.git",
+  "gitExecutable": "/usr/bin/git",
+  "baseRevision": "1111111111111111111111111111111111111111",
+  "readPaths": ["src/settings.json"],
+  "writablePaths": ["src/settings.json"],
+  "checks": ["json-property"],
+  "jsonCheckPath": "src/settings.json",
+  "jsonCheckProperty": "mode",
+  "jsonCheckExpected": "stable",
+  "outputDirectory": "/srv/orchestrix/rehearsal/outcomes"
+}

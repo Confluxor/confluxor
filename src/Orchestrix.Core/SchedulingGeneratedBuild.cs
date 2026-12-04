@@ -1,0 +1,110 @@
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Core.Scheduling;
+
+public sealed partial class SchedulingTransaction
+{
+    internal SchedulingResult ResumeEligibleGeneratedBuild(ScheduledJob expected)
+    {
+        if (!jobs.TryGetValue(expected.Work.Id, out var job) || expected.Version != job.Version ||
+            job.State != ScheduledState.Deferred || job.Reason != SchedulingReason.CapacityExhausted ||
+            job.EligibleAt is null || job.EligibleAt > now || !job.Governed || !MembershipAllows(job) ||
+            clarifications.LastOrDefault(e => e.JobId == job.Work.Id)?.Inputs.Definition?.Mode != WorkflowMode.Build)
+            return new(SchedulingStatus.Deferred, SchedulingReason.NotEligible);
+        // No hold or dispatch exists in this state. Re-enter the normal admission checks and reserve afresh.
+        return Save(job with { State = ScheduledState.Queued, Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    internal SchedulingResult RejectGeneratedBuild(ScheduledJob expected)
+    {
+        if (!jobs.TryGetValue(expected.Work.Id, out var job) || job.Version != expected.Version ||
+            job.State != ScheduledState.Queued || !job.Governed || !MembershipAllows(job))
+            return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        return Save(job with { State = ScheduledState.Rejected, EligibleAt = null, Reason = SchedulingReason.WorkUnavailable,
+            Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
+    internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
+        Guid author, Guid reviewer, bool passed)
+    {
+        const string prefix = "t04-candidate:";
+        if (!MayRunBuildChecks(expected) || !artifact.StartsWith(prefix, StringComparison.Ordinal) ||
+            artifact.Length != prefix.Length + 64 || !artifact[prefix.Length..].All(char.IsAsciiHexDigit))
+            return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        var checkpoint = clarifications.LastOrDefault(c => c.JobId == expected.Work.Id);
+        if (checkpoint?.Id != checkpointId || author == reviewer ||
+            !SettledStage("author", author) || !SettledStage("review", reviewer))
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+        if (passed) return AcceptBuildCandidate(expected, artifact);
+        var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..]);
+        if (failed is not { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Completed } job }) return failed;
+        // Completed is the existing ledger state for terminal confirmed zero-use local
+        // checks. Keep its failure reason and immutable failed artifact in the same commit.
+        return Save(job with { Reason = SchedulingReason.WorkUnavailable, Version = job.Version + 1 }, SchedulingStatus.Denied);
+
+        bool SettledStage(string role, Guid dispatch)
+        {
+            var prefix = $"v02-stage:{expected.Work.Id:N}:{checkpointId:N}:{role}:";
+            var stage = jobs.Values.SingleOrDefault(j => j.DispatchId == dispatch);
+            if (stage is not { State: ScheduledState.Completed, Reason: SchedulingReason.None,
+                    TerminalConfirmed: true, Governed: true } ||
+                !stage.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) ||
+                stage.Work.WorkVersion != expected.Work.WorkVersion || stage.Work.TaskId != expected.Work.TaskId ||
+                stage.Work.ProviderId != expected.Work.ProviderId) return false;
+            var inputs = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
+            return inputs?.Authority.Scope == checkpoint.Inputs.Authority.Scope &&
+                inputs.Authority.Requester == checkpoint.Inputs.Authority.Requester &&
+                settlements.Values.Any(s => s.Evidence.JobId == stage.Work.Id && s.Evidence.TerminalConfirmed &&
+                    s.Evidence.EvidenceReference == $"execution:{dispatch:N}");
+        }
+    }
+
+    internal SchedulingResult? CheckGeneratedStageAdmission(ScheduledWork work, ScheduledStepInputs inputs)
+    {
+        if (!work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) return null;
+        var parts = work.WorkReference.Split(':');
+        if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out var parentId) ||
+            !Guid.TryParseExact(parts[2], "N", out var checkpointId) || work.Id == parentId ||
+            parts[3] is not ("author" or "review") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
+            !jobs.TryGetValue(parentId, out var parent) || parent.State != ScheduledState.Queued ||
+            !parent.Governed || parent.Work.TaskId != work.TaskId || parent.Work.WorkVersion != work.WorkVersion ||
+            parent.Work.Funding != ExecutionFunding.Local || work.Funding != ExecutionFunding.Local ||
+            parent.Work.ProjectId != work.ProjectId || parent.Work.ProviderId != work.ProviderId ||
+            clarifications.LastOrDefault(c => c.JobId == parentId) is not { } bound || bound.Id != checkpointId ||
+            bound.Inputs.Definition?.Mode != WorkflowMode.Build || bound.Inputs.EngineeringPolicyDigest is null ||
+            bound.Inputs.Authority.Scope != inputs.Authority.Scope || bound.Inputs.Authority.Requester != inputs.Authority.Requester ||
+            inputs.Definition?.Step != parts[3] || inputs.Definition.Mode != WorkflowMode.Analyze ||
+            !MembershipAllows(bound.Inputs) || !bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        // Even after an uncertain external effect or a changed question, no second
+        // dispatch identity may replace the same stage. Resolve a conflicting history explicitly.
+        var parentPrefix = $"v02-stage:{parentId:N}:";
+        var old = jobs.Values.FirstOrDefault(j => j.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
+            j.Work.WorkReference.Split(':') is [_, _, _, var role, _] && role == parts[3]);
+        if (old is null || old.Work.Id == work.Id) return null;
+        return new(SchedulingStatus.Conflict, SchedulingReason.Replay, old);
+    }
+
+    private bool GeneratedParentAllows(ScheduledJob child)
+    {
+        if (!child.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
+        var parts = child.Work.WorkReference.Split(':');
+        if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out var id) ||
+            !Guid.TryParseExact(parts[2], "N", out var checkpointId) || id == child.Work.Id ||
+            parts[3] is not ("author" or "review") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
+            !child.Governed ||
+            !jobs.TryGetValue(id, out var parent) || parent.State != ScheduledState.Queued || !parent.Governed ||
+            parent.Work.TaskId != child.Work.TaskId || parent.Work.WorkVersion != child.Work.WorkVersion ||
+            parent.Work.ProviderId != child.Work.ProviderId || parent.Work.ProjectId != child.Work.ProjectId ||
+            parent.Work.Funding != ExecutionFunding.Local || child.Work.Funding != ExecutionFunding.Local) return false;
+        var bound = clarifications.LastOrDefault(e => e.JobId == id);
+        var childBound = clarifications.LastOrDefault(e => e.JobId == child.Work.Id);
+        return bound?.Id == checkpointId && bound.Inputs.Definition?.Mode == WorkflowMode.Build &&
+            childBound?.Inputs.Authority.Scope == bound.Inputs.Authority.Scope &&
+            childBound.Inputs.Authority.Requester == bound.Inputs.Authority.Requester &&
+            childBound.Inputs.Definition is { Mode: WorkflowMode.Analyze } definition && definition.Step == parts[3] &&
+            bound.Inputs.EngineeringPolicyDigest is not null && childBound.Inputs.EngineeringPolicyDigest is not null &&
+            MembershipAllows(bound.Inputs) && bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
+    }
+}

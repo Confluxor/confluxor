@@ -63,13 +63,28 @@ internal sealed class IsolatedGitRepository : IDisposable
         return start;
     }
 
-    internal async Task<string?> RunAsync(CancellationToken token, params string[] arguments)
+    internal Task<string?> RunAsync(CancellationToken token, params string[] arguments) =>
+        RunWithInputAsync(ReadOnlyMemory<byte>.Empty, null, token, arguments);
+
+    // Optional loose-object store is owned by the engine. No repository config is loaded from it.
+    internal async Task<string?> RunWithInputAsync(ReadOnlyMemory<byte> input, string? objectDirectory,
+        CancellationToken token, params string[] arguments)
     {
-        using var process = Process.Start(Start(arguments)) ?? throw new IOException("Could not open Git.");
-        process.StandardInput.Close();
+        var start = Start(arguments);
+        if (objectDirectory is not null)
+        {
+            start.Environment["GIT_OBJECT_DIRECTORY"] = objectDirectory;
+            // Stable identities for a reproducible local candidate commit.
+            start.Environment["GIT_AUTHOR_NAME"] = start.Environment["GIT_COMMITTER_NAME"] = "Orchestrix";
+            start.Environment["GIT_AUTHOR_EMAIL"] = start.Environment["GIT_COMMITTER_EMAIL"] = "candidate@localhost";
+            start.Environment["GIT_AUTHOR_DATE"] = start.Environment["GIT_COMMITTER_DATE"] = "2000-01-01T00:00:00Z";
+        }
+        using var process = Process.Start(start) ?? throw new IOException("Could not open Git.");
         try
         {
             var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+            await process.StandardInput.BaseStream.WriteAsync(input, token);
+            process.StandardInput.Close();
             var buffer = new char[8192];
             var output = new StringBuilder();
             int count;

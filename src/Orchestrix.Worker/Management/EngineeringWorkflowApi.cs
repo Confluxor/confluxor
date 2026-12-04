@@ -30,6 +30,17 @@ internal static class EngineeringWorkflowApi
             return Reply(result, output);
         });
 
+        app.MapGet(route + "/output", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
+        {
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            var output = await workflows.ReadOutputAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted);
+            return output switch
+            {
+                EngineeringModeOutput.Analysis analysis => Results.Json(analysis, EngineeringOutputJson.Default.Analysis),
+                EngineeringModeOutput.Assistance assistance => Results.Json(assistance, EngineeringOutputJson.Default.Assistance),
+                _ => (IResult)Results.NotFound()
+            };
+        });
         app.MapPost(route + "/cancel", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
@@ -115,8 +126,15 @@ internal static class EngineeringWorkflowApi
         {
             Status = result.Status.ToString(),
             Reason = result.Reason.ToString(),
-            State = result.Job?.State.ToString(),
+            State = result.Job is { State: ScheduledState.Completed } && result.Status == SchedulingStatus.Denied
+                ? "Failed" : result.Job?.State.ToString(),
             Output = (object?)output
         }, statusCode: code);
     }
 }
+
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Analysis))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Assistance))]
+[System.Text.Json.Serialization.JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
+internal partial class EngineeringOutputJson : System.Text.Json.Serialization.JsonSerializerContext;

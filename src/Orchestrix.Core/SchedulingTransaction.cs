@@ -69,7 +69,7 @@ public sealed partial class SchedulingTransaction
     private SchedulingResult Enqueue(ScheduledWork work, bool governed)
     {
         Validate(work);
-        if (!governed && IsImportedTask(work.TaskId))
+        if (!governed && (IsImportedTask(work.TaskId) || work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(work.Id, out var old))
             return new(old.Governed == governed && SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
@@ -86,6 +86,16 @@ public sealed partial class SchedulingTransaction
         return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
             .Take(limit).ToImmutableArray();
+    }
+
+    internal IEnumerable<ScheduledJob> EligibleEngineering()
+    {
+        var engineering = clarifications.Where(e => e.Inputs.EngineeringPolicyDigest is not null)
+            .Select(e => e.JobId).ToHashSet();
+        return jobs.Values.Where(j => engineering.Contains(j.Work.Id) && j.Governed &&
+            !j.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) &&
+            j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j))
+            .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id);
     }
 
     public SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration)
@@ -245,6 +255,12 @@ public sealed partial class SchedulingTransaction
         Validate(evidence);
         if (Replay(evidence) is { } replay) return replay;
         if (!jobs.TryGetValue(evidence.JobId, out var job)) return new(SchedulingStatus.NotFound);
+        // This zero-use local verification has a conclusive failure record. Financial
+        // reconciliation must never convert it to successful candidate completion.
+        if (job.State == ScheduledState.Completed && job.Reason == SchedulingReason.WorkUnavailable &&
+            settlements.Values.Any(s => s.Evidence.JobId == evidence.JobId &&
+                s.Evidence.EvidenceReference.StartsWith("v02-verification-failed:", StringComparison.Ordinal)))
+            return new(SchedulingStatus.Conflict, SchedulingReason.WorkUnavailable, job);
         if (job.DispatchId is null || job.State is not (ScheduledState.ReconciliationRequired or ScheduledState.Dispatching or ScheduledState.Completed))
             return new(SchedulingStatus.Conflict, Job: job);
         return ApplySettlement(job, evidence);

@@ -14,6 +14,8 @@ if (args is ["--docker-containment", var executable, var socket, var config, var
     return;
 }
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
+GeneratedBuildChecks.Run();
+await StockCatalogChecks.RunAsync();
 await AdmissionAndRecovery();
 await Converse();
 Console.WriteLine("PASS Workflows scenarios completed");
@@ -136,6 +138,9 @@ static async Task AdmissionAndRecovery()
     Check((await store.TransactAsync(tx => tx.AnswerQuestion(build.Work.Id, buildQuestion.Version, scope, requester,
         new Dictionary<string, string> { ["acceptance"] = "yes" }))).Status == SchedulingStatus.Applied);
     Check((await scheduler.ReadAsync()).Jobs.Count(job => job.State == ScheduledState.AwaitingClarification) == 2);
+    await GeneratedBuildChecks.CheckPumpFairnessAsync(store, build.Work.Id, analyze.Work.Id, requester, estimate, workflowPlans);
+    await GeneratedBuildChecks.CheckParentFenceAsync(store, build.Work, analyze.Step, analyze.Action, estimate,
+        registry, workspace, task.Id, requester);
     var assist = runs.Single(run => run.Action.Mode == WorkflowMode.Assist);
     var assistQuestion = (await scheduler.ReadAsync()).Clarifications.Last(e => e.JobId == assist.Work.Id);
     Check((await store.TransactAsync(tx => tx.AnswerQuestion(assist.Work.Id, assistQuestion.Version, scope, requester,

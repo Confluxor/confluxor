@@ -119,6 +119,11 @@ public sealed record EngineeringCandidate(Guid Run, string TaskRevision,
     ImmutableDictionary<string, string> BaseRevisions, ImmutableArray<string> ChangedFiles,
     string DiffDigest, ImmutableArray<EngineeringCheckEvidence> Checks, ImmutableArray<string> OutstandingRisks)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AuthorDispatch { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ReviewDispatch { get; init; }
+
     /// <summary>Records evidence supplied by the trusted checkout and check executor.</summary>
     public static EngineeringCandidate Capture(Guid run, string taskRevision, ImmutableDictionary<string, string> bases,
         ImmutableArray<string> changedFiles, ReadOnlySpan<byte> diff, ImmutableArray<EngineeringCheckEvidence> checks,

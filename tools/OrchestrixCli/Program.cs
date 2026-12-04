@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Orchestrix.Cli;
 using Orchestrix.Clients;
 
@@ -10,17 +12,23 @@ static async Task<int> MainAsync(string[] args)
     if (args is ["help"] or [])
     {
         Console.WriteLine(usage);
-        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; candidate show|manifest|approve TASK RUN; candidate publish TASK RUN DIGEST; report self|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
+        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; candidate show|manifest|approve TASK RUN; candidate publish TASK RUN DIGEST; report self|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
         return 0;
     }
     try
     {
-        using var http = PublicClientSignIn.CreateClient();
+        string? loopbackCa = null;
+        if (args is ["--loopback-ca", var ca, "--origin", ..])
+        {
+            loopbackCa = ca;
+            args = args[2..];
+        }
         if (args is ["login", var path])
         {
             if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
             var registration = ReadRegistration(path);
-            var client = new EngineerClient(http, registration.Origin, Console.Out);
+            using var interactiveHttp = PublicClientSignIn.CreateClient();
+            var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out);
             client.SignIn(await new PublicClientSignIn(registration.Identity).SignInAsync(CancellationToken.None));
             Console.Error.WriteLine("Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
             while (true)
@@ -47,6 +55,8 @@ static async Task<int> MainAsync(string[] args)
             return 5;
         }
         // Never prompt for or accept credentials on the argument vector/environment.
+        using var rootCertificate = loopbackCa is null ? null : ReadLoopbackTrust(origin, loopbackCa);
+        using var http = rootCertificate is null ? PublicClientSignIn.CreateClient() : CreateLoopbackClient(rootCertificate);
         var token = await ReadTokenAsync().WaitAsync(TimeSpan.FromSeconds(15));
         if (token is null) return Failure("Credential input unavailable.", json);
         var machine = new EngineerClient(http, origin, Console.Out);
@@ -61,8 +71,30 @@ static async Task<int> MainAsync(string[] args)
         return await machine.ExecuteAsync(commandArgs, true, json);
     }
     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
-        ArgumentException or InvalidOperationException or HttpRequestException or OperationCanceledException or TimeoutException or KeyNotFoundException or FormatException)
+        CryptographicException or ArgumentException or InvalidOperationException or HttpRequestException or OperationCanceledException or TimeoutException or KeyNotFoundException or FormatException)
     { return Failure("Client operation failed. No credential or protocol details were logged.", args.Contains("--json", StringComparer.Ordinal)); }
+}
+
+static X509Certificate2 ReadLoopbackTrust(Uri origin, string file)
+{
+    if (origin.Host != "127.0.0.1" || !Path.IsPathFullyQualified(file) || new FileInfo(file).Length is <= 0 or > 32768)
+        throw new ArgumentException("Explicit trust requires an IPv4 loopback origin and a bounded PEM file.");
+    return X509Certificate2.CreateFromPem(File.ReadAllText(file));
+}
+
+static HttpClient CreateLoopbackClient(X509Certificate2 root)
+{
+    var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
+    var policy = new X509ChainPolicy
+    {
+        TrustMode = X509ChainTrustMode.CustomRootTrust,
+        DisableCertificateDownloads = true,
+        RevocationMode = X509RevocationMode.Offline
+    };
+    policy.CustomTrustStore.Add(root);
+    policy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+    handler.SslOptions.CertificateChainPolicy = policy;
+    return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 131072 };
 }
 
 static int Failure(string message, bool json = false)

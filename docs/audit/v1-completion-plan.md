@@ -81,3 +81,5 @@ V01 ends with these proposals. For every phase preserve the reference defaults a
 **Deployment coverage** Exact release artifacts and private remote. **Decision and authority** Operator chooses independent enforcement and signing authority and separately authorises any publication.
 
 **Scope** The 4 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
+
+V02 implementation was subsequently authorised on the V01 integrated revision. Follow its [implementation and acceptance ledger](../implementation/milestone-v02.md).

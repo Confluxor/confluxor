@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+V02 progresses the [V01 completion plan](docs/audit/v1-completion-plan.md). See [implementation and current evidence](docs/implementation/milestone-v02.md) for the verified scope and remaining live gate.
+
 
 Test-integrity protection precedes the coordinated internal rebrand and README
 onboarding, then Milestone P and its acceptance gates precede B–H. The local

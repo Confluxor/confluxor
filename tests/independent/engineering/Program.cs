@@ -1,0 +1,81 @@
+using Orchestrix.Core;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
+using Orchestrix.Persistence.PostgreSql;
+using Orchestrix.Persistence.PostgreSql.Migrations;
+
+// Fixture provisions only synthetic prerequisites in an isolated loopback test database.
+// The worker process owns every engineering transition following task import.
+var identity = PostgreSqlDeploymentIdentity.Orchestrix;
+var port = int.Parse(args[1]);
+var workspace = Guid.Parse(args[2]);
+var owner = Guid.Parse(args[3]);
+var admin = Guid.Parse(args[4]);
+var key = new WorkSourceKey(workspace, Guid.Parse(args[5]), "team/release");
+var password = Console.ReadLine() ?? throw new InvalidDataException();
+PostgreSqlConnectionSource Connect(PostgreSqlConnectionPurpose purpose) => new(new PostgreSqlConnectionOptions(
+    purpose, PostgreSqlTlsMode.DisableOnLoopback, identity, PostgreSqlMigrationLineage.PortableV1)
+{
+    Host = "127.0.0.1", Port = port, Database = identity.Test.Database,
+    Username = purpose == PostgreSqlConnectionPurpose.TestRuntime ? identity.Test.Runtime : identity.Test.Migrator
+}, password);
+if (args[0] == "initial")
+{
+    await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
+    var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
+        .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
+    if (result.Error != MigrationError.None || result.Committed.Length != 10) throw new Exception("Migration failed");
+}
+await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
+var store = new PostgreSqlOrchestrationPersistence(connection);
+if (args[0] == "initial")
+{
+    var item = await store.TransactAsync(tx =>
+    {
+        Applied(tx.BootstrapWorkspace(workspace, admin));
+        Applied(tx.ChangeMembership(workspace, admin, owner, 0, MembershipChange.Invite));
+        Applied(tx.ChangeMembership(workspace, owner, owner, 1, MembershipChange.Accept));
+        Applied(tx.ChangeMemberCredit(workspace, admin, owner, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 20, "Disposable acceptance")));
+        foreach (var scope in new[] { CapacityScope.Global, CapacityScope.Provider })
+        foreach (var resource in new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens })
+            Applied(tx.Configure(new(Guid.NewGuid(), scope, scope == CapacityScope.Global ? null : "offline-rehearsal",
+                new(resource), resource == ResourceKind.OutputTokens ? 1000000 : 10)).Status);
+        tx.ConfigureWorkSources([new(key, """{"Kind":"synthetic","Cloud":null,"Site":null,"Owner":null,"Repository":null}""", TimeSpan.FromHours(1), [owner])]);
+        var now = DateTimeOffset.UtcNow;
+        Applied(tx.ApplyWorkSourcePage(key, admin, 0, new([new("1", "V02-1", "https://fixture.invalid/1", now, now,
+            "v1", args[6], args[7], "open", ["synthetic-owner"])]), now, null));
+        Applied(tx.SetSourceMapping(key, admin, "synthetic-owner", owner, tx.ReadWorkSource(key, admin)!.Version));
+        return tx.ReadBacklog(workspace, owner, Guid.Empty, 10)!.Value.Single();
+    });
+    Console.WriteLine(item.Id.ToString("D"));
+}
+else
+{
+    var run = Guid.Parse(args[6]);
+    var state = await store.ReadAsync();
+    var job = state.Jobs.Single(j => j.Work.Id == run);
+    var settlements = state.Settlements.Where(s => s.Evidence.JobId == run).ToList();
+    var children = state.Jobs.Where(j => j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal)).ToArray();
+    var ids = children.Select(j => j.Work.Id).Append(run).ToHashSet();
+    var reservations = state.Reservations.Where(r => ids.Contains(r.JobId)).ToArray();
+    var workload = children.Length > 0 ? children : [job];
+    if (job.State == ScheduledState.Completed)
+    {
+        if (reservations.Length == 0 || reservations.Any(r => r.Held != 0 || r.Actual is null) ||
+            workload.Any(j => j.State != ScheduledState.Completed || j.DispatchId is null ||
+                state.Settlements.Count(s => s.Evidence.JobId == j.Work.Id && s.Evidence.TerminalConfirmed &&
+                    s.Evidence.Observations.Any(o => o.Resource.Kind == ResourceKind.OutputTokens && o.Amount > 0)) != 1) ||
+            workload.Select(j => j.DispatchId).Distinct().Count() != workload.Length)
+            throw new Exception("Missing unique, settled nonzero execution evidence");
+    }
+    else if (job.State is ScheduledState.AwaitingClarification or ScheduledState.Cancelled &&
+        (children.Length != 0 || job.DispatchId is not null || reservations.Any(r => r.Held != 0)))
+        throw new Exception("Paused or cancelled before execution has unexpected effects");
+    Console.WriteLine($"failedVerification={settlements.Count(s => s.Evidence.EvidenceReference.StartsWith("v02-verification-failed:", StringComparison.Ordinal))}");
+    Console.WriteLine($"dispatches={workload.Count(j => j.DispatchId is not null)}");
+    Console.WriteLine($"state={job.State} settlements={settlements.Count} terminal={settlements.Count(s => s.Evidence.TerminalConfirmed)}");
+}
+static void Applied(SchedulingStatus status)
+{
+    if (status != SchedulingStatus.Applied) throw new InvalidOperationException($"Fixture prerequisite failed: {status}");
+}

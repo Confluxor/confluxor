@@ -6,7 +6,7 @@ using Orchestrix.Core.Workflows;
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Immutable, content-addressed metadata in an engine-owned directory outside workload access.</summary>
-public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
+public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEngineeringOutputStore
 {
     private const string Prefix = "t04-candidate:";
     private readonly string directory;
@@ -58,6 +58,30 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
         }
     }
 
+    async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
+    {
+        if (dispatch == Guid.Empty || response.Length is 0 or > 32768)
+            throw new InvalidDataException("Invalid engineering output.");
+        var bytes = System.Text.Encoding.UTF8.GetBytes(response);
+        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".response"), bytes, token);
+        await WriteImmutableAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"),
+            System.Text.Encoding.ASCII.GetBytes(digest), token);
+    }
+
+    async Task<string?> IEngineeringOutputStore.ReadAsync(Guid dispatch, CancellationToken token)
+    {
+        if (dispatch == Guid.Empty) return null;
+        var reference = new FileInfo(Path.Combine(directory, $"{dispatch:N}.response-ref"));
+        if (!reference.Exists || reference.LinkTarget is not null || reference.Length != 64) return null;
+        var digest = await File.ReadAllTextAsync(reference.FullName, token);
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
+        var info = new FileInfo(Path.Combine(directory, digest + ".response"));
+        if (!info.Exists || info.LinkTarget is not null || info.Length is 0 or > 131072) return null;
+        var bytes = await File.ReadAllBytesAsync(info.FullName, token);
+        return Convert.ToHexString(SHA256.HashData(bytes)) == digest ? System.Text.Encoding.UTF8.GetString(bytes) : null;
+    }
+
     private string DiffPath(EngineeringCandidate candidate) =>
         Path.Combine(directory, $"{candidate.Run:N}-{candidate.DiffDigest}.diff");
 
@@ -69,7 +93,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
         return Prefix + digest;
     }
 
-    private async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
         var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
         try

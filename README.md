@@ -60,6 +60,8 @@ installable [engineer CLI](tools/OrchestrixCli/README.md) and optional team port
 
 ## Start Here
 
+The [V02 engineering rehearsal](deploy/engineering/README.md) composes the durable workflow through the shipped management host. The offline transport exercises a bounded JSON task. Live subscription-backed execution requires preventive controls that remain unverified.
+
 Start with the offline configuration check. Use Git, Python 3.9+ and a stable
 .NET SDK 10.0.300 or later in the 10.0 line. Read access to the private
 repository is required.

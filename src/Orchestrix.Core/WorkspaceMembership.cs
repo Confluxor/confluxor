@@ -126,7 +126,7 @@ public sealed partial class SchedulingTransaction
 
     private bool MembershipAllows(ScheduledJob job) =>
         job.Governed ? clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&
-            MembershipAllows(checkpoint.Inputs) : !IsImportedTask(job.Work.TaskId);
+            MembershipAllows(checkpoint.Inputs) && GeneratedParentAllows(job) : !IsImportedTask(job.Work.TaskId);
 
     private bool MayActInWorkspace(string scope, Guid actor) =>
         !TryWorkspace(scope, out var workspace) || !workspaces.Contains(workspace) || IsActiveMember(workspace, actor);

@@ -430,3 +430,7 @@ retention, verified human/synthetic classification and separate aggregate/named/
 correction/export grants. No admin role implicitly grants named outcome reporting.
 A reviewed attempt-to-regime mapping supplies only otherwise missing identity, never
 token totals. [Complete schema/example, scopes and disclosure policy](../deploy/reporting/README.md).
+
+### V02 stock engineering catalog
+
+Use `ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE` with workspace management and the existing identity and PostgreSQL settings. Pair the offline rehearsal with `ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB=portable-test-loopback`. This fixes the database and login purpose to portable TestRuntime and the host to 127.0.0.1. The subscription-first profile uses the existing verified-TLS portable profile; missing execution guarantees prevent acquisition. Configure only trusted server-side values as described in the [engineering profile](../deploy/engineering/README.md).

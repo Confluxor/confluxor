@@ -15,6 +15,8 @@ internal static class OutcomeReportingReceipts
         var rows = snapshot.Clarifications.Where(e => e.Kind == ClarificationEventKind.Registered &&
             e.Inputs.Authority.Scope.Workspace == workspace.ToString("D")).OrderBy(e => e.RecordedAt).ToArray();
         if (rows.Length > 10000) throw new InvalidOperationException("Reporting history bound exceeded.");
+        var rehearsals = snapshot.Jobs.Where(job => job.Work.ProviderId == "offline-rehearsal" &&
+            job.Work.WorkReference.StartsWith("v02", StringComparison.Ordinal)).Select(job => job.Work.Id).ToHashSet();
         foreach (var row in rows)
         {
             if (!Guid.TryParse(row.Inputs.Authority.Scope.Task, out var task) || row.Inputs.Definition is null) continue;
@@ -22,7 +24,7 @@ internal static class OutcomeReportingReceipts
                 OutcomeSignalKind.Admission, Admission: new(row.Inputs.Authority.Requester, row.Inputs.Authority.Owner,
                     row.Inputs.Definition.Mode, row.Inputs.Authority.Scope.Revision,
                     HumanInitiated: policy.Humans.Any(h => h.Principal == row.Inputs.Authority.Requester && h.Human),
-                    Synthetic: !policy.SyntheticRuns.IsDefault && policy.SyntheticRuns.Contains(row.JobId))));
+                    Synthetic: rehearsals.Contains(row.JobId) || !policy.SyntheticRuns.IsDefault && policy.SyntheticRuns.Contains(row.JobId))));
         }
         // All execution records in task scope, including historical retries; never only the latest dispatch id.
         var tasks = result.Select(e => e.Task).Distinct().ToArray();

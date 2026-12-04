@@ -1,0 +1,13 @@
+# ADR 0035 · Governed engineering authoring and local verification
+
+**Problem.** A T04 local-check job binds all candidate bytes at admission and settles check-only work at zero provider usage. For a new task those bytes are unknown. Calling a model in the resolver would disclose context before a lease or acknowledged dispatch.
+
+**Decision.** Keep the existing scheduler and transaction store. Admit the generated Build against the base and server-owned writable-path and verification policies. Bind the separately scheduled author and reviewer to that parent. An author returns bounded data proposing exact content replacements. A reviewer gets separately assembled inputs, and a server-owned verifier executes the required check. Each external invocation needs an acknowledged intent and its own attributable result. The reviewer's response cannot change check definitions. The parent records verified artifacts only after rechecking its lease and current authority.
+
+**Alternatives.** Passing candidate files from a client violates provenance. Executing in the plan resolver bypasses accounting. Running a second independent queue would divide cancellation and spending authority. Retaining the existing check-only path preserves its previously accepted behavior.
+
+**Effects and compatibility.** Analyze and Assist expose completed output by durable dispatch identity under current workspace and task rights. A background pump can process governed jobs outside the request lifetime. Content-addressed response bytes and immutable references live in private artifact storage. Crashes after a dispatch and before a confirmed result retain uncertain work for reconciliation. The original T05 manifest digest format and existing migrations are unchanged. A local candidate Git commit is generated without advancing the original branch. The stock profile contains no hosted publisher.
+
+**Provider and platform.** Core owns workflow policy and scheduling. Worker owns Git, output storage, verification and provider composition. A process-internal deterministic transport supports the offline journey with no egress or token billing. Its fixed JSON-property task exercises all stages in that narrow contract. It supplies no evidence of model reasoning or of an external runtime's safety. Strict Codex eligibility remains a separate preventive gate.
+
+**Acceptance.** Use the shipped management entry point, disposable PostgreSQL, an unseen issue and private Git objects. Observe waiting without a lease, restart, current-authority checks, one resumed execution, separate stage receipts, constrained candidate changes, exact review, denied publication and settled or explicitly unresolved usage. Record deployment-specific and external limitations with each result.

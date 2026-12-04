@@ -19,10 +19,11 @@ public interface IEngineeringWorkflowPlans
 }
 
 /// <summary>Composes T01/T02 authority, CORE questions, B/T03 admission, F routing, and the coordinator.</summary>
-public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
+public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
     TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null,
-    IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null, EngineeringOperationalControls? controls = null)
+    IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null, EngineeringOperationalControls? controls = null,
+    IEngineeringOutputStore? outputs = null, IEngineeringReviewStore? generatedCandidates = null)
 {
     public EngineeringOperationalControls Controls { get; } = controls ?? new();
     private readonly DurableScheduling scheduler = new(storage);
@@ -38,7 +39,8 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         if (authority is null) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         var proposal = await plans.PrepareAsync(authority, mode, run, token);
         if (proposal is null || proposal.Action.Mode != mode || proposal.Work.Id != run ||
-            (mode == WorkflowMode.Build && build is null))
+            (mode == WorkflowMode.Build && build is null && !(plans is IGeneratedEngineeringCatalog &&
+                outputs is not null && generatedCandidates is not null && backend is not null)))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
 
         if (!Controls.AdmissionEnabled || !Controls.MayDispatch(proposal.Work.ProviderId))
@@ -56,6 +58,7 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         var snapshot = await scheduler.ReadAsync(token);
         var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == run);
         if (snapshot.Jobs.SingleOrDefault(job => job.Work.Id == run) is not { Governed: true } job ||
+            job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return (new(SchedulingStatus.NotFound), null);
@@ -63,13 +66,19 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         if (!Controls.MayDispatch(job.Work.ProviderId)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred), null);
         if (definition.Mode == WorkflowMode.Build)
         {
+            if (plans is IGeneratedEngineeringCatalog)
+                return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token), null);
             SchedulingResult result = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
                 await build.RunAsync(job.Work, Worker, token, Controls);
             return (result, null);
         }
 
         var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
-        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls);
+        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
+            outputs is null ? null : (dispatch, receipt, ct) =>
+                outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
+            outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
+                EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null);
         var resultInference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
         var output = resultInference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
             ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
@@ -85,7 +94,7 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
     public async Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token)
     {
-        if (build is null) return null;
+        if (build is null && generatedCandidates is null) return null;
         var snapshot = await storage.TransactAsync(tx =>
         {
             var current = tx.Snapshot;
@@ -95,14 +104,17 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
                 { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs &&
                 inputs.Authority.Scope == authority.Scope && inputs.Authority.Requester == principal ? current : null;
         }, token);
-        return snapshot is not null ? await build.ReadAcceptedAsync(snapshot, run, token) : null;
+        if (snapshot is null) return null;
+        return generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
+            ? await generatedCandidates.ReadAcceptedAsync(snapshot, run, token)
+            : build is null ? null : await build.ReadAcceptedAsync(snapshot, run, token);
     }
 
     public async Task<ReviewedBuild?> ReadReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token)
     {
         var candidate = await ReadCandidateAsync(workspace, task, principal, run, token);
-        if (candidate is null || build is null) return null;
+        if (candidate is null || (build is null && generatedCandidates is null)) return null;
         var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
         if (authority is null || authority.Scope.Revision != candidate.TaskRevision) return null;
         var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
@@ -110,7 +122,9 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
             plan.Action.Mode != WorkflowMode.Build || plan.Step.Inputs.Mode != WorkflowMode.Build ||
             !plan.Action.Repositories.SetEquals(candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
-        return await build.ReadReviewAsync(candidate, token);
+        return generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
+            ? await generatedCandidates.ReadReviewAsync(candidate, token)
+            : build is null ? null : await build.ReadReviewAsync(candidate, token);
     }
 
     public async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,

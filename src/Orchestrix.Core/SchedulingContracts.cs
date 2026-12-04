@@ -97,7 +97,8 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
 
     private Task<SchedulingResult> EnqueueAsync(ScheduledWork work, ScheduledStepInputs inputs,
         bool requireWorkspace, CancellationToken token) => storage.TransactAsync(
-            tx => Enqueue(tx, work, inputs, requireWorkspace), token);
+            tx => work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)
+                ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied) : Enqueue(tx, work, inputs, requireWorkspace), token);
 
     internal Task<SchedulingResult> EnqueueEngineeringAsync(ScheduledWork work, Guid workspace, Guid task,
         Guid requester, Workflows.StepInputDefinition definition,
@@ -115,6 +116,7 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
             var inputs = new ScheduledStepInputs(definition, authority, work.Id.ToString("N"),
                 evidence.IsDefault ? [] : evidence.Where(fact => fact.Provenance.Origin !=
                     Context.ContextOrigin.OwnerDecision).ToImmutableArray()) { UsageQuote = quote, EngineeringPolicyDigest = policyDigest };
+            if (tx.CheckGeneratedStageAdmission(work, inputs) is { } denied) return denied;
             if (!tx.MatchesEngineeringCheckpoint(work.Id, inputs))
                 return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
             return Enqueue(tx, work, inputs, true);

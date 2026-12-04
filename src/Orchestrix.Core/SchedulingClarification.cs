@@ -42,6 +42,8 @@ public sealed partial class SchedulingTransaction
             existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
         if (CheckLease(lease, out _) is { } failure) return failure;
+        if (!GeneratedParentAllows(leased))
+            return Defer(lease, null) with { Status = SchedulingStatus.Denied, Reason = SchedulingReason.PolicyDenied };
         if (leased.Claims > 1)
         {
             var retry = CheckPrerequisites(leased.Work.Id, leased.Version, inputs, WorkflowBoundary.Retry);

@@ -26,6 +26,7 @@ tests/independent/clients/test_cli.py
 tests/independent/clients/test_t06_journey.py
 tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
+tests/independent/engineering/test_installed_runtime.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
 tests/independent/governance/test_regression_runner.py
@@ -110,7 +111,8 @@ def inventory():
     for file in PY_SOURCES:
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file: tools += ("node",)
-        database = "postgresql.py" in file
+        database = "postgresql.py" in file or "engineering/test_installed" in file
+        if "engineering/test_installed" in file: tools += ("openssl",)
         if database: tools += ("psql","initdb","pg_ctl","pg_dump","pg_restore")
         yield Suite(file.removesuffix(".py").replace("/", "-"),
                     PYTHON+["-m","unittest","discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],

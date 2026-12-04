@@ -28,7 +28,9 @@ public sealed record ScheduledExecutionResult(SchedulingResult Scheduling, Coord
 /// </summary>
 public sealed class ScheduledExecution(
     DurableScheduling scheduling, IOrchestrationPersistence persistence, ProviderRegistry registry,
-    IScheduledExecutionResolver resolver, TimeProvider timeProvider, EngineeringOperationalControls? controls = null)
+    IScheduledExecutionResolver resolver, TimeProvider timeProvider, EngineeringOperationalControls? controls = null,
+    Func<Guid, CoordinatedExecutionResult, CancellationToken, Task>? stageOutput = null,
+    Func<CoordinatedExecutionResult, bool>? acceptsOutput = null)
 {
     private readonly DurableScheduling scheduling = scheduling ?? throw new ArgumentNullException(nameof(scheduling));
     private readonly ExecutionCoordinator coordinator = new(registry, timeProvider,
@@ -126,10 +128,16 @@ public sealed class ScheduledExecution(
         if (memberHold && inputs?.UsageQuote is { } quote && SchedulingTransaction.ProviderCostKind(job.Work.Funding) is null)
             observations = observations.Add(new(SchedulingTransaction.MemberAllowanceUsd,
                 noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
-        var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, $"execution:{dispatchId:N}");
+        var outputValid = acceptsOutput?.Invoke(result) ?? true;
+        var reference = outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
+        var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, reference);
         using var settlement = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         // Reconciliation is deliberate here: the worker may have completed after its lease expired.
         // Only attributable terminal evidence can release its remaining reservations.
+        // Only an acknowledged terminal settlement may expose a staged result. If storage
+        // fails after invocation, retain the dispatch intent for reconciliation.
+        if (outputValid && stageOutput is not null && result.Outcome == CoordinatedExecutionOutcome.Succeeded)
+            await stageOutput(dispatchId, result, settlement.Token).ConfigureAwait(false);
         var settled = await scheduling.ReconcileAsync(evidence, settlement.Token).ConfigureAwait(false);
         return new(settled, result);
 

@@ -12,6 +12,9 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.WorkSources;
+using Orchestrix.Worker.Workflows;
+using Orchestrix.Core;
+using Orchestrix.Core.Persistence;
 
 namespace Orchestrix.Worker.Management;
 
@@ -31,17 +34,19 @@ public static class ManagementHost
                 .WaitAsync(TimeSpan.FromSeconds(5));
             var identityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
             identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath);
-            var databaseEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB") switch
+            var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
+            var rehearsalDatabase = databaseProfile == "portable-test-loopback";
+            var databaseEnabled = databaseProfile switch
             {
                 null => false,
-                "portable" => true,
+                "portable" or "portable-test-loopback" => true,
                 _ => throw new InvalidOperationException("Unsupported clarification database profile.")
             };
             if ((databaseEnabled || scheduling is not null) && identity is null)
                 throw new InvalidOperationException("Clarification requires verified API identity.");
             if (databaseEnabled && scheduling is not null)
                 throw new InvalidOperationException("Select one clarification storage source.");
-            await using var database = databaseEnabled ? CreateClarificationDatabase() : null;
+            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase) : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
             var workspaceEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") switch
             {
@@ -62,7 +67,27 @@ public static class ManagementHost
                 throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
+            var engineeringFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE");
+            if (rehearsalDatabase && engineeringFile is null)
+                throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
+            if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
+                throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            await using var engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
+            if (engineeringFile is not null)
+            {
+                var catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System);
+                if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
+                    throw new InvalidOperationException("The catalog must use its intended database environment.");
+                foreach (var reason in catalog.UnavailableReasons)
+                    Console.Error.WriteLine("Engineering admission unavailable: " + reason);
+                catalog.Register(engineeringProviders!);
+                var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory);
+                var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
+                workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
+                    engineeringProviders!, catalog, catalog, TimeProvider.System,
+                    backend: catalog.Verifier, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
+            }
             var reportingPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Orchestrix.Core.Observability.IReportingEvidenceStore evidence &&
                 scheduling is Orchestrix.Core.Persistence.IOrchestrationPersistence receipts
@@ -107,6 +132,8 @@ public static class ManagementHost
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
             builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry));
+            if (engineeringFile is not null && workflow is not null)
+                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval)));
             builder.WebHost.ConfigureKestrel(options =>
             {
                 // Use the explicit listener exclusively, including when hosting configuration is present.
@@ -256,15 +283,18 @@ public static class ManagementHost
             questions.Map(app, context => Transport(context), identity);
     }
 
-    private static PostgreSqlConnectionSource CreateClarificationDatabase()
+    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal)
     {
-        var purpose = PostgreSqlConnectionPurpose.ProductionRuntime;
+        var host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST");
+        if (rehearsal && host is not (null or "127.0.0.1"))
+            throw new InvalidOperationException("Disposable rehearsal databases require IPv4 loopback.");
+        var purpose = rehearsal ? PostgreSqlConnectionPurpose.TestRuntime : PostgreSqlConnectionPurpose.ProductionRuntime;
         var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
         var (database, login) = deployment.GetConnectionIdentity(purpose);
-        return new(new PostgreSqlConnectionOptions(purpose, PostgreSqlTlsMode.VerifyFull, deployment,
+        return new(new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {
-            Host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST") ?? "localhost",
+            Host = rehearsal ? "127.0.0.1" : host ?? "localhost",
             Port = ReadInteger("DB_PORT", 5432, 1, 65535),
             Database = database,
             Username = login,
@@ -324,5 +354,16 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval, Manage
                 return;
             }
         }
+    }
+}
+
+
+internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(interval);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+            await workflow.RunNextEngineeringAsync(stoppingToken);
     }
 }
