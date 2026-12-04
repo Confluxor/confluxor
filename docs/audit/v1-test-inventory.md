@@ -1,0 +1,95 @@
+# V01 verification inventory
+
+Audit tree `31a1983e0129cfbbc1eea22dd165a013da769104`. These are historical outcomes and source-level checks. V01 did not rerun inference, database, browser or regression suites. Unbound results below must be verified against the future candidate.
+
+## Count reconciliation
+
+The common reference subtotal is 392 = 231 distinct application harness tests + 87 persistence harness tests + 74 Python database setup tests. B added 25 portable P tests, 15 P.2, 39 B (26 queue/accounting + 10 dispatch + 3 database catalog), and 36 independent Python (30 integrity + 3 schema + 3 source preservation). Thus 392 + 25 + 15 + 39 + 36 = **507**. Its 18 real disposable database groups were separate. For B candidate `d2f004784e7b2ac28ee64bd3fd1893ee73fde3d0` the hosted total of 890 counted 392 reference + 36 independent + six platform runs (79,79,78,78,74,74). The 12 capability skips belong to those repeated target runs. [B receipt](../verification/milestone-b.md)
+
+T08 source `f5a9bd9e785335dd48d9ae89d8ac249a8fddab32` reported 392 + 6 context + 8 managed tools + 10 routing = **416**, zero failures/skips. The apparent decrease of 91 equals 115 separately run B/P/independent cases minus 24 additional solution cases. Neither a project deletion nor a reduction in the application/persistence counts explains it. All five test project entries exist in Orchestrix.slnx. scripts/verify.sh cross-checks distinct names for the application and persistence suites, but scripts/milestone_report.py does not require the three newer suite summaries. Thus future silent omission of one newer suite need not fail that count gate. Inspect each suite output. T08 additionally ran 10 reporting wrappers (including four inherited database tests), 14 rendered browser checks, six legacy client wrappers and 20 legacy browser checks. The 148 internal client assertions and 24 core, 64 server, 33 client and 50 database reporting checks describe coverage inside suites. Do not sum these as independent tests. [T08 receipt](../verification/t08-outcomes.md)
+
+## Runner boundaries
+
+Default local command is `bash scripts/verify-milestone-offline.sh`. This builds the solution, runs its test targets through scripts/verify.sh, invokes scripts/postgresql/test_offline.py, checks two immutable SQL resources, and checks whitespace. Dependencies include .NET 10 SDK, Bash, awk, Git, Python and restored packages. No live service is required. On private main CI is disabled. References below to CI describe checked-in workflow definitions, not execution. offline-regression.yml defines a macOS reference job, Linux architecture and independent jobs and six portable target jobs. The independent glob `tests/independent/*/test_*.py` omits deeper reporting folders, browser JS and governance/tests. Neither standalone reporting nor client shell runner is registered as a whole. Its Linux five-minute independent job does not install all underlying database/browser dependencies. Historical hosted success does not establish that this workflow would pass today.
+
+## Protected behavioural contracts
+
+Compared Git objects at B, 589f01b, 2d7be9f, 584354a, a855461 and f5a9bd9. From private-profile baseline 589f01b to audit HEAD the application test registrations and cumulative runner scripts were unchanged. Existing PostgreSqlRepositoryTests exact catalog expectation extended from seven to nine to ten. T05 publisher switched anonymous/reflection JSON to nodes/stream parsing, retained exact field semantics and Git object/ref rejection, added two object formats and hostile destination checks. T05 approval switched its persisted-intent roundtrip to generated metadata, kept authority/expiry/revision assertions and added cross-workspace, stale-base and unique effect assertions. T06 extended golden compatibility from 25 to 26 with an additional pinned report digest. T08 changed the browser selector to the same specific workflow status element when reporting introduced another status. Exact lists in T06JourneyChecks, T05ExactApprovalChecks, WorkflowControlChecks and counts in both PG fixtures gained migration 10/1010. test_issue_revision.py corrected printed checks from three to four. No deletion of an existing scenario identified in these deltas. This is a source comparison, not an equivalence proof for every historical assertion. Strict governance, semantic review and executed tests address different risks.
+
+**Confirmed stale assertions outside the 416.** MilestoneBDatabaseChecks.cs lines 16–17 and 53–60 expect seven ordered rows and seven migrations applied. MilestoneP2Checks.cs lines 118–119 and 152 onward expect a plan ending at 1007 and transaction events through that migration. The catalog and T08 database acceptance include 10/1010. scripts/check-portable-p2.py discovers both files. Their literal expectations cannot match this catalog. V01 did not execute these tests or assign an exit code. Repair the exact lists and event sequence while preserving migration-3 accounting SQL, earlier checksums, fault and grant assertions, then rerun independently and on each claimed platform. The count reconciliation does not close this regression gap.
+
+## Executable inventory
+
+Paths below identify the registration root and executable command. Unless specified, fixtures are offline synthetic with no external credentials. A missing exact receipt means no result at this audit tree can be inferred. The historical database and HTTP fixtures exercise real local infrastructure with synthetic identities. They do not establish remote platform/provider behavior.
+
+### SDK projects
+
+| Contracts | Focused invocation (.NET 10) | Cumulative / defined CI | Recorded outcome |
+| --- | --- | --- | --- |
+| Context | `dotnet run --project tests/Orchestrix.Context.Tests/Orchestrix.Context.Tests.csproj` | solution + macOS CI | 6 passed at f5a9bd9 |
+| ManagedTools | `dotnet run --project tests/Orchestrix.ManagedTools.Tests/Orchestrix.ManagedTools.Tests.csproj` | solution + macOS CI | 8 passed at f5a9bd9 |
+| Management | `dotnet run --project tests/Orchestrix.Management.Tests/Orchestrix.Management.Tests.csproj` | explicit only | No current candidate receipt |
+| MemberCredits | `dotnet run --project tests/Orchestrix.MemberCredits.Tests/Orchestrix.MemberCredits.Tests.csproj` | explicit only | No current candidate receipt |
+| Observability | `dotnet run --project tests/Orchestrix.Observability.Tests/Orchestrix.Observability.Tests.csproj` | explicit only | No current candidate receipt |
+| Persistence | `dotnet run --project tests/Orchestrix.Persistence.Tests/Orchestrix.Persistence.Tests.csproj` | solution + macOS CI | 87 passed at f5a9bd9 |
+| Providers.Codex | `dotnet run --project tests/Orchestrix.Providers.Codex.Tests/Orchestrix.Providers.Codex.Tests.csproj` | solution + macOS CI | 231 passed at f5a9bd9 |
+| Routing | `dotnet run --project tests/Orchestrix.Routing.Tests/Orchestrix.Routing.Tests.csproj` | solution + macOS CI | 10 passed at f5a9bd9 |
+| WorkSources | `dotnet run --project tests/Orchestrix.WorkSources.Tests/Orchestrix.WorkSources.Tests.csproj` | explicit only | No current candidate receipt |
+| Workflows | `dotnet run --project tests/Orchestrix.Workflows.Tests/Orchestrix.Workflows.Tests.csproj` | explicit only | Exit 0, silent, earlier T05 state |
+
+### Portable file applications
+
+| Fixture / behavioural domain | Last identified receipt or limit |
+| --- | --- |
+| `tools/OrchestrixHost/tests/CoreApiIdentityChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/CoreClarificationChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/CoreScheduledExecutionChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/CoreStepInputChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/MilestoneBChecks.cs` | 26 at B |
+| `tools/OrchestrixHost/tests/MilestoneBDatabaseChecks.cs` | 3 offline +18 disposable groups at B; stale |
+| `tools/OrchestrixHost/tests/MilestoneBDispatchChecks.cs` | 10 at B |
+| `tools/OrchestrixHost/tests/MilestoneCChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/MilestoneGChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/MilestoneP2Checks.cs` | 15 macOS B candidate; stale |
+| `tools/OrchestrixHost/tests/T01IdentityChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/T01MembershipChecks.cs` | No exact current-tree execution established |
+| `tools/OrchestrixHost/tests/T05BuildReviewChecks.cs` | 10 earlier T05 state |
+| `tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs` | pass 2d7be9f, Git objects on Unix |
+| `tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs` | pass f5a9bd9; count unstated |
+All these files are selected by scripts/check-portable-p2.py via PortableEntryPoint.csproj. Run with `python3 -I -B scripts/check-portable-p2.py`. They are outside the cumulative script and inside the disabled six-target workflow definition. Standalone T05 commands also support `dotnet run --file <path>`. The separate portable baseline `python3 -I -B scripts/check-portable.py tests` compiles verification/MilestonePChecks.cs with NativeInferenceFixture.cs, 25 historical B passes. Model execution here uses a fixture.
+
+### Independent Python entry points
+
+| Run python3 -I -B followed by path | Registration (all outside cumulative) | Historical source/receipt |
+| --- | --- | --- |
+| `governance/tests/test_first_version_owner_signoff.py` | outside independent CI glob | 2d7be9f, 1 |
+| `tests/independent/clients/test_cli.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
+| `tests/independent/clients/test_t06_journey.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
+| `tests/independent/clients/test_t06_server.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
+| `tests/independent/clients/test_team_portal.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
+| `tests/independent/governance/test_development_profile.py` | one-level independent CI glob | 2d7be9f, 8 profile / 30 integrity |
+| `tests/independent/governance/test_integrity.py` | one-level independent CI glob | 2d7be9f, 8 profile / 30 integrity |
+| `tests/independent/persistence/test_t05_postgresql.py` | one-level independent CI glob | f5a9bd9 via reporting, 4 inherited wrappers |
+| `tests/independent/pilot/test_issue_revision.py` | one-level independent CI glob | a855461, 17 wrappers together |
+| `tests/independent/pilot/test_operational_controls.py` | one-level independent CI glob | a855461, 17 wrappers together |
+| `tests/independent/pilot/test_pilot_plan.py` | one-level independent CI glob | a855461, 17 wrappers together |
+| `tests/independent/pilot/test_t07_postgresql.py` | one-level independent CI glob | a855461, 17 wrappers together |
+| `tests/independent/portable/test_runner_source_preservation.py` | one-level independent CI glob | 2d7be9f, 3 each |
+| `tests/independent/portable/test_schema_contract.py` | one-level independent CI glob | 2d7be9f, 3 each |
+| `tests/independent/publication/test_t05_boundaries.py` | one-level independent CI glob | 2d7be9f, 1 wrapper/9 inner |
+| `tests/independent/release/test_release_evidence.py` | one-level independent CI glob | 2d7be9f, 4 |
+| `tests/independent/reporting/clients/test_reporting_clients.py` | outside independent CI glob | f5a9bd9, reporting runner above |
+| `tests/independent/reporting/core/test_outcomes.py` | outside independent CI glob | f5a9bd9, reporting runner above |
+| `tests/independent/reporting/postgres/test_reporting_postgresql.py` | outside independent CI glob | f5a9bd9, reporting runner above |
+| `tests/independent/reporting/server/test_reporting_server.py` | outside independent CI glob | f5a9bd9, reporting runner above |
+| `tests/independent/serialization/test_t05_serialization.py` | one-level independent CI glob | 584354a, 1 wrapper/26 inner |
+
+The clients runner also runs Node source/contract checks and PortalBrowserChecks.mjs. Reporting uses four explicit discovery roots plus ReportingPortalBrowserChecks.mjs. Both require isolated Playwright/Chromium for rendered checks. Server/CLI checks exercise loopback Kestrel. Database suites need disposable PostgreSQL tools and the .NET SDK. Pilot tests exercise isolated restart and restore, both lineages and controlled stop, not an EC2 deployment. Shell entry points are `bash scripts/verify-clients.sh`, `bash scripts/verify-reporting.sh`, and `python3 -I -B -m unittest discover -s tests/independent/pilot`. T05/T06/T07/T08 individual receipts contain wrapper and nested counts.
+
+## Other gates and residual coverage
+
+- governance/architecture.py checks Core project dependencies. governance/integrity.py, governance/github_gate.py and governance/development.py cover strict Git identities, remote evaluation and active development profile respectively. Historical failed App-token creation is not enforcement evidence. scripts/check-release-evidence.py validates release evidence format. A passing validator does not establish that an actual release artifact qualifies.
+- scripts/postgresql/verify-milestone.sh and verify-security.sh are live operational paths with host/database prerequisites. See [A final receipt](../verification/milestone-a-final.md). B database harness takes explicit --fresh-isolated-test and a loopback port. Pilot/reporting disposable databases avoid production mutations. tools/CodexProbe and tools/CodexSmokeTest expose discovery and policy-bound smoke entry points. Nine synthetic single-control omissions plus the production descriptor denial verify that strict dispatch stops before acquisition. [Codex receipt](../verification/phase-07.7.2.md). [Historical database receipt](../verification/phase-08.3-live.md) reports 551 mixed offline and operator-reported live assertions across five checkpoints. These cannot be added to subsequent regression totals.
+- benchmarks/ManagementQueue.cs is an explicit file-app measurement, outside cumulative and CI. [H implementation](../implementation/milestone-h.md) gives the Release invocation. It does not measure a deployed telemetry backend, Mac idle footprint, representative engineering load or retention/query performance.
+- Missing acceptance includes real provider/context/tool/review handoff, end-to-end denial before external effects, concurrent reservation plus provider-side exposure, lost remote acknowledgements, explicit recovery, current six-RID negative paths, supported container lifecycle, resource limits, alert delivery/loss, independent candidate and release artifact testing. Real disposable PG races, Git transfers and synthetic Kestrel/Chromium coverage reduce specific risks only.
+- Reproduce inventory with git ls-files, compare git diff 589f01b..31a1983 and per-milestone diffs (including newly added fixtures subsequently changed), inspect Orchestrix.slnx and script discovery roots. Historic diagnostics outside the authorized workspace were not consulted. Source diff and inventory commands exited 0.

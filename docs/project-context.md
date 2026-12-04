@@ -1,6 +1,10 @@
 # Orchestrix project context
 
-## Current status — pre-release boundary reached
+## V01 audit checkpoint
+
+The operator authorized a documentation-only audit at `31a1983e0129cfbbc1eea22dd165a013da769104`. Cleanup left one local branch, one remote branch and one worktree before V01. The audit confirmed those refs and did not access the recovery backup. The [audit summary](audit/v1-completeness.md) indexes the authoritative traceability matrix, runtime trace, test inventory, gap register and V02–V09 completion plan. Stock engineering composition, safe subscription dispatch, model-generated Build changes, integrated telemetry, deployment and release evidence remain open. Stop after V01 for operator review. Governance restoration, CI activation and public release are future decisions.
+
+## Historical T08 stopping point
 
 T08 passed mandatory scoped offline acceptance and integrated privately at
 `f5a9bd9e785335dd48d9ae89d8ac249a8fddab32`. Source candidate, local main, remote
