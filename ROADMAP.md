@@ -22,6 +22,29 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | H | Hardening, benchmarking and operator-approved public release | Planned |
 | I | Integrated observability platform for cost, quality, drift and operations | Planned · final milestone after H |
 
+## Team platform delivery
+
+DOCS drafts the design reconciliation and RULES carries the separate operating
+rules update. Validate, correct and integrate C–I in order on main before CORE.
+The acceptance records for A, P and B retain their existing scope.
+
+| Stage | Planned result and gate |
+| --- | --- |
+| CORE | Reuse integrated contracts and close gaps in durable clarification, verified ownership, shared authentication and restart-safe resumption. Accept independently of optional clients. |
+| T01–T03 | Workspace membership and revocation, scoped Jira/GitHub issue import, then member credit grants and settlement through the B ledger. |
+| T04–T06 | Analyze, Assist and Build under the shared gate, then exact-revision draft PR approval and publishing, then optional portal and engineer CLI with API parity. |
+| T07 | Package and rehearse the Builvero EC2 pilot. Record target-specific identity, funding, containment, recovery and authorised live evidence before acceptance. |
+| T08 | Optional rebuildable adoption and outcome reporting, deterministic coaching, scoped admin drill-down and provider-neutral export. Accept formulas, replay, independent client access, disclosure suppression and sparse-data handling with synthetic fixtures first. |
+
+T08 distinguishes eligible human adoption from reviewed task outcomes and
+reports coverage and cohort maturity alongside rates. All illustrated data
+are synthetic and the reporting capability remains planned. Later outcome
+connectors and organisational rollups have separate acceptance gates.
+[Canonical specification](docs/team-platform/spec.md) ·
+[Reporting PNG](docs/team-platform/assets/quality-reporting.png) ·
+[Mermaid](docs/team-platform/assets/quality-reporting.md) ·
+[Synthetic chart examples](docs/team-platform/assets/quality-dashboards.png)
+
 ## Milestone P – Platform and Provider Independence
 
 Milestone P implements explicit deployment configuration and demonstrates two
@@ -82,6 +105,9 @@ flowchart TB
     F --> G["G · Management and unattended operation"]
     G --> H["H · Hardening, benchmarks and release"]
     H --> OBS["I · Integrated observability platform"]
+    OBS --> CORE["CORE · Shared clarification and identity"]
+    CORE --> TEAM["T01–T07 · Team workflow and pilot"]
+    TEAM --> REPORT["T08 · Optional adoption and outcome reporting"]
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef partial fill:#eaf2ff,stroke:#3563a1,color:#14263f
@@ -89,7 +115,7 @@ flowchart TB
     class PORT live
     class B live
     class INTEGRITY,BRAND partial
-    class C,D,E,F,G,H,OBS planned
+    class C,D,E,F,G,H,OBS,CORE,TEAM,REPORT planned
 ```
 
 ## Milestones B–H delivery boundaries

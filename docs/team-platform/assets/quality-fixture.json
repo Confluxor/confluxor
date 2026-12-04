@@ -1,0 +1,175 @@
+{
+  "schema": "orchestrix.test-fixture/ai-outcomes/v1",
+  "synthetic": true,
+  "note": "Expected results for one fully metered Bug/Build cohort, not production records or a vendor protocol. Input and output are disjoint provider-normalised categories.",
+  "tasks": [
+    {
+      "task_id": "B1",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A1.1",
+          "input_tokens": 4500,
+          "output_tokens": 1500
+        }
+      ]
+    },
+    {
+      "task_id": "B2",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A2.1",
+          "input_tokens": 900,
+          "output_tokens": 300
+        },
+        {
+          "attempt_id": "A2.2",
+          "input_tokens": 4500,
+          "output_tokens": 1500
+        }
+      ]
+    },
+    {
+      "task_id": "B3",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A3.1",
+          "input_tokens": 6300,
+          "output_tokens": 2100
+        }
+      ]
+    },
+    {
+      "task_id": "B4",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A4.1",
+          "input_tokens": 7200,
+          "output_tokens": 2400
+        }
+      ]
+    },
+    {
+      "task_id": "B5",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A5.1",
+          "input_tokens": 7650,
+          "output_tokens": 2550
+        }
+      ]
+    },
+    {
+      "task_id": "B6",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A6.1",
+          "input_tokens": 8100,
+          "output_tokens": 2700
+        }
+      ]
+    },
+    {
+      "task_id": "B7",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A7.1",
+          "input_tokens": 6750,
+          "output_tokens": 2250
+        }
+      ]
+    },
+    {
+      "task_id": "B8",
+      "outcome": "accepted",
+      "attempts": [
+        {
+          "attempt_id": "A8.1",
+          "input_tokens": 8100,
+          "output_tokens": 2700
+        }
+      ]
+    },
+    {
+      "task_id": "B9",
+      "outcome": "rejected",
+      "attempts": [
+        {
+          "attempt_id": "A9.1",
+          "input_tokens": 900,
+          "output_tokens": 300
+        },
+        {
+          "attempt_id": "A9.2",
+          "input_tokens": 4200,
+          "output_tokens": 1400
+        }
+      ]
+    },
+    {
+      "task_id": "B10",
+      "outcome": "rejected",
+      "attempts": [
+        {
+          "attempt_id": "A10.1",
+          "input_tokens": 5400,
+          "output_tokens": 1800
+        }
+      ]
+    },
+    {
+      "task_id": "B11",
+      "outcome": "cancelled",
+      "attempts": [
+        {
+          "attempt_id": "A11.1",
+          "input_tokens": 4200,
+          "output_tokens": 1400
+        }
+      ]
+    },
+    {
+      "task_id": "B12",
+      "outcome": "open",
+      "attempts": [
+        {
+          "attempt_id": "A12.1",
+          "input_tokens": 3300,
+          "output_tokens": 1100
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "admitted": 12,
+    "accepted": 8,
+    "rejected": 2,
+    "cancelled": 1,
+    "open": 1,
+    "metered_attempts": 14,
+    "expected_attempts": 14,
+    "normalised_tokens": 96000,
+    "tokens_on_unaccepted_tasks": 24000,
+    "tokens_per_accepted_task": 12000
+  },
+  "variants": [
+    {
+      "mutate": "Redeliver attempt A2.1 with the same source event ID.",
+      "expect": "No metric changes."
+    },
+    {
+      "mutate": "Set output_tokens on A12.1 to null.",
+      "expect": "13/14 attempts fully metered; known components only; no comparable ratio."
+    },
+    {
+      "mutate": "Replace all accepted dispositions with pending review.",
+      "expect": "0 accepted; ratio is null, not zero."
+    }
+  ]
+}

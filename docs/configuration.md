@@ -192,3 +192,14 @@ The deployment JSON schema has no new scheduling keys. Trusted composition suppl
 an exact-version work resolver and fresh grants; persisted references carry no
 authority. Existing defaults and configuration precedence are unchanged.
 [Composition and limitations](implementation/milestone-b.md#composition-and-controls)
+
+## Planned team-platform profile
+
+A versioned server profile will compose trusted issuers, work-source
+connections, workflow evidence rules, permitted repos and tools, provider
+selection and price limits, notifications and reporting retention. Store
+credential references in configuration. Bind the profile version to a run
+and recheck current membership, revoked grants and capability evidence at
+each effect. Clients select among eligible options through the API. Review
+the target contract before adding keys to the current schema.
+[Configuration and extension contracts](team-platform/spec.md#configuration-and-extension-contracts)

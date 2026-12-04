@@ -42,15 +42,31 @@ flowchart LR
 
 ## Planned end state
 
-**Target, not deployed.** B–H build the workflow; final I integrates observability
-after H. G supplies the initial management UI. Deterministic verification and
+[Rendered team-platform overview](../team-platform/assets/orchestrix-target.png) ·
+[Editable overview](../team-platform/assets/orchestrix-target.md) ·
+[Pilot integration PNG](../team-platform/assets/team-integration.png) ·
+[Editable pilot integration](../team-platform/assets/team-integration.md)
+
+The earlier [root concept image](../../IMG_0214.png) illustrates longer-term
+review and enrichment ideas. For the Builvero pilot, the supplied target
+and the exact-draft approval path below govern publication. The concept
+image's fast lane confers no pilot merge or deploy authority.
+
+**Planned target.** G supplies the initial management UI. Following independent
+C–I integration, CORE extends the shared decision gate and T01–T08 add the
+team workflow, pilot and optional reporting. Deterministic verification and
 review remain independent of provider success, and telemetry grants no authority
 to dispatch, upload context, change a baseline or spend.
 
 ```mermaid
 flowchart TB
-    OP["X · Operator: scoped access, disclosure and funding"] --> UI["P · G management API and basic UI"]
-    UI --> SCHED["I · B scheduling<br/>Accepted in documented scope"]
+    OP["X · Direct caller, optional portal or CLI"] --> UI["P · Shared management API"]
+    UI --> AUTH["P · Verified principal and workspace access"]
+    AUTH --> GATE["P · CORE evidence and owner decision gate"]
+    GATE -->|"Missing material evidence"| QUESTION["P · Durable checkpoint and question"]
+    QUESTION -->|"Verified owner answer through API"| UI
+    QUESTION --> DB
+    GATE -->|"Requirements and authority validated"| SCHED["I · B scheduling<br/>Accepted in documented scope"]
     PROFILE["I · Typed deployment configuration"] --> ADAPT["I/P · Credential, provider and host adapters"]
     SCHED --> CTX["P · D permitted repository and reviewed-history context"]
     CTX --> ROUTE["P · F eligible-route ranking"]
@@ -61,7 +77,9 @@ flowchart TB
     NATIVE --> VERIFY["P · F deterministic verification"]
     AGENT --> VERIFY
     VERIFY --> REVIEW["P · Independent review and escalation"]
-    REVIEW -->|"Authority or evidence missing"| OP
+    REVIEW -->|"Material input missing or changed"| GATE
+    REVIEW -->|"Exact candidate approval"| PUB["P · Scoped draft PR publisher"]
+    PUB --> DB
     REVIEW -->|"Verified and reviewed outcomes only"| KNOW["P · Trusted knowledge"]
     KNOW --> CTX
     COORD --> ACCOUNT["I · Usage evidence and B reconciliation"]
@@ -73,11 +91,13 @@ flowchart TB
     OBS -->|"Job/attempt/provider/model/version drill-down"| UI
     EVAL["P · Versioned fixed evaluation baselines"] --> OBS
     H["P · H security, benchmarks, crypto and release gates"] --> OBS
+    REDACT --> REPORT["P · T08 rebuildable reporting projection"]
+    REPORT -->|"Current scope checked on query"| UI
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class PROFILE implemented
-    class UI,ADAPT,CTX,ROUTE,COORD,NATIVE,AGENT,VERIFY,REVIEW,KNOW,DB,REDACT,OBS,EVAL,H planned
+    class UI,AUTH,GATE,QUESTION,PUB,REPORT,ADAPT,CTX,ROUTE,COORD,NATIVE,AGENT,VERIFY,REVIEW,KNOW,DB,REDACT,OBS,EVAL,H planned
     class SCHED,ACCOUNT implemented
     class OP external
 ```
@@ -174,6 +194,7 @@ sequenceDiagram
     participant Caller as X · Caller
     participant Queue as P · Submission, scheduler and routing
     participant Ctx as P · Context orchestration
+    participant Decision as P · Shared evidence and owner gate
     participant Coord as I · Coordinator
     participant Gates as I · Policy and budget engines
     participant Reg as I · Registry and provider
@@ -182,7 +203,13 @@ sequenceDiagram
         Caller->>Queue: Submit and schedule work
         Queue->>Ctx: Retrieve and scope context for the proposed recipient
         Ctx-->>Queue: Approved input
-        Queue->>Coord: Propose a routed execution
+        Queue->>Decision: Check required facts, scope, owner and revision
+        break Material evidence unresolved
+            Decision->>Store: Persist pause, checkpoint and question
+            Decision-->>Caller: Ask verified owner or delegate through API
+            Note over Queue,Decision: Dependent effects wait for validated answer and single requeue
+        end
+        Queue->>Coord: Propose a routed execution with current, authorised evidence
     else Current library entry point
         Caller->>Coord: Submit an explicitly selected proposal
     end
@@ -201,7 +228,7 @@ sequenceDiagram
             Coord->>Store: Record no-dispatch outcome when enabled
             Coord-->>Caller: Runtime denial
         else Runtime gates pass
-            Note over Gates,Store: P · Reserve monetary budget and reconcile after execution
+            Note over Gates,Store: B · Scheduled reservations and reconciliation. Monetary dispatch remains disabled.
             opt Persistence enabled
                 Coord->>Store: Record dispatch intent
                 Store-->>Coord: Acknowledge intent or block dispatch
@@ -580,8 +607,10 @@ flowchart TB
     SELECT -.->|"Recheck budget before dispatch"| POLICY
     POLICY -->|"Eligible supported funding and fresh evidence"| RUN["I · Gated execution"]
     POLICY -->|"Denied or approval required"| STOP["I · Hold dispatch"]
-    SCHED["I · B admission"] --> HOLD["I · Atomic reservations"]
-    HOLD --> POLICY
+    POLICY -->|"Admitted scheduled work"| SCHED["I · B admission"]
+    SCHED --> HOLD["I · Atomic reservations"]
+    MEMBER["P · Member grants, ceilings and price revision"] --> HOLD
+    HOLD -->|"Recheck policy before dispatch"| RUN
     RUN --> USED["I · Observed resource consumption"]
     USED --> FINAL["L · Atomic execution finalisation on test"]
     USED --> RECON["I · B reconciliation"]
@@ -591,7 +620,7 @@ flowchart TB
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     class QUOTA,MONEY,LIMITS,POLICY,RUN,STOP,USED,SCHED,HOLD,RECON implemented
     class FINAL live
-    class STRATEGY,SELECT planned
+    class STRATEGY,SELECT,MEMBER planned
 ```
 
 [Independent quota and monetary accounting](../adr/0004-quota-and-cost-accounting.md) · [Deterministic budget preflight](../adr/0012-budget-policy.md)
@@ -940,3 +969,7 @@ erDiagram
         timestamptz last_transition_at
     }
 ```
+
+## AI adoption and quality reporting
+
+![Quality reporting architecture](../team-platform/assets/quality-reporting.png)

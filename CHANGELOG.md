@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- Document the planned team platform and Builvero pilot, including shared
+  owner clarification, exact-draft publishing and the optional T08 reporting
+  foundation. Design-only revision. Existing acceptance evidence retains its scope.
+
 - Verify the exact published P closure tip `bda2994` with 656 hosted passes,
   zero failures and 12 scoped skips; preserve the private, unmerged PR.
 - Implement Milestone B: atomic typed resource reservations, durable queue,

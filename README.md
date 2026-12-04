@@ -63,6 +63,11 @@ planned.
 [Startup troubleshooting](docs/troubleshooting.md#worker-startup) ·
 [Codex authentication](docs/configuration.md#codex)
 
+For the future team workflow, start with the [team-platform specification](docs/team-platform/spec.md)
+and [delivery gates](ROADMAP.md#team-platform-delivery). The Builvero pilot,
+its shared API, portal and engineer CLI are planned. Local onboarding above
+still uses the subscription-first macOS reference profile.
+
 ## Capabilities
 
 - Define execution requirements, register providers and evaluate authorisation
@@ -87,6 +92,12 @@ planned.
 **Current implementation.** The worker is separate from the library coordinator.
 The [planned end state](docs/architecture/diagrams.md#planned-end-state) adds
 management, context, agents, verification, routing and final observability.
+The planned team platform extends that foundation through one shared API
+for the optional portal, CLI and direct clients. Analyze, Assist and Build
+pause for a verified owner decision when material evidence is missing.
+Draft PR publication requires separate approval of the exact candidate.
+[Target overview PNG](docs/team-platform/assets/orchestrix-target.png) ·
+[Editable Mermaid](docs/team-platform/assets/orchestrix-target.md)
 The B scheduling library has scoped local database and six-target hosted acceptance.
 
 ```mermaid
@@ -105,6 +116,13 @@ flowchart LR
 
 [Architecture overview](docs/architecture/overview.md) ·
 [Detailed diagrams](docs/architecture/diagrams.md)
+
+**Planned T08 adoption and outcomes.** An optional reporting projection will
+provide scoped engineer coaching and admin drill-down from existing task,
+review and usage evidence. The chart examples contain synthetic data.
+[Reporting PNG](docs/team-platform/assets/quality-reporting.png) ·
+[Mermaid](docs/team-platform/assets/quality-reporting.md) ·
+[Synthetic charts](docs/team-platform/assets/quality-dashboards.png)
 
 ## Provider and platform compatibility
 

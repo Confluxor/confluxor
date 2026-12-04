@@ -201,3 +201,7 @@ startup command or default. The onboarding above remains applicable to the B
 branch. The exact protected catalog patch is approved and full local regression passes.
 Six native hosted targets passed; local database evidence is recorded separately.
 [Current B status](verification/milestone-b.md)
+
+## Planned engineer CLI
+
+The standalone engineer CLI and optional portal are T06 deliverables. The existing probe, smoke CLI and database migrator are operator tools. See the [team delivery sequence](../ROADMAP.md#team-platform-delivery).

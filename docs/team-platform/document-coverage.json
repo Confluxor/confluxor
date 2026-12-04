@@ -1,0 +1,426 @@
+{
+  "AGENTS.md": {
+    "reason": "Authoritative milestone, portability and integrity instructions also apply to this design pass.",
+    "status": "unchanged"
+  },
+  "CHANGELOG.md": {
+    "reason": "Added an Unreleased design-only entry for the pilot, clarification and T08.",
+    "status": "updated"
+  },
+  "CONTRIBUTING.md": {
+    "reason": "Current contribution and focused-then-full offline review guidance still applies to later implementation.",
+    "status": "unchanged"
+  },
+  "COPYRIGHT": {
+    "reason": "Authoritative project copyright attribution retained.",
+    "status": "unchanged"
+  },
+  "IMG_0214.png": {
+    "reason": "Historical overview includes a fast-lane merge and enrichment loop. Active architecture supersedes that path for the pilot; T05 verifies exact-draft publication with no merge or deploy grant.",
+    "status": "historical"
+  },
+  "LICENSE": {
+    "reason": "Authoritative Apache-2.0 text retained byte-for-byte.",
+    "status": "unchanged"
+  },
+  "NOTICE": {
+    "reason": "Upstream attribution pointers and applicable project notice retained.",
+    "status": "unchanged"
+  },
+  "README.md": {
+    "reason": "Kept startup instructions and added the planned shared workflow, target diagrams and synthetic T08 views.",
+    "status": "updated"
+  },
+  "ROADMAP.md": {
+    "reason": "Preserved A/P/B acceptance and sequenced C\u2013I integration, CORE and T01\u2013T08 with separate gates.",
+    "status": "updated"
+  },
+  "SECURITY.md": {
+    "reason": "Restored first-edition navigation and distinguished planned team capabilities from current operator tools.",
+    "status": "updated"
+  },
+  "THIRD-PARTY-NOTICES.md": {
+    "reason": "The restored NuGet inventory describes the recorded graph; this design adds no package.",
+    "status": "unchanged"
+  },
+  "docs/README.md": {
+    "reason": "Added navigation to the edition 2 specification, stage order and editorial coverage.",
+    "status": "updated"
+  },
+  "docs/adr/0001-dotnet-and-postgresql.md": {
+    "reason": "The SDK and transactional storage choice remains the baseline for extensions.",
+    "status": "unchanged"
+  },
+  "docs/adr/0002-subscription-first-providers.md": {
+    "reason": "Subscription preference remains valid for the reference profile while the pilot composes Bedrock separately.",
+    "status": "unchanged"
+  },
+  "docs/adr/0003-codex-discovery-and-execution.md": {
+    "reason": "The delegated Codex discovery and execution split stays intact; the pilot does not change that protocol.",
+    "status": "unchanged"
+  },
+  "docs/adr/0004-quota-and-cost-accounting.md": {
+    "reason": "Preserved independent accounting units and historical reservation status. ADR 0021 and the active architecture overview carry the newer B scope; T03 owns member policy.",
+    "status": "unchanged"
+  },
+  "docs/adr/0005-security-and-spending.md": {
+    "reason": "Preserved approved security and funding boundaries. The active provider architecture tracks B reservations while monetary invocation remains disabled; T03/T07 own funding and live evidence.",
+    "status": "unchanged"
+  },
+  "docs/adr/0006-provider-independent-context.md": {
+    "reason": "Provider-neutral retrieval remains separate from work-source reads and reporting signals.",
+    "status": "unchanged"
+  },
+  "docs/adr/0007-evidence-based-routing.md": {
+    "reason": "Eligible-route ranking still depends on reviewed comparable outcomes and never confers authority.",
+    "status": "unchanged"
+  },
+  "docs/adr/0008-explicit-tool-authorisation.md": {
+    "reason": "Preventive tool controls remain distinct from telemetry and still govern isolated pilot work.",
+    "status": "unchanged"
+  },
+  "docs/adr/0009-context-orchestration.md": {
+    "reason": "Context provenance, access and freshness remain prerequisites to trusting facts or reviewed knowledge.",
+    "status": "unchanged"
+  },
+  "docs/adr/0010-execution-modes.md": {
+    "reason": "Execution mechanisms retain their capability contracts; Analyze, Assist and Build are higher-level workflow intents.",
+    "status": "unchanged"
+  },
+  "docs/adr/0011-provider-registry.md": {
+    "reason": "Configured registration and deferred acquisition remain the inference layer reused by the new server.",
+    "status": "unchanged"
+  },
+  "docs/adr/0012-budget-policy.md": {
+    "reason": "Deterministic preflight remains applicable. ADR 0021 and the active architecture overview supersede the reservation-pending status; T03 owns member-level extensions.",
+    "status": "unchanged"
+  },
+  "docs/adr/0013-execution-coordinator.md": {
+    "reason": "The explicit-provider coordinator contract is retained. The active architecture overview captures B and the planned upstream CORE decision gate.",
+    "status": "unchanged"
+  },
+  "docs/adr/0014-postgresql-persistence.md": {
+    "reason": "Accepted PostgreSQL repository and atomic finalisation scope remains unchanged by planned projections.",
+    "status": "unchanged"
+  },
+  "docs/adr/0015-hardware-and-platform-independence.md": {
+    "reason": "Host and inference hardware remain separate and capabilities still require platform evidence.",
+    "status": "unchanged"
+  },
+  "docs/adr/0016-opinionated-defaults-and-architectural-independence.md": {
+    "reason": "The configurable reference profile and mandatory independent policy constraints govern the pilot design.",
+    "status": "unchanged"
+  },
+  "docs/adr/0017-protected-test-integrity.md": {
+    "reason": "Protected test inventory, exact approval and integrity evidence remain separate from regression counts.",
+    "status": "unchanged"
+  },
+  "docs/adr/0018-portable-composition-and-database-lineage.md": {
+    "reason": "Profile composition and purpose-bound credentials remain reusable; no changes to the established lineage.",
+    "status": "unchanged"
+  },
+  "docs/adr/0019-fresh-portable-postgresql-lineage.md": {
+    "reason": "Fresh portable identity rules and immutable migrations remain authoritative for any pilot storage.",
+    "status": "unchanged"
+  },
+  "docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md": {
+    "reason": "Crypto agility remains an accepted requirement. Governance describes separately evidenced transport and token policy for future sign-in.",
+    "status": "unchanged"
+  },
+  "docs/adr/0021-atomic-accounting-and-durable-scheduling.md": {
+    "reason": "B\u2019s admission, lease and unknown-usage semantics remain the accounting and recovery baseline.",
+    "status": "unchanged"
+  },
+  "docs/architecture/database-security.md": {
+    "reason": "Purpose-bound pools, test isolation, SCRAM and remote TLS remain the PostgreSQL controls; pilot identity concerns are in governance.",
+    "status": "unchanged"
+  },
+  "docs/architecture/diagrams.md": {
+    "reason": "Updated planned management, ownership, pause, publishing and reporting edges and linked the rendered and editable target.",
+    "status": "updated"
+  },
+  "docs/architecture/overview.md": {
+    "reason": "Separated accepted B scheduling from planned workflow, scoped shared identity and reporting, and corrected reservation status.",
+    "status": "updated"
+  },
+  "docs/architecture/platform-portability.md": {
+    "reason": "The target platform matrix and evidence scope remain unchanged by selecting a pilot environment.",
+    "status": "unchanged"
+  },
+  "docs/architecture/providers.md": {
+    "reason": "Separated source and publication credentials from inference and recorded the existing B reservation boundary.",
+    "status": "updated"
+  },
+  "docs/configuration.md": {
+    "reason": "Documented planned versioned server composition, credential references and revalidation after revocation.",
+    "status": "updated"
+  },
+  "docs/deployment/default-profile.md": {
+    "reason": "Canonical native Mac mini, subscription-first, Codex and optional provider defaults are preserved.",
+    "status": "unchanged"
+  },
+  "docs/deployment/orchestrix-identifier-transition.md": {
+    "reason": "The identifier transition guidance remains applicable to legacy and portable deployments; the pilot introduces no rename.",
+    "status": "unchanged"
+  },
+  "docs/deployment/portable-hosting.md": {
+    "reason": "Added planned EC2/Bedrock deployment boundaries and operator decisions for T07 recovery and live acceptance.",
+    "status": "updated"
+  },
+  "docs/deployment/portable-postgresql.md": {
+    "reason": "The fresh PostgreSQL provisioning procedure and established TLS and purpose isolation still apply.",
+    "status": "unchanged"
+  },
+  "docs/getting-started.md": {
+    "reason": "Library onboarding and the configuration probe are still the available entry points; README links the future workflow.",
+    "status": "unchanged"
+  },
+  "docs/governance.md": {
+    "reason": "Added shared authentication, crypto, exact-draft approval and integrated-revision verification gates.",
+    "status": "updated"
+  },
+  "docs/implementation/01-environment.md": {
+    "reason": "Preserves original development environment and toolchain setup checkpoint.",
+    "status": "historical"
+  },
+  "docs/implementation/02-authentication.md": {
+    "reason": "Preserves provider CLI sign-in history; team API identity is covered in active governance and belongs to CORE/T01.",
+    "status": "historical"
+  },
+  "docs/implementation/03-discovery.md": {
+    "reason": "Retains the original provider discovery and catalogue phase.",
+    "status": "historical"
+  },
+  "docs/implementation/04-codex-adapter.md": {
+    "reason": "Captures Codex protocol and delegated execution implementation; pilot source and publisher contracts belong elsewhere.",
+    "status": "historical"
+  },
+  "docs/implementation/05-documentation.md": {
+    "reason": "Preserves the earlier documentation and onboarding phase record.",
+    "status": "historical"
+  },
+  "docs/implementation/06-live-verification.md": {
+    "reason": "Records the earlier controlled Codex live verification sequence and its limits.",
+    "status": "historical"
+  },
+  "docs/implementation/07.1-execution-contracts.md": {
+    "reason": "Preserves original execution-mode and capability contracts for later reuse.",
+    "status": "historical"
+  },
+  "docs/implementation/07.2-provider-registry.md": {
+    "reason": "Documents the original registry and adapter lifecycle checkpoint.",
+    "status": "historical"
+  },
+  "docs/implementation/07.3-execution-policy.md": {
+    "reason": "Preserves the static authorisation and fail-closed compatibility phase.",
+    "status": "historical"
+  },
+  "docs/implementation/07.4-budget-policy.md": {
+    "reason": "Preserves deterministic preflight and the then-pending durable accounting scope. Active architecture records subsequent B acceptance.",
+    "status": "historical"
+  },
+  "docs/implementation/07.5-execution-coordinator.md": {
+    "reason": "Preserves explicit-provider coordination and the phase-specific dispatch safeguards.",
+    "status": "historical"
+  },
+  "docs/implementation/07.6-codex-coordinator.md": {
+    "reason": "Preserves Codex smoke composition and quota provenance, separate from new API identity.",
+    "status": "historical"
+  },
+  "docs/implementation/07.7.2-policy-clarification.md": {
+    "reason": "Preserves the bounded engineering profile proposal and evidence needed for delegated containment.",
+    "status": "historical"
+  },
+  "docs/implementation/08-milestone-a.md": {
+    "reason": "Retains A\u2019s opt-in test persistence and accepted repository scope.",
+    "status": "historical"
+  },
+  "docs/implementation/08.1-persistence-contracts.md": {
+    "reason": "Retains invocation identity, lifecycle and storage semantics of the original contracts.",
+    "status": "historical"
+  },
+  "docs/implementation/08.2-database-security.md": {
+    "reason": "Retains the original local PostgreSQL SCRAM hardening procedure and checkpoints.",
+    "status": "historical"
+  },
+  "docs/implementation/08.3.1-npgsql-infrastructure.md": {
+    "reason": "Retains the Npgsql connection and environment-isolation implementation checkpoint.",
+    "status": "historical"
+  },
+  "docs/implementation/08.3.2-migration-infrastructure.md": {
+    "reason": "Retains explicit migration planning and locking design as implemented in that phase.",
+    "status": "historical"
+  },
+  "docs/implementation/08.3.3-initial-schemas.md": {
+    "reason": "Retains the initial schema and least-privilege design with its historical application status.",
+    "status": "historical"
+  },
+  "docs/implementation/08.3.4-live-verification.md": {
+    "reason": "Retains phased live database acceptance preparation; subsequent evidence is separately recorded.",
+    "status": "historical"
+  },
+  "docs/implementation/milestone-b.md": {
+    "reason": "Current B implementation is the authoritative baseline for lease fencing, append-only settlement and unresolved usage.",
+    "status": "unchanged"
+  },
+  "docs/implementation/milestone-p.md": {
+    "reason": "P\u2019s implementation and independence boundaries remain the foundation for optional pilot composition.",
+    "status": "unchanged"
+  },
+  "docs/installation.md": {
+    "reason": "Restored first-edition navigation and distinguished planned team capabilities from current operator tools.",
+    "status": "updated"
+  },
+  "docs/project-context.md": {
+    "reason": "Recorded target decisions, runtime baseline, open delivery gates and editorial reconciliation links.",
+    "status": "updated"
+  },
+  "docs/providers/codex.md": {
+    "reason": "Existing Codex sign-in, discovery and strict-mode constraints apply to the reference adapter.",
+    "status": "unchanged"
+  },
+  "docs/troubleshooting.md": {
+    "reason": "Added planned diagnostics for blocked ownership, stale answers, uncertain effects and incomplete outcome evidence.",
+    "status": "updated"
+  },
+  "docs/verification/foundation-update.md": {
+    "reason": "Preserves restored foundation and dependency verification evidence.",
+    "status": "historical"
+  },
+  "docs/verification/local-portable-acceptance.md": {
+    "reason": "Preserves local portable identity, TLS and environment acceptance distinct from the pilot.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-a-final.md": {
+    "reason": "Preserves final A test acceptance and production scope.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-a.md": {
+    "reason": "Preserves A milestone harness results and recorded limits.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-b-integrity.md": {
+    "reason": "Preserves B protected delta, immutable migrations and independent integrity record.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-b.md": {
+    "reason": "Preserves B\u2019s exact source acceptance, database checks and hosted scope.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p-closure.md": {
+    "reason": "Preserves exact P closure tip evidence and private publication state.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p-local-integrity.md": {
+    "reason": "Preserves P\u2019s local protected-test and Git integrity comparisons.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p-publication-readiness.md": {
+    "reason": "Preserves the publication readiness checkpoint before final P closure.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p-readiness.md": {
+    "reason": "Preserves P integration readiness and unresolved gates at that checkpoint.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p.md": {
+    "reason": "Preserves original portable composition and adapter fixture evidence.",
+    "status": "historical"
+  },
+  "docs/verification/milestone-p2.md": {
+    "reason": "Preserves P.2 portable database and mounted credential checkpoint.",
+    "status": "historical"
+  },
+  "docs/verification/orchestrix-foundation.md": {
+    "reason": "Preserves the foundation before the coordinated rebrand.",
+    "status": "historical"
+  },
+  "docs/verification/phase-04.md": {
+    "reason": "Preserves fake-process Codex transport cases and the historical build environment.",
+    "status": "historical"
+  },
+  "docs/verification/phase-06-discovery.md": {
+    "reason": "Preserves live provider discovery with its original test and disclosure scope.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07-final.md": {
+    "reason": "Preserves Phase 7 integrated result within its revised acceptance scope.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.1.md": {
+    "reason": "Preserves execution contracts and capability evidence from synthetic cases.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.2.md": {
+    "reason": "Preserves provider registration and fake process lifecycle fixture results.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.3.md": {
+    "reason": "Preserves static policy cases without starting a provider.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.4.md": {
+    "reason": "Preserves deterministic budget fixture results and the quota assumptions exercised then.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.5.md": {
+    "reason": "Preserves coordinator provider-call, quota and controlled-clock fixture evidence.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.6.md": {
+    "reason": "Preserves smoke-path integration counts and audit-feed limitations.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.7.1-security-audit.md": {
+    "reason": "Preserves the then-observed preventive capability gaps for coordinated Codex.",
+    "status": "historical"
+  },
+  "docs/verification/phase-07.7.2.md": {
+    "reason": "Preserves bounded policy compatibility cases and their offline execution evidence.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.1.md": {
+    "reason": "Preserves storage-contract and lifecycle acceptance for Phase 8.1.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.2.md": {
+    "reason": "Preserves operator-reported local PostgreSQL security checks and historical role topology.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.3-live.md": {
+    "reason": "Preserves operator-reported migration evidence and timing provenance.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.3.1.md": {
+    "reason": "Preserves Npgsql verification, initial restore failure and subsequent fixture correction.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.3.2.md": {
+    "reason": "Preserves catalog, runner, migration CLI and orchestration fixture results.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.3.3.md": {
+    "reason": "Preserves initial schema checks from before application of the first migration.",
+    "status": "historical"
+  },
+  "docs/verification/phase-08.3.4.1.1.md": {
+    "reason": "Preserves security-preflight correction results and the immutable migration checksum.",
+    "status": "historical"
+  },
+  "docs/verification/platform-acceptance.md": {
+    "reason": "Retains the earlier native matrix and closure-pending text. Current governance points reviewers to exact P closure; C\u2013I integration reviewers must gather fresh evidence.",
+    "status": "historical"
+  },
+  "docs/verification/product-direction-alignment.md": {
+    "reason": "Preserves prior product-direction audit and coverage inventory; the current project context links edition 2 coverage.",
+    "status": "historical"
+  },
+  "docs/verification/readme-onboarding.md": {
+    "reason": "Preserves the onboarding regression and migration hash checkpoint.",
+    "status": "historical"
+  },
+  "scripts/postgresql/README.md": {
+    "reason": "Legacy macOS PostgreSQL setup remains the reference runbook, with portable identities covered separately.",
+    "status": "unchanged"
+  }
+}

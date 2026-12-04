@@ -24,7 +24,7 @@ Declare support only for capabilities the adapter implements. Preserve supported
 
 The current coordinator evaluates a caller-selected enabled provider. It checks static requirements and initial budget before acquisition, then checks applicable runtime health, catalogue and quota evidence, performs fresh budget and funding checks and dispatches at most once when eligible. Target routing ranks eligible routes using configured preferences, task requirements and reviewed outcomes. Preferences never confer access, disclosure or funding authority. [Coordinator decision](../adr/0013-execution-coordinator.md) · [Routing decision](../adr/0007-evidence-based-routing.md)
 
-Adapters translate reported data with explicit units and provenance. Keep quota windows, consumption tokens, additional usage credits, reset grants and monetary costs distinct. Preserve unavailable measurements as unknown. An estimate, a quota change and observed usage describe different facts. Monetary dispatch requires atomic reservations and reconciliation, which are planned. [Accounting ADR](../adr/0004-quota-and-cost-accounting.md) · [Budget policy](../adr/0012-budget-policy.md)
+Adapters translate reported data with explicit units and provenance. Keep quota windows, consumption tokens, additional usage credits, reset grants and monetary costs distinct. Preserve unavailable measurements as unknown. An estimate, a quota change and observed usage describe different facts. B implements atomic reservations and reconciliation in its accepted scope. Monetary invocation remains disabled. [Accounting ADR](../adr/0004-quota-and-cost-accounting.md) · [Budget policy](../adr/0012-budget-policy.md)
 
 ## Integration scope and extension
 
@@ -45,3 +45,13 @@ Implement the relevant existing contracts outside Core. Keep provider authentica
 | Remote inference servers | A native adapter may connect to runtimes such as vLLM or OpenAI-compatible endpoints running on independently provisioned hardware. | **Planned · capability-dependent.** Endpoint and runtime compatibility remain unverified. |
 
 **Native inference** uses `PureInference` for model requests without task tools. **Managed agent execution** uses `AgentExecution` with the orchestrator mediating proposed tool calls. **Delegated external agent execution** also uses `AgentExecution`, with a separate runtime responsible for enforcement. The Codex adapter follows the delegated path. Its observed tool telemetry supports retrospective checks. Policy requires confirmed preventive guarantees for the requested scope. [Execution modes](../adr/0010-execution-modes.md) · [Provider architecture](providers.md) · [Codex provider](../providers/codex.md)
+
+## Planned team integration boundaries
+
+Keep inference behind the existing registry and coordinator, including the
+optional Bedrock adapter for the pilot's OpenAI model. A provider selection
+requires model capability, permitted disclosure and bounded funding evidence.
+Authentication, Jira/GitHub source reads and GitHub publication use separate
+server-side contracts and scoped credentials. Only the publisher can create
+the approved candidate branch and draft PR. Clients use the management API
+and do not receive backend credentials. [Target reuse map](../team-platform/spec.md#reuse-map-for-the-existing-milestones)

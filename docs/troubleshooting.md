@@ -166,3 +166,15 @@ resolve protected-file admission. [Current acceptance and retained limits](verif
 - NuGet audit NU1900 from restricted network access is not a clean audited build.
   Use the normal sandbox approval path to reach the configured feed and retain
   both attempts; never disable auditing as a workaround.
+
+## Planned team workflow diagnostics
+
+For a future run waiting on clarification, inspect the checkpoint, missing
+evidence, revision and eligible owner through the shared API. Resolve stale
+or partial answers against the current revision. If the owner is unavailable,
+an authorised operator records reassignment. If dispatch or publication may
+have occurred, reconcile through the existing operation identity before
+retrying. Missing usage stays unresolved and may retain a hold. For T08,
+inspect cohort maturity, missing links and metering coverage before
+interpreting a suppressed or incomplete rate.
+[State transitions](team-platform/spec.md#what-happens-when-information-is-missing)

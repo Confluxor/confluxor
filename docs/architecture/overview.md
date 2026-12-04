@@ -52,13 +52,31 @@ The current coordinator accepts an explicitly selected provider and one executio
 
 Native pure inference now has a tool-free in-process fixture that omits agent fields. Orchestrator-managed agents remain planned. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
 
+### Planned shared workflow
+
+One management API serves direct callers, the optional portal and the
+standalone engineer CLI. Server authentication resolves verified issuer and
+subject to a canonical principal, then checks current workspace membership.
+Source sync maps assignees with stable external identifiers, independently
+of inference and publication. Jira and GitHub issue text supplies task
+evidence under disclosure policy.
+
+Before a dependent action in Analyze, Assist or Build, check requirements,
+scope, acceptance criteria and the input revision. Missing material evidence
+durably pauses the workflow in `AwaitingClarification`. Core owns the
+checkpoint and authorised answer validation. Resume rechecks permission,
+scope, budget and revision and queues once. Isolated jobs use scoped service
+identity. The publisher receives an exact candidate approval and reconciles
+uncertain publication before retry. Humans retain merge and release authority.
+[Planned trust and lifecycle diagrams](diagrams.md#planned-end-state)
+
 ## Context, routing and resource governance
 
 Planned retrieval starts with permitted repository content, architecture documentation and reviewed historical evidence. Validate provenance, freshness and access, allocate context to the selected request and permit only verified, reviewed outcomes into trusted knowledge. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
 
 Target routing applies required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
 
-Budget preflight exists today. Quota windows, usage credits and currency-denominated spend remain distinct. Monetary dispatch is blocked pending atomic reservation and reconciliation in Milestone B. [Accounting](../adr/0004-quota-and-cost-accounting.md) · [Budget preflight](../adr/0012-budget-policy.md)
+Budget preflight exists today. Quota windows, usage credits and currency-denominated spend remain distinct. B supplies atomic reservations and reconciliation within its accepted scope. Monetary dispatch remains disabled. T03 plans fixed-point member grants, capped reservations against versioned prices and attributable settlement through that same accounting boundary. [Accounting](../adr/0004-quota-and-cost-accounting.md) · [Budget preflight](../adr/0012-budget-policy.md)
 
 ## Persistence and security boundaries
 
@@ -72,7 +90,26 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). Durable scheduling, independent production inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. Production native inference adapters, context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+
+## Planned T08 adoption and outcome reporting
+
+Versioned facts from task intake, attempts, metering and review feed a
+rebuildable projection. The shared reporting API applies present-day scope
+and disclosure checks to views, exports and links. Adoption counts eligible
+humans who initiate admitted work. Outcomes count distinct admitted items
+through a declared cutoff and require reviewed acceptance. Retries remain
+attempts and missing usage stays explicitly incomplete. Coaching uses
+deterministic rules and comparable cohorts with disclosed coverage. Admin
+named review requires a separate grant. Small cells and subtractable
+aggregates are suppressed when disclosure would expose another member.
+
+The projection has no authority over execution, clarification, entitlements
+or accounting. External outcome sources and exports use optional adapters
+outside Core. T08 starts with a fixture sink and synthetic chart data.
+[Reporting PNG](../team-platform/assets/quality-reporting.png) ·
+[Editable Mermaid](../team-platform/assets/quality-reporting.md) ·
+[Synthetic chart examples](../team-platform/assets/quality-dashboards.png)
 
 ## Architecture decisions
 

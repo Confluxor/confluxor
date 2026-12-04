@@ -7,6 +7,10 @@ Earlier verification records retain their
 original scope and results.
 
 
+[Team-platform target and acceptance contracts](team-platform/spec.md) ·
+[Delivery sequence](../ROADMAP.md#team-platform-delivery) ·
+[Editorial coverage](team-platform/document-coverage.json)
+
 [Start with the offline configuration probe](../README.md#start-here).
 This index covers library integration, operations, current evidence and
 planned deployment options. Start with the [canonical project context](project-context.md)

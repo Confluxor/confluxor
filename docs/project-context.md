@@ -1,5 +1,37 @@
 # Orchestrix project context
 
+## Team-platform design reconciliation · DOCS draft
+
+The [review edition 2 specification](team-platform/spec.md) records the
+new end-state requirement across Analyze, Assist and Build. Resolve material
+uncertainty through authorised evidence or persist a checkpoint and ask the
+verified owner or delegate. Revalidate the current revision, authority,
+answer and budget before resuming once. A clarification answer does not
+grant publication authority. The exact approved draft can be published
+through a scoped service, with merge and release held for humans.
+
+The accepted runtime baseline remains the documented A/P/B scope, including
+explicit-provider coordination, B reservations and fenced leases, and
+reconciliation of uncertain effects. The coordinator and scheduler have no
+shared owner-question/resumption contract or team management API in this
+worktree. Integrate and independently accept C–I on main before CORE, then
+sequence T01–T08 per the [roadmap](../ROADMAP.md#team-platform-delivery).
+CORE owns the post-integration gap map. T07 owns live pilot readiness,
+including owner-provided model/region, price and limit, issuer, source and
+repository scopes, retention, network and recovery decisions. T08 owns
+optional adoption and outcome reporting with synthetic acceptance fixtures.
+
+The native macOS subscription-first default remains configurable. EC2,
+Bedrock and Cognito are pilot selections behind replaceable adapter boundaries.
+This draft introduces no runtime dependency or executable configuration.
+The [edition 2 coverage ledger](team-platform/document-coverage.json)
+records the editorial dispositions for the 106 supplied pre-existing paths.
+This worktree has no tracked prior team-platform edition or previous
+team-platform inventory to compare. The supplied edition 2 spec and kit
+assets were preserved byte-for-byte, including the T08 reporting diagrams,
+synthetic dashboard and fixture. Prior approvals, counts and verification
+records below retain their original meaning.
+
 ## Milestone B accepted and privately published, 3 December 2026
 
 B's exact source candidate `d2f004784e7b2ac28ee64bd3fd1893ee73fde3d0`
@@ -374,6 +406,17 @@ applied. Mermaid blocks were structurally reviewed, not rendered or certified by
 a parser. These checks are not product tests or milestone acceptance.
 
 ## Documentation coverage
+
+For the DOCS draft use the [per-file coverage ledger](team-platform/document-coverage.json).
+The reconciliation tables below describe prior documentation checkpoints.
+The [current architecture diagrams](architecture/diagrams.md#planned-end-state)
+supersede the older root concept image for pilot execution and approval.
+T05 owns checking that the publisher can only open the exact approved draft
+and has no merge/deploy grant. The [governance guidance](governance.md#team-platform-acceptance)
+also supersedes the old closure-pending wording in the protected
+[platform acceptance summary](verification/platform-acceptance.md).
+Integration reviewers should use exact P/B closure records and verify C–I
+against their own integrated revisions.
 
 The inventory includes all 91 current non-generated repository Markdown files,
 including untracked documentation, plus this new context: 36 existing files

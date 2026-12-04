@@ -7,6 +7,28 @@ modes, including absence at old paths and additions at reserved paths. Regressio
 counts are corroborating evidence and do not authorise test changes.
 [ADR 0017](adr/0017-protected-test-integrity.md)
 
+## Team-platform acceptance
+
+CORE plans a shared token validation boundary with Cognito as a configurable
+default, Auth0 as an alternative and an in-house extension contract.
+Validate signature, issuer, token type, expiry and required client/resource
+binding and scopes. Resolve issuer and subject to a verified principal.
+Recheck current membership and delegation at answer, resume and publication.
+Separate user access tokens from job and vendor credentials. Transport key
+establishment and token signatures need independent cryptographic evidence.
+Unsupported strict profiles deny. [Crypto decision](adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
+
+For C–I, CORE and T01–T08 the integration reviewer starts with focused
+falsifiable cases, then affected suites and established offline regression.
+Record actual counts, compare protected assets and immutable migration
+checksums separately and verify the final integrated revision. Exercise
+restart, idempotency and concurrency against disposable storage. Keep
+fixture-based, live and authorised external evidence distinct. Previous
+[P closure](verification/milestone-p-closure.md) and [B acceptance](verification/milestone-b.md)
+apply to their recorded revisions. Draft PR approval binds repository, base,
+candidate and evidence. Publication, merge and release retain separate
+authority. [Target validation contract](team-platform/spec.md#validation-and-integration-contract)
+
 ## Local verification
 
 ```bash

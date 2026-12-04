@@ -32,3 +32,7 @@ evidence. Alerts and dashboards grant no execution or funding authority. Externa
 telemetry destinations require existing disclosure authorisation; no automatic
 repository or trace upload is permitted. [Final milestone acceptance](ROADMAP.md#milestone-i--observability-platform)
 · [Current limitations](docs/project-context.md)
+
+## Planned team identity and delegated actions
+
+The [team-platform trust and acceptance rules](docs/governance.md#team-platform-acceptance) describe token validation, current membership checks before resumption or publication, and the separation of end-user tokens from worker and vendor credentials. These are target requirements.

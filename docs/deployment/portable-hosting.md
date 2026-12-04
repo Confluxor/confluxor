@@ -116,3 +116,15 @@ scoped access, evidence retention/retrieval, backup/recovery, alert delivery,
 drift investigation and authorised rollback. Validate with synthetic known costs,
 quality regressions and intentional drift. No candidate stack is mandatory.
 [Measurable acceptance](../../ROADMAP.md#milestone-i--observability-platform)
+
+## Planned EC2 release pilot
+
+The pilot targets a standalone Orchestrix backend on EC2 with server-side
+Bedrock access. Keep the Mac mini subscription-first reference profile and
+native/container portability. Portal and CLI receive scoped API access only.
+Use separate job and publisher identities, purpose-bound database credentials
+and verified remote PostgreSQL authentication. T07 requires approved choices
+for region, model, price, identity issuer, repo and source scope, networking,
+capacity, retention and backup recovery. Rehearse restart, restore and
+uncertain-effect reconciliation in an approved disposable environment
+before any live acceptance. [Operator decisions and evidence](../team-platform/spec.md#deployment-decisions-still-required-before-a-live-pilot)
