@@ -6,6 +6,7 @@ using Orchestrix.Worker.Management;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using static Orchestrix.Worker.Management.CryptoEvidence;
 using static Orchestrix.Worker.Management.CryptoRequirement;
 
@@ -57,6 +58,32 @@ foreach (var profile in new[] { cognito, auth0, custom })
     Require(Auth(Token(profile, "workspace-a", signingKey, access: false)) is null, "Reject identity token profiles.");
     Require(Auth(Token(profile, "workspace-a", signingKey), Unverified) is null, "Require transport evidence.");
 }
+// Exercise the same file loader the management host uses.
+var configPath = Path.GetTempFileName();
+try
+{
+    var pem = JsonSerializer.Serialize(signingKey.ExportSubjectPublicKeyInfoPem(), FixtureJson.Default.String);
+    var config = """
+        {"Resource":"workspace-a","MaximumLifetimeSeconds":300,"Transport":"Classical","Signature":"Classical",
+         "Issuers":[{"Issuer":"https://fixture.invalid/cognito","Keys":[{"Id":"offline","PublicKeyPem":PEM}]}],
+         "Links":[{"Issuer":"https://fixture.invalid/cognito","Subject":"user","PrincipalId":"PRINCIPAL","Kind":"User"}]}
+        """.Replace("PEM", pem).Replace("PRINCIPAL", user.PrincipalId.ToString());
+    File.WriteAllText(configPath, config);
+    Require(ManagementIdentity.Load(configPath).IsVerifiedUser(user.PrincipalId),
+        "Host configuration resolves the configured user");
+
+    void RejectConfig(string invalid)
+    {
+        File.WriteAllText(configPath, invalid);
+        try { _ = ManagementIdentity.Load(configPath); }
+        catch (JsonException) { return; }
+        throw new InvalidOperationException("Invalid identity configuration was accepted");
+    }
+    RejectConfig(config.Replace("\"Transport\":\"Classical\"", "\"Transport\":0"));
+    RejectConfig(config.Replace("\"Kind\":\"User\"", "\"Kind\":0"));
+    RejectConfig(config.Replace("\"Resource\":", "\"Unexpected\":true,\"Resource\":"));
+}
+finally { File.Delete(configPath); }
 return 0;
 
 ApiActor? Auth(string bearer, CryptoEvidence transport = VerifiedClassical) =>
@@ -64,13 +91,12 @@ ApiActor? Auth(string bearer, CryptoEvidence transport = VerifiedClassical) =>
 
 string Token(string tokenIssuer, string resource, RSA key, bool access = true)
 {
-    var header = Encode(JsonSerializer.SerializeToUtf8Bytes(new { alg = "RS256", kid = "offline", typ = access ? "at+jwt" : "JWT" }));
-    var payload = Encode(JsonSerializer.SerializeToUtf8Bytes(new
-    {
-        iss = tokenIssuer, sub = "user", aud = resource, scope = "question:answer",
-        token_use = access ? "access" : "id", iat = now.AddMinutes(-1).ToUnixTimeSeconds(),
-        exp = now.AddMinutes(1).ToUnixTimeSeconds()
-    }));
+    var header = Encode(JsonSerializer.SerializeToUtf8Bytes(
+        new FixtureHeader("RS256", "offline", access ? "at+jwt" : "JWT"), FixtureJson.Default.FixtureHeader));
+    var payload = Encode(JsonSerializer.SerializeToUtf8Bytes(
+        new FixtureClaims(tokenIssuer, "user", resource, "question:answer", access ? "access" : "id",
+            now.AddMinutes(-1).ToUnixTimeSeconds(), now.AddMinutes(1).ToUnixTimeSeconds()),
+        FixtureJson.Default.FixtureClaims));
     var input = header + "." + payload;
     return input + "." + Encode(key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
 }
@@ -114,4 +140,15 @@ sealed class SharedFixtureLinks(string[] issuers, ApiIdentityLink user) : IApiId
 {
     public ApiIdentityLink? FindVerified(string issuer, string subject) =>
         issuers.Contains(issuer, StringComparer.Ordinal) && subject == "user" ? user : null;
+}
+
+internal sealed record FixtureHeader(string alg, string kid, string typ);
+internal sealed record FixtureClaims(string iss, string sub, string aud, string scope,
+    string token_use, long iat, long exp);
+
+[JsonSerializable(typeof(FixtureHeader))]
+[JsonSerializable(typeof(FixtureClaims))]
+[JsonSerializable(typeof(string))]
+internal partial class FixtureJson : JsonSerializerContext
+{
 }

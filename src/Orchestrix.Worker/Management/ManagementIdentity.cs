@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed class ManagementIdentity
+public sealed partial class ManagementIdentity
 {
     private readonly ScopedApiIdentity boundary;
     private readonly IReadOnlyList<IApiIssuerAdapter> issuers;
@@ -44,8 +44,10 @@ public sealed class ManagementIdentity
         if (stream.Length > 256 * 1024)
             throw new InvalidOperationException("Identity configuration exceeds its size limit.");
         var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
-        options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
-        var config = JsonSerializer.Deserialize<IdentityConfiguration>(stream, options)
+        options.Converters.Add(new JsonStringEnumConverter<CryptoRequirement>(allowIntegerValues: false));
+        options.Converters.Add(new JsonStringEnumConverter<ApiIdentityKind>(allowIntegerValues: false));
+        var context = new ConfigurationJsonContext(options);
+        var config = JsonSerializer.Deserialize(stream, context.IdentityConfiguration)
             ?? throw new InvalidOperationException("Identity configuration is unavailable.");
         if (config.MaximumLifetimeSeconds is < 1 or > 900)
             throw new InvalidOperationException("Invalid maximum token lifetime.");
@@ -58,6 +60,11 @@ public sealed class ManagementIdentity
         return new(new(new IdentityLinks(config.Links),
             new(TimeSpan.FromSeconds(config.MaximumLifetimeSeconds), config.Transport, config.Signature), TimeProvider.System),
             adapters, config.Resource);
+    }
+
+    [JsonSerializable(typeof(IdentityConfiguration))]
+    private sealed partial class ConfigurationJsonContext : JsonSerializerContext
+    {
     }
 
     private sealed record IdentityConfiguration(string Resource, int MaximumLifetimeSeconds,
