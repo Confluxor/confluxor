@@ -1,0 +1,114 @@
+"""Profile-aware local development integrity and mandatory pre-release gate.
+
+The strict integrity evaluator and GitHub approval implementation remain unchanged.
+This is repository development tooling, never an Orchestrix runtime policy input.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from integrity import commit_tree, worktree, changes, git, unique_fields
+
+PRIVATE = "private-v1-autonomous"
+
+
+def profile(repo):
+    path = repo / "governance/development-profile.json"
+    if not path.exists():
+        return "strict"
+    if path.is_symlink():
+        raise ValueError("development profile must be a regular repository file")
+    value = json.loads(path.read_text(), object_pairs_hook=unique_fields)
+    if value.get("schema") != 1 or value.get("profile") not in {PRIVATE, "strict"}:
+        raise ValueError("unknown development profile")
+    if value["profile"] == PRIVATE and (value.get("repository") != "mmeshref/orchestrix"
+            or value.get("authority") != "repository-owner-standing-directive-2026-12-04"
+            or value.get("expires") != "v1-pre-public-release"
+            or value.get("remote_verification") != "disabled"):
+        raise ValueError("invalid private V1 authorization boundary")
+    return value["profile"]
+
+
+def immutable_violations(repo, base, head, working, revision):
+    immutable = {"LICENSE"}
+    immutable.update(p for p in base if p.startswith("src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/")
+                     and p.endswith(".sql"))
+    bad = []
+    for path in sorted(immutable):
+        if path not in base:
+            continue
+        if working:
+            file = repo / path
+            if any(parent.is_symlink() for parent in (file, *file.parents) if parent != repo and repo in parent.parents) or not file.is_file() or file.read_bytes() != git(repo, "show", f"{revision}:{path}"):
+                bad.append(path)
+        elif head.get(path) != base[path]:
+            bad.append(path)
+    return bad
+
+
+def release_check(repo, evidence):
+    if profile(repo) != "strict":
+        raise ValueError("public release blocked: restore strict development governance first")
+    if git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        raise ValueError("release candidate must have a clean committed working tree")
+    head = git(repo, "rev-parse", "HEAD").decode().strip()
+    # Bind governance to the receipt's actual commit, even if index flags hide local changes.
+    for name in ("governance/development-profile.json", "governance/strict-v1/baseline.json"):
+        if (repo / name).read_bytes() != git(repo, "show", f"{head}:{name}"):
+            raise ValueError("release governance must match the committed candidate")
+    baseline = json.loads((repo / "governance/strict-v1/baseline.json").read_text())
+    for name, digest in baseline["sha256"].items():
+        if (hashlib.sha256((repo / name).read_bytes()).hexdigest() != digest
+                or (repo / name).read_bytes() != git(repo, "show", f"{head}:{name}")):
+            raise ValueError("strict implementation differs from preserved baseline; independent re-review required")
+    if evidence is None:
+        raise ValueError("independent strict-enforcement verification receipt is required")
+    receipt = json.loads(evidence.read_text(), object_pairs_hook=unique_fields)
+    if (receipt.get("candidate") != head or receipt.get("profile") != "strict"
+            or receipt.get("result") != "verified"
+            or not all(isinstance(receipt.get(key), str) and receipt[key].strip() for key in ("reviewer", "implementer"))
+            or receipt.get("reviewer") == receipt.get("implementer")
+            or not receipt.get("evidence_reference")
+            or receipt.get("remote_enforcement_verified") is not True):
+        raise ValueError("independent receipt is missing, stale or incomplete")
+    # Receipt provenance and human public-release authorization are separate mandatory controls.
+    return {"profile": "strict", "candidate": head, "status": "ready-for-operator-release-review"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("check", "release"))
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--base")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--head")
+    target.add_argument("--worktree", action="store_true")
+    parser.add_argument("--evidence", type=Path)
+    args = parser.parse_args()
+    try:
+        repo = args.repo.resolve()
+        mode = profile(repo)
+        if args.action == "release":
+            print(json.dumps(release_check(repo, args.evidence), indent=2))
+            return 0
+        if not args.base or not (args.head or args.worktree):
+            parser.error("check requires --base and either --head or --worktree")
+        base = commit_tree(repo, args.base)
+        head = worktree(repo, base, args.base) if args.worktree else commit_tree(repo, args.head)
+        delta = changes(base, head)
+        violations = immutable_violations(repo, base, head, args.worktree, args.base)
+        invalid = any(item["after"] and item["after"]["mode"] not in {"100644", "100755"} for item in delta)
+        print(json.dumps({"profile": mode, "protected_changes": delta, "immutable_violations": violations,
+            "disposition": "standing-development-authorization" if mode == PRIVATE else "strict-review-required"}, indent=2))
+        return int(bool(violations) or invalid or (mode == "strict" and bool(delta)))
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"Development governance rejected: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

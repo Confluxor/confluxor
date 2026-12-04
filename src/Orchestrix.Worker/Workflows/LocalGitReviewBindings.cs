@@ -31,15 +31,16 @@ public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<Loc
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            if ((await Git("rev-parse", "--is-bare-repository"))?.TrimEnd() != "true" ||
-                await Git("check-ref-format", baseRef) is null) return null;
-            var baseId = (await Git("show-ref", "--verify", "--hash", baseRef))?.TrimEnd();
-            var head = (await Git("show-ref", "--verify", "--hash", candidateRef))?.TrimEnd();
+            if (!Oid(revision)) return null;
+            using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, revision.Length, timeout.Token);
+            if (!await repository.SourceIsBareAsync(timeout.Token)) return null;
+            var baseId = await repository.SourceRefAsync(baseRef, timeout.Token);
+            var head = await repository.SourceRefAsync(candidateRef, timeout.Token);
             if (!Oid(baseId) || !Oid(head) || head!.Length != baseId!.Length ||
                 !baseId.Equals(revision, StringComparison.OrdinalIgnoreCase)) return null;
-            if ((await Git("rev-list", "--parents", "-1", head))?.TrimEnd() != head + " " + baseId) return null;
+            if ((await repository.RunAsync(timeout.Token, "rev-list", "--parents", "-1", head))?.TrimEnd() != head + " " + baseId) return null;
 
-            var raw = await Git("diff-tree", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+            var raw = await repository.RunAsync(timeout.Token, "diff-tree", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
                 "--no-textconv", "--ignore-submodules=none", "-r", "-t", "-z", baseId, head, "--");
             if (raw is null || !Matches(raw, build.ReadChanges(), head.Length)) return null;
 
@@ -48,38 +49,6 @@ public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<Loc
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { return null; }
 
-        async Task<string?> Git(params string[] arguments)
-        {
-            var start = new ProcessStartInfo(gitExecutable)
-            {
-                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-                WorkingDirectory = target.Directory
-            };
-            start.Environment.Clear();
-            start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-            start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
-            start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-            start.Environment["GIT_ALLOW_PROTOCOL"] = "";
-            foreach (var arg in new[] { "--no-replace-objects", "--git-dir", target.Directory }.Concat(arguments))
-                start.ArgumentList.Add(arg);
-            using var process = Process.Start(start) ?? throw new IOException("Could not open Git.");
-            try
-            {
-                var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                var buffer = new char[8192];
-                var output = new StringBuilder();
-                int count;
-                while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), timeout.Token)) > 0)
-                {
-                    if (output.Length + count > 8 * 1024 * 1024) return null;
-                    output.Append(buffer, 0, count);
-                }
-                await errors;
-                await process.WaitForExitAsync(timeout.Token);
-                return process.ExitCode == 0 ? output.ToString() : null;
-            }
-            finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        }
     }
 
     private static bool Oid(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigit);

@@ -1,18 +1,98 @@
 # Orchestrix project context
 
-## T04 draft checkpoint
+## Active development profile: private V1 autonomous
 
-The operator integration receipt supersedes the historical T03 draft status
-below. T03 integrated at `ab6ee87e5893bc4038c0060674118575c4e0a496`.
-[T04](implementation/milestone-t04.md) drafts shared workflow routes, CORE and
-B continuation, Docker checks with fenced candidate metadata, and a
-transport-injected Converse adapter. Pending evidence includes offline
-integration, the deployment plan catalog, exact revision-source fencing,
-Docker containment and crash recovery on each target, and paid inference.
-The README, roadmap, configuration, deployment and troubleshooting guidance,
-architecture overview and affected diagram were updated. The operating rules,
-team specification and relevant execution, independence and accounting ADRs
-were reviewed. [Build backend decision](adr/0029-engineering-workflow-execution.md)
+The repository owner granted **standing authorization on 4 December 2026** for
+Orchestrix development through V1, ending immediately before public release.
+This is persistent across sessions and agents, not a per-session exception.
+`governance/development-profile.json` selects `private-v1-autonomous`.
+This section supersedes conflicting repository-development approval and stop-on-test-
+failure requirements anywhere in this repository while that profile is active.
+Historical instructions and evidence retain their original strict-profile meaning.
+
+Agents may autonomously modify source, architecture, dependencies, project-local
+configuration, existing tests/fixtures/registrations and verification infrastructure;
+remove technically obsolete fixtures; investigate and repair failures; develop
+migrations; operate disposable test databases; update documentation; create branches,
+commit, push to the private Orchestrix repository, create PRs and integrate verified
+changes into main without rewriting history; and proceed through V1 milestones.
+Do not ask for renewed routine development authorization. Preserve meaningful
+behavioral coverage, document justified contract changes, report every failure,
+correct root causes and rerun affected checks. Never weaken assertions merely to
+pass, fabricate evidence, modify historical migration checksums or discard user work.
+
+Product authentication, authorization, workspace/credential isolation, containment,
+financial controls, explicit exact-revision publication approval, draft restrictions,
+provider/platform independence and runtime auditability remain mandatory.
+
+Approval remains required for material host/system changes, system-wide installs,
+sudo/elevated privileges, personal files/unrelated repositories, credentials/SSH
+keys/Keychain/account permissions, host security/firewalls, external spending,
+additional paid inference, production infrastructure/databases, irreversible loss,
+force-push/shared-history rewriting, deleting historical branches/worktrees, public
+visibility and public release. Never bypass execution sandboxing. Hosted product
+publication and live deployment remain outside this development authorization.
+
+Use `python3 -I -B governance/development.py check --base <full-trusted-commit> --worktree`
+for routine development integrity. It records protected deltas and permits them
+under standing authority while preserving hard immutable-file checks. The original
+`governance/integrity.py` remains the unchanged **strict diagnostic**, not an active
+private-profile approval blocker. No local hook enforces individual approval.
+Keep remote CI verification workflows disabled and verify their state before pushes.
+
+**Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
+profile to `strict`, restore strict development governance and remote enforcement,
+and obtain independent verification of enforcement against the exact release
+candidate. `python3 -I -B governance/development.py release` must reject the private
+profile. A successful local receipt check alone is not independent verification
+or release authority. Explicit operator public-release approval remains necessary.
+See `docs/development/private-v1.md` for the restoration checklist and current evidence.
+
+
+## T05 local acceptance checkpoint
+
+The standing private V1 profile is active and locally verified (8 new profile tests;
+30 unchanged strict-integrity tests). Strict tooling and remote verification workflow
+definitions retain their original bytes. Remote verification is disabled. The complete
+T05 branch passed integrated offline regression (416 tests), generated-JSON compatibility
+(25 checks), publication fence checks (9), local SHA-1/SHA-256 object transfer and
+non-overwrite, direct API authorization/approval/publication, and real disposable
+PostgreSQL migration/runtime-grant/restart checks on both lineages (4 tests, 12 groups).
+Independent review found no remaining confirmed T05 blocker after fixing release-gate
+candidate binding. [Full receipt and limitations](verification/t05-acceptance.md).
+
+Private commit/push/main integration is the next action, followed by T06, T07 and T08.
+Do not repeat passed checks without new changes or another technical reason. Hosted
+product publication, deployment and public release remain separately gated. The local
+private profile records protected deltas under standing authority; raw strict diagnostics
+retain historical meaning. No source/SQL history or runtime controls were weakened.
+
+## T05 compatibility repair checkpoint (historical)
+
+On baseline `589f01b0ef0722b662116245f45fa13e596a2fc5`, the operator reported
+the macOS ARM64 file-app reflection-disabled manifest failure. The bounded
+repair preserves v1 encodings using generated metadata. The operator subsequently
+authorized autonomous fixture compatibility changes with behavioral coverage
+preserved; the two prepared fixture diffs and a stale migration-list assertion were repaired
+under that session-specific authority. Product security and governance controls remain unchanged. No permanent
+governance policy relaxation was written. [Commands, outcomes, applied patch and
+limitations](verification/t05-serialization.md).
+
+Documentation coverage: README, ROADMAP, CHANGELOG, this context, T05 implementation,
+architecture overview/diagrams, configuration, deployment and troubleshooting reviewed.
+ADRs 0016, 0017, 0020, 0021 and 0029 reviewed; no new architectural decision or
+ADR change is required. Original subscription-first macOS defaults remain intact.
+
+## T04 integrated checkpoint
+
+T04 integrated through [PR #3](https://github.com/mmeshref/orchestrix/pull/3) at
+`a79cf54fadeba79cf8c22d04e87bd07a67970c72`. Its historical receipt records Release
+workflow, both-lineage queued-job recovery, macOS Docker containment and container
+removal after cancellation/crash on `22f2de0f48c2a45a2bbf491ccf7fd568981d48b5`.
+This reconciles the earlier draft-only documentation; it does not fabricate fresh
+execution. T05 adds scoped offline workflow/serialization evidence. Linux containment,
+internal partial Build-step resumption, concrete deployment plan catalog and paid
+inference retain separate gates. [Scope and limitations](implementation/milestone-t04.md).
 
 ## T03 draft checkpoint
 

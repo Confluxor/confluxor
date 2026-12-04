@@ -21,3 +21,6 @@ LICENSE -text
 *.gif binary
 *.pdf binary
 *.zip binary
+
+# Preserve empty context markers in this historical unified-diff artifact.
+docs/verification/t05-fixture-compatibility.patch whitespace=-blank-at-eol

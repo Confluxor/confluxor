@@ -2,7 +2,7 @@
 #:project ../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj
 
 using System.Net;
-using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Workflows;
@@ -72,15 +72,17 @@ using (var interrupted = new CancellationTokenSource())
     Check(replay.State == DraftPublishState.Published && pending.Posts == 1, "cancelled POST was not reconciled");
 }
 
-if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) await VerifyGitTransport();
+if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+    foreach (var format in new[] { "sha1", "sha256" }) await VerifyGitTransport(format);
 
-async Task VerifyGitTransport()
+async Task VerifyGitTransport(string format)
 {
     var directory = Directory.CreateTempSubdirectory("orchestrix-git-publish-");
     try
     {
-        var working = Path.Combine(directory.FullName, "source");
+        var working = Path.Combine(directory.FullName, "source \"quoted\":objects");
         var bare = Path.Combine(directory.FullName, "remote.git");
+        var redirected = Path.Combine(directory.FullName, "redirected.git");
         var gitPath = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
             .Select(dir => Path.Combine(dir, "git")).First(File.Exists);
         string Git(params string[] args)
@@ -93,12 +95,16 @@ async Task VerifyGitTransport()
             if (child.ExitCode != 0) throw new Exception("Git fixture failed: " + args[0]);
             return output;
         }
-        Git("init", "-q", "-b", "main", working);
+        Git("init", "-q", "-b", "main", "--object-format=" + format, working);
         void Commit(string label) => Git("-C", working, "-c", "user.name=fixture", "-c", "user.email=test@example.invalid",
             "commit", "--allow-empty", "-qm", label);
         Commit("base");
         var basis = Git("-C", working, "rev-parse", "HEAD");
         Git("clone", "--quiet", "--bare", working, bare);
+        Git("clone", "--quiet", "--bare", working, redirected);
+        // Workload/source repository configuration must not select the publisher destination.
+        Git("-C", working, "config", "url." + new Uri(redirected).AbsoluteUri + ".pushInsteadOf",
+            "https://github.com/example/project.git");
         Commit("candidate");
         var candidate = Git("-C", working, "rev-parse", "HEAD");
         var name = "orchestrix/draft/" + intent.Digest.ToLowerInvariant();
@@ -114,11 +120,13 @@ async Task VerifyGitTransport()
         var local = target with { Directory = Path.Combine(working, ".git") };
         await transport.CreateAsync(local, candidate, name, "synthetic", default);
         Check(Git("--git-dir", bare, "rev-parse", reference) == candidate, "candidate transfer failed");
+        Check(Git("--git-dir", redirected, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main",
+            "repository configuration redirected publication");
         Git("--git-dir", bare, "update-ref", reference, basis, candidate);
         await transport.CreateAsync(local, candidate, name, "synthetic", default);
         Check(Git("--git-dir", bare, "rev-parse", reference) == basis, "existing remote ref overwritten");
         Check(Git("--git-dir", bare, "rev-parse", "refs/heads/main") == basis, "base branch changed");
-        Console.WriteLine("PASS exact Git object transfer and rejection of an existing fast-forwardable ref.");
+        Console.WriteLine($"PASS {format} exact Git object transfer, source configuration isolation and rejection of an existing fast-forwardable ref.");
     }
     finally { directory.Delete(true); }
 }
@@ -152,7 +160,8 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler, 
         if (request.Method == HttpMethod.Post)
         {
             if (path != "/repos/example/project/pulls") throw new Exception("unexpected mutation");
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            using var document = await JsonDocument.ParseAsync(await request.Content!.ReadAsStreamAsync(token), cancellationToken: token);
+            var body = document.RootElement;
             if (!body.GetProperty("draft").GetBoolean() || body.GetProperty("head").GetString() != branch ||
                 body.GetProperty("base").GetString() != "main") throw new Exception("invalid draft");
             Interlocked.Increment(ref Posts);
@@ -160,16 +169,16 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler, 
             await ReleasePost.Task.WaitAsync(token);
             throw new HttpRequestException("response lost");
         }
-        object payload;
-        if (path == "/repos/example/project") payload = new { id = 7, full_name = git.Repository };
+        JsonNode payload;
+        if (path == "/repos/example/project") payload = new JsonObject { ["id"] = 7, ["full_name"] = git.Repository };
         else if (path.EndsWith("/pulls"))
         {
             if (!request.RequestUri.Query.Contains("state=all")) throw new Exception("closed PRs omitted");
-            var repo = new { id = 7 };
-            payload = Visible ? new object[] { new { id = 17, number = 3, state = "closed", draft = false,
-                head = new { repo, @ref = branch, sha = git.CandidateCommit },
-                @base = new { repo, @ref = "main", sha = git.BaseCommit },
-                body = "<!-- orchestrix-draft:" + intent.Digest + " -->" } } : Array.Empty<object>();
+            JsonObject Repo() => new() { ["id"] = 7 };
+            payload = Visible ? new JsonArray(new JsonObject { ["id"] = 17, ["number"] = 3, ["state"] = "closed", ["draft"] = false,
+                ["head"] = new JsonObject { ["repo"] = Repo(), ["ref"] = branch, ["sha"] = git.CandidateCommit },
+                ["base"] = new JsonObject { ["repo"] = Repo(), ["ref"] = "main", ["sha"] = git.BaseCommit },
+                ["body"] = "<!-- orchestrix-draft:" + intent.Digest + " -->" }) : new JsonArray();
         }
         else
         {
@@ -178,8 +187,8 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler, 
             var name = path[prefix.Length..];
             var sha = name == "main" ? git.BaseCommit : name == branch ? BranchSha : throw new Exception("unexpected ref");
             if (sha == null) return new(HttpStatusCode.NotFound);
-            payload = new { @ref = "refs/heads/" + name, @object = new { type = "commit", sha } };
+            payload = new JsonObject { ["ref"] = "refs/heads/" + name, ["object"] = new JsonObject { ["type"] = "commit", ["sha"] = sha } };
         }
-        return new(HttpStatusCode.OK) { Content = JsonContent.Create(payload) };
+        return new(HttpStatusCode.OK) { Content = new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
     }
 }

@@ -63,7 +63,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
 
     public async Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, CandidateJsonContext.Default.EngineeringCandidate);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, token);
         return Prefix + digest;
@@ -110,7 +110,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
             if (new FileInfo(path).Length > 1024 * 1024) return null;
             var bytes = await File.ReadAllBytesAsync(path, token);
             if (Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
-            var candidate = JsonSerializer.Deserialize<EngineeringCandidate>(bytes);
+            var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
             return candidate?.Run == run ? candidate : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -119,3 +119,6 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
         }
     }
 }
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
+internal partial class CandidateJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

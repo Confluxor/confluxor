@@ -14,27 +14,17 @@ public sealed record EngineeringWorkflowStep(StepInputDefinition Inputs,
 
     // Canonical v1 binding over the admitted limits and action, in addition to CORE's definition binding.
     internal string Bind(EngineeringWorkflowAction action) =>
-        Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            Version = 1,
-            Inputs.FormatVersion, Inputs.DefinitionRevision, Inputs.Step, Inputs.Mode,
-            Repositories = Repositories.Order(StringComparer.Ordinal),
-            Tools = Tools.OrderBy(tool => tool.Operation).ThenBy(tool => tool.Path, StringComparer.Ordinal),
-            InferenceRecipients = InferenceRecipients.Order(StringComparer.Ordinal),
-            Isolation = Isolation.Order(),
-            Egress = AllowedEgress.Order(StringComparer.Ordinal),
-            MaximumOutputTokens, MaximumAllowanceUsd,
-            Checks = RequiredChecks.Order(StringComparer.Ordinal),
-            Action = new
-            {
-                action.Mode, action.Provider, action.ExecutionMode, action.OutputTokens, action.Edits, action.Publishes,
-                action.BuildInputDigest,
-                Repositories = action.Repositories.Order(StringComparer.Ordinal),
-                Tools = action.Tools.OrderBy(tool => tool.Operation).ThenBy(tool => tool.Path, StringComparer.Ordinal),
-                Checks = action.Checks.Order(StringComparer.Ordinal),
-                Egress = action.Egress.Order(StringComparer.Ordinal)
-            }
-        })));
+        Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new WorkflowPolicyV1(
+            1, Inputs.FormatVersion, Inputs.DefinitionRevision, Inputs.Step, Inputs.Mode,
+            Repositories.Order(StringComparer.Ordinal),
+            Tools.OrderBy(tool => tool.Operation).ThenBy(tool => tool.Path, StringComparer.Ordinal),
+            InferenceRecipients.Order(StringComparer.Ordinal), Isolation.Order(), AllowedEgress.Order(StringComparer.Ordinal),
+            MaximumOutputTokens, MaximumAllowanceUsd, RequiredChecks.Order(StringComparer.Ordinal),
+            new WorkflowActionV1(action.Mode, action.Provider, action.ExecutionMode, action.OutputTokens,
+                action.Edits, action.Publishes, action.BuildInputDigest, action.Repositories.Order(StringComparer.Ordinal),
+                action.Tools.OrderBy(tool => tool.Operation).ThenBy(tool => tool.Path, StringComparer.Ordinal),
+                action.Checks.Order(StringComparer.Ordinal), action.Egress.Order(StringComparer.Ordinal))),
+            WorkflowJsonContext.Default.WorkflowPolicyV1)));
 
     public bool Allows(EngineeringWorkflowAction action, ProviderCapabilities? capabilities)
     {

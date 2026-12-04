@@ -298,3 +298,29 @@ PostgreSQL implements the optional storage contract. Full local offline regressi
 database checks and six native hosted targets passed.
 No worker service or management API is enabled. [Implementation](../implementation/milestone-b.md)
 · [Evidence](../verification/milestone-b.md) · [ADR 0021](../adr/0021-atomic-accounting-and-durable-scheduling.md)
+
+## T05 serialization compatibility repair (4 December 2026)
+
+The bounded repair uses explicit source-generated JSON metadata for v1 review
+seals/reports, the T04 policy binding, candidate metadata, GitHub publisher HTTP
+messages and scheduling persistence. It retains existing bytes, SHA-256 formats,
+strict persistence options and publication controls. No migration, dependency,
+default or provider/platform requirement changed.
+
+[Verification and current limitations](../verification/t05-serialization.md).
+
+## Repository-development governance
+
+The [temporary private V1 profile](../development/private-v1.md) controls repository
+engineering approvals only. Runtime policy and product publication approvals never
+read that profile. Strict tools are preserved for independent restoration before
+release. [ADR 0030](../adr/0030-private-v1-autonomous-development.md).
+
+## T05 publication boundary
+
+The optional publisher consumes exact reviewed manifests and durable create claims.
+Git transport uses isolated metadata; source configuration never controls credential
+or destination behavior. Both PostgreSQL lineages preserve intent, claim and receipt
+across restart. Uncertain claims remain unresolved without another POST. See
+[ADR 0031](../adr/0031-isolated-git-publication-metadata.md) and
+[acceptance scope](../verification/t05-acceptance.md).

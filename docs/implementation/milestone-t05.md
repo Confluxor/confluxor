@@ -102,3 +102,48 @@ lineages were checked for journal uniqueness, persistence and runtime grants.
 Select the destination repository, install a dedicated publisher credential,
 and connect the trusted materializer to the deployment before exercising a
 hosted draft publication. The default composition leaves the publisher disabled.
+
+## T05 serialization compatibility repair (4 December 2026)
+
+The bounded repair uses explicit source-generated JSON metadata for v1 review
+seals/reports, the T04 policy binding, candidate metadata, GitHub publisher HTTP
+messages and scheduling persistence. It retains existing bytes, SHA-256 formats,
+strict persistence options and publication controls. No migration, dependency,
+default or provider/platform requirement changed.
+
+[Verification and current limitations](../verification/t05-serialization.md).
+
+## Isolated Git and publication races
+
+Git review and push use fresh disposable metadata, empty templates and read-only source
+objects. Source repository configuration cannot choose destinations, helpers, hooks,
+TLS or revision replacements. Only named loose/packed review refs are supported;
+symbolic refs and commondir/reftable layouts fail closed. The engine owns the immutable
+object source and its filesystem parents. [ADR 0031](../adr/0031-isolated-git-publication-metadata.md).
+
+The create claim is followed by a fresh remote repository/base/candidate and authority
+check. A 201 response must describe an open draft with the approved identity and SHAs.
+GitHub offers no atomic compare-and-create over target and head revisions: checks narrow
+races, and mismatched results are refused, but cannot undo an external effect. Restrict
+concurrent privileged ref/repository changes when enabling hosted publication. No hosted
+acceptance is claimed. Receipt status records the observed publication state, not a
+permanent assertion that the external PR has never subsequently changed.
+
+## Claim exists but no matching pull request is visible
+
+Treat this state as unresolved, including a crash after claim persistence but before
+POST or a stale post-claim fence. Never delete, expire or reset the claim, infer that no
+effect happened, or issue another POST. Preserve the append-only intent and claim.
+Quiesce that manifest. Inspect the stable repository ID, exact branch SHA and all-state
+PR marker read-only with an appropriately scoped publisher identity. Retain sanitized
+evidence. If a matching PR is found, the existing endpoint may reconcile it only while
+current required authority and evidence checks still pass.
+
+Expired prerequisites or changed local/remote pins can block even read-only receipt
+recovery. There is no separate administrative bypass or uncertain-claim reset API.
+Keep the record unresolved and escalate product recovery to an authorized operator;
+repository-development autonomy does not grant product publication or data-mutation
+permission. Any manual remote cleanup or new publication needs its own product authority.
+
+[Current scoped acceptance](../verification/t05-acceptance.md) supersedes historical
+unverified wording only for the named checks and revisions.

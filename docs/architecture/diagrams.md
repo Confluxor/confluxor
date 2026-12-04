@@ -1083,3 +1083,43 @@ flowchart LR
     Timing --> Review
     Review --> Held["Activation and release gates held"]
 ```
+
+## Private V1 development and release gate
+
+This is repository tooling, separate from runtime authorization. Remote verification
+workflows remain disabled in private V1; local verification is mandatory.
+
+```mermaid
+flowchart LR
+    Owner[Owner standing directive] --> Profile[Private V1 development profile]
+    Profile --> Local[Local tests, security review and integrity inventory]
+    Local --> Integrate[Verified private integration]
+    Integrate --> Gate[V1 pre-release boundary]
+    Gate --> Strict[Restore strict governance]
+    Strict --> Independent[Independent enforcement verification]
+    Independent --> Approval[Explicit operator public-release approval]
+    Product[Product runtime governance] --> Required[Always mandatory; unaffected by profile]
+```
+
+## T05 approved draft publication
+
+Implemented with synthetic HTTP, local Git and disposable PostgreSQL evidence.
+Hosted publication and strict external-race prevention are not verified.
+
+```mermaid
+flowchart LR
+    Engineer[Authenticated engineer] --> Review[Accepted candidate and exact Git pins]
+    Review --> Seal[V1 manifest and report digest]
+    Seal --> Approval[Explicit exact-digest approval]
+    Approval --> Intent[Append-only durable intent]
+    Intent --> Fence[Recheck scope, revisions and authority]
+    Fence --> Git[Isolated Git metadata and read-only source objects]
+    Git --> Branch[Create absent draft branch only]
+    Branch --> Claim[Unique durable create claim]
+    Claim --> Fresh[Post-claim identity and authority fence]
+    Fresh --> Post[GitHub draft POST]
+    Post --> Receipt[Validated append-only receipt]
+    Claim --> Uncertain[Uncertain result: reconcile reads only]
+    Uncertain --> Receipt
+    Uncertain --> Hold[No matching PR: preserve claim and investigate]
+```

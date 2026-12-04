@@ -8,6 +8,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -116,8 +117,9 @@ try
     var execution = new ScheduledEngineeringBuild(scheduler, backend, new FixtureBuildPlans(new(job, step, action)),
         new FileEngineeringCandidateStore(root), registry);
     var bindings = new LocalGitReviewBindings(git, [new(workspace, "repo", "42", "fixture/repo", "main", mirror, [requester])]);
+    var publisher = new ApprovalFixturePublisher();
     var workflow = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, estimate,
-        workflowPlans, new FixtureClock(store.Now), execution, backend, bindings);
+        workflowPlans, new FixtureClock(store.Now), execution, backend, bindings, publisher);
     Check((await workflow.SubmitAsync(workspace, task.Id, requester, run, WorkflowMode.Build, default)).Job?.State == ScheduledState.AwaitingClarification);
     var question = store.Snapshot.Clarifications.Last(e => e.JobId == run);
     Check((await store.TransactAsync(tx => tx.AnswerQuestion(run, question.Version, question.Inputs.Authority.Scope,
@@ -156,11 +158,11 @@ try
         [tokens], "fixture-api");
     EngineeringWorkflowApi.Map(app, workflow, identity, _ => CryptoEvidence.VerifiedClassical);
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
-    async Task<(int Status, string Body)> Request(string suffix, string bearer, string? reviewed = null)
+    async Task<(int Status, string Body)> Request(string suffix, string bearer, string? reviewed = null, Guid? requestedWorkspace = null)
     {
         var route = routes.Single(r => r.RoutePattern.RawText!.EndsWith(suffix, StringComparison.Ordinal));
         var context = new DefaultHttpContext { RequestServices = app.Services };
-        context.Request.RouteValues = new() { ["workspace"] = workspace.ToString(), ["task"] = task.Id.ToString(),
+        context.Request.RouteValues = new() { ["workspace"] = (requestedWorkspace ?? workspace).ToString(), ["task"] = task.Id.ToString(),
             ["run"] = run.ToString(), ["digest"] = reviewed };
         context.Request.Method = reviewed is null ? "GET" : "POST";
         context.Request.Headers.Authorization = "Bearer " + bearer;
@@ -175,12 +177,22 @@ try
     Check((await Request("/{digest}/approve", "review", seal)).Status == 401);
     Check((await Request("/{digest}/approve", "approve", new string('0', 64))).Status == 409);
     Check(store.Snapshot.DraftIntents.IsEmpty);
+    Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && publisher.Calls == 0);
     var results = await Task.WhenAll(Approve(seal), Approve(seal));
     Check(results.Count(r => r.Status == SchedulingStatus.Applied) == 1 &&
         results.Count(r => r.Status == SchedulingStatus.AlreadyApplied) == 1);
     Check((await Request("/{digest}/approve", "approve", seal)).Status == 202);
+    Check((await Request("/{digest}/publish", "review", seal)).Status == 401);
+    Check((await Request("/{digest}/publish", "approve", seal, Guid.NewGuid())).Status == 409 && publisher.Calls == 0);
+    Check((await Request("/{digest}/publish", "approve", seal)).Status == 200);
+    Check((await Request("/{digest}/publish", "approve", seal)).Status == 200 && publisher.Calls == 1);
+    Check(store.Snapshot.DraftEvents.Length == 2 && store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) == 1);
+    Git("--git-dir", mirror, "update-ref", "refs/heads/main", candidateId);
+    Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && publisher.Calls == 1);
+    Git("--git-dir", mirror, "update-ref", "refs/heads/main", baseId);
     var stored = store.Snapshot.DraftIntents.Single();
-    var decoded = JsonSerializer.Deserialize<DraftPublicationIntent>(JsonSerializer.Serialize(stored));
+    var decoded = JsonSerializer.Deserialize(JsonSerializer.Serialize(stored, ApprovalFixtureJson.Default.DraftPublicationIntent),
+        ApprovalFixtureJson.Default.DraftPublicationIntent);
     Check(decoded?.Manifest.Seal() == seal && decoded.Manifest.Reviewer == requester);
     Check(Git("--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main");
     store.Now = store.Now.AddDays(2);
@@ -267,4 +279,21 @@ sealed class ApprovalTestIdentity(Guid principal, DateTimeOffset now) : IApiIden
     public VerifiedApiToken? VerifyAccessToken(string bearer) => bearer is "approve" or "review"
         ? new(Issuer, "owner", "fixture-api", [bearer == "approve" ? "workflow:approve-publication" : "workflow:review"],
             now, now, now.AddMinutes(2), CryptoEvidence.VerifiedClassical) : null;
+}
+
+[JsonSerializable(typeof(DraftPublicationIntent))]
+internal partial class ApprovalFixtureJson : JsonSerializerContext;
+
+sealed class ApprovalFixturePublisher : IDraftPublisher
+{
+    public int Calls;
+    public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
+        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
+        CancellationToken token, bool reconcileOnly = false)
+    {
+        Calls++;
+        if (reconcileOnly || !await stillApproved(token) || !await claimCreate(token))
+            throw new Exception("Fixture publication lacked fresh authority or a unique create claim");
+        return new(DraftPublishState.Published, new(17, 3, "https://github.com/fixture/repo/pull/3", "draft"));
+    }
 }

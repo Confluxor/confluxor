@@ -1,0 +1,100 @@
+diff --git a/tests/Orchestrix.Persistence.Tests/PostgreSqlRepositoryTests.cs b/tests/Orchestrix.Persistence.Tests/PostgreSqlRepositoryTests.cs
+index 345577d..0c12f64 100644
+--- a/tests/Orchestrix.Persistence.Tests/PostgreSqlRepositoryTests.cs
++++ b/tests/Orchestrix.Persistence.Tests/PostgreSqlRepositoryTests.cs
+@@ -263,7 +263,7 @@ internal static class PostgreSqlRepositoryTests
+     private static Task MigrationTwoEmbedsRelationalAndPrivilegeBoundaries()
+     {
+         var migrations = MigrationCatalog.LoadEmbedded().Migrations;
+-        Check(migrations.Select(item => item.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L]), "Ordered embedded migrations including durable scheduling, accounting, clarification, workspace membership, work sources and member credits.");
++        Check(migrations.Select(item => item.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L]), "Ordered embedded migrations including durable scheduling, accounting, clarification, workspace membership, work sources, member credits and draft publication.");
+         Check(migrations[0].Checksum == "da0c64431d4d74e52725837c6ee8401eb4b8330a6087331f3de160789225f3c8" &&
+             migrations[1].Checksum == "6561a864038f48d92bdb6470eb148b5fc0a48e58314c33e44f4500ab1ca24021",
+             "Both applied migrations must retain their exact bytes in the build.");
+diff --git a/tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs b/tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs
+index 58ba2f3..0ecb006 100644
+--- a/tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs
++++ b/tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs
+@@ -2,7 +2,7 @@
+ #:project ../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj
+ 
+ using System.Net;
+-using System.Net.Http.Json;
++using System.Text.Json.Nodes;
+ using System.Text.Json;
+ using Orchestrix.Core.Workflows;
+ using Orchestrix.Worker.Workflows;
+@@ -152,7 +152,8 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler,
+         if (request.Method == HttpMethod.Post)
+         {
+             if (path != "/repos/example/project/pulls") throw new Exception("unexpected mutation");
+-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
++            using var document = await JsonDocument.ParseAsync(await request.Content!.ReadAsStreamAsync(token), cancellationToken: token);
++            var body = document.RootElement;
+             if (!body.GetProperty("draft").GetBoolean() || body.GetProperty("head").GetString() != branch ||
+                 body.GetProperty("base").GetString() != "main") throw new Exception("invalid draft");
+             Interlocked.Increment(ref Posts);
+@@ -160,16 +161,16 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler,
+             await ReleasePost.Task.WaitAsync(token);
+             throw new HttpRequestException("response lost");
+         }
+-        object payload;
+-        if (path == "/repos/example/project") payload = new { id = 7, full_name = git.Repository };
++        JsonNode payload;
++        if (path == "/repos/example/project") payload = new JsonObject { ["id"] = 7, ["full_name"] = git.Repository };
+         else if (path.EndsWith("/pulls"))
+         {
+             if (!request.RequestUri.Query.Contains("state=all")) throw new Exception("closed PRs omitted");
+-            var repo = new { id = 7 };
+-            payload = Visible ? new object[] { new { id = 17, number = 3, state = "closed", draft = false,
+-                head = new { repo, @ref = branch, sha = git.CandidateCommit },
+-                @base = new { repo, @ref = "main", sha = git.BaseCommit },
+-                body = "<!-- orchestrix-draft:" + intent.Digest + " -->" } } : Array.Empty<object>();
++            JsonObject Repo() => new() { ["id"] = 7 };
++            payload = Visible ? new JsonArray(new JsonObject { ["id"] = 17, ["number"] = 3, ["state"] = "closed", ["draft"] = false,
++                ["head"] = new JsonObject { ["repo"] = Repo(), ["ref"] = branch, ["sha"] = git.CandidateCommit },
++                ["base"] = new JsonObject { ["repo"] = Repo(), ["ref"] = "main", ["sha"] = git.BaseCommit },
++                ["body"] = "<!-- orchestrix-draft:" + intent.Digest + " -->" }) : new JsonArray();
+         }
+         else
+         {
+@@ -178,8 +179,8 @@ sealed class FixtureRemote(DraftPublicationIntent intent) : HttpMessageHandler,
+             var name = path[prefix.Length..];
+             var sha = name == "main" ? git.BaseCommit : name == branch ? BranchSha : throw new Exception("unexpected ref");
+             if (sha == null) return new(HttpStatusCode.NotFound);
+-            payload = new { @ref = "refs/heads/" + name, @object = new { type = "commit", sha } };
++            payload = new JsonObject { ["ref"] = "refs/heads/" + name, ["object"] = new JsonObject { ["type"] = "commit", ["sha"] = sha } };
+         }
+-        return new(HttpStatusCode.OK) { Content = JsonContent.Create(payload) };
++        return new(HttpStatusCode.OK) { Content = new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+     }
+ }
+diff --git a/tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs b/tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs
+index 5b55424..7596249 100644
+--- a/tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs
++++ b/tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs
+@@ -8,6 +8,7 @@
+ using System.Collections.Immutable;
+ using System.Diagnostics;
+ using System.Text.Json;
++using System.Text.Json.Serialization;
+ using Microsoft.AspNetCore.Builder;
+ using Microsoft.AspNetCore.Http;
+ using Microsoft.AspNetCore.Routing;
+@@ -180,7 +181,8 @@ try
+         results.Count(r => r.Status == SchedulingStatus.AlreadyApplied) == 1);
+     Check((await Request("/{digest}/approve", "approve", seal)).Status == 202);
+     var stored = store.Snapshot.DraftIntents.Single();
+-    var decoded = JsonSerializer.Deserialize<DraftPublicationIntent>(JsonSerializer.Serialize(stored));
++    var decoded = JsonSerializer.Deserialize(JsonSerializer.Serialize(stored, ApprovalFixtureJson.Default.DraftPublicationIntent),
++        ApprovalFixtureJson.Default.DraftPublicationIntent);
+     Check(decoded?.Manifest.Seal() == seal && decoded.Manifest.Reviewer == requester);
+     Check(Git("--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main");
+     store.Now = store.Now.AddDays(2);
+@@ -268,3 +270,6 @@ sealed class ApprovalTestIdentity(Guid principal, DateTimeOffset now) : IApiIden
+         ? new(Issuer, "owner", "fixture-api", [bearer == "approve" ? "workflow:approve-publication" : "workflow:review"],
+             now, now, now.AddMinutes(2), CryptoEvidence.VerifiedClassical) : null;
+ }
++
++[JsonSerializable(typeof(DraftPublicationIntent))]
++internal partial class ApprovalFixtureJson : JsonSerializerContext;

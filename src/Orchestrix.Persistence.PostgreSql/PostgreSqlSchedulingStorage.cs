@@ -18,8 +18,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     private static readonly JsonSerializerOptions SchedulingJson = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        MaxDepth = 8
+        MaxDepth = 8,
+        TypeInfoResolver = SchedulingJsonContext.Default
     };
+
+    private static readonly SchedulingJsonContext SchedulingTypes = new(SchedulingJson);
 
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default)
     {
@@ -102,7 +105,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 var id = reader.GetGuid(0);
                 var work = new ScheduledWork(id, reader.GetString(3), reader.GetString(1), OptionalText(reader, 2),
                     reader.GetString(4), reader.GetString(5), (ExecutionFunding)reader.GetInt16(7),
-                    JsonSerializer.Deserialize<ImmutableArray<ResourceQuantity>>(reader.GetString(8), SchedulingJson),
+                    JsonSerializer.Deserialize(reader.GetString(8), SchedulingTypes.ImmutableArrayResourceQuantity),
                     reader.GetFieldValue<DateTimeOffset>(9), reader.GetInt32(10), reader.GetInt32(11));
                 var lease = reader.IsDBNull(17) ? null : new LeaseIdentity(id, reader.GetString(17), reader.GetGuid(18), reader.GetInt64(19));
                 jobs.Add(new(work, (ScheduledState)reader.GetInt16(14), reader.GetFieldValue<DateTimeOffset>(12),
@@ -128,13 +131,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
-                    JsonSerializer.Deserialize<ImmutableArray<ResourceObservation>>(reader.GetString(4), SchedulingJson),
+                    JsonSerializer.Deserialize(reader.GetString(4), SchedulingTypes.ImmutableArrayResourceObservation),
                     reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
         var clarifications = ImmutableArray.CreateBuilder<ClarificationEvent>();
         using (var command = db.Command("SELECT payload::text FROM orchestration.clarification_events ORDER BY job_id, job_version"))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
-                clarifications.Add(JsonSerializer.Deserialize<ClarificationEvent>(reader.GetString(0), SchedulingJson)
+                clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
                     ?? throw new InvalidOperationException("Invalid clarification event."));
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
         using (var command = db.Command("""
@@ -156,7 +159,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await using (var reader = await command.ExecuteReaderAsync(token))
                 while (await reader.ReadAsync(token))
                 {
-                    var source = JsonSerializer.Deserialize<WorkSourceState>(reader.GetString(3), SchedulingJson);
+                    var source = JsonSerializer.Deserialize(reader.GetString(3), SchedulingTypes.WorkSourceState);
                     if (source is null || source.Registration.Key != new WorkSourceKey(reader.GetGuid(0),
                             reader.GetGuid(1), reader.GetString(2)))
                         throw new InvalidOperationException("Invalid work source state.");
@@ -169,7 +172,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             using var command = db.Command("SELECT payload::text FROM accounting.member_credit_events ORDER BY event_order");
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
-                memberCredits.Add(JsonSerializer.Deserialize<MemberCreditEvent>(reader.GetString(0), SchedulingJson)
+                memberCredits.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.MemberCreditEvent)
                     ?? throw new InvalidOperationException("Invalid member credit event."));
         }
         var events = ImmutableArray.CreateBuilder<DraftPublicationEvent>();
@@ -179,7 +182,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
             {
-                var item = JsonSerializer.Deserialize<DraftPublicationEvent>(reader.GetString(2), SchedulingJson);
+                var item = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationEvent);
                 if (item is null || item.Digest != reader.GetString(0) || (item.Receipt is not null) != reader.GetBoolean(1))
                     throw new InvalidOperationException("Invalid draft publication event.");
                 events.Add(item);
@@ -192,7 +195,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
             {
-                var intent = JsonSerializer.Deserialize<DraftPublicationIntent>(reader.GetString(2), SchedulingJson);
+                var intent = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationIntent);
                 if (intent is null || intent.Manifest.Run != reader.GetGuid(1) || intent.Digest != reader.GetString(0) ||
                     intent.Manifest.Seal() != intent.Digest) throw new InvalidOperationException("Invalid draft publication intent.");
                 intents.Add(intent);
@@ -215,12 +218,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await RequireOneAsync(db, """
                 INSERT INTO orchestration.draft_publication_intents(digest, job_id, payload)
                 VALUES ($1, $2, $3)
-                """, token, Text(intent.Digest), Uuid(intent.Manifest.Run), Json(JsonSerializer.Serialize(intent, SchedulingJson)));
+                """, token, Text(intent.Digest), Uuid(intent.Manifest.Run), Json(JsonSerializer.Serialize(intent, SchedulingTypes.DraftPublicationIntent)));
         foreach (var item in after.DraftEvents.Skip(before.DraftEvents.Length))
             await RequireOneAsync(db, """
                 INSERT INTO orchestration.draft_publication_events(digest, has_receipt, payload)
                 VALUES ($1, $2, $3)
-                """, token, Text(item.Digest), Bool(item.Receipt is not null), Json(JsonSerializer.Serialize(item, SchedulingJson)));
+                """, token, Text(item.Digest), Bool(item.Receipt is not null), Json(JsonSerializer.Serialize(item, SchedulingTypes.DraftPublicationEvent)));
         var oldSources = before.WorkSources.ToDictionary(source => source.Registration.Key);
         foreach (var source in after.WorkSources)
         {
@@ -231,7 +234,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 VALUES ($1, $2, $3, $4)
                 ON CONFLICT (workspace_id, connection_id, container_id) DO UPDATE SET payload = EXCLUDED.payload
                 """, token, Uuid(key.Workspace), Uuid(key.Connection), Text(key.Container),
-                Json(JsonSerializer.Serialize(source, SchedulingJson)));
+                Json(JsonSerializer.Serialize(source, SchedulingTypes.WorkSourceState)));
         }
         foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
         {
@@ -246,7 +249,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         for (var i = before.MemberCreditEvents.Length; i < after.MemberCreditEvents.Length; i++)
             await RequireOneAsync(db, """
                 INSERT INTO accounting.member_credit_events (event_order, payload) VALUES ($1, $2)
-                """, token, Big(i + 1L), Json(JsonSerializer.Serialize(after.MemberCreditEvents[i], SchedulingJson)));
+                """, token, Big(i + 1L), Json(JsonSerializer.Serialize(after.MemberCreditEvents[i], SchedulingTypes.MemberCreditEvent)));
         var oldAccounts = before.Accounts.ToDictionary(x => x.Definition.Id);
         foreach (var account in after.Accounts)
         {
@@ -286,7 +289,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                         $17, $18, $19, $20, $21, $22, $23, $24
                     FROM orchestration.tasks WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
                     """, token, Uuid(w.Id), Text(w.TaskId), Text(w.ProjectId), Text(w.ProviderId), Text(w.WorkReference), Text(w.WorkVersion),
-                    Small((short)w.Funding), Json(JsonSerializer.Serialize(w.Resources, SchedulingJson)), Time(w.EligibleAt),
+                    Small((short)w.Funding), Json(JsonSerializer.Serialize(w.Resources, SchedulingTypes.ImmutableArrayResourceQuantity)), Time(w.EligibleAt),
                     Int(w.Priority), Int(w.MaximumClaims), Time(job.EnqueuedAt), Time(job.EligibleAt), Small((short)job.State),
                     Int(job.Claims), Big(job.Version), Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch),
                     Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Bool(job.Governed));
@@ -306,7 +309,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 INSERT INTO orchestration.clarification_events (event_id, job_id, job_version, event_kind, payload)
                 VALUES ($1, $2, $3, $4, $5)
                 """, token, Uuid(item.Id), Uuid(item.JobId), Big(item.Version), Small((short)item.Kind),
-                Json(JsonSerializer.Serialize(item, SchedulingJson)));
+                Json(JsonSerializer.Serialize(item, SchedulingTypes.ClarificationEvent)));
         var oldRows = before.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         foreach (var row in after.Reservations)
         {
@@ -329,7 +332,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 INSERT INTO accounting.settlement_events (event_id, job_id, format_version, terminal_confirmed, observations, evidence_reference, recorded_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                 """, token, Uuid(e.Id), Uuid(e.JobId), Small((short)e.FormatVersion), Bool(e.TerminalConfirmed),
-                Json(JsonSerializer.Serialize(e.Observations, SchedulingJson)), Text(e.EvidenceReference), Time(item.RecordedAt));
+                Json(JsonSerializer.Serialize(e.Observations, SchedulingTypes.ImmutableArrayResourceObservation)), Text(e.EvidenceReference), Time(item.RecordedAt));
         }
     }
 

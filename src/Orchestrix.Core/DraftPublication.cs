@@ -17,19 +17,15 @@ public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Gu
     GitReviewBinding Git, string DiffDigest, string ReportDigest, string PolicyDigest, string AcceptedEvidence,
     ImmutableArray<string> RequiredChecks)
 {
-    public string Seal() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-    {
-        Version = 1, Action = "approve-draft-publication", Workspace, Task, Run, Reviewer, TaskRevision,
+    public string Seal() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new DraftManifestV1(
+        1, "approve-draft-publication", Workspace, Task, Run, Reviewer, TaskRevision,
         Git.RepositoryKey, Git.RepositoryId, Git.Repository, Git.TargetBranch, Git.BaseCommit, Git.CandidateCommit,
-        DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks
-    })));
+        DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks), WorkflowJsonContext.Default.DraftManifestV1)));
 
     internal static string Report(EngineeringCandidate candidate) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            candidate.ChangedFiles, Checks = candidate.Checks.OrderBy(c => c.Name, StringComparer.Ordinal),
-            candidate.OutstandingRisks
-        })));
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new DraftReportV1(
+            candidate.ChangedFiles, candidate.Checks.OrderBy(c => c.Name, StringComparer.Ordinal).ToImmutableArray(),
+            candidate.OutstandingRisks), WorkflowJsonContext.Default.DraftReportV1)));
 }
 
 public sealed record DraftPublicationIntent(DraftReviewManifest Manifest, string Digest, DateTimeOffset ApprovedAt);

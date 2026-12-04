@@ -4,6 +4,14 @@
 [Activation proposal](../governance.md#h-activation-review-proposal) ·
 [Recovery](../deployment/recovery.md) · [Transport inventory](../architecture/cryptographic-inventory.md)
 
+## Private V1 restoration prerequisite
+
+Before any public release, run the [strict-governance restoration procedure](../development/private-v1.md#mandatory-restoration-before-public-release).
+The active private V1 profile blocks `governance/development.py release`. A clean,
+committed strict profile and independent exact-candidate enforcement receipt are
+mandatory before the existing receipt consistency guard below. Public release still
+requires explicit operator authorization. Private-plan remote enforcement is unverified.
+
 ## Release evidence guard
 
 `scripts/check-release-evidence.py` accepts a bounded local JSON receipt. It

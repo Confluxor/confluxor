@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Workflows;
@@ -76,13 +77,15 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
             if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
                 return new(DraftPublishState.Conflict);
             if (!await claimCreate(token)) return new(DraftPublishState.Retry);
-            using var response = await Send(HttpMethod.Post, root + "/pulls", new
-            {
-                title = $"Orchestrix draft for run {m.Run:D}", head = branch, @base = git.TargetBranch,
-                body = $"Approved draft for run {m.Run:D}.\n\n{marker}", draft = true, maintainer_can_modify = false
-            });
+            // Claim acquisition can wait for storage. Recheck after that wait before the effect;
+            // a claimed but now-stale request stays unresolved and must never be blindly retried.
+            if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
+                return new(DraftPublishState.Conflict);
+            using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
+                $"Orchestrix draft for run {m.Run:D}", branch, git.TargetBranch,
+                $"Approved draft for run {m.Run:D}.\n\n{marker}", true, false));
             if (response.StatusCode == HttpStatusCode.Created)
-                return ValidatePull(await Parse(response));
+                return ValidatePull(await Parse(response), newlyCreated: true);
             // Another caller may have won the create, or GitHub may already have accepted the request.
             var observed = await FindPull();
             return observed ?? new(response.StatusCode == HttpStatusCode.UnprocessableEntity
@@ -124,7 +127,7 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
                 };
             }
 
-            DraftPublishResult ValidatePull(JsonElement pr)
+            DraftPublishResult ValidatePull(JsonElement pr, bool newlyCreated = false)
             {
                 var head = pr.GetProperty("head");
                 var basis = pr.GetProperty("base");
@@ -136,20 +139,22 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
                     head.GetProperty("sha").GetString() != git.CandidateCommit || basis.GetProperty("ref").GetString() != git.TargetBranch ||
                     basis.GetProperty("sha").GetString() != git.BaseCommit ||
                     pr.GetProperty("body").GetString()?.Split('\n').Contains(marker, StringComparer.Ordinal) != true ||
-                    state is not ("open" or "closed")) return new(DraftPublishState.Conflict);
+                    state is not ("open" or "closed") ||
+                    (newlyCreated && (state != "open" || !pr.GetProperty("draft").GetBoolean())))
+                    return new(DraftPublishState.Conflict);
                 var status = state == "closed" ? "closed" : pr.GetProperty("draft").GetBoolean() ? "draft" : "ready";
                 return new(DraftPublishState.Published, new(id, number, $"https://github.com/{git.Repository}/pull/{number}", status));
             }
 
-            async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null)
+            async Task<HttpResponseMessage> Send(HttpMethod method, string path, GitHubDraftRequest? body = null)
             {
                 using var request = new HttpRequestMessage(method, path);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-                if (body is not null) request.Content = JsonContent.Create(body);
+                if (body is not null) request.Content = JsonContent.Create(body, GitHubDraftJsonContext.Default.GitHubDraftRequest);
                 return await http.SendAsync(request, token);
             }
             async Task<JsonElement> Parse(HttpResponseMessage response) =>
-                await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+                await response.Content.ReadFromJsonAsync(GitHubDraftJsonContext.Default.JsonElement, cancellationToken: token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(DraftPublishState.Retry); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or KeyNotFoundException
@@ -161,3 +166,11 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
 
     private static string Id(JsonElement element) => element.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
 }
+
+internal sealed record GitHubDraftRequest(string title, string head, string @base, string body,
+    bool draft, bool maintainer_can_modify);
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(GitHubDraftRequest))]
+[JsonSerializable(typeof(JsonElement))]
+internal partial class GitHubDraftJsonContext : JsonSerializerContext;

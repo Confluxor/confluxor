@@ -22,6 +22,14 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | H | Hardening, benchmarking and operator-approved public release | [Private draft](docs/implementation/milestone-h.md). Verification, activation and release held. |
 | I | Integrated observability platform for cost, quality, drift and operations | Private draft · execution evidence and backend selection pending |
 
+## Private V1 progression
+
+The owner has authorized autonomous completion and private integration through V1.
+Use the [active profile](docs/development/private-v1.md); no routine milestone
+approval checkpoint is required. T05 acceptance precedes T06, then T07 rehearsal
+and T08. Stop at the pre-release gate to restore and independently verify strict
+development governance before requesting public release authority.
+
 ## Team platform delivery
 
 The supplied integration handoff establishes accepted C–I at `f0a6aca`.
@@ -40,8 +48,8 @@ The acceptance records for A, P and B retain their existing scope.
 | T01 | Integrated workspace membership, revocation and scoped identity. Live tenant acceptance remains open. |
 | T02 | [Draft work sources and backlog](docs/implementation/milestone-t02.md). Offline integration and live pilot acceptance pending. |
 | T03 | [Requester allowances, B settlement and scoped reporting](docs/implementation/milestone-t03.md) integrated at `ab6ee87e5893bc4038c0060674118575c4e0a496`. |
-| T04 | [Unverified workflow draft](docs/implementation/milestone-t04.md). Verify offline workflow composition and candidate recovery, then confirm Docker containment independently on macOS and Linux. Live paid inference remains gated. |
-| T05–T06 | Exact-revision draft PR approval and publishing, then optional portal and engineer CLI with API parity. |
+| T04 | [Integrated workflow](docs/implementation/milestone-t04.md), with recorded Release workflow, both-lineage queued recovery and macOS containment evidence. Linux/internal-step recovery and paid inference remain gated. |
+| T05–T06 | T05 [local acceptance](docs/verification/t05-acceptance.md) covers offline/API/Git and disposable PostgreSQL; private integration pending; hosted publication remains unverified. Then optional portal and engineer CLI with API parity. |
 | T07 | Package and rehearse the Builvero EC2 pilot. Record target-specific identity, funding, containment, recovery and authorised live evidence before acceptance. |
 | T08 | Optional rebuildable adoption and outcome reporting, deterministic coaching, scoped admin drill-down and provider-neutral export. Accept formulas, replay, independent client access, disclosure suppression and sparse-data handling with synthetic fixtures first. |
 

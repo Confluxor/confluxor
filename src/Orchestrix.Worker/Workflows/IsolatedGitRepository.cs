@@ -1,0 +1,116 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace Orchestrix.Worker.Workflows;
+
+/// <summary>
+/// Fresh Git metadata with read-only source objects. Never load a materializer's config,
+/// hooks, grafts, replacement refs, worktree config, helpers, URL rewrites or transport settings.
+/// </summary>
+internal sealed class IsolatedGitRepository : IDisposable
+{
+    private readonly string executable;
+    private readonly string source;
+    private readonly string directory;
+
+    private IsolatedGitRepository(string executable, string source, string directory)
+    {
+        this.executable = executable;
+        this.source = source;
+        this.directory = directory;
+    }
+
+    internal static async Task<IsolatedGitRepository> OpenAsync(string executable, string source, int oidLength,
+        CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(source) ||
+            oidLength is not (40 or 64) || source.Any(char.IsControl) ||
+            !Directory.Exists(Path.Combine(source, "objects")) || new DirectoryInfo(source).LinkTarget is not null ||
+            new DirectoryInfo(Path.Combine(source, "objects")).LinkTarget is not null ||
+            File.Exists(Path.Combine(source, "commondir")))
+            throw new IOException("Unsupported Git object source.");
+        var temporary = Path.Combine(Path.GetTempPath(), "orchestrix-publish-" + Guid.NewGuid().ToString("N"));
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(temporary);
+        else Directory.CreateDirectory(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var repository = new IsolatedGitRepository(executable, Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)), temporary);
+        try
+        {
+            if (await repository.RunAsync(token, "init", "--quiet", "--bare", "--template=",
+                    "--object-format=" + (oidLength == 40 ? "sha1" : "sha256"), temporary) is null)
+                throw new IOException("Could not initialize isolated Git metadata.");
+            return repository;
+        }
+        catch { repository.Dispose(); throw; }
+    }
+
+    internal ProcessStartInfo Start(params string[] arguments)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true,
+            RedirectStandardError = true, RedirectStandardInput = true
+        };
+        start.Environment.Clear();
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        start.Environment["GIT_ALLOW_PROTOCOL"] = "";
+        // Git's quoted-path list syntax handles path separators and quotes without splitting grants.
+        var objects = Path.Combine(source, "objects");
+        start.Environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = "\"" + objects.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        foreach (var arg in new[] { "--no-replace-objects", "--git-dir", directory }.Concat(arguments))
+            start.ArgumentList.Add(arg);
+        return start;
+    }
+
+    internal async Task<string?> RunAsync(CancellationToken token, params string[] arguments)
+    {
+        using var process = Process.Start(Start(arguments)) ?? throw new IOException("Could not open Git.");
+        process.StandardInput.Close();
+        try
+        {
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+            var buffer = new char[8192];
+            var output = new StringBuilder();
+            int count;
+            while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), token)) > 0)
+            {
+                if (output.Length + count > 8 * 1024 * 1024) return null;
+                output.Append(buffer, 0, count);
+            }
+            await errors;
+            await process.WaitForExitAsync(token);
+            return process.ExitCode == 0 ? output.ToString() : null;
+        }
+        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+    }
+
+    internal async Task<bool> SourceIsBareAsync(CancellationToken token)
+    {
+        var config = Path.Combine(source, "config");
+        return File.Exists(config) && new FileInfo(config).LinkTarget is null &&
+            (await RunAsync(token, "config", "--no-includes", "--file", config, "--type=bool", "--get", "core.bare"))?.TrimEnd() == "true";
+    }
+
+    internal async Task<string?> SourceRefAsync(string name, CancellationToken token)
+    {
+        if (await RunAsync(token, "check-ref-format", name) is null) return null;
+        var path = Path.Combine(source, name.Replace('/', Path.DirectorySeparatorChar));
+        for (var parent = new DirectoryInfo(Path.GetDirectoryName(path)!); parent.FullName != source; parent = parent.Parent!)
+            if (parent.LinkTarget is not null) return null;
+        if (File.Exists(path))
+        {
+            if (new FileInfo(path) is { LinkTarget: not null } or { Length: > 128 }) return null;
+            // Symbolic refs are not supported review pins. Fail closed rather than following another grant.
+            return (await File.ReadAllTextAsync(path, token)).TrimEnd();
+        }
+        var packed = Path.Combine(source, "packed-refs");
+        if (!File.Exists(packed)) return null;
+        if (new FileInfo(packed) is { LinkTarget: not null } or { Length: > 8 * 1024 * 1024 }) return null;
+        var matches = (await File.ReadAllLinesAsync(packed, token))
+            .Where(line => line.EndsWith(" " + name, StringComparison.Ordinal)).ToArray();
+        return matches.Length == 1 ? matches[0].Split(' ')[0] : null;
+    }
+
+    public void Dispose() => Directory.Delete(directory, recursive: true);
+}

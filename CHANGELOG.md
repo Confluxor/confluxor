@@ -7,6 +7,19 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Complete scoped local T05 acceptance: isolate Git configuration from publication,
+  fence again after durable claim acquisition, require an open draft on creation,
+  correct the portable migration 1009 schema count, and verify direct API publication
+  plus both-lineage persistence/restart/grants. Hosted operation remains gated.
+
+- Establish the owner-authorized standing private V1 development profile,
+  profile-aware local checks and mandatory strict-governance restoration before
+  public release. Preserve strict tooling and product runtime controls.
+
+- Repair reflection-dependent T05 review/publisher serialization, candidate metadata,
+  T04 policy binding and scheduling JSON with generated metadata. Preserve v1
+  bytes and digests. [Verification](docs/verification/t05-serialization.md)
+
 - Draft T04 authenticated workflow submission and continuation, Docker Build
   checks with fenced candidate evidence, and a transport-injected Bedrock
   Converse adapter. [Open integration gates](docs/implementation/milestone-t04.md)
