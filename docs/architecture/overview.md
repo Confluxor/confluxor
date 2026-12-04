@@ -163,7 +163,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
 | Intelligent routing | **Draft · F** | Propose an eligible provider and model using reviewed comparative evidence. |
 | Multi-agent orchestration | **Draft · F** | Coordinate staged synthetic author and reviewer submissions with independent verification and a review hold. Durable integration remains planned. |
-| Evaluation and benchmarking | **Planned · F/H** | Compare quality, latency and resource consumption on representative workloads. |
+| Evaluation and benchmarking | **H draft · synthetic queue fixture** | Durable admission, reopen and drain timing plus reliability assertions. Representative model quality and deployed performance remain open. |
 | Management dashboard and API | **G draft** | Loopback HTTPS, explicit bearer grants, fixed queue checks and status. |
 | Unattended operation | **G draft** | Foreground supervisor contract, readiness and restart recovery for the local queue. Runtime and service credential evidence pending. |
 | Integrated observability | **Planned · I, after H** | Cost reconciliation, quality and versioned-baseline drift, correlated telemetry, alerts and durable drill-down. Technology remains undecided. |

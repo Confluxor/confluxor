@@ -5,6 +5,9 @@ is the accepted platform checkpoint. [B implementation](implementation/milestone
 and [B acceptance evidence](verification/milestone-b.md) describe accounting and scheduling.
 The [Milestone C draft](implementation/milestone-c.md) adds optional loopback chat. The [Milestone D draft](implementation/milestone-d.md) adds opt-in local context.
 The [Milestone G draft](implementation/milestone-g.md) adds opt-in local management and queue checks.
+The [Milestone H draft](implementation/milestone-h.md) covers offline release evidence,
+queue benchmarking, [recovery](deployment/recovery.md) and the
+[cryptographic inventory](architecture/cryptographic-inventory.md).
 Earlier verification records retain their
 original scope and results.
 

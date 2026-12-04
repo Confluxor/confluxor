@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Orchestrix.Worker.Management;
 
@@ -103,7 +104,7 @@ public sealed class QueueState : IDisposable
         using var input = File.OpenRead(snapshot);
         if (input.Length > 256 * 1024)
             throw new InvalidDataException("Management state exceeds its size limit.");
-        var entries = JsonSerializer.Deserialize<Dictionary<Guid, bool>>(input);
+        var entries = JsonSerializer.Deserialize(input, QueueSnapshotJsonContext.Default.TaskStates);
         if (entries is null || entries.Count > capacity || entries.ContainsKey(Guid.Empty))
             throw new InvalidDataException("Invalid management state.");
         return entries;
@@ -121,7 +122,7 @@ public sealed class QueueState : IDisposable
                 UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
             }))
             {
-                JsonSerializer.Serialize(output, next);
+                JsonSerializer.Serialize(output, next, QueueSnapshotJsonContext.Default.TaskStates);
                 output.Flush(flushToDisk: true);
             }
             File.Move(temporary, snapshot, overwrite: true);
@@ -150,4 +151,9 @@ public sealed class QueueState : IDisposable
             // First startup.
         }
     }
+}
+
+[JsonSerializable(typeof(Dictionary<Guid, bool>), TypeInfoPropertyName = "TaskStates")]
+internal partial class QueueSnapshotJsonContext : JsonSerializerContext
+{
 }

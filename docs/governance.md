@@ -266,3 +266,57 @@ with ten differences. It is not rebased to HEAD or relabelled PASS. Local exact 
 recheck the committed candidate identities before publication. Existing approvals
 are retained; no checker, assertion, fixture, registration or workflow was edited
 in this reconciliation. Local admission does not activate H's remote merge gate.
+
+## H activation review proposal
+
+This proposal is for human review and applies only after explicit activation
+approval. Existing template and workflow files retain their current bytes.
+Use the commands in [Operator activation](#operator-activation) after
+confirming the following additional controls.
+
+1. Review exact governance and build input bytes against trusted main before
+   bootstrapping. Pause all candidate merges during setup. Keep App ownership,
+   environment administration, release signing, review and implementation
+   credentials separate. The human reviewer must be authorised and distinct
+   from the author. The human merger needs PR-only access. Verify that the
+   plan and ruleset support this access restriction before relying on it.
+2. Keep the trusted integrity publisher's key scoped to the main-only
+   environment and the App installation scoped to this repository. Candidate
+   jobs use read-only tokens, no trusted environments and no App key. The
+   trusted job reads candidate Git objects with trusted-main code. It cannot
+   source candidate workflows, run candidate tests, or install dependencies
+   from the candidate. Require the dedicated App ID for **Orchestrix test
+   integrity**. Require the independently confirmed Actions App ID for
+   **Orchestrix offline regression**, **Orchestrix Core dependencies** and
+   **Orchestrix independent tests** on the GitHub test-merge commit.
+3. Actions App identity alone does not identify a workflow. Confirm the
+   expected workflow path, event, run attempt and job for each Actions check,
+   and treat workflow changes and all test inputs as protected. If plan
+   features support binding the trusted workflow to merge, propose that
+   additional rule for separate exact review. Hold activation if an
+   unrelated workflow can satisfy the approved enforcement design.
+4. Require a current trusted run for the exact test merge. Use the published
+   exact approval template for protected changes and the authorised human
+   review on the exact head. Confirm review state again immediately before
+   merge. After a dismissal, new review or a change to the base, head,
+   approval scope or merge SHA, hold merge and dispatch the trusted check
+   from current main again. Confirm the latest check replaced the old
+   disposition. The existing workflow has manual review re-evaluation.
+   A prior green check can outlive a review change. Withhold activation
+   unless a private rehearsal demonstrates stale/dismissed approval cannot
+   permit merge under the approved workflow. If manual controls prove
+   insufficient, separately draft and review a trusted review-event
+   invalidation or final merge-time authority before activation.
+5. In a private test repository or approved private smoke PRs, record
+   enforcement for additive tests, exact approved protected changes, denied
+   ordinary or stale review, dismissal, base advance, wrong publisher,
+   wrong workflow/check provenance, duplicate results, protected workflow
+   changes and agent updates to main. Confirm that enforcement denies
+   bypass and that a valid human change can merge. Export rule and check
+   provenance snapshots privately, with no secrets. Hold the rollout on
+   any gap in the smoke matrix.
+
+The [local receipt guard](implementation/milestone-h.md#release-evidence-guard)
+helps compare exact tuples. Its result conveys no authority over current
+review state or merge eligibility. Any needed policy, workflow or ruleset
+change discovered in rehearsal requires separate review and approval.

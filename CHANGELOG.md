@@ -7,6 +7,10 @@
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
 
+- Draft Milestone H offline release evidence guard, synthetic queue benchmarks,
+  recovery procedures, cryptographic inventory and private enforcement gates.
+  [H draft receipt](docs/verification/milestone-h.md)
+
 - Draft Milestone G opt-in loopback HTTPS management, role-gated task status
   and submission, and restartable local queue checks.
   [G draft receipt](docs/verification/milestone-g.md)

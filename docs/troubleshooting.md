@@ -235,3 +235,18 @@ state directory has reached its configured task capacity.
 
 [Configuration](configuration.md#management-draft) ·
 [Lifecycle and recovery](implementation/milestone-g.md)
+
+## H private release preparation
+
+If the receipt guard exits 1, compare the independently recorded base,
+head, merge, PR and publisher IDs with the sanitized receipt. Check for
+duplicate names or fields, missing runs, stale results and non-success
+conclusions. An old successful check is insufficient after review or
+candidate changes. Keep merge paused and use the trusted re-evaluation
+procedure. [Governance proposal](governance.md#h-activation-review-proposal)
+
+If the queue benchmark rejects its state path, use an existing canonical
+local scratch directory under trusted parents. G denies Windows management
+state. Storage failures or missing timing rows invalidate the sample set.
+Keep the run context privately and investigate permissions, available
+space and filesystem behavior before retrying. [Recovery](deployment/recovery.md)

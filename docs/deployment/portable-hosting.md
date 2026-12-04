@@ -162,3 +162,13 @@ Platform-specific supervisor setup and stop/restart evidence are pending.
 
 [Configuration](../configuration.md#management-draft) ·
 [Draft receipt](../verification/milestone-g.md)
+
+## H recovery and private acceptance
+
+The [recovery runbooks](recovery.md) cover the G queue, PostgreSQL lineage
+and release enforcement. Queue benchmarks use disposable local state and
+can run independently of management HTTPS once authorised. Record each
+runtime and filesystem separately. Capture negotiated crypto and trust
+evidence per target before expanding acceptance. The default worker
+heartbeat and subscription-first macOS profile retain their entry points.
+[Cryptographic inventory](../architecture/cryptographic-inventory.md)

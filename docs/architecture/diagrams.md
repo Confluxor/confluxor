@@ -997,3 +997,20 @@ erDiagram
 ## AI adoption and quality reporting
 
 ![Quality reporting architecture](../team-platform/assets/quality-reporting.png)
+
+## H private release evidence
+
+Draft offline tool and fixture. Runtime architecture and trusted release
+authority follow their existing boundaries.
+
+```mermaid
+flowchart LR
+    Scratch["Disposable local state"] <--> Fixture["Synthetic queue fixture"]
+    Fixture --> Timing["Local timing and invariants"]
+    Priv["Authorised check publishers"] --> Evidence["Operator-collected receipt"]
+    Scope["Independent candidate and publisher inputs"] --> Guard["Offline consistency guard"]
+    Evidence --> Guard
+    Guard --> Review["Private operator review"]
+    Timing --> Review
+    Review --> Held["Activation and release gates held"]
+```

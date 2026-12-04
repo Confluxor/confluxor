@@ -1,0 +1,44 @@
+# Draft cryptographic bill of materials
+
+This is a source-level inventory. Runtime backends, selected algorithms,
+certificates and deployed network paths still require evidence by target.
+
+| Boundary | Mechanism and ownership | Exposure and held evidence |
+| --- | --- | --- |
+| Optional G management | Kestrel with the OS TLS backend. IPv4 loopback HTTPS, configured minimum 1.2 or 1.3 and operator PEM certificate/key. Fixed-time comparison of distinct 32-byte bearer tokens. | Validate trusted name and chain, private key handling, enabled versions and negotiated groups for each target. RSA and elliptic-curve certificates/key exchanges may be present. Bearer tokens authorize anyone holding them. Keep them out of logs and bundles. |
+| PostgreSQL | Npgsql `VerifyFull` for remote TCP, with SCRAM-SHA-256 policy in the portable source. Plaintext mode restricted to loopback. Legacy and portable identity/authentication paths are distinct. | Obtain verified TLS versions, certificate algorithms, negotiated groups and trust roots. SCRAM authenticates the database login pathway covered by policy. It supplies no transport encryption by itself. |
+| Optional C local chat | Literal loopback HTTP with no redirects or proxies in the adapter. Deployment must establish local runtime isolation. | Plaintext prompts and responses rely on the local trust boundary. Remote use and classes requiring encrypted transport remain held. |
+| Codex | Local process stdio and delegated CLI control of upstream transport. | Local stdio has no application-layer encryption. Upstream versions, groups and provider handling are unknown. Local backend support cannot establish provider guarantees. |
+| Context and persisted evidence | Local files and database storage depend on host/storage controls. SHA-256 binds migrations and protected change content. Git object identities use SHA-1 in the current approval protocol. | Hashes support integrity comparison. They provide no secrecy or independent identity proof. Preserve existing digests. No project-owned at-rest encryption format is introduced. |
+| Credential backends | Purpose-bound Keychain or mounted/runtime injection as configured. G supports environment or redirected stdin. | OS isolation, unattended access and backup encryption depend on deployment. Avoid long-lived credential copies and keep signing material out of the repository. |
+| Reviews, releases and future distributed agents | GitHub account identities, review scope and check App authentication. Separate release signer and provenance policy pending. No distributed agent protocol yet. | Verify publisher identities separately. Document signing and verifier algorithm and trust roots before claiming artifact authenticity. |
+
+Classical public-key exchanges on a recorded transport may expose long-lived
+repository text, prompts and evidence to later decryption. Prioritize data
+with confidentiality lifetimes that outlast current keys. Restrict disclosure
+to approved recipients and paths. RSA and ECC signature dependencies also
+need a migration plan for future forgery risk. Local plaintext and access
+control gaps require separate treatment.
+
+Evaluate ML-KEM for key establishment, ML-DSA and SLH-DSA for signatures and
+standardized hybrid TLS for transports, under ADR 0020. No negotiated hybrid
+or post-quantum support is established for any target. Record runtime/OS
+version, cryptographic backend, peer capability, trust chain, selected
+groups and signature algorithms, and rejection below the configured floor.
+For a deployment that mandates an unconfirmed mechanism, hold that path
+until the control is verified. Preserve compatible classical deployments
+within their approved policy.
+
+For rotation, inventory consumers and grant owners; stage new trust and
+certificate material privately; verify the new configuration in isolation;
+replace service identity material and restart affected processes as
+authorised. Rotate management read/submit tokens independently of the TLS
+certificate and restart the worker to load replacements. For PostgreSQL
+coordinate trust roots, server identity and purpose-bound login rotations
+with both client and server operators. Revoke superseded credentials after
+authorised cutover, account for revocation during recovery and retain a
+tested rollback that meets the same transport floor. Plan signing format
+and key versioning before adding application-owned formats. Existing
+migration and protected test checksums remain intact.
+
+[ADR 0020](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md)

@@ -19,7 +19,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | [Managed tools draft](docs/implementation/milestone-e.md). Runtime and containment acceptance pending. |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | [Private draft](docs/implementation/milestone-f.md). Offline acceptance and runtime integration pending. |
 | G | Dashboard, management API and unattended operation | [Private draft](docs/implementation/milestone-g.md). Synthetic queue checks only. Lifecycle and credential acceptance pending. |
-| H | Hardening, benchmarking and operator-approved public release | Planned |
+| H | Hardening, benchmarking and operator-approved public release | [Private draft](docs/implementation/milestone-h.md). Verification, activation and release held. |
 | I | Integrated observability platform for cost, quality, drift and operations | Planned · final milestone after H |
 
 ## Team platform delivery

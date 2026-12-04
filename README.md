@@ -25,6 +25,8 @@ for exact reads from supplied repository snapshots and fixed synthetic execution
 routing and independent checks of staged synthetic author and reviewer submissions.
 [Milestone G](docs/implementation/milestone-g.md) drafts an opt-in local management
 dashboard, API and restartable queue checks.
+[Milestone H](docs/implementation/milestone-h.md) drafts offline release evidence
+checks, queue benchmarks, recovery and private release gates.
 
 ## Table of Contents
 

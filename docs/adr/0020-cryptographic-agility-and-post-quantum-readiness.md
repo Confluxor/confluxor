@@ -108,3 +108,10 @@ No claim of post-quantum resistance is authorised solely by this ADR.
 - https://csrc.nist.gov/pubs/fips/203/final
 - https://csrc.nist.gov/pubs/fips/204/final
 - https://csrc.nist.gov/pubs/fips/205/final
+
+## H inventory draft
+
+The [source-level inventory](../architecture/cryptographic-inventory.md)
+records transport boundaries, exposure and proposed rotation and acceptance
+steps. Runtime capability, downgrade prevention and negotiation still need
+target-specific evidence.

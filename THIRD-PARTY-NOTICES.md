@@ -110,3 +110,21 @@ any worker bundle or image, inventory the resolved runtime and its transitive
 components and preserve the applicable upstream licences and notices. A
 runtime payload and its version-specific notice set have yet to be reviewed
 for this draft.
+
+## Milestone H private release inventory delta
+
+H adds a Python 3 standard-library evidence guard and a .NET benchmark
+that references the existing Worker project. There are no new package,
+shared-framework, tool distribution or pinned Action declarations in H.
+
+| Intended material | Inventory and release obligation |
+| --- | --- |
+| Source candidate | Preserve root LICENSE, NOTICE and COPYRIGHT. Review the exact source archive for bundled third-party material and exclude private logs, state, credentials and approval receipts. |
+| Framework-dependent tools and worker | Reconcile all direct and transitive packages against each actual restored assets graph. Compare versions and notices with the historical baseline above. Capture the exact .NET and ASP.NET Core runtime versions and applicable upstream terms for deployed and redistributed runtimes. |
+| Self-contained or container variant | Review by OS, architecture and artifact digest, including runtime packs, OS packages, base layers and native crypto libraries. Map applicable texts, copyrights and obligations to shipped files. |
+| External tools and services | Record actual versions and inclusion status. Audit and include applicable terms where those components are redistributed, including any bundled runtimes. |
+
+No H restore or bundle was created. Resolved C–G deltas, artifact contents,
+version-specific licence/notice sets, transitive advisories and SBOMs remain
+held for private review. Historical resolved inventories remain scoped to
+their recorded targets.

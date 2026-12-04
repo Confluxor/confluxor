@@ -34,3 +34,10 @@ and reevaluates after review or base changes. Existing source-test contracts,
 provider defaults and runtime dependencies remain intact.
 
 [Trust model, approval and activation](../governance.md)
+
+## H review note
+
+The [activation proposal](../governance.md#h-activation-review-proposal)
+adds explicit workflow provenance and stale-review acceptance criteria.
+An offline receipt comparison may help with operator review. Authority
+continues to reside with trusted GitHub checks and current exact approval.

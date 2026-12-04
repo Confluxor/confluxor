@@ -358,7 +358,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | E | Private draft for managed snapshot text reads and fixed synthetic execution. Existing strict Codex gate retained. | Run deferred synthetic and regression checks, review protected inputs at merge, and require containment evidence before broader activation. |
 | F | Private draft for advisory routing and synthetic multi-agent coordination with independent checks and review hold. | Run deferred verification, review protected inputs at merge, and establish evidence for runtime integration. |
 | G | Private loopback management and queue-check draft. Default worker remains heartbeat. | Offline acceptance, protected review, supervisor lifecycle and credential verification, trusted work resolver. |
-| H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |
+| H | Private draft with an offline release evidence guard, queue fixtures, recovery runbooks and source-level cryptographic/licence inventories. | Execution evidence, exact protected review, private activation rehearsal and explicit release approval. [H receipt](verification/milestone-h.md) |
 | I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
 
 Historical P-era work order, superseded by the current status above:
@@ -490,6 +490,12 @@ also supersedes the old closure-pending wording in the protected
 [platform acceptance summary](verification/platform-acceptance.md).
 Integration reviewers should use exact P/B closure records and verify C–I
 against their own integrated revisions.
+
+H updates the roadmap, changelog, README, context, technical index, architecture
+overview and diagram catalogue, governance proposal, troubleshooting, hosting
+and notices. New records cover H implementation, recovery and transport
+inventories and the draft receipt. ADRs 0016, 0017, 0020, 0021 and 0023 govern
+the proposed scope and retain their decisions. [H implementation](implementation/milestone-h.md)
 
 The inventory includes all 91 current non-generated repository Markdown files,
 including untracked documentation, plus this new context: 36 existing files
