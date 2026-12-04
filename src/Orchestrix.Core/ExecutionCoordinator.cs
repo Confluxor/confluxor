@@ -28,6 +28,10 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             : request.PersistenceExecutionId is null || request.PersistenceExecutionId == Guid.Empty))
             return run.Stop(CoordinatedExecutionOutcome.InvalidRequest, CoordinationReason.InvalidRequest);
 
+        if (request.StepInputs is { } inputs && (inputs.Authority.Scope.Task != request.TaskId ||
+            !inputs.Evaluate(Workflows.WorkflowBoundary.Dispatch, clock.GetUtcNow()).Covered))
+            return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
+
         var remaining = request.CoordinationTimeout - run.Elapsed;
         if (remaining <= TimeSpan.Zero)
             return run.Stop(CoordinatedExecutionOutcome.TimedOut, CoordinationDeadlineExceeded);

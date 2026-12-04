@@ -309,3 +309,11 @@ access with an unrelated service. Changes to credentials and certificate require
 a deliberate restart. The service does not change stored credentials.
 
 [Management implementation](implementation/milestone-g.md)
+
+## CORE management draft
+
+The regular management listener can optionally verify scoped API tokens and
+enable durable clarification routes. The operator supplies issuer public keys,
+verified identity mappings and independent transport and signature requirements.
+The reference profile needs no new setting. See the
+[CORE identity and storage configuration](implementation/milestone-core.md#direct-management-api).

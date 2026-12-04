@@ -10,7 +10,7 @@ public enum ResourceKind
 }
 
 public enum CapacityScope { Global, Provider, Project, Task, Daily, Monthly }
-public enum ScheduledState { Queued, Deferred, Leased, Dispatching, ReconciliationRequired, Completed, Cancelled, Rejected }
+public enum ScheduledState { Queued, Deferred, Leased, Dispatching, ReconciliationRequired, Completed, Cancelled, Rejected, AwaitingClarification }
 public enum SchedulingStatus { Applied, AlreadyApplied, Conflict, NotFound, Denied, Deferred, NoEligibleWork }
 public enum SchedulingReason
 {
@@ -42,7 +42,7 @@ public sealed record LeaseIdentity(Guid JobId, string WorkerId, Guid Token, long
 public sealed record ScheduledJob(ScheduledWork Work, ScheduledState State, DateTimeOffset EnqueuedAt,
     DateTimeOffset? EligibleAt, int Claims, long Version, LeaseIdentity? Lease = null,
     DateTimeOffset? LeaseExpiresAt = null, Guid? DispatchId = null, bool TerminalConfirmed = false,
-    SchedulingReason Reason = SchedulingReason.None);
+    SchedulingReason Reason = SchedulingReason.None, bool Governed = false);
 public sealed record ResourceReservation(Guid JobId, long Epoch, Guid AccountId, decimal Reserved,
     decimal Held, decimal? Actual);
 
@@ -55,6 +55,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
     ImmutableArray<ScheduledJob> Jobs, ImmutableArray<ResourceReservation> Reservations,
     ImmutableArray<RecordedSettlement> Settlements)
 {
+    public ImmutableArray<ClarificationEvent> Clarifications { get; init; } = [];
+
     public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
 }
 
@@ -77,6 +79,21 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
 {
     private readonly IAtomicSchedulingStorage storage = storage ?? throw new ArgumentNullException(nameof(storage));
 
+    public Task<SchedulingResult> EnqueueGovernedAsync(ScheduledWork work, ScheduledStepInputs inputs,
+        CancellationToken token = default) => storage.TransactAsync(tx =>
+        {
+            if (!SchedulingTransaction.MatchesScope(work, inputs))
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            var result = tx.EnqueueGoverned(work);
+            if (result.Status != SchedulingStatus.Applied) return result;
+            tx.RegisterPrerequisites(result.Job!, inputs);
+            return tx.CheckPrerequisites(work.Id, result.Job!.Version, inputs, Workflows.WorkflowBoundary.Enqueue);
+        }, token);
+
+    public Task<SchedulingResult> CheckPrerequisitesAsync(ScheduledJob job, ScheduledStepInputs inputs,
+        Workflows.WorkflowBoundary boundary, CancellationToken token = default) =>
+        storage.TransactAsync(tx => tx.CheckPrerequisites(job.Work.Id, job.Version, inputs, boundary), token);
+
     public Task<SchedulingResult> ConfigureAsync(CapacityDefinition capacity, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Configure(capacity), token);
     public Task<SchedulingResult> EnqueueAsync(ScheduledWork work, CancellationToken token = default) =>
@@ -87,6 +104,8 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
         storage.TransactAsync(tx => tx.Renew(lease, duration), token);
     public Task<SchedulingResult> DispatchAsync(LeaseIdentity lease, Guid dispatchId, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Dispatch(lease, dispatchId), token);
+    public Task<SchedulingResult> DispatchGovernedAsync(ScheduledJob job, Guid dispatchId, ScheduledStepInputs inputs,
+        CancellationToken token = default) => storage.TransactAsync(tx => tx.DispatchGoverned(job, dispatchId, inputs), token);
     public Task<SchedulingResult> DeferAsync(LeaseIdentity lease, DateTimeOffset? until, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Defer(lease, until), token);
     public Task<SchedulingResult> WakeAsync(Guid jobId, DateTimeOffset eligibleAt, CancellationToken token = default) =>

@@ -29,6 +29,8 @@ dashboard, API and restartable queue checks.
 checks, queue benchmarks, recovery and private release gates.
 [Milestone I](docs/implementation/milestone-i.md) drafts opt-in task telemetry
 over G and typed cost, quality and drift projections for supplied evidence.
+The [CORE draft](docs/implementation/milestone-core.md) adds governed scheduling,
+durable clarification and opt-in direct API identity. CORE acceptance is pending.
 
 ## Table of Contents
 

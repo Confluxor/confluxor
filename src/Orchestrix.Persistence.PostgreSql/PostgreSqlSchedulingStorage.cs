@@ -90,7 +90,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             SELECT j.job_id, t.task_id, t.project_id, j.provider_id, j.work_reference, j.work_version, j.format_version,
                 j.funding, j.resource_bounds::text, j.requested_eligible_at, j.priority, j.maximum_claims,
                 j.enqueued_at, j.eligible_at, j.state, j.claims, j.version, j.lease_owner, j.lease_token, j.lease_epoch,
-                j.lease_expires_at, j.dispatch_id, j.terminal_confirmed, j.reason
+                j.lease_expires_at, j.dispatch_id, j.terminal_confirmed, j.reason, j.governed
             FROM orchestration.scheduled_jobs j JOIN orchestration.tasks t USING (task_key)
             """))
         await using (var reader = await command.ExecuteReaderAsync(token))
@@ -106,7 +106,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 var lease = reader.IsDBNull(17) ? null : new LeaseIdentity(id, reader.GetString(17), reader.GetGuid(18), reader.GetInt64(19));
                 jobs.Add(new(work, (ScheduledState)reader.GetInt16(14), reader.GetFieldValue<DateTimeOffset>(12),
                     OptionalTime(reader, 13), reader.GetInt32(15), reader.GetInt64(16), lease, OptionalTime(reader, 20),
-                    reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23)));
+                    reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23), reader.GetBoolean(24)));
             }
 
         var reservations = ImmutableArray.CreateBuilder<ResourceReservation>();
@@ -129,7 +129,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
                     JsonSerializer.Deserialize<ImmutableArray<ResourceObservation>>(reader.GetString(4), SchedulingJson),
                     reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
-        return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable());
+        var clarifications = ImmutableArray.CreateBuilder<ClarificationEvent>();
+        using (var command = db.Command("SELECT payload::text FROM orchestration.clarification_events ORDER BY job_id, job_version"))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                clarifications.Add(JsonSerializer.Deserialize<ClarificationEvent>(reader.GetString(0), SchedulingJson)
+                    ?? throw new InvalidOperationException("Invalid clarification event."));
+        return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
+        { Clarifications = clarifications.ToImmutable() };
     }
 
     private static async Task SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
@@ -159,15 +166,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     INSERT INTO orchestration.scheduled_jobs (job_id, task_key, provider_id, work_reference, work_version,
                         format_version, funding, resource_bounds, requested_eligible_at, priority, maximum_claims,
                         enqueued_at, eligible_at, state, claims, version, lease_owner, lease_token, lease_epoch,
-                        lease_expires_at, dispatch_id, terminal_confirmed, reason)
+                        lease_expires_at, dispatch_id, terminal_confirmed, reason, governed)
                     SELECT $1, task_key, $4, $5, $6, 1, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                        $17, $18, $19, $20, $21, $22, $23
+                        $17, $18, $19, $20, $21, $22, $23, $24
                     FROM orchestration.tasks WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
                     """, token, Uuid(w.Id), Text(w.TaskId), Text(w.ProjectId), Text(w.ProviderId), Text(w.WorkReference), Text(w.WorkVersion),
                     Small((short)w.Funding), Json(JsonSerializer.Serialize(w.Resources, SchedulingJson)), Time(w.EligibleAt),
                     Int(w.Priority), Int(w.MaximumClaims), Time(job.EnqueuedAt), Time(job.EligibleAt), Small((short)job.State),
                     Int(job.Claims), Big(job.Version), Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch),
-                    Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason));
+                    Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Bool(job.Governed));
             else if (job != old)
                 await RequireOneAsync(db, """
                     UPDATE orchestration.scheduled_jobs SET eligible_at = $2, state = $3, claims = $4, version = $5,
@@ -177,6 +184,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch), Time(job.LeaseExpiresAt),
                     Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Big(old.Version));
         }
+        var oldClarifications = before.Clarifications.Select(item => item.Id).ToHashSet();
+        foreach (var item in after.Clarifications.Where(item => !oldClarifications.Contains(item.Id)))
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.clarification_events (event_id, job_id, job_version, event_kind, payload)
+                VALUES ($1, $2, $3, $4, $5)
+                """, token, Uuid(item.Id), Uuid(item.JobId), Big(item.Version), Small((short)item.Kind),
+                Json(JsonSerializer.Serialize(item, SchedulingJson)));
         var oldRows = before.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         foreach (var row in after.Reservations)
         {

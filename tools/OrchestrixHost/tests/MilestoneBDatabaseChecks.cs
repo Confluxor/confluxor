@@ -11,16 +11,16 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 
 var passed = 0; var failed = 0;
-await Test("BothLineagesHaveThreeOrderedImmutableMigrations", () =>
+await Test("BothLineagesHaveFourOrderedImmutableMigrations", () =>
 {
-    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L]));
-    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L]));
+    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L]));
+    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L]));
     return Task.CompletedTask;
 });
 await Test("SchedulingDdlIsIdenticalAcrossIdentityAdapters", () =>
 {
-    var legacy = MigrationCatalog.LoadEmbedded().Migrations[^1].Sql;
-    var portable = MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations[^1].Sql;
+    var legacy = MigrationCatalog.LoadEmbedded().Migrations[2].Sql;
+    var portable = MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations[2].Sql;
     Check(legacy.Split("DO $privileges$")[0] == portable.Split("DO $privileges$")[0]);
     Check(!portable.Contains("orchestrator_test") && portable.Contains("current_setting('orchestrix.runtime_role')"));
     return Task.CompletedTask;
@@ -50,12 +50,12 @@ if (args.Length != 0)
         {
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
             var plan = await runner.RunAsync(migrationSource, new(MigrationAction.Plan));
-            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 3);
+            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 4);
             var apply = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
             if (apply.Error != MigrationError.None) throw new InvalidOperationException($"Migration {apply.Error} at {apply.FailedMigrationId}");
-            Check(apply.Committed.Length == 3);
+            Check(apply.Committed.Length == 4);
             var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 3);
+            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 4);
         });
         if (failed != 0) break;
         var at = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);

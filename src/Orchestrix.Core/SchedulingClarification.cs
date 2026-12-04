@@ -1,0 +1,230 @@
+using System.Collections.Immutable;
+using Orchestrix.Core.Workflows;
+using Orchestrix.Core.Context;
+
+namespace Orchestrix.Core.Scheduling;
+
+/// <summary>Immutable checkpoint identifier and trusted prerequisite material for a single work version.</summary>
+public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepInputAuthority Authority,
+    string Checkpoint, ImmutableArray<StepInputEvidence> Evidence)
+{
+    public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
+        StepInputGate.Evaluate(Definition, Authority,
+            new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
+            Evidence.IsDefault ? [] : Evidence, now);
+}
+
+public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched }
+
+/// <summary>Append-only question history. Opened and FollowUp records are notification outbox entries.</summary>
+public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, ClarificationEventKind Kind,
+    DateTimeOffset RecordedAt, Guid? Actor, ScheduledStepInputs Inputs, ImmutableArray<StepInputGap> Gaps, string? ReplacementRevision = null);
+
+public sealed partial class SchedulingTransaction
+{
+    private readonly List<ClarificationEvent> clarifications;
+
+    internal void RegisterPrerequisites(ScheduledJob job, ScheduledStepInputs inputs) =>
+        Record(job, ClarificationEventKind.Registered, inputs.Authority.Requester,
+            inputs with { Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision).ToImmutableArray() }, []);
+
+    internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs)
+    {
+        if (leased.Lease is not { } lease)
+            return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        if (jobs.TryGetValue(lease.JobId, out var existing) && existing.Governed &&
+            existing.Lease == lease && existing.DispatchId == dispatchId)
+            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
+        if (CheckLease(lease, out _) is { } failure) return failure;
+        if (leased.Claims > 1)
+        {
+            var retry = CheckPrerequisites(leased.Work.Id, leased.Version, inputs, WorkflowBoundary.Retry);
+            if (retry.Status != SchedulingStatus.Applied) return retry;
+        }
+        var check = CheckPrerequisites(leased.Work.Id, leased.Version, inputs, WorkflowBoundary.Dispatch);
+        if (check.Status != SchedulingStatus.Applied) return check;
+        var result = Dispatch(lease, dispatchId, true);
+        if (result.Status == SchedulingStatus.Applied)
+        {
+            var checkpoint = clarifications.Last(item => item.JobId == leased.Work.Id);
+            var current = CurrentInputs(checkpoint, inputs);
+            var evaluation = current.Evaluate(WorkflowBoundary.Dispatch, now);
+            Record(result.Job!, ClarificationEventKind.Dispatched, null, current with { Evidence = evaluation.Citations }, []);
+        }
+        return result;
+    }
+
+    public SchedulingResult CheckPrerequisites(Guid jobId, long version, ScheduledStepInputs inputs,
+        WorkflowBoundary boundary)
+    {
+        if (!jobs.TryGetValue(jobId, out var job)) return new(SchedulingStatus.NotFound);
+        if (job.State == ScheduledState.AwaitingClarification && CurrentQuestion(jobId) is { } open &&
+            open.Inputs.Authority.Scope == inputs.Authority.Scope && open.Inputs.Definition?.Step == inputs.Definition?.Step)
+            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
+        if (!job.Governed || job.Version != version || job.State is not (ScheduledState.Queued or ScheduledState.Leased) ||
+            job.DispatchId is not null || !MatchesScope(job.Work, inputs) ||
+            (job.Lease is { } lease && CheckLease(lease, out _) is not null))
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied, job);
+        var registered = clarifications.LastOrDefault(item => item.JobId == jobId);
+        if (registered is null || registered.Inputs.Authority.Scope != inputs.Authority.Scope ||
+            !SameDefinition(registered.Inputs.Definition, inputs.Definition) || registered.Inputs.Checkpoint != inputs.Checkpoint)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
+        var current = CurrentInputs(registered, inputs);
+        var evaluation = current.Evaluate(boundary, now);
+        if (evaluation.Covered) return new(SchedulingStatus.Applied, Job: job);
+
+        ReleaseBeforeDispatch(job);
+        var paused = Save(job with { State = ScheduledState.AwaitingClarification, EligibleAt = null,
+            Lease = null, LeaseExpiresAt = null, Reason = SchedulingReason.PolicyDeferred, Version = job.Version + 1 },
+            SchedulingStatus.Deferred);
+        Record(paused.Job!, ClarificationEventKind.Opened, null, current, evaluation.Gaps);
+        return paused;
+    }
+
+    // An approval consumer must bind to the exact returned job version and input scope.
+    // This preflight conveys prerequisite coverage only.
+    public bool CanPreparePublication(Guid jobId, long version, ScheduledStepInputs inputs, Guid actor)
+    {
+        var current = clarifications.LastOrDefault(item => item.JobId == jobId);
+        if (!jobs.TryGetValue(jobId, out var job) || !job.Governed || job.State != ScheduledState.Completed ||
+            job.Version != version || current is not { Kind: ClarificationEventKind.Dispatched } ||
+            !current.Inputs.Authority.MayAnswer(inputs.Authority.Scope, actor) ||
+            !SameDefinition(current.Inputs.Definition, inputs.Definition) || current.Inputs.Checkpoint != inputs.Checkpoint)
+            return false;
+        var evaluation = CurrentInputs(current, inputs).Evaluate(WorkflowBoundary.PreparePublication, now);
+        return evaluation.Covered && EvidencedBy(current.Inputs.Evidence).SetEquals(EvidencedBy(evaluation.Citations));
+    }
+
+    public SchedulingResult Supersede(Guid jobId, long version, StepInputScope scope, Guid actor, string replacementRevision)
+    {
+        var current = clarifications.LastOrDefault(item => item.JobId == jobId);
+        if (!jobs.TryGetValue(jobId, out var job) || current is null || !current.Inputs.Authority.MayAnswer(scope, actor) ||
+            string.IsNullOrWhiteSpace(replacementRevision) || replacementRevision.Length > 256 || replacementRevision == scope.Revision)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (current.Kind == ClarificationEventKind.Superseded || job.Version != version ||
+            job.State is ScheduledState.Cancelled or ScheduledState.Rejected)
+            return new(SchedulingStatus.Conflict, Job: job);
+        // Preserve settled outcomes. A revised input invalidates the old publication preflight.
+        var result = job.State == ScheduledState.Completed
+            ? Save(job with { Version = job.Version + 1 }, SchedulingStatus.Applied)
+            : Cancel(jobId, recordClarification: false);
+        if (result.Status == SchedulingStatus.Applied)
+            clarifications.Add(new(Guid.NewGuid(), jobId, result.Job!.Version, ClarificationEventKind.Superseded,
+                now, actor, current.Inputs, [], replacementRevision));
+        return result;
+    }
+
+    public ClarificationEvent? ReadQuestion(Guid jobId, StepInputScope scope, Guid actor) =>
+        CurrentQuestion(jobId) is { } question && question.Inputs.Authority.MayAnswer(scope, actor) ? question : null;
+
+    public SchedulingResult AnswerQuestion(Guid jobId, long version, StepInputScope scope, Guid actor,
+        IReadOnlyDictionary<string, string> answers)
+    {
+        if (!jobs.TryGetValue(jobId, out var job) || ReadQuestion(jobId, scope, actor) is not { } question)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (job.Version != version || job.State != ScheduledState.AwaitingClarification)
+            return new(SchedulingStatus.Conflict, Job: job);
+
+        if (answers.Count > question.Gaps.Length || answers.Any(pair => pair.Value is null ||
+                pair.Value.Length > 256 || !question.Gaps.Any(gap => gap.Key == pair.Key)))
+            return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput, job);
+        var definition = question.Inputs.Definition;
+        var evidence = question.Inputs.Evidence.Where(item =>
+            item.Provenance.Origin != ContextOrigin.OwnerDecision || !answers.ContainsKey(item.Key)).ToImmutableArray();
+        foreach (var pair in answers)
+        {
+            if (definition is null || definition.Requirements.IsDefaultOrEmpty ||
+                !definition.Requirements.Any(rule => rule.Key == pair.Key &&
+                    rule.AcceptedValues.Contains(pair.Value, StringComparer.Ordinal) &&
+                    rule.AcceptedSources.Contains(new(ContextOrigin.OwnerDecision, "question-answer"))))
+                continue;
+            evidence = evidence.Add(new(scope, pair.Key, pair.Value,
+                new(ContextOrigin.OwnerDecision, "question-answer", now, question.Id.ToString("N"))));
+        }
+        var inputs = question.Inputs with { Evidence = evidence };
+        var evaluation = inputs.Evaluate(WorkflowBoundary.Resume, now);
+        if (evaluation.Covered)
+        {
+            // Use the same B admission rules without creating a live lease or holds.
+            var probe = new SchedulingTransaction(Snapshot, now);
+            probe.jobs[jobId] = job with { State = ScheduledState.Queued, EligibleAt = now };
+            var capacity = probe.Acquire(jobId, "clarification-admission", Guid.NewGuid(), TimeSpan.FromMinutes(1));
+            if (capacity.Status != SchedulingStatus.Applied)
+            {
+                var held = Save(job with { Version = job.Version + 1, Reason = capacity.Reason }, SchedulingStatus.Deferred);
+                Record(held.Job!, ClarificationEventKind.FollowUp, actor, inputs,
+                    [new("budget", "When will verified scheduling capacity be available?", StepInputIssue.Missing)]);
+                return held;
+            }
+        }
+        var updated = Save(job with { Version = job.Version + 1,
+            State = evaluation.Covered ? ScheduledState.Queued : ScheduledState.AwaitingClarification,
+            EligibleAt = evaluation.Covered ? now : null,
+            Reason = evaluation.Covered ? SchedulingReason.None : SchedulingReason.PolicyDeferred
+        }, evaluation.Covered ? SchedulingStatus.Applied : SchedulingStatus.Deferred);
+        Record(updated.Job!, evaluation.Covered ? ClarificationEventKind.Answered : ClarificationEventKind.FollowUp,
+            actor, inputs, evaluation.Gaps);
+        return updated;
+    }
+
+    public SchedulingResult AssignQuestion(Guid jobId, long version, StepInputScope scope, Guid actor,
+        Guid owner, ImmutableArray<Guid> delegates)
+    {
+        if (!jobs.TryGetValue(jobId, out var job) || ReadQuestion(jobId, scope, actor) is not { } question ||
+            question.Inputs.Authority.Owner != actor || owner == Guid.Empty || delegates.IsDefault ||
+            delegates.Any(id => id == Guid.Empty))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (job.Version != version || job.State != ScheduledState.AwaitingClarification)
+            return new(SchedulingStatus.Conflict, Job: job);
+        var updated = Save(job with { Version = job.Version + 1 }, SchedulingStatus.Applied);
+        Record(updated.Job!, ClarificationEventKind.Assigned, actor, question.Inputs with
+        {
+            Authority = question.Inputs.Authority with { Owner = owner, Delegates = delegates }
+        }, question.Gaps);
+        return updated;
+    }
+
+    private static HashSet<(string Key, string Value, ContextOrigin Origin, string Source, string Version)> EvidencedBy(
+        ImmutableArray<StepInputEvidence> evidence) => evidence.Select(item =>
+            (item.Key, item.Value, item.Provenance.Origin, item.Provenance.SourceId, item.Provenance.ContentVersion)).ToHashSet();
+
+    private static bool SameDefinition(StepInputDefinition? left, StepInputDefinition? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null) return left is null && right is null;
+        return left.FormatVersion == right.FormatVersion && left.DefinitionRevision == right.DefinitionRevision &&
+            left.Step == right.Step && left.Mode == right.Mode && Equal(left.Boundaries, right.Boundaries) &&
+            !left.Requirements.IsDefault && !right.Requirements.IsDefault &&
+            left.Requirements.Length == right.Requirements.Length &&
+            left.Requirements.Zip(right.Requirements).All(pair =>
+                pair.First.Key == pair.Second.Key && pair.First.Question == pair.Second.Question &&
+                pair.First.MaximumAge == pair.Second.MaximumAge &&
+                Equal(pair.First.AcceptedSources, pair.Second.AcceptedSources) &&
+                Equal(pair.First.AcceptedValues, pair.Second.AcceptedValues));
+    }
+
+    private static bool Equal<T>(ImmutableArray<T> left, ImmutableArray<T> right) =>
+        left.IsDefault || right.IsDefault ? left.IsDefault && right.IsDefault : left.SequenceEqual(right);
+
+    internal static ScheduledStepInputs CurrentInputs(ClarificationEvent checkpoint, ScheduledStepInputs inputs) =>
+        inputs with
+        {
+            Authority = checkpoint.Inputs.Authority,
+            Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision)
+                .Concat(checkpoint.Inputs.Evidence.Where(item => item.Provenance.Origin == ContextOrigin.OwnerDecision)).ToImmutableArray()
+        };
+
+    private ClarificationEvent? CurrentQuestion(Guid jobId) =>
+        jobs.GetValueOrDefault(jobId)?.State == ScheduledState.AwaitingClarification
+            ? clarifications.LastOrDefault(item => item.JobId == jobId)
+            : null;
+
+    internal static bool MatchesScope(ScheduledWork work, ScheduledStepInputs inputs) =>
+        inputs.Authority.Scope.Task == work.TaskId && inputs.Authority.Scope.Revision == work.WorkVersion &&
+        !string.IsNullOrWhiteSpace(inputs.Authority.Scope.Workspace) &&
+        !string.IsNullOrWhiteSpace(inputs.Checkpoint) && !inputs.Evidence.IsDefault && !inputs.Authority.Delegates.IsDefault;
+
+    private void Record(ScheduledJob job, ClarificationEventKind kind, Guid? actor,
+        ScheduledStepInputs inputs, ImmutableArray<StepInputGap> gaps) =>
+        clarifications.Add(new(Guid.NewGuid(), job.Work.Id, job.Version, kind, now, actor, inputs, gaps));
+}

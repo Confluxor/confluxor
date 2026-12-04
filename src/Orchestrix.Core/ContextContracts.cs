@@ -8,7 +8,8 @@ public enum ContextOrigin
 {
     Repository,
     ReviewedExecution,
-    External
+    External,
+    OwnerDecision
 }
 
 public sealed record ContextProvenance(ContextOrigin Origin, string SourceId, DateTimeOffset ObservedAt,

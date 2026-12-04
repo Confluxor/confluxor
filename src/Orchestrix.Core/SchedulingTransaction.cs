@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace Orchestrix.Core.Scheduling;
 
 /// <summary>Provider/OS independent transitions. Only an atomic storage adapter may publish a snapshot.</summary>
-public sealed class SchedulingTransaction
+public sealed partial class SchedulingTransaction
 {
     private readonly Dictionary<Guid, CapacityAccount> accounts;
     private readonly Dictionary<Guid, ScheduledJob> jobs;
@@ -21,6 +21,7 @@ public sealed class SchedulingTransaction
         jobs = snapshot.Jobs.ToDictionary(x => x.Work.Id);
         reservations = snapshot.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         settlements = snapshot.Settlements.ToDictionary(x => x.Evidence.Id);
+        clarifications = snapshot.Clarifications.OrderBy(item => item.Version).ToList();
         ValidateSnapshot();
     }
 
@@ -28,7 +29,8 @@ public sealed class SchedulingTransaction
         accounts.Values.OrderBy(x => x.Definition.Id).ToImmutableArray(),
         jobs.Values.OrderBy(x => x.Work.Id).ToImmutableArray(),
         reservations.Values.OrderBy(x => x.JobId).ThenBy(x => x.Epoch).ThenBy(x => x.AccountId).ToImmutableArray(),
-        settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray());
+        settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray())
+        { Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray() };
 
     public SchedulingResult Configure(CapacityDefinition definition)
     {
@@ -40,13 +42,17 @@ public sealed class SchedulingTransaction
         return new(SchedulingStatus.Applied);
     }
 
-    public SchedulingResult Enqueue(ScheduledWork work)
+    public SchedulingResult Enqueue(ScheduledWork work) => Enqueue(work, false);
+
+    internal SchedulingResult EnqueueGoverned(ScheduledWork work) => Enqueue(work, true);
+
+    private SchedulingResult Enqueue(ScheduledWork work, bool governed)
     {
         Validate(work);
         if (jobs.TryGetValue(work.Id, out var old))
-            return new(SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
+            return new(old.Governed == governed && SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
                 SchedulingReason.Replay, old);
-        var job = new ScheduledJob(work, ScheduledState.Queued, now, Instant(work.EligibleAt), 0, 1);
+        var job = new ScheduledJob(work, ScheduledState.Queued, now, Instant(work.EligibleAt), 0, 1, Governed: governed);
         jobs.Add(work.Id, job);
         return new(SchedulingStatus.Applied, Job: job);
     }
@@ -131,10 +137,13 @@ public sealed class SchedulingTransaction
         return Save(job with { LeaseExpiresAt = now.Add(duration), Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
 
-    public SchedulingResult Dispatch(LeaseIdentity lease, Guid dispatchId)
+    public SchedulingResult Dispatch(LeaseIdentity lease, Guid dispatchId) => Dispatch(lease, dispatchId, false);
+
+    private SchedulingResult Dispatch(LeaseIdentity lease, Guid dispatchId, bool governed)
     {
         Nonempty(dispatchId);
         if (!jobs.TryGetValue(lease.JobId, out var existing)) return new(SchedulingStatus.NotFound);
+        if (existing.Governed != governed) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, existing);
         if (existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
         if (CheckLease(lease, out var job) is { } failure) return failure;
@@ -163,7 +172,9 @@ public sealed class SchedulingTransaction
         return Save(job with { EligibleAt = eligibleAt, Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
 
-    public SchedulingResult Cancel(Guid id)
+    public SchedulingResult Cancel(Guid id) => Cancel(id, recordClarification: true);
+
+    private SchedulingResult Cancel(Guid id, bool recordClarification)
     {
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
         if (job.State == ScheduledState.Cancelled) return new(SchedulingStatus.AlreadyApplied, Job: job);
@@ -172,6 +183,8 @@ public sealed class SchedulingTransaction
             return Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
                 Version = job.Version + 1 }, SchedulingStatus.Applied);
         ReleaseBeforeDispatch(job);
+        if (recordClarification && CurrentQuestion(id) is { } question)
+            Record(job with { Version = job.Version + 1 }, ClarificationEventKind.Cancelled, null, question.Inputs, []);
         return Save(job with { State = ScheduledState.Cancelled, TerminalConfirmed = true, Lease = null,
             LeaseExpiresAt = null, Reason = SchedulingReason.Cancelled, Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
@@ -326,6 +339,11 @@ public sealed class SchedulingTransaction
 
     private void ValidateSnapshot()
     {
+        if (clarifications.GroupBy(item => (item.JobId, item.Version)).Any(group => group.Count() != 1) ||
+            clarifications.Any(item => !jobs.TryGetValue(item.JobId, out var job) || !job.Governed ||
+                item.Id == Guid.Empty || item.Version < 1 || item.Version > job.Version ||
+                !Enum.IsDefined(item.Kind) || !MatchesScope(job.Work, item.Inputs)))
+            throw new InvalidOperationException("Invalid durable clarification history.");
         foreach (var account in accounts.Values)
         {
             Validate(account.Definition);
@@ -341,6 +359,10 @@ public sealed class SchedulingTransaction
             if (job.EligibleAt is { } eligible) Instant(eligible);
             if (job.LeaseExpiresAt is { } expires) Instant(expires);
             if (job.Lease is { } owner) Identifier(owner.WorkerId);
+            if (job.State == ScheduledState.AwaitingClarification &&
+                (!job.Governed || job.EligibleAt is not null || CurrentQuestion(job.Work.Id) is not
+                    { Kind: ClarificationEventKind.Opened or ClarificationEventKind.FollowUp or ClarificationEventKind.Assigned }))
+                throw new InvalidOperationException("A paused job requires an open clarification.");
             if (!Enum.IsDefined(job.State) || !Enum.IsDefined(job.Reason) || job.Version < 1 || job.Claims < 0 ||
                 job.Claims > job.Work.MaximumClaims || (job.Lease is { } lease &&
                     (lease.JobId != job.Work.Id || lease.Epoch != job.Claims || lease.Token == Guid.Empty || job.LeaseExpiresAt is null)) ||
@@ -348,11 +370,11 @@ public sealed class SchedulingTransaction
                 (job.DispatchId is not null && (job.Lease is null || job.DispatchId == Guid.Empty)) ||
                 ((job.Lease is null) != (job.LeaseExpiresAt is null)) ||
                 (job.State is ScheduledState.Dispatching or ScheduledState.ReconciliationRequired or ScheduledState.Completed && job.DispatchId is null) ||
-                (job.State is ScheduledState.Queued or ScheduledState.Deferred or ScheduledState.Cancelled or ScheduledState.Rejected && job.Lease is not null) ||
+                (job.State is ScheduledState.Queued or ScheduledState.Deferred or ScheduledState.Cancelled or ScheduledState.Rejected or ScheduledState.AwaitingClarification && job.Lease is not null) ||
                 (job.State == ScheduledState.Completed && !job.TerminalConfirmed))
                 throw new InvalidOperationException("Invalid durable scheduling state.");
             var rows = reservations.Values.Where(r => r.JobId == job.Work.Id).ToArray();
-            if (rows.Any(r => (r.Epoch < job.Claims || job.State is ScheduledState.Cancelled or ScheduledState.Deferred or ScheduledState.Queued or ScheduledState.Rejected)
+            if (rows.Any(r => (r.Epoch < job.Claims || job.State is ScheduledState.Cancelled or ScheduledState.Deferred or ScheduledState.Queued or ScheduledState.Rejected or ScheduledState.AwaitingClarification)
                     && (r.Held != 0 || r.Actual != 0)) ||
                 (job.State == ScheduledState.Completed && rows.Any(r => r.Held != 0 || r.Actual is null)) ||
                 (job.State is ScheduledState.Leased or ScheduledState.Dispatching && rows.Any(r => r.Epoch == job.Claims &&

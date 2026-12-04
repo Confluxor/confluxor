@@ -53,7 +53,13 @@ The current coordinator accepts an explicitly selected provider and one executio
 
 P verifies a tool-free native fixture. The C candidate composes a separate loopback chat adapter for explicitly selected pure inference. Orchestrator-managed agents remain planned. The current delegated adapter has earlier direct-execution live evidence. Strict coordinated Codex dispatch stops before provider acquisition because required preventive controls are unconfirmed. [Provider architecture](providers.md) · [Codex evidence and controls](../providers/codex.md)
 
-### Planned shared workflow
+### Shared workflow draft and planned composition
+
+The [CORE draft](../implementation/milestone-core.md) binds step inputs to
+the B scheduler, with append-only clarification events in its transaction.
+The existing Worker host verifies scoped API callers and routes question
+operations into the same store. The following workflow describes further
+composition planned for pilot stages.
 
 One management API serves direct callers, the optional portal and the
 standalone engineer CLI. Server authentication resolves verified issuer and

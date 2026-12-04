@@ -4,15 +4,18 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Orchestrix.Core.Observability;
+using Orchestrix.Persistence.PostgreSql;
+using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Worker.Management;
 
-internal static class ManagementHost
+public static class ManagementHost
 {
-    public static async Task<int> RunAsync()
+    public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null)
     {
         try
         {
@@ -21,6 +24,21 @@ internal static class ManagementHost
                 return 2;
             var access = await Task.Run(() => ManagementAccess.Load(backend, Environment.GetEnvironmentVariable, Console.In))
                 .WaitAsync(TimeSpan.FromSeconds(5));
+            var identityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
+            identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath);
+            var databaseEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB") switch
+            {
+                null => false,
+                "portable" => true,
+                _ => throw new InvalidOperationException("Unsupported clarification database profile.")
+            };
+            if ((databaseEnabled || scheduling is not null) && identity is null)
+                throw new InvalidOperationException("Clarification requires verified API identity.");
+            if (databaseEnabled && scheduling is not null)
+                throw new InvalidOperationException("Select one clarification storage source.");
+            await using var database = databaseEnabled ? CreateClarificationDatabase() : null;
+            scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
+            var questions = scheduling is null ? null : new ClarificationApi(scheduling);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
@@ -63,6 +81,8 @@ internal static class ManagementHost
                     {
                         https.ServerCertificate = certificate;
                         https.SslProtocols = protocols;
+                        if (identity is not null)
+                            https.OnAuthenticate = (_, ssl) => ssl.AllowTlsResume = false;
                     });
                 });
             });
@@ -107,6 +127,8 @@ internal static class ManagementHost
                     telemetry?.Observe(id);
                 return result;
             });
+            if (identity is not null)
+                MapIdentity(app, identity, questions);
             if (telemetry is not null)
             {
                 app.MapGet("/api/v1/tasks/{id:guid}/telemetry", (HttpRequest request, Guid id) =>
@@ -123,6 +145,38 @@ internal static class ManagementHost
             Console.Error.WriteLine("Management service startup or shutdown failed.");
             return 1;
         }
+    }
+
+    private static void MapIdentity(WebApplication app, ManagementIdentity identity, ClarificationApi? questions)
+    {
+        static CryptoEvidence Transport(HttpContext context) =>
+            context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
+                ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
+
+        app.MapGet("/api/v1/identity", (HttpContext context) =>
+            identity.Authorize(context.Request.Headers.Authorization, "identity:read", ApiIdentityKind.User, Transport(context))
+                is { } actor ? Results.Json(actor) : Results.Unauthorized());
+        app.MapGet("/api/v1/service-identity", (HttpContext context) =>
+            identity.Authorize(context.Request.Headers.Authorization, "service:identify", ApiIdentityKind.Service, Transport(context))
+                is { } actor ? Results.Json(actor) : Results.Unauthorized());
+        if (questions is not null)
+            questions.Map(app, context => Transport(context), identity);
+    }
+
+    private static PostgreSqlConnectionSource CreateClarificationDatabase()
+    {
+        var purpose = PostgreSqlConnectionPurpose.ProductionRuntime;
+        var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
+        var (database, login) = deployment.GetConnectionIdentity(purpose);
+        return new(new PostgreSqlConnectionOptions(purpose, PostgreSqlTlsMode.VerifyFull, deployment,
+            PostgreSqlMigrationLineage.PortableV1)
+        {
+            Host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST") ?? "localhost",
+            Port = ReadInteger("DB_PORT", 5432, 1, 65535),
+            Database = database,
+            Username = login,
+            ApplicationName = "Orchestrix Management"
+        }, Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_PASSWORD") ?? "");
     }
 
     private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)

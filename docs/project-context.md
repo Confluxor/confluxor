@@ -1,5 +1,13 @@
 # Orchestrix project context
 
+## CORE draft checkpoint
+
+The supplied C–I integration acceptance establishes `f0a6aca` for CORE.
+The [gap map](team-platform/core-gap-map.md) and [implementation note](implementation/milestone-core.md)
+record governed scheduling, the additive schema, protected assertion changes,
+scoped management identity and remaining acceptance work.
+The earlier draft status entries below describe their recorded checkpoints.
+
 ## Team-platform design reconciliation · DOCS draft
 
 The [review edition 2 specification](team-platform/spec.md) records the
@@ -10,7 +18,7 @@ answer and budget before resuming once. A clarification answer does not
 grant publication authority. The exact approved draft can be published
 through a scoped service, with merge and release held for humans.
 
-The accepted runtime baseline remains the documented A/P/B scope, including
+At this earlier design checkpoint the accepted runtime baseline covered A/P/B, including
 explicit-provider coordination, B reservations and fenced leases, and
 reconciliation of uncertain effects. The coordinator and scheduler have no
 shared owner-question/resumption contract or team management API in this

@@ -263,3 +263,13 @@ space and filesystem behavior before retrying. [Recovery](deployment/recovery.md
 
 [Implementation limits](implementation/milestone-i.md) ·
 [Management telemetry settings](configuration.md#management-telemetry-draft)
+
+## CORE clarification draft
+
+If identity succeeds but question routes are unavailable, check that the
+clarification database profile is enabled and its forward migration was applied
+under the separate migration role. On an open question, fetch the current
+version before submitting an answer. An out-of-date version or a revoked
+delegate cannot resume the job. A sufficient answer still requires verified
+capacity. Keep ambiguous dispatches in the B reconciliation flow.
+[CORE setup and acceptance gates](implementation/milestone-core.md)

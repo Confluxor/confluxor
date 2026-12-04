@@ -14,6 +14,8 @@ public sealed record CoordinatedExecutionRequest(
     EstimatedExecutionResources Estimate,
     TimeSpan CoordinationTimeout)
 {
+    /// <summary>Trusted composition attaches a resolved contract for governed execution.</summary>
+    public Scheduling.ScheduledStepInputs? StepInputs { get; init; }
     public bool ValidateModelAndReasoningEffort { get; init; }
     public ExecutionAcceptanceCriteria Acceptance { get; init; } = new();
     public string? ProjectId { get; init; }

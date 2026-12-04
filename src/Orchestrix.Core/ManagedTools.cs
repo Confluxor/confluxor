@@ -41,9 +41,12 @@ public sealed class ManagedToolSession
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly ImmutableDictionary<string, string> repository;
     private readonly ImmutableHashSet<ManagedToolGrant> grants;
+    private readonly Scheduling.ScheduledStepInputs? stepInputs;
+    private readonly TimeProvider clock;
 
     public ManagedToolSession(IEnumerable<KeyValuePair<string, string>> repositoryText,
-        IEnumerable<ManagedToolGrant> approvedGrants)
+        IEnumerable<ManagedToolGrant> approvedGrants, Scheduling.ScheduledStepInputs? stepInputs = null,
+        TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(repositoryText);
         ArgumentNullException.ThrowIfNull(approvedGrants);
@@ -64,6 +67,8 @@ public sealed class ManagedToolSession
                 throw new ArgumentException("Invalid managed tool grant.", nameof(approvedGrants));
         }
 
+        this.stepInputs = stepInputs;
+        this.clock = clock ?? TimeProvider.System;
         repository = files.ToImmutable();
         grants = permissions.ToImmutable();
     }
@@ -72,6 +77,9 @@ public sealed class ManagedToolSession
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (stepInputs is not null && !stepInputs.Evaluate(Workflows.WorkflowBoundary.ToolAction, clock.GetUtcNow()).Covered)
+            return new(ManagedToolStatus.Denied);
 
         // Every access dimension outside the operation's exact envelope is unavailable.
         // Repository reads resolve logical snapshot keys only. Neither operation has host file,

@@ -1,0 +1,20 @@
+# CORE gap map
+
+The supplied C–I acceptance handoff establishes `f0a6aca22d6d7c9c491eb89255e91aaa80ccf189`
+as the accepted baseline. Mohamed Moshrif is recorded as reviewer in
+`ci-review.json` (SHA-256 `b6a3fb28e79d1e253492418cbf3b6b1704f1d3f4a23312bc7e612d7739f3ce22`).
+The integrated evidence covers scoped Mac offline suites, C's host transport
+fixture, H's release fixtures and synthetic queue benchmarks. It carries no
+CORE acceptance. The tracked C–I draft receipts retain their historical scope.
+
+| Requirement | Existing symbol or route | Accepted evidence | Missing behaviour | Smallest extension and disposition |
+| --- | --- | --- | --- | --- |
+| CORE-1 · Versioned prerequisites and pre-effect gates | `ExecutionCoordinator.ExecuteAsync`, `IScheduledExecutionResolver`, `ContextProvenance`, `ManagedToolSession.Invoke` | B acceptance, D context and E containment integration | No owned decision gate across execution, tools and publication. | **Unverified.** Drafted governed enqueue and B dispatch/retry plus coordinator and managed-tool prerequisite checks. Validate actual fixtures across modes. Native or managed effects outside the governed scheduler still need trusted workflow composition. |
+| CORE-2 · Atomic pause and single resume | `SchedulingTransaction.Defer`, `Wake`, `IAtomicSchedulingStorage`, `PostgreSqlOrchestrationPersistence` | B acceptance | B deferral has no question, audit or notification event. | **Unverified.** Drafted transactionally persisted question events, lease and hold release, append-only notification records and version-fenced requeue on migrations 4 and 1004. Verify both PostgreSQL lineages, lost acknowledgement and delivery replay. |
+| CORE-3 · Question management and authority | `ManagementApi.Status`, `Submit`, `ManagementAccess.Authorize` | G local queue integration | Fixture grants provide neither canonical principals nor question authority. | **Unverified.** Drafted verified-actor question reads, answers and owner-led assignment through management. Validate stale versions, partial response, reassignment and revoked delegates. Workspace membership and owner bootstrap remain separate. |
+| CORE-4 · Cancellation, revised evidence and uncertain effects | `SchedulingTransaction.Cancel`, `Dispatch`, `Recover`, `Reconcile`, `SyntheticEngineeringCoordinator` | B acceptance and F synthetic integration | B fences leases but has no input revision binding for publication. | **Unverified.** Drafted supersession, cancellation fencing and exact-version publication preflight, preserving B reconciliation. Verify both race orderings. Integration with external artifacts and approvals requires the later publication workflow. |
+| CORE-5 · Compatibility and capability denial | `HostComposition`, `ExecutionCoordinator`, `ScheduledExecution`, `ManagedToolSession`, `EvidenceRouter`, `ManagementHost`, `TelemetryJournal` | C host fixture and integrated E–I scopes | Distinct entry points and no committed clarification projection. | **Unverified.** Drafted governed scheduler and shared coordinator/managed-tool gate. Verify native, managed and delegated entry points, real database restart, every HTTP path and strict denial. Production workflow composition and committed event projection through I remain open. |
+| CORE-6 · Scoped API identity and independent crypto policy | `ManagementAccess`, Kestrel HTTPS in `ManagementHost`, [ADR 0020](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md) | G local queue and H offline release evidence | No issuer verification, canonical links or independent runtime crypto checks. | **Unverified.** Drafted pinned RS256 Cognito and Auth0 adapters, verified issuer/subject linkage, user/service routes and custom composition. Verify signed fixtures and listener integration. Live tenants, rotation, reconfiguration and PQ capabilities remain gated. |
+
+The [original default profile](../deployment/default-profile.md) remains
+applicable. No independence or runtime verification ran for CORE.

@@ -1,5 +1,9 @@
 # Changelog
 
+CORE draft adds revision-bound prerequisites, durable clarification in both
+database lineages, scoped management identity and synthetic checks.
+Durable workflow and identity integration remain open.
+
 
 ## Unreleased
 

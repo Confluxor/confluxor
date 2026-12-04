@@ -9,6 +9,15 @@ public interface IScheduledExecutionResolver
     Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, CancellationToken cancellationToken);
 }
 
+/// <summary>Opt-in governed work resolver. Supplies trusted prerequisites and a durable checkpoint.</summary>
+public interface IGovernedScheduledExecutionResolver : IScheduledExecutionResolver
+{
+    Task<ScheduledStepInputs> ResolveInputsAsync(ScheduledWork work, ClarificationEvent? checkpoint,
+        CancellationToken cancellationToken);
+    Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
+        CancellationToken cancellationToken);
+}
+
 public sealed record ScheduledExecutionResult(SchedulingResult Scheduling, CoordinatedExecutionResult? Execution = null);
 
 /// <summary>
@@ -42,7 +51,28 @@ public sealed class ScheduledExecution(
         if (acquired.Status != SchedulingStatus.Applied) return new(acquired);
         var job = acquired.Job!;
         // A failed resolver leaves an undispatched lease recoverable after its deadline.
-        var request = await resolver.ResolveAsync(job.Work, cancellationToken).ConfigureAwait(false);
+        ScheduledStepInputs? inputs = null;
+        if (job.Governed)
+        {
+            if (resolver is not IGovernedScheduledExecutionResolver governed)
+                return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
+            var snapshot = await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var checkpoint = snapshot.Clarifications.LastOrDefault(item => item.JobId == jobId);
+            inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
+            if (checkpoint is not null && checkpoint.Inputs.Authority.Scope == inputs.Authority.Scope)
+                inputs = SchedulingTransaction.CurrentInputs(checkpoint, inputs);
+            var check = await scheduling.CheckPrerequisitesAsync(job, inputs, Workflows.WorkflowBoundary.Dispatch,
+                cancellationToken).ConfigureAwait(false);
+            if (check.Status == SchedulingStatus.Denied)
+            {
+                var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
+                return new(deferred with { Reason = check.Reason });
+            }
+            if (check.Status != SchedulingStatus.Applied) return new(check);
+        }
+        var request = inputs is null
+            ? await resolver.ResolveAsync(job.Work, cancellationToken).ConfigureAwait(false)
+            : await ((IGovernedScheduledExecutionResolver)resolver).ResolveAsync(job.Work, inputs, cancellationToken).ConfigureAwait(false);
         if (request is null || !Matches(job.Work, request))
         {
             var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
@@ -56,11 +86,13 @@ public sealed class ScheduledExecution(
             return new(deferred with { Reason = SchedulingReason.PolicyDenied });
         }
         var dispatchId = Guid.NewGuid();
-        var dispatch = await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false);
+        var dispatch = inputs is null
+            ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
+            : await scheduling.DispatchGovernedAsync(job, dispatchId, inputs, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
         // A distinct durable execution identity per admitted attempt. The coordinator will reject
         // an existing identity rather than redispatch it. The work reference never carries grants.
-        var result = await coordinator.ExecuteAsync(request with { PersistenceExecutionId = dispatchId }, cancellationToken).ConfigureAwait(false);
+        var result = await coordinator.ExecuteAsync(request with { PersistenceExecutionId = dispatchId, StepInputs = inputs ?? request.StepInputs }, cancellationToken).ConfigureAwait(false);
         var noDispatch = result.Consumption.Attempts == 0;
         var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded;
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not

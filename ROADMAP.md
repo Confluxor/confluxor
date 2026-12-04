@@ -24,8 +24,13 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 
 ## Team platform delivery
 
+The supplied integration handoff establishes accepted C–I at `f0a6aca`.
+[CORE drafting](docs/team-platform/core-gap-map.md) adds guarded dispatch,
+clarification schema and scoped API identity. Protected migration assertion
+changes await separate review at integration.
+
 DOCS drafts the design reconciliation and RULES carries the separate operating
-rules update. Validate, correct and integrate C–I in order on main before CORE.
+rules update. Review and verify CORE independently before T01.
 The acceptance records for A, P and B retain their existing scope.
 
 | Stage | Planned result and gate |

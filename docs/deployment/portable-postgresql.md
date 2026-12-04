@@ -249,3 +249,13 @@ No existing reference or production database was changed by B verification.
 The existing A live harness retains its original authorization boundary; its exact
 protected update is approved and applied. B uses a separate explicit disposable-test
 entry point. [B schema and local evidence](../verification/milestone-b.md)
+
+## CORE forward migration draft
+
+The draft catalogues append 1004 (portable) or 4 (legacy) to the existing lineage.
+Review and verify the draft against disposable databases before authorising any
+existing deployment migration. The prior catalogues and receipts keep their
+recorded scope. CORE writers need the forward schema. Disable and drain
+governed work, then reconcile unresolved dispatches before rolling back a
+deployment. Preserve clarification and accounting history.
+[CORE migration and integration scope](../implementation/milestone-core.md)

@@ -55,6 +55,24 @@ flowchart LR
     class CALLER,LISTENER external
 ```
 
+## CORE draft boundaries
+
+```mermaid
+flowchart LR
+    WORK["X · Trusted workflow definition and scoped evidence"] --> GATE["D · Step prerequisite gate"]
+    GATE -->|"Covered"| B["I · B admission and dispatch fencing"]
+    GATE -->|"Gap or contradiction"| TX["D · Atomic pause, checkpoint and reservation release"]
+    TX --> PG["D · PostgreSQL clarification history and outbox"]
+    CALLER["X · Scoped API caller"] --> TLS["D · Existing management listener"]
+    TLS --> AUTH["D · Pinned issuer verification and principal mapping"]
+    AUTH -->|"Internal actor"| Q["D · Question read, answer and assignment"]
+    Q --> TX
+    TX -->|"Sufficient current answer and capacity"| B
+    PG -.-> DELIVERY["P · Notification delivery and telemetry projection"]
+```
+
+[CORE implementation and integration gates](../implementation/milestone-core.md)
+
 ## Milestone I evidence boundary
 
 ```mermaid
