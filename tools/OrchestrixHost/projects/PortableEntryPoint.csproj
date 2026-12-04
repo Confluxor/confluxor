@@ -19,7 +19,9 @@
     <Compile Include="../verification/NativeInferenceFixture.cs"
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
     <Compile Include="../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs;../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs;../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs"
-             Condition="'$(PortableEntryPoint)' == 'tests/CoreApiIdentityChecks.cs'" />
+             Condition="'$(PortableEntryPoint)' == 'tests/CoreApiIdentityChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
+    <Compile Include="../../WorkspaceSignIn/PublicClientSignIn.cs"
+             Condition="'$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj"
                       Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
