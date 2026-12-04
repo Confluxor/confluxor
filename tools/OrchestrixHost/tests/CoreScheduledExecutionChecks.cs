@@ -7,7 +7,7 @@ using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 
-var clock = TimeProvider.System;
+var clock = new FixtureClock();
 var now = clock.GetUtcNow();
 var store = new TestStorage(clock);
 var scheduler = new DurableScheduling(store);
@@ -18,7 +18,7 @@ var capabilities = new ProviderCapabilities("fixture",
     CapabilitySupport.Supported, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
     Enum.GetValues<ToolIsolationGuarantee>().ToImmutableDictionary(x => x, _ => CapabilitySupport.Supported))
     { Funding = ExecutionFunding.Subscription };
-var provider = new TestProvider(capabilities);
+var provider = new TestProvider(capabilities, clock);
 registry.Register(capabilities, true, _ => Task.FromResult<IProviderCapabilitySource>(provider));
 var totalTokens = new ResourceKey(ResourceKind.TotalTokens);
 foreach (var capacity in new[] { CapacityScope.Global, CapacityScope.Provider })
@@ -94,14 +94,19 @@ sealed class Resolver(CoordinatedExecutionRequest request) : IGovernedScheduledE
         Task.FromResult<CoordinatedExecutionRequest?>(inputs.Checkpoint == "checkpoint" ? request : null);
 }
 
-sealed class TestProvider(ProviderCapabilities capabilities) : IProviderCapabilitySource, IProviderHealthCheck, IQuotaDiscovery, IExecutionProvider, IAsyncDisposable
+sealed class FixtureClock : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+}
+
+sealed class TestProvider(ProviderCapabilities capabilities, TimeProvider clock) : IProviderCapabilitySource, IProviderHealthCheck, IQuotaDiscovery, IExecutionProvider, IAsyncDisposable
 {
     public ProviderCapabilities Capabilities => capabilities;
     public int Calls { get; private set; }
     public Task<ProviderHealth> CheckHealthAsync(CancellationToken token) => Task.FromResult(new ProviderHealth(ProviderHealthStatus.Healthy));
     public Task<QuotaSnapshot> ReadQuotaAsync(CancellationToken token) => Task.FromResult(new QuotaSnapshot(true,
-        new(Primary: new(10, 5, DateTimeOffset.UtcNow.AddMinutes(10)), SpendControlReached: false),
-        ImmutableDictionary<string, RateLimitBucket>.Empty, null) { ObservedAt = DateTimeOffset.UtcNow });
+        new(Primary: new(10, 5, clock.GetUtcNow().AddMinutes(10)), SpendControlReached: false),
+        ImmutableDictionary<string, RateLimitBucket>.Empty, null) { ObservedAt = clock.GetUtcNow() });
     public Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token)
     {
         Calls++;
