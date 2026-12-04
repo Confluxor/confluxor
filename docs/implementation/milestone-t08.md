@@ -1,6 +1,6 @@
 # T08 · Optional adoption, outcomes and coaching
 
-Status: scoped integrated offline acceptance passed; private integration pending.
+Status: scoped integrated offline acceptance passed; privately integrated at `f5a9bd9`.
 Baseline: verified T07 `a8554611bd68c4ec48938707aa3c3bc109d9e01b`.
 
 Implement the canonical [T08 contract](../team-platform/spec.md#t08--ai-adoption-outcomes-and-coaching-foundation)

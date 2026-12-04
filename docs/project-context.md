@@ -1,15 +1,19 @@
 # Orchestrix project context
 
-## Active continuation — T08 through private V1 pre-release
+## Current status — pre-release boundary reached
 
-The operator explicitly rescinded the temporary T05-only stop on 4 December 2026
-and confirmed that T05, T06 and T07 are integrated. Resume the preserved T08 working
-tree on `feature/t08-outcome-reporting`; complete mandatory acceptance, regression,
-documentation and private integration. Then produce consolidated V1 readiness and
-stop at the pre-release boundary. Do not restore strict development governance,
-reactivate CI or change public visibility yet. Do not revisit accepted milestones
-unless a confirmed regression requires it. The [temporary stop receipt](verification/t05-scope-stop.md)
-is historical and superseded by this latest directive.
+T08 passed mandatory scoped offline acceptance and integrated privately at
+`f5a9bd9e785335dd48d9ae89d8ac249a8fddab32`. Source candidate, local main, remote
+main and preserved feature branch were verified equal after the push. The closing
+receipt update changes documentation only. T05/T06/T07 history remains intact.
+
+Stop here. The operator explicitly requested the consolidated V1 readiness report
+and no further milestone work, strict-governance restoration, CI activation or public
+visibility change yet. The private development profile remains unchanged; product
+security and runtime governance remain mandatory. Public release and production
+readiness are not claimed. [Readiness and remaining gates](verification/v1-readiness.md)
+· [T08 acceptance](verification/t08-outcomes.md). Earlier continuation paragraphs and
+the temporary T05-only stop are historical; this is the current handoff.
 
 ## Active development profile: private V1 autonomous
 
@@ -893,3 +897,12 @@ architecture overview/diagrams/cryptographic inventory, troubleshooting, private
 progress, T07 integration receipt, T08 implementation/verification, ADR 0034, reporting
 configuration and V1 readiness were reviewed or updated. Canonical supplied target
 assets remain unchanged; historical acceptance remains scoped to its recorded revision.
+
+
+### T08 final integration
+
+Accepted source `f5a9bd9e785335dd48d9ae89d8ac249a8fddab32` is integrated in private
+main without rewriting history. Feature/main push and remote verification exited 0;
+all three verification workflows remained disabled. No inference, external spending,
+production action or public release occurred. Consolidated V1 readiness is complete;
+stop at this boundary with the listed release/deployment gates still open.

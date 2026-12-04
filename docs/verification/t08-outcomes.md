@@ -1,6 +1,7 @@
 # T08 acceptance ledger
 
-Status: mandatory scoped offline acceptance passed; private integration pending.
+Status: mandatory scoped offline acceptance passed; privately integrated at
+`f5a9bd9e785335dd48d9ae89d8ac249a8fddab32`.
 Baseline `a8554611bd68c4ec48938707aa3c3bc109d9e01b` (T07 privately integrated).
 Environment: macOS ARM64, .NET 10.0.404, disposable PostgreSQL 17.12.
 This receipt does not establish live issuer, vendor, production or cross-platform acceptance.
@@ -117,6 +118,17 @@ and historical evidence were preserved. Detailed logs stay local under diagnosti
 No live inference, external spending, hosted publication, production database operation,
 CI activation or public release occurred.
 
-[Repository-relative changed-file inventory](t08-files.txt). Integration will bind this
-accepted source tree to the recorded private commit; subsequent receipt-only edits do
-not change production or test artifacts.
+[Repository-relative changed-file inventory](t08-files.txt). The accepted source tree is bound
+to the integration commit above. Subsequent receipt-only edits do not change production
+or test artifacts.
+
+
+## Private integration receipt
+
+Feature push, fast-forward integration, main push and remote-ref verification exited 0.
+Local main, remote main and the preserved feature branch matched `f5a9bd9` immediately
+after integration. The working tree was clean. Three repository verification workflows
+remained disabled and private visibility was verified. This closing documentation
+commit records the result without changing the accepted production/test tree.
+The task stops at the pre-release boundary; strict governance, CI and visibility are
+unchanged under the latest explicit operator directive.

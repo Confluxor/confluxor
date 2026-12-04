@@ -52,7 +52,7 @@ The acceptance records for A, P and B retain their existing scope.
 | T04 | [Integrated workflow](docs/implementation/milestone-t04.md), with recorded Release workflow, both-lineage queued recovery and macOS containment evidence. Linux/internal-step recovery and paid inference remain gated. |
 | T05–T06 | T05 [local acceptance](docs/verification/t05-acceptance.md) covers offline/API/Git and disposable PostgreSQL; integrated at `70c5eff`; hosted publication remains unverified. T06 optional portal and engineer CLI passed [local API/client acceptance](docs/verification/t06-clients.md); integrated privately at `584354a`. |
 | T07 | Scoped offline pilot package and isolated recovery rehearsal verified. Target-specific production composition, identity, funding, containment, encrypted recovery and authorised live evidence remain deployment-readiness gates. [Evidence](docs/verification/t07-pilot.md). |
-| T08 | Optional rebuildable reports, reviewed outcomes, scoped clients, deterministic coaching and aggregate-only adapter contracts implemented. Scoped integrated offline acceptance passed; live reporting/vendor/deployment gates remain open. [Evidence](docs/verification/t08-outcomes.md). |
+| T08 | Optional rebuildable reports, reviewed outcomes, scoped clients, deterministic coaching and aggregate-only adapter contracts implemented. Scoped integrated offline acceptance passed and integrated privately at `f5a9bd9`; live reporting/vendor/deployment gates remain open. [Evidence](docs/verification/t08-outcomes.md). |
 
 T08 distinguishes eligible human adoption from reviewed task outcomes and
 reports coverage and cohort maturity alongside rates. All illustrated data

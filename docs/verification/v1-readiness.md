@@ -1,7 +1,7 @@
 # Consolidated private V1 readiness
 
-Status: T08 scoped local acceptance passed; private integration pending. Stop at the
-pre-release boundary after integration. **Not ready for public release or production
+Status: T08 scoped local acceptance passed and privately integrated at `f5a9bd9`.
+The task has stopped at the pre-release boundary. **Not ready for public release or production
 deployment.** This is a readiness assessment, not authorization for either action.
 
 The latest operator instruction explicitly retains the private V1 development profile,
@@ -59,6 +59,8 @@ mutation, hosted product publication or public visibility change occurred.
 
 ## Integration and stopping point
 
-T05/T06/T07 history is preserved. T08 integration and final local/remote hashes will be
-recorded after the verified private push. No further milestone, governance restoration,
+T05/T06/T07 history is preserved. T08 source commit `f5a9bd9e785335dd48d9ae89d8ac249a8fddab32` was pushed and
+fast-forwarded into main; local and remote main plus the feature ref matched. A
+subsequent documentation-only receipt commit records this result without changing
+the accepted production/test tree. No further milestone, governance restoration,
 CI activation, production action or public release is part of this task after that step.

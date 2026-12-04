@@ -74,6 +74,8 @@ portable schema validation are corrected, and real disposable PostgreSQL checks 
 The independent review's release-gate candidate-binding issue was corrected. The gate
 requires clean committed governance inputs plus an exact independently verified receipt.
 T05 private integration completed at `70c5eff`; local/remote main were verified equal.
-T06 integrated at `584354a` with verified local/remote equality. T07 integrated at `a855461`; T08 is in progress
-in roadmap order. Live deployment,
+T06 integrated at `584354a` with verified local/remote equality. T07 integrated at `a855461`; T08 integrated at `f5a9bd9`.
+The task is stopped at the pre-release boundary. The latest operator instruction
+explicitly defers strict-governance restoration and CI activation; no further work
+is automatically authorized by this completed task. Live deployment,
 hosted product publication, external spending and public release remain gated.
