@@ -51,14 +51,34 @@ keyed by the seal. Retrying the same approval returns the same logical intent.
 Apply migration 8 (legacy) or 1008 (portable) before enabling approval with
 PostgreSQL. Read and insert are the only runtime table privileges.
 
+## Publishing and retrying a draft
+
+After approval, the same authorised engineer can POST with an empty body to
+`.../candidate/publication/<digest>/publish`. Configure the host with a
+`GitHubDraftPublisher`, a trusted bare mirror and a dedicated repository-scoped
+credential supplier. Apply migration 9 (legacy) or 1009 (portable) first.
+The publisher checks the live GitHub repository ID, base branch SHA and reviewed
+candidate. It pushes the pinned commit to `orchestrix/draft/<lowercase digest>`
+with an empty expected ref and requests a draft PR against the approved base.
+
+The scheduler commits a unique create claim before the PR request. A returned
+or recovered receipt records the PR ID, number, URL and its observed status.
+A cancelled request, lost response or worker crash can leave a claim without a
+receipt. Retry the same endpoint to search open and closed PRs for the exact
+branch and manifest. A retry that sees a claim only reads GitHub. If GitHub
+shows no matching PR, the endpoint returns 503 and preserves the claim for
+investigation. This includes a worker crash between committing the claim and
+sending the POST. A mismatched branch or PR returns 409.
+
 ## Verification
 
-Run the workflow suite and both additive fixtures:
+Run the workflow suite and the three additive fixtures:
 
 ```sh
 dotnet run -c Release --project tests/Orchestrix.Workflows.Tests
 dotnet run --file tools/OrchestrixHost/tests/T05BuildReviewChecks.cs
 dotnet run --file tools/OrchestrixHost/tests/T05ExactApprovalChecks.cs
+dotnet run --file tools/OrchestrixHost/tests/T05DraftPublisherChecks.cs
 ```
 
 The exact-approval fixture uses a local Git mirror, a synthetic Build, an
@@ -72,10 +92,13 @@ was exactly one intent with its matching digest. Portable-lineage evidence
 covers the migration, persisted read and runtime grants. Hosted GitHub
 publication and live deployment remain unverified.
 
-## Remaining T05 work
+The publisher fixture uses synthetic HTTP responses and disposable Git
+repositories. It covers concurrent requests, branch collisions, cancellation,
+lost acknowledgement and reconciliation of a closed PR. Both migration
+lineages were checked for journal uniqueness, persistence and runtime grants.
 
-Connect the trusted materializer and verified mirror freshness to the deployment.
-Before any GitHub write, the publisher must recheck current authorisation, live
-repository identity and base, the candidate, and the exact approved evidence.
-It must reconcile a unique branch and draft PR after cancellation, concurrent
-requests, collisions and ambiguous GitHub responses. No publisher is enabled.
+## Deployment validation
+
+Select the destination repository, install a dedicated publisher credential,
+and connect the trusted materializer to the deployment before exercising a
+hosted draft publication. The default composition leaves the publisher disabled.

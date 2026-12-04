@@ -6,6 +6,27 @@ public sealed partial class SchedulingTransaction
 {
     private readonly Dictionary<string, DraftPublicationIntent> draftIntents;
 
+    private readonly List<DraftPublicationEvent> draftEvents;
+
+    internal bool ClaimDraftCreate(string digest)
+    {
+        if (!draftIntents.TryGetValue(digest, out var intent) || draftEvents.Any(e => e.Digest == digest)) return false;
+        var m = intent.Manifest;
+        if (PublicationEvidence(m.Workspace, m.Task, m.Reviewer, m.Run, m.TaskRevision, m.PolicyDigest) != m.AcceptedEvidence)
+            return false;
+        draftEvents.Add(new(digest, null));
+        return true;
+    }
+
+    internal bool RecordDraftReceipt(string digest, PublishedDraft receipt)
+    {
+        if (!draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return false;
+        var prior = draftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null)?.Receipt;
+        if (prior is not null) return prior.Id == receipt.Id && prior.Number == receipt.Number && prior.Url == receipt.Url;
+        draftEvents.Add(new(digest, receipt));
+        return true;
+    }
+
     internal string? PublicationEvidence(Guid workspace, Guid task, Guid principal, Guid run, string revision,
         string policyDigest)
     {

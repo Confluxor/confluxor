@@ -172,6 +172,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 memberCredits.Add(JsonSerializer.Deserialize<MemberCreditEvent>(reader.GetString(0), SchedulingJson)
                     ?? throw new InvalidOperationException("Invalid member credit event."));
         }
+        var events = ImmutableArray.CreateBuilder<DraftPublicationEvent>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL", token) is true)
+        {
+            using var command = db.Command("SELECT digest, has_receipt, payload::text FROM orchestration.draft_publication_events ORDER BY digest, has_receipt");
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var item = JsonSerializer.Deserialize<DraftPublicationEvent>(reader.GetString(2), SchedulingJson);
+                if (item is null || item.Digest != reader.GetString(0) || (item.Receipt is not null) != reader.GetBoolean(1))
+                    throw new InvalidOperationException("Invalid draft publication event.");
+                events.Add(item);
+            }
+        }
         var intents = ImmutableArray.CreateBuilder<DraftPublicationIntent>();
         if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL", token) is true)
         {
@@ -189,6 +202,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         {
             Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
+            DraftEvents = events.ToImmutable(),
             DraftIntents = intents.ToImmutable(),
             MemberCreditEvents = memberCredits.ToImmutable()
         };
@@ -202,6 +216,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 INSERT INTO orchestration.draft_publication_intents(digest, job_id, payload)
                 VALUES ($1, $2, $3)
                 """, token, Text(intent.Digest), Uuid(intent.Manifest.Run), Json(JsonSerializer.Serialize(intent, SchedulingJson)));
+        foreach (var item in after.DraftEvents.Skip(before.DraftEvents.Length))
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.draft_publication_events(digest, has_receipt, payload)
+                VALUES ($1, $2, $3)
+                """, token, Text(item.Digest), Bool(item.Receipt is not null), Json(JsonSerializer.Serialize(item, SchedulingJson)));
         var oldSources = before.WorkSources.ToDictionary(source => source.Registration.Key);
         foreach (var source in after.WorkSources)
         {

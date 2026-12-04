@@ -23,7 +23,7 @@
     <Compile Include="../../WorkspaceSignIn/PublicClientSignIn.cs"
              Condition="'$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj"
-                      Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05BuildReviewChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05ExactApprovalChecks.cs'" />
+                      Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05BuildReviewChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05ExactApprovalChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05DraftPublisherChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />

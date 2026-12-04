@@ -22,7 +22,7 @@ public interface IEngineeringWorkflowPlans
 public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
     TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null,
-    IGitReviewBindings? gitReviews = null)
+    IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null)
 {
     private readonly DurableScheduling scheduler = new(storage);
     private const string Worker = "engineering-workflow";
@@ -141,6 +141,28 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
         if (manifest is null || manifest.Seal() != reviewedDigest) return new(SchedulingStatus.Conflict);
         return await storage.TransactAsync(tx => tx.RecordDraftIntent(manifest, reviewedDigest), token);
+    }
+
+    public async Task<DraftPublishResult> PublishApprovedAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, string digest, CancellationToken token)
+    {
+        if (publisher is null) return new(DraftPublishState.Unavailable);
+        var snapshot = await storage.ReadAsync(token);
+        var intent = snapshot.DraftIntents.SingleOrDefault(i => i.Digest == digest);
+        if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
+            intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !await StillApproved(token))
+            return new(DraftPublishState.Conflict);
+        var prior = snapshot.DraftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
+        if (prior is not null) return new(DraftPublishState.Published, prior.Receipt);
+        var result = await publisher.PublishAsync(intent, StillApproved,
+            ct => storage.TransactAsync(tx => tx.ClaimDraftCreate(digest), ct), token, snapshot.DraftEvents.Any(e => e.Digest == digest));
+        if (result.PullRequest is { } receipt &&
+            !await storage.TransactAsync(tx => tx.RecordDraftReceipt(digest, receipt), token))
+            return new(DraftPublishState.Conflict);
+        return result;
+
+        async Task<bool> StillApproved(CancellationToken ct) =>
+            (await PrepareDraftAsync(workspace, task, principal, run, ct))?.Seal() == digest;
     }
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,

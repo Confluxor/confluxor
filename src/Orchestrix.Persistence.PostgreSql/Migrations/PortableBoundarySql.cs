@@ -78,6 +78,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'work_sources' WHERE $9
             UNION ALL SELECT 'accounting', 'member_credit_events' WHERE $10
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
+            UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i'

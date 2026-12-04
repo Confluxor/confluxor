@@ -72,6 +72,23 @@ internal static class EngineeringWorkflowApi
                 context.RequestAborted));
         });
 
+        app.MapPost(route + "/candidate/publication/{digest}/publish", async (HttpContext context, Guid workspace,
+            Guid task, Guid run, string digest) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
+            if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
+            var result = await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest,
+                context.RequestAborted);
+            var status = result.State switch
+            {
+                DraftPublishState.Published => StatusCodes.Status200OK,
+                DraftPublishState.Conflict => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status503ServiceUnavailable
+            };
+            return Results.Json(new { State = result.State.ToString(), result.PullRequest }, statusCode: status);
+        });
+
         ApiActor? PublicationActor(HttpContext context) => identity.Authorize(context.Request.Headers.Authorization,
             "workflow:approve-publication", ApiIdentityKind.User, transport(context));
 
