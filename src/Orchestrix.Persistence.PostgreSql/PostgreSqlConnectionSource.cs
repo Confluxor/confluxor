@@ -88,7 +88,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
                 "SELECT to_regclass('orchestration.scheduler_state') IS NOT NULL");
             var schedulingExists = await scheduling.ExecuteScalarAsync(token) is true;
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
-                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token, schedulingExists, clarificationExists: schedulingExists))
+                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token, schedulingExists, clarificationExists: schedulingExists, membershipExists: schedulingExists))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;
