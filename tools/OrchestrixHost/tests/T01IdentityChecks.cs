@@ -139,6 +139,7 @@ var form = Form(await exchange.Content!.ReadAsStringAsync());
 Check(query["code_challenge"] == Encode(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"]))) &&
     form["client_id"] == "cli" && !form.ContainsKey("client_secret"), "Redeem only with the same verifier.");
 Reject(() => client.Redeem(registration.RedirectUri, query["state"], "fixture-code"), "Reject exchange replay.");
+Console.WriteLine("PASS T01IdentityChecks scenario");
 return 0;
 
 OfflineRsaApiIssuer Adapter(string issuer, ApiRsaKey[] keys) => issuer switch

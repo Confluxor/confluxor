@@ -54,6 +54,7 @@ Require(!authority.MayAnswer(scope, Guid.NewGuid()), "Unassigned workspace actor
 Require(!(authority with { Delegates = [] }).MayAnswer(scope, delegateId), "Revoked delegate");
 Require(!authority.MayAnswer(scope with { Revision = "revision-1" }, owner), "Old revision");
 Require(!(authority with { Owner = null }).MayAnswer(scope, delegateId), "Unknown owner");
+Console.WriteLine("PASS CoreStepInputChecks scenario");
 return 0;
 
 static void Require(bool condition, string contract)

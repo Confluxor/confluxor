@@ -7,6 +7,7 @@ using Orchestrix.Core.Workflows;
 await Arithmetic();
 await ConcurrentRecovery();
 await PricingAndReports();
+Console.WriteLine("PASS MemberCredits scenarios completed");
 
 static async Task Arithmetic()
 {

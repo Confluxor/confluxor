@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = ROOT / 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql'
 
 
-class T05PostgreSqlAcceptance(unittest.TestCase):
+class DisposablePostgreSqlFixture:
+    log_directory = "t05-postgresql"
+
     @classmethod
     def setUpClass(cls):
         if os.name == 'nt':
@@ -55,21 +57,7 @@ class T05PostgreSqlAcceptance(unittest.TestCase):
                 file.write("unix_socket_directories = '" + str(cls.socket).replace("'", "''") + "'\n")
                 file.write("password_encryption = 'scram-sha-256'\nfsync = on\n")
             cls.start()
-            cls.create_database('engineering_orchestrator_test', 'orchestrator_test_owner',
-                                'orchestrator_test_migrator', 'orchestrator_test')
-            cls.create_database('t05_portable_test', 't05_portable_owner',
-                                't05_portable_migrator', 't05_portable_runtime')
-            project = cls.root / 'Acceptance.csproj'
-            project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
-<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
-</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj'))}" /></ItemGroup></Project>''')
-            (cls.root / 'Program.cs').write_text(SOURCE)
-            cls.command('dotnet', 'build', str(project), '--disable-build-servers', '-m:1')
-            cls.dll = cls.root / 'bin/Debug/net10.0/Acceptance.dll'
-            for lineage in ('legacy', 'portable'):
-                cls.probe(lineage, 'apply')
+            cls.prepare_databases()
         except Exception:
             cls.tearDownClass()
             raise
@@ -127,11 +115,31 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
             cls.command('pg_ctl', '-D', str(cls.data), '-m', 'fast', '-w', 'stop')
             cls.started = False
         # Preserve sanitized detailed evidence locally; raw PostgreSQL log stays disposable.
-        diagnostics = ROOT / 'diagnostics/t05-postgresql'
+        diagnostics = ROOT / 'diagnostics' / cls.log_directory
         diagnostics.mkdir(parents=True, exist_ok=True)
         if (cls.root / 'verification.log').exists():
             shutil.copyfile(cls.root / 'verification.log', diagnostics / 'verification.log')
         cls.tmp.cleanup()
+
+
+class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
+    @classmethod
+    def prepare_databases(cls):
+        cls.create_database('engineering_orchestrator_test', 'orchestrator_test_owner',
+                            'orchestrator_test_migrator', 'orchestrator_test')
+        cls.create_database('t05_portable_test', 't05_portable_owner',
+                            't05_portable_migrator', 't05_portable_runtime')
+        project = cls.root / 'Acceptance.csproj'
+        project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj'))}" /></ItemGroup></Project>''')
+        (cls.root / 'Program.cs').write_text(SOURCE)
+        cls.command('dotnet', 'build', str(project), '--disable-build-servers', '-m:1')
+        cls.dll = cls.root / 'bin/Debug/net10.0/Acceptance.dll'
+        for lineage in ('legacy', 'portable'):
+            cls.probe(lineage, 'apply')
 
     def test_01_runtime_grants_and_cross_database_isolation(self):
         for database, runtime, other in (

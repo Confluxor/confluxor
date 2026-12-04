@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Local V1 regression inventory. Detailed child-process output stays under diagnostics."""
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = [sys.executable, "-I", "-B"]
+CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
+PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
+            "Providers.Codex Routing WorkSources Workflows").split()
+PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepInput MilestoneB "
+            "MilestoneBDatabase MilestoneBDispatch MilestoneC MilestoneG MilestoneP2 T01Identity "
+            "T01Membership T05BuildReview T05DraftPublisher T05ExactApproval").split()
+PY_SOURCES = """governance/tests/test_first_version_owner_signoff.py
+tests/independent/clients/test_cli.py
+tests/independent/clients/test_t06_journey.py
+tests/independent/clients/test_t06_server.py
+tests/independent/clients/test_team_portal.py
+tests/independent/governance/test_development_profile.py
+tests/independent/governance/test_integrity.py
+tests/independent/governance/test_regression_runner.py
+tests/independent/persistence/test_b_postgresql.py
+tests/independent/persistence/test_t05_postgresql.py
+tests/independent/pilot/test_issue_revision.py
+tests/independent/pilot/test_operational_controls.py
+tests/independent/pilot/test_pilot_plan.py
+tests/independent/pilot/test_t07_postgresql.py
+tests/independent/portable/test_runner_source_preservation.py
+tests/independent/portable/test_schema_contract.py
+tests/independent/publication/test_t05_boundaries.py
+tests/independent/release/test_release_evidence.py
+tests/independent/reporting/clients/test_reporting_clients.py
+tests/independent/reporting/core/test_outcomes.py
+tests/independent/reporting/postgres/test_reporting_postgresql.py
+tests/independent/reporting/server/test_reporting_server.py
+tests/independent/serialization/test_t05_serialization.py""".splitlines()
+BROWSERS = ["tests/independent/clients/PortalBrowserChecks.mjs",
+            "tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs"]
+
+
+@dataclass
+class Suite:
+    name: str
+    command: list
+    # Each expression must occur exactly once. One capture is its positive count.
+    summaries: dict
+    kind: str = "offline"
+    tools: tuple = ()
+    unit: str = "cases"
+    prerequisite: str = ""
+
+
+def check_registration(glob, expected):
+    actual = {p.relative_to(ROOT).as_posix() for p in ROOT.glob(glob)}
+    if actual != set(expected):
+        raise ValueError(f"{glob}: registration differs: {sorted(actual ^ set(expected))}")
+
+
+def inventory():
+    projects = {name: f"tests/Orchestrix.{name}.Tests/Orchestrix.{name}.Tests.csproj" for name in PROJECTS}
+    check_registration("tests/Orchestrix.*.Tests/*.csproj", projects.values())
+    check_registration("tools/OrchestrixHost/tests/*Checks.cs",
+                       [f"tools/OrchestrixHost/tests/{n}Checks.cs" for n in PORTABLE])
+    for root in ("governance/tests", "tests/independent"):
+        check_registration(root + "/**/test_*.py", [p for p in PY_SOURCES if p.startswith(root)])
+    check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
+    yield Suite("solution-and-db-scripts", ["bash", "scripts/verify-milestone-offline.sh"], {
+        "Application": "Application offline tests: " + CASES, "Persistence": "Persistence offline tests: " + CASES,
+        "Context": "Context tests: " + CASES, "ManagedTools": "Managed tool tests: " + CASES,
+        "Routing": r"Passed: ([1-9][0-9]*); Failed: 0; Skipped: 0",
+        "database scripts": "PostgreSQL script tests: " + CASES}, tools=("dotnet","bash","awk","git"))
+    for name, summary in {
+        "Management": r"PASS failed persistence denies admission and readiness",
+        "Observability": CASES,
+        **{name: f"PASS {name} scenarios completed" for name in ("MemberCredits","WorkSources","Workflows")}
+    }.items():
+        yield Suite("sdk-"+name, ["dotnet","run","--project",projects[name],"-p:NuGetAudit=true","-p:NuGetAuditMode=all"],
+                    {name:summary}, tools=("dotnet",), unit="cases" if name=="Observability" else "executable scenarios")
+    yield Suite("portable-P", PYTHON+["scripts/check-portable.py","tests"],
+                {"P":"Milestone P independent .NET tests: "+CASES}, tools=("dotnet",))
+    for name in PORTABLE:
+        source = name + "Checks"
+        summary = {
+            "MilestoneB": "Milestone B independent .NET tests: "+CASES,
+            "MilestoneBDatabase": "Milestone B database checks: "+CASES+" Mode: offline\\.",
+            "MilestoneBDispatch": "Milestone B dispatch checks: "+CASES,
+            "MilestoneC": "Milestone C checks: "+CASES,
+            "MilestoneG": "PASS failed persistence denies admission and readiness",
+            "MilestoneP2": "Milestone P.2 independent .NET tests: "+CASES,
+            "T05BuildReview": r"([1-9][0-9]*) review checks passed\.",
+            "T05DraftPublisher": r"PASS draft publication scope, branch collision, cancellation, concurrent creation, lost response and closed PR recovery\.",
+            "T05ExactApproval": r"PASS exact Git binding, reviewer, stale approval, unreviewed path, concurrent replay, and expired authority\.",
+        }.get(name, f"PASS {source} scenario")
+        summaries = {name:summary}
+        if name == "T05DraftPublisher" and os.name == "posix":
+            for fmt in ("sha1","sha256"):
+                summaries[fmt] = f"PASS {fmt} exact Git object transfer, source configuration isolation and rejection of an existing fast-forwardable ref\\."
+        yield Suite("portable-"+name,PYTHON+["scripts/check-portable-p2.py",source],summaries,
+                    tools=("dotnet","git"),unit="cases" if "(" in summary else "executable scenarios")
+    for file in PY_SOURCES:
+        tools = ("dotnet", "git") if "independent" in file else ("git",)
+        if "clients" in file: tools += ("node",)
+        database = "postgresql.py" in file
+        if database: tools += ("psql","initdb","pg_ctl","pg_dump","pg_restore")
+        yield Suite(file.removesuffix(".py").replace("/", "-"),
+                    PYTHON+["-m","unittest","discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],
+                    {"unittest":r"Ran ([1-9][0-9]*) tests? in [0-9.]+s","result":"OK"},
+                    "local integration" if database or "clients" in file or "server" in file else "offline",
+                    tools,"unittest cases (includes wrappers)")
+    for i,file in enumerate(BROWSERS):
+        yield Suite("browser-"+Path(file).stem, ["node",file],
+                    {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
+                    "local integration",("node",),"browser checks")
+    yield Suite("core-dependencies",PYTHON+["governance/architecture.py","src/Orchestrix.Core/Orchestrix.Core.csproj"],
+                {"architecture":r"Core architecture dependency check passed\."},unit="static gate")
+    baseline = "e3a7d89a3a8db36554942c417be9328f71cd7212"
+    migrations = "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
+    names = subprocess.check_output(["git","ls-tree","-r","--name-only",baseline,"--",migrations],
+                                    cwd=ROOT,text=True).splitlines()
+    if len(names) != 20 or not all(name.endswith(".sql") for name in names):
+        raise ValueError("V01 baseline migration inventory unavailable")
+    yield Suite("immutable-migrations",["git","diff","--exit-code",baseline,"--",*names],{},
+                tools=("git",),unit="static gate")
+    yield Suite("development-integrity",PYTHON+["governance/development.py","check","--base",baseline,
+                                                "--worktree"],{},tools=("git",),unit="static gate")
+    for name,reason in {
+        "strict-codex-live":"Requires preventive capability and separate live-product authority",
+        "hosted-draft":"Requires separate hosted-publication authority",
+        "production-database":"Requires separate production authority",
+        "target-platform-matrix":"Requires each target environment",
+        "docker-containment":"Requires explicit isolated daemon, image, config and socket",
+        "operational-benchmark":"Requires target-specific paired workload and agreed thresholds",
+    }.items():
+        yield Suite(name,[],{}, "platform-specific" if name in ("target-platform-matrix","docker-containment","operational-benchmark") else "live",prerequisite=reason)
+
+
+def corroborate(suite, output):
+    counts={}
+    for label, pattern in suite.summaries.items():
+        matches = list(re.finditer(r"^[ \t]*(?:"+pattern+r")[ \t]*$",output,re.M))
+        if len(matches)!=1:
+            raise ValueError(f"expected exactly one successful {label} summary, found {len(matches)}")
+        if label != "result":
+            counts[label]=int(matches[0][1]) if matches[0].lastindex else 1
+    if re.search(r"^(?:[\w-]+ )?SKIP\b|\b[1-9][0-9]* skipped\b", output,re.M):
+        raise ValueError("unexpected skip")
+    return counts
+
+
+def input_digest():
+    """Identify the working tree actually tested, including unstaged source and new fixtures."""
+    names = subprocess.check_output(
+        ["git", "ls-files", "-cz", "--others", "--exclude-standard"], cwd=ROOT).split(b"\0")
+    digest = hashlib.sha256()
+    for name in sorted(set(names) - {b""}):
+        path = ROOT / os.fsdecode(name)
+        digest.update(name + b"\0")
+        if path.is_symlink():
+            digest.update(b"symlink:" + os.fsencode(os.readlink(path)))
+        elif path.is_file():
+            digest.update(path.stat().st_mode.to_bytes(4,"big"))
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+        else:
+            digest.update(b"missing")
+    return digest.hexdigest()
+
+
+def missing_prerequisites(suite):
+    missing = [tool for tool in suite.tools if shutil.which(tool) is None]
+    if missing:
+        return "missing executables: " + ", ".join(missing)
+    if suite.name.startswith("browser-"):
+        script = ("const p=require(process.env.PLAYWRIGHT_MODULE||'playwright');"
+                  "if (!require('fs').existsSync(p.chromium.executablePath())) process.exit(1);")
+        probe = subprocess.run(["node","-e",script],cwd=ROOT,capture_output=True)
+        if probe.returncode:
+            return "Playwright module or Chromium unavailable"
+    if "pg_ctl" in suite.tools:
+        version = subprocess.run(["pg_ctl","--version"],capture_output=True,text=True)
+        if platform.system() not in ("Linux","Darwin") or not re.search(r"PostgreSQL\) 17\.",version.stdout):
+            return "requires PostgreSQL 17 and a private Unix socket"
+    return ""
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
+    parser.add_argument("--list",action="store_true")
+    args=parser.parse_args()
+    suites=list(inventory())
+    if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
+    if args.only: suites=[s for s in suites if s.name in args.only]
+    if args.list:
+        for s in suites: print(s.name,s.kind,s.prerequisite)
+        return 0
+    os.umask(0o077)
+    destination=ROOT/"diagnostics/v02"
+    destination.mkdir(parents=True,exist_ok=True)
+    out=Path(tempfile.mkdtemp(dir=destination,prefix="verification-"))
+    print(out.relative_to(ROOT),flush=True)
+    head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    dirty=bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT))
+    initial_digest=input_digest()
+    report={"revision":head,"input_sha256":initial_digest,"uncommitted_inputs":dirty,"platform":platform.platform(),"suites":[]}
+    for s in suites:
+        result={"id":s.name,"class":s.kind,"command":s.command,"unit":s.unit,"exit":None}
+        missing=missing_prerequisites(s)
+        if s.prerequisite: result.update(status="excluded",reason=s.prerequisite)
+        elif missing: result.update(status="unavailable",reason=missing)
+        else:
+            path=out/(s.name+".log")
+            with path.open("w") as log:
+                proc=subprocess.run(s.command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+            result["exit"]=proc.returncode
+            output=path.read_text(errors="replace")
+            try:
+                if proc.returncode: raise ValueError(f"process exit {proc.returncode}")
+                result.update(counts=corroborate(s,output),status="passed")
+            except ValueError as exc:
+                result.update(status="failed",reason=str(exc))
+        report["suites"].append(result)
+        (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+        print(s.name,result["status"],result.get("counts",result.get("reason")),flush=True)
+    report["stable_inputs"] = initial_digest == input_digest()
+    report["complete"] = (len(report["suites"]) == len(suites) and report["stable_inputs"] and
+                          all(r["status"] in ("passed","excluded") for r in report["suites"]))
+    (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+    if not report["stable_inputs"]:
+        print("Working tree changed during verification; see revision and input digest.",flush=True)
+    return int(not report["complete"])
+
+
+if __name__=="__main__":
+    sys.exit(main())

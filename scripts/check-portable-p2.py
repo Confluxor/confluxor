@@ -19,6 +19,10 @@ def main():
     project = host / "projects/PortableEntryPoint.csproj"
     suites = sorted(path for path in test_root.glob("*Checks.cs")
                     if re.fullmatch(r"[A-Z][A-Za-z0-9]*Checks\.cs", path.name))
+    if len(sys.argv) > 1:
+        if len(sys.argv) != 2:
+            sys.exit("Usage: check-portable-p2.py [suite-stem]")
+        suites = [source for source in suites if source.stem == sys.argv[1]]
     if not suites:
         sys.exit("No independent portable .NET suites found.")
     env = {key: value for key, value in os.environ.items()

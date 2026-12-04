@@ -93,6 +93,7 @@ foreach (var mode in Enum.GetValues<WorkflowMode>())
     Check((await store.TransactAsync(tx => tx.AnswerQuestion(waiting.Job!.Work.Id, waiting.Job.Version, scope, owner, values)))
         .Status != SchedulingStatus.Applied);
 }
+Console.WriteLine("PASS CoreClarificationChecks scenario");
 return 0;
 
 static void Check(bool condition)

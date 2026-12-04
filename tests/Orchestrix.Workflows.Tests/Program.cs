@@ -16,6 +16,7 @@ if (args is ["--docker-containment", var executable, var socket, var config, var
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 await AdmissionAndRecovery();
 await Converse();
+Console.WriteLine("PASS Workflows scenarios completed");
 
 static async Task AdmissionAndRecovery()
 {

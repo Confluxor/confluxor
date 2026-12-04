@@ -252,6 +252,7 @@ Check((await Api(root + "/backlog", "outsider")).Body == "[]" &&
     "A source instruction grants no repository access or additional connection.");
 Check((await store.ReadAsync()).Jobs.Length == 1 && (await store.ReadAsync()).Reservations.IsEmpty,
     "Task text cannot enqueue work, create reservations, publish or disclose anything through ingestion.");
+Console.WriteLine("PASS WorkSources scenarios completed");
 
 async Task<(int Status, string Body)> Api(string pattern, string bearer, Guid? connection = null)
 {

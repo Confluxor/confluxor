@@ -84,6 +84,7 @@ try
     RejectConfig(config.Replace("\"Resource\":", "\"Unexpected\":true,\"Resource\":"));
 }
 finally { File.Delete(configPath); }
+Console.WriteLine("PASS CoreApiIdentityChecks scenario");
 return 0;
 
 ApiActor? Auth(string bearer, CryptoEvidence transport = VerifiedClassical) =>

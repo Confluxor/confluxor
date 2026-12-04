@@ -76,6 +76,7 @@ var delegated = request with
 };
 var denial = await new ExecutionCoordinator(registry, clock).ExecuteAsync(delegated);
 Check(denial.Outcome == CoordinatedExecutionOutcome.CapabilityIncompatible && provider.Calls == calls);
+Console.WriteLine("PASS CoreScheduledExecutionChecks scenario");
 return 0;
 
 static void Check(bool condition)
