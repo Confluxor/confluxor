@@ -7,6 +7,10 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Draft T04 authenticated workflow submission and continuation, Docker Build
+  checks with fenced candidate evidence, and a transport-injected Bedrock
+  Converse adapter. [Open integration gates](docs/implementation/milestone-t04.md)
+
 - Draft requester-only pilot allowances in the B ledger, scoped credit
   administration and UTC activity reporting. Add isolated fixture cases
   and additive migrations. [Open acceptance gates](docs/implementation/milestone-t03.md)

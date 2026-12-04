@@ -313,3 +313,13 @@ pilot grant. A missing or expired quote, an unconfirmed provider bound, and
 insufficient allowance or hard-ceiling headroom can each stop admission.
 Use scoped activity reporting to inspect balances and reconcile unresolved
 usage before retrying after a lost provider response.
+
+## T04 workflow refusals
+
+An unavailable Build backend, unapproved containment, an unsupported check
+or incompatible revision pin stops the Build path. Check the trusted
+launcher configuration, image digest, current task and base revisions,
+and B allowance before continuing. A failed or incomplete candidate check
+remains visible in the review bundle. After an uncertain interruption,
+confirm old container cleanup and wait for B to recover the expired lease
+before retrying. [T04 verification](implementation/milestone-t04.md#integration-verification)

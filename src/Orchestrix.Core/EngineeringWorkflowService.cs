@@ -1,0 +1,150 @@
+using System.Collections.Immutable;
+using Orchestrix.Core.Persistence;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Core.Workflows;
+
+public sealed record EngineeringSubmissionPlan(ScheduledWork Work, EngineeringWorkflowStep Step,
+    EngineeringWorkflowAction Action, ImmutableArray<StepInputEvidence> Evidence);
+
+public sealed record EngineeringInferencePlan(EngineeringWorkflowStep Step, EngineeringWorkflowAction Action,
+    RoutingRequest Routing, CoordinatedExecutionRequest Execution);
+
+/// <summary>Server policy and D evidence for an immutable work reference. No calls to providers or tools.</summary>
+public interface IEngineeringWorkflowPlans
+{
+    Task<EngineeringSubmissionPlan?> PrepareAsync(StepInputAuthority requester, WorkflowMode mode, Guid run,
+        CancellationToken token);
+    Task<EngineeringInferencePlan?> ResolveAsync(ScheduledWork work, ScheduledStepInputs current, CancellationToken token);
+}
+
+/// <summary>Composes T01/T02 authority, CORE questions, B/T03 admission, F routing, and the coordinator.</summary>
+public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
+    ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
+    TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null)
+{
+    private readonly DurableScheduling scheduler = new(storage);
+    private const string Worker = "engineering-workflow";
+
+    public async Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        WorkflowMode mode, CancellationToken token)
+    {
+        if (run == Guid.Empty || !Enum.IsDefined(mode))
+            return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        if (authority is null) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        var proposal = await plans.PrepareAsync(authority, mode, run, token);
+        if (proposal is null || proposal.Action.Mode != mode || proposal.Work.Id != run ||
+            (mode == WorkflowMode.Build && build is null))
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+
+        var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend);
+        return await admission.EnqueueAsync(workspace, task, principal, proposal.Work, proposal.Step,
+            proposal.Action, proposal.Evidence, token);
+    }
+
+    public async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueAsync(Guid workspace,
+        Guid task, Guid principal, Guid run, CancellationToken token)
+    {
+        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        if (authority is null) return (new(SchedulingStatus.NotFound), null);
+        var snapshot = await scheduler.ReadAsync(token);
+        var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == run);
+        if (snapshot.Jobs.SingleOrDefault(job => job.Work.Id == run) is not { Governed: true } job ||
+            checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
+            checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
+            return (new(SchedulingStatus.NotFound), null);
+        await scheduler.RecoverAsync(token);
+        if (definition.Mode == WorkflowMode.Build)
+        {
+            SchedulingResult result = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
+                await build.RunAsync(job.Work, Worker, token);
+            return (result, null);
+        }
+
+        var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
+        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock);
+        var resultInference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
+        var output = resultInference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
+            ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
+        return (resultInference.Execution is not null && output is null &&
+            resultInference.Scheduling.Status == SchedulingStatus.Applied
+                ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, resultInference.Scheduling.Job)
+                : resultInference.Scheduling, output);
+    }
+
+    public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
+        storage.TransactAsync(tx => tx.CancelEngineering(workspace, task, principal, run), token);
+
+    public async Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        CancellationToken token)
+    {
+        if (build is null) return null;
+        var snapshot = await storage.TransactAsync(tx =>
+        {
+            var current = tx.Snapshot;
+            var checkpoint = current.Clarifications.LastOrDefault(entry => entry.JobId == run);
+            var authority = tx.ResolveBacklogAuthority(workspace, task, principal);
+            return authority is not null && checkpoint?.Inputs is
+                { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs &&
+                inputs.Authority.Scope == authority.Scope && inputs.Authority.Requester == principal ? current : null;
+        }, token);
+        return snapshot is not null ? await build.ReadAcceptedAsync(snapshot, run, token) : null;
+    }
+
+    private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
+        ScheduledStepInputs registered, TimeProvider clock) : IGovernedScheduledExecutionResolver
+    {
+        public Task<ScheduledStepInputs> ResolveInputsAsync(ScheduledWork work, ClarificationEvent? checkpoint,
+            CancellationToken cancellationToken) => Task.FromResult(registered);
+
+        public Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, CancellationToken cancellationToken) =>
+            Task.FromResult<CoordinatedExecutionRequest?>(null);
+
+        public async Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
+            CancellationToken cancellationToken)
+        {
+            var proposal = await plans.ResolveAsync(work, inputs, cancellationToken);
+            if (proposal is null || inputs.Definition is not { } definition ||
+                definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
+                proposal.Step.Bind(proposal.Action) != inputs.EngineeringPolicyDigest ||
+                proposal.Step.Inputs.DefinitionRevision != definition.DefinitionRevision ||
+                proposal.Step.Inputs.Step != definition.Step || proposal.Action.Mode != definition.Mode ||
+                proposal.Action.Provider != work.ProviderId || !proposal.Action.Tools.IsEmpty ||
+                registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
+                !proposal.Step.Allows(proposal.Action, registration.Capabilities))
+                return null;
+            var execution = proposal.Execution;
+            if (execution.ProviderId != work.ProviderId || execution.TaskId != work.TaskId ||
+                execution.Execution.Mode != ExecutionMode.PureInference ||
+                execution.Execution.WorkingDirectory is not null || execution.Execution.Sandbox is not null ||
+                execution.Requirements.Mode != ExecutionMode.PureInference ||
+                execution.Requirements.RequiredAccess.Access != ExecutionAccess.None ||
+                execution.Budget.MaximumOutputTokens is not > 0 ||
+                execution.Budget.MaximumOutputTokens > proposal.Action.OutputTokens ||
+                proposal.Routing.TaskId != work.TaskId || proposal.Routing.ProjectId != work.ProjectId ||
+                proposal.Routing.Requirements != execution.Requirements ||
+                proposal.Routing.Authorisation != execution.ExecutionAuthorisation ||
+                proposal.Routing.Budget != execution.Budget || proposal.Routing.Spending != execution.SpendingAuthorisation)
+                return null;
+            var now = clock.GetUtcNow();
+            RouteIdentity? chosen;
+            try
+            {
+                chosen = EvidenceRouter.Evaluate(registry, proposal.Routing with { EvaluationTime = now }).ProposedRoute;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            var exact = new RouteIdentity(execution.ProviderId, execution.Execution.Model,
+                execution.Execution.ReasoningEffort?.Id);
+            if (chosen != exact || proposal.Routing.Candidates.SingleOrDefault(item => item.Route == exact) is not
+                { } route || route.Estimate != execution.Estimate ||
+                route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable ||
+                proposal.Routing.AttemptsAlreadyUsed != execution.AttemptsAlreadyUsed)
+                return null;
+            return execution;
+        }
+    }
+}

@@ -173,3 +173,13 @@ runtime and filesystem separately. Capture negotiated crypto and trust
 evidence per target before expanding acceptance. The default worker
 heartbeat and subscription-first macOS profile retain their entry points.
 [Cryptographic inventory](../architecture/cryptographic-inventory.md)
+
+### T04 Build containment
+
+Use an independently approved local Docker runtime on the Mac mini or
+Linux EC2. The trusted launcher talks to Docker. The optional portal and
+the workload receive no daemon access. Keep workload networking disabled
+and verify isolation from the EC2 metadata and role credential path
+before enabling Build. The same test procedure applies to both hosts.
+The default native macOS orchestration profile remains in effect, and
+Linux requires no developer checkout. [Target verification procedure](../implementation/milestone-t04.md#integration-verification)

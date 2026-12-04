@@ -1,0 +1,84 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Worker.Workflows;
+
+/// <summary>Immutable, content-addressed metadata in an engine-owned directory outside workload access.</summary>
+public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
+{
+    private const string Prefix = "t04-candidate:";
+    private readonly string directory;
+
+    public FileEngineeringCandidateStore(string directory)
+    {
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ||
+            !Path.IsPathFullyQualified(directory))
+            throw new ArgumentException("A private absolute candidate directory is required.");
+
+        this.directory = Path.GetFullPath(directory);
+        for (var ancestor = new DirectoryInfo(this.directory); ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (!ancestor.Exists || ancestor.LinkTarget is not null)
+                throw new ArgumentException("A stable candidate directory is required.");
+        }
+        if (File.GetUnixFileMode(this.directory) !=
+            (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+            throw new ArgumentException("A private candidate directory is required.");
+    }
+
+    public async Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate);
+        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        var target = Path.Combine(directory, digest + ".json");
+        var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            await using (var file = new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            }))
+            {
+                await file.WriteAsync(bytes, token);
+                file.Flush(flushToDisk: true);
+            }
+            token.ThrowIfCancellationRequested();
+            try { File.Move(temporary, target); }
+            catch (IOException) when (File.Exists(target))
+            {
+                var existing = await File.ReadAllBytesAsync(target, token);
+                if (!existing.AsSpan().SequenceEqual(bytes)) throw;
+            }
+            return Prefix + digest;
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    public async Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token)
+    {
+        if (!snapshot.Jobs.Any(job => job.Work.Id == run && job.State == ScheduledState.Completed))
+            return null;
+        var reference = snapshot.Settlements.LastOrDefault(row => row.Evidence.JobId == run &&
+            row.Evidence.TerminalConfirmed && row.Evidence.EvidenceReference.StartsWith(Prefix, StringComparison.Ordinal))
+            ?.Evidence.EvidenceReference;
+        if (reference is null) return null;
+        var digest = reference[Prefix.Length..];
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
+        try
+        {
+            var path = Path.Combine(directory, digest + ".json");
+            if (new FileInfo(path).Length > 1024 * 1024) return null;
+            var bytes = await File.ReadAllBytesAsync(path, token);
+            if (Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+            var candidate = JsonSerializer.Deserialize<EngineeringCandidate>(bytes);
+            return candidate?.Run == run ? candidate : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+}

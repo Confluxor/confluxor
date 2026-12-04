@@ -63,6 +63,8 @@ public sealed class ScheduledExecution(
                 .Select(a => a.Definition.Id).ToHashSet();
             memberHold = snapshot.Reservations.Any(r => r.JobId == jobId && r.Epoch == job.Claims && memberAccounts.Contains(r.AccountId));
             var checkpoint = snapshot.Clarifications.LastOrDefault(item => item.JobId == jobId);
+            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: Workflows.WorkflowMode.Build })
+                return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
             if (checkpoint is not null && checkpoint.Inputs.Authority.Scope == inputs.Authority.Scope)
                 inputs = SchedulingTransaction.CurrentInputs(checkpoint, inputs);

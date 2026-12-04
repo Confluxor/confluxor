@@ -382,3 +382,13 @@ the workspace allowance programme. Administrators can override the initial
 USD 50 limit, adjust unreserved allowance and set a cumulative hard ceiling.
 Trusted application composition supplies the versioned per-attempt quote
 through governed scheduling. See the [T03 contract and gates](implementation/milestone-t03.md).
+
+## T04 Build backend configuration
+
+The management host can opt into an engine-owned workflow composition.
+Select Docker through `BuildBackendConfiguration` or explicitly disable
+Build. Configure a trusted absolute CLI path, local Unix socket, isolated
+CLI config directory, already available digest-pinned check image and
+named check commands. Leave containment approval unset until the exact
+host and image pass independent acceptance. Engine hosting and model
+provider selection are independent of the Build backend. [T04 draft](implementation/milestone-t04.md)

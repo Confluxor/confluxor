@@ -1,5 +1,19 @@
 # Orchestrix project context
 
+## T04 draft checkpoint
+
+The operator integration receipt supersedes the historical T03 draft status
+below. T03 integrated at `ab6ee87e5893bc4038c0060674118575c4e0a496`.
+[T04](implementation/milestone-t04.md) drafts shared workflow routes, CORE and
+B continuation, Docker checks with fenced candidate metadata, and a
+transport-injected Converse adapter. Pending evidence includes offline
+integration, the deployment plan catalog, exact revision-source fencing,
+Docker containment and crash recovery on each target, and paid inference.
+The README, roadmap, configuration, deployment and troubleshooting guidance,
+architecture overview and affected diagram were updated. The operating rules,
+team specification and relevant execution, independence and accounting ADRs
+were reviewed. [Build backend decision](adr/0029-engineering-workflow-execution.md)
+
 ## T03 draft checkpoint
 
 [T03](implementation/milestone-t03.md) extends B accounting on accepted T02

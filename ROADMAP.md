@@ -39,8 +39,9 @@ The acceptance records for A, P and B retain their existing scope.
 | CORE | Reuse integrated contracts and close gaps in durable clarification, verified ownership, shared authentication and restart-safe resumption. Accept independently of optional clients. |
 | T01 | Integrated workspace membership, revocation and scoped identity. Live tenant acceptance remains open. |
 | T02 | [Draft work sources and backlog](docs/implementation/milestone-t02.md). Offline integration and live pilot acceptance pending. |
-| T03 | [Unverified draft](docs/implementation/milestone-t03.md) for requester allowances, B settlement and scoped reporting. |
-| T04–T06 | Analyze, Assist and Build under the shared gate, then exact-revision draft PR approval and publishing, then optional portal and engineer CLI with API parity. |
+| T03 | [Requester allowances, B settlement and scoped reporting](docs/implementation/milestone-t03.md) integrated at `ab6ee87e5893bc4038c0060674118575c4e0a496`. |
+| T04 | [Unverified workflow draft](docs/implementation/milestone-t04.md). Verify offline workflow composition and candidate recovery, then confirm Docker containment independently on macOS and Linux. Live paid inference remains gated. |
+| T05–T06 | Exact-revision draft PR approval and publishing, then optional portal and engineer CLI with API parity. |
 | T07 | Package and rehearse the Builvero EC2 pilot. Record target-specific identity, funding, containment, recovery and authorised live evidence before acceptance. |
 | T08 | Optional rebuildable adoption and outcome reporting, deterministic coaching, scoped admin drill-down and provider-neutral export. Accept formulas, replay, independent client access, disclosure suppression and sparse-data handling with synthetic fixtures first. |
 

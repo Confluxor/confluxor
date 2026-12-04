@@ -134,6 +134,26 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 
 ## Architecture decisions
 
+The [T04 draft](../implementation/milestone-t04.md) composes the existing
+management API, CORE, B and the coordinator. The engine owns the trusted
+Docker launcher and Bedrock transport. The paths below require deployment
+composition and verification before activation.
+
+```mermaid
+flowchart LR
+    Client[Scoped API client] --> API[T01 identity and T02 task revision]
+    API --> Gate[CORE evidence and owner decisions]
+    Gate --> Lease[B scheduler and T03 requester allowance]
+    Lease --> Route[F route and execution coordinator]
+    Route --> Inference[Engine inference adapter]
+    Lease --> Launcher[Trusted Docker launcher]
+    Launcher -->|Pinned tree and check| Sandbox[Disposable workload with egress denied]
+    Sandbox -->|Exit evidence| Launcher
+    Launcher --> Review[Fenced candidate metadata]
+```
+
+[Server-owned workflow decision](../adr/0029-engineering-workflow-execution.md)
+
 
 1. [.NET 10 and PostgreSQL 17](../adr/0001-dotnet-and-postgresql.md)
 2. [Subscription-first providers](../adr/0002-subscription-first-providers.md)

@@ -1,0 +1,80 @@
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Core.Workflows;
+
+/// <summary>Resolves an immutable admitted plan and verifies its revision pins against current trusted state.
+/// Resolution and freshness checks must not invoke tools or transmit inputs.</summary>
+public interface IEngineeringBuildPlans
+{
+    Task<EngineeringBuildPlan?> ResolveAsync(ScheduledWork work, CancellationToken token);
+    Task<bool> IsCurrentAsync(EngineeringBuildJob job, CancellationToken token);
+}
+
+public sealed record EngineeringBuildPlan(EngineeringBuildJob Job, EngineeringWorkflowStep Step, EngineeringWorkflowAction Action);
+
+public interface IEngineeringCandidateStore
+{
+    Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token);
+    Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token);
+}
+
+/// <summary>Only a scheduler-accepted artifact reference denotes a completed candidate.
+/// With no provider call, an interrupted attempt can retry from a fresh disposable workspace.</summary>
+public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngineeringBuildBackend? backend,
+    IEngineeringBuildPlans plans, IEngineeringCandidateStore candidates, ProviderRegistry registry)
+{
+    internal Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token) =>
+        candidates.ReadAcceptedAsync(snapshot, run, token);
+
+    public async Task<SchedulingResult> RunAsync(ScheduledWork work, string worker, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var snapshot = await scheduler.ReadAsync(token);
+        var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == work.Id);
+        if (backend?.ContainmentApproved != true || work.Funding != ExecutionFunding.Local ||
+            snapshot.Jobs.SingleOrDefault(job => job.Work.Id == work.Id)?.Work is not { } stored ||
+            stored.WorkReference != work.WorkReference || stored.WorkVersion != work.WorkVersion ||
+            checkpoint?.Inputs.Definition?.Mode != WorkflowMode.Build || checkpoint.Inputs.EngineeringPolicyDigest is null)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        var resolved = await plans.ResolveAsync(stored, token);
+        if (resolved is not { Job: var plan, Step: var step, Action: var action } ||
+            step.Bind(action) != checkpoint.Inputs.EngineeringPolicyDigest ||
+            registry.FindRegistration(stored.ProviderId) is not { Enabled: true } registration ||
+            registration.Capabilities.Funding != stored.Funding || !step.Allows(action, registration.Capabilities) ||
+            action.Mode != WorkflowMode.Build || action.Publishes || action.Egress.Count != 0 ||
+            !action.Checks.SetEquals(step.RequiredChecks) || !plan.Checks.SetEquals(action.Checks) ||
+            !action.Repositories.SetEquals(plan.BaseRevisions.Keys) || !action.Repositories.IsSubsetOf(step.Repositories) ||
+            !action.Tools.IsEmpty || action.Provider != stored.ProviderId ||
+            step.Inputs.DefinitionRevision != checkpoint.Inputs.Definition.DefinitionRevision ||
+            step.Inputs.Step != checkpoint.Inputs.Definition.Step ||
+            plan.Run != stored.Id || plan.TaskRevision != stored.WorkVersion ||
+            !EngineeringBuild.Valid(plan) || action.BuildInputDigest != EngineeringBuild.InputDigest(plan) ||
+            !backend.SupportsChecks(plan.Checks) || !await plans.IsCurrentAsync(plan, token))
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+
+        var acquired = await scheduler.AcquireAsync(stored.Id, worker, Guid.NewGuid(),
+            plan.Timeout + TimeSpan.FromSeconds(20), token);
+        if (acquired is not { Status: SchedulingStatus.Applied, Job: { } job }) return acquired;
+
+        // Pause again if required evidence expired after enqueue or during restart.
+        var boundary = job.Claims > 1 ? WorkflowBoundary.Retry : WorkflowBoundary.Dispatch;
+        var prerequisites = await scheduler.CheckPrerequisitesAsync(job, checkpoint.Inputs, boundary, token);
+        if (prerequisites.Status != SchedulingStatus.Applied) return prerequisites;
+        if (boundary == WorkflowBoundary.Retry)
+        {
+            prerequisites = await scheduler.CheckPrerequisitesAsync(job, checkpoint.Inputs, WorkflowBoundary.Dispatch, token);
+            if (prerequisites.Status != SchedulingStatus.Applied) return prerequisites;
+        }
+        var candidate = await EngineeringBuild.RunAsync(backend, plan, CurrentAsync, token);
+        if (candidate is null) return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        var reference = await candidates.StageAsync(candidate, token);
+        token.ThrowIfCancellationRequested();
+        if (!await CurrentAsync(token)) return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        return await scheduler.AcceptBuildCandidateAsync(job, reference, token);
+
+        async Task<bool> CurrentAsync(CancellationToken cancellationToken) =>
+            await plans.IsCurrentAsync(plan, cancellationToken) &&
+            await scheduler.MayRunBuildChecksAsync(job, cancellationToken);
+    }
+}
