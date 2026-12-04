@@ -72,7 +72,7 @@ public interface IEngineeringWorkflowEstimate
 
 /// <summary>Server admission seam. The requester is the canonical principal from authenticated workspace access.</summary>
 public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, ProviderRegistry registry,
-    IEngineeringWorkflowEstimate estimates, IEngineeringBuildBackend? build = null)
+    IEngineeringWorkflowEstimate estimates, IEngineeringBuildBackend? build = null, EngineeringOperationalControls? controls = null)
 {
     public Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
         ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
@@ -99,7 +99,7 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
             return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingEstimate));
 
         return scheduling.EnqueueEngineeringAsync(work, workspace, task, authenticatedRequester,
-            step.Inputs, evidence, quote, step.Bind(action), token);
+            step.Inputs, evidence, quote, step.Bind(action), token, controls);
     }
 }
 

@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "profile": "api",
+  "target": {
+    "adapter": "aws-ec2",
+    "architecture": "arm64",
+    "region": null,
+    "machineImage": null,
+    "instanceType": null,
+    "encryptedVolumes": true,
+    "metadataTokensRequired": true,
+    "metadataHopLimit": 1,
+    "sshEnabled": false
+  },
+  "artifacts": {
+    "worker": {
+      "reference": "ref:worker-artifact",
+      "sha256": null
+    },
+    "cli": {
+      "reference": "ref:cli-artifact",
+      "sha256": null
+    },
+    "supervisor": {
+      "reference": "ref:supervisor-artifact",
+      "sha256": null
+    },
+    "database": {
+      "reference": "ref:database-artifact",
+      "sha256": null
+    }
+  },
+  "identities": {
+    "api": "orchestrix-api",
+    "worker": "orchestrix-worker",
+    "publisher": "orchestrix-publisher",
+    "migrator": "orchestrix-migrator",
+    "databaseRuntime": "orchestrix-db-runtime",
+    "databaseOwner": "orchestrix-db-owner",
+    "backup": "orchestrix-backup",
+    "ingress": "orchestrix-ingress"
+  },
+  "controls": {
+    "admissionEnabled": false,
+    "dispatchEnabled": false,
+    "publicationEnabled": false,
+    "paidProviderEnabled": false,
+    "unattendedApprovalEnabled": false
+  },
+  "ingress": {
+    "publicEnabled": false,
+    "minimumTls": "1.2",
+    "backendOrigin": "https://127.0.0.1:8443",
+    "verifyBackendCertificate": true,
+    "forwardedIdentityTrusted": false,
+    "certificateRef": "ref:management-certificate",
+    "privateKeyRef": "ref:management-private-key"
+  },
+  "database": {
+    "major": 17,
+    "lineage": "portable-v1",
+    "hostRef": "ref:isolated-database-host",
+    "port": 5432,
+    "tls": "verify-full",
+    "runtimeCredentialRef": "ref:runtime-db-credential",
+    "migratorCredentialRef": "ref:migrator-db-credential",
+    "ownerCredentialRef": "ref:owner-db-credential",
+    "productionAccess": false
+  },
+  "workers": {
+    "network": "none",
+    "readOnlyRoot": true,
+    "noNewPrivileges": true,
+    "hostDaemonSocket": false,
+    "metadataAccess": false,
+    "serviceCredentialAccess": false,
+    "writableScope": "exact-disposable-workspace",
+    "resources": {
+      "memoryMiB": 1024,
+      "cpuMillis": 1000,
+      "pids": 64,
+      "timeoutSeconds": 300
+    }
+  },
+  "publisher": {
+    "adapter": "github",
+    "credentialRef": "ref:publisher-service-credential",
+    "repositoryPolicyRef": "ref:approved-repository-policy",
+    "draftOnly": true,
+    "exactRevisionApproval": true,
+    "requiredClaim": true,
+    "noAutomaticClaimReset": true
+  },
+  "inference": {
+    "adapter": "bedrock",
+    "credentialRef": "ref:inference-service-credential",
+    "model": null,
+    "region": null,
+    "priceVersion": null,
+    "maximumUsd": "0.000000",
+    "preventOverrun": true,
+    "modelPolicyRef": "ref:approved-model-policy"
+  },
+  "backup": {
+    "encrypted": true,
+    "keyRef": "ref:backup-encryption-key",
+    "destinationRef": "ref:isolated-backup-destination",
+    "retentionDays": 7,
+    "restoreIsolation": "new-database-and-identities",
+    "restoreBeforeEnable": true
+  },
+  "telemetry": {
+    "rawPayloads": false,
+    "credentialValues": false,
+    "retentionDays": 7,
+    "healthPaths": [
+      "/health/live",
+      "/health/ready"
+    ],
+    "exportEnabled": false
+  },
+  "migrationOrder": [
+    "quiesce",
+    "encrypted-backup",
+    "isolated-restore-check",
+    "migrator-only",
+    "immutable-checksums",
+    "runtime-grants",
+    "health",
+    "operator-enable"
+  ],
+  "publicConfiguration": {
+    "portal": "disabled",
+    "cliAvailable": true,
+    "identityRef": "ref:verified-identity-registration",
+    "sourceScopeRef": "ref:approved-source-projects",
+    "workflowCatalogRef": "ref:production-workflow-catalog"
+  }
+}

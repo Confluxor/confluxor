@@ -22,14 +22,16 @@ public interface IEngineeringWorkflowPlans
 public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
     TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null,
-    IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null)
+    IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null, EngineeringOperationalControls? controls = null)
 {
+    public EngineeringOperationalControls Controls { get; } = controls ?? new();
     private readonly DurableScheduling scheduler = new(storage);
     private const string Worker = "engineering-workflow";
 
     public async Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
         WorkflowMode mode, CancellationToken token)
     {
+        if (!Controls.AdmissionEnabled) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         if (run == Guid.Empty || !Enum.IsDefined(mode))
             return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
         var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
@@ -39,7 +41,9 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
             (mode == WorkflowMode.Build && build is null))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
 
-        var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend);
+        if (!Controls.AdmissionEnabled || !Controls.MayDispatch(proposal.Work.ProviderId))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+        var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend, Controls);
         return await admission.EnqueueAsync(workspace, task, principal, proposal.Work, proposal.Step,
             proposal.Action, proposal.Evidence, token);
     }
@@ -56,15 +60,16 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return (new(SchedulingStatus.NotFound), null);
         await scheduler.RecoverAsync(token);
+        if (!Controls.MayDispatch(job.Work.ProviderId)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred), null);
         if (definition.Mode == WorkflowMode.Build)
         {
             SchedulingResult result = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
-                await build.RunAsync(job.Work, Worker, token);
+                await build.RunAsync(job.Work, Worker, token, Controls);
             return (result, null);
         }
 
         var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
-        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock);
+        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls);
         var resultInference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
         var output = resultInference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
             ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
@@ -146,7 +151,7 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
     public async Task<DraftPublishResult> PublishApprovedAsync(Guid workspace, Guid task, Guid principal,
         Guid run, string digest, CancellationToken token)
     {
-        if (publisher is null) return new(DraftPublishState.Unavailable);
+        if (!Controls.PublicationEnabled || publisher is null) return new(DraftPublishState.Unavailable);
         var snapshot = await storage.ReadAsync(token);
         var intent = snapshot.DraftIntents.SingleOrDefault(i => i.Digest == digest);
         if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
@@ -162,7 +167,8 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         return result;
 
         async Task<bool> StillApproved(CancellationToken ct) =>
-            (await PrepareDraftAsync(workspace, task, principal, run, ct))?.Seal() == digest;
+            Controls.PublicationEnabled && (await PrepareDraftAsync(workspace, task, principal, run, ct))?.Seal() == digest &&
+            Controls.PublicationEnabled;
     }
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,

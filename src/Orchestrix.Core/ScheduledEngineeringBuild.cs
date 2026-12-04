@@ -27,7 +27,8 @@ public interface IEngineeringReviewStore : IEngineeringCandidateStore
 /// <summary>Only a scheduler-accepted artifact reference denotes a completed candidate.
 /// With no provider call, an interrupted attempt can retry from a fresh disposable workspace.</summary>
 public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngineeringBuildBackend? backend,
-    IEngineeringBuildPlans plans, IEngineeringCandidateStore candidates, ProviderRegistry registry)
+    IEngineeringBuildPlans plans, IEngineeringCandidateStore candidates, ProviderRegistry registry,
+    EngineeringOperationalControls? controls = null)
 {
     internal Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token) =>
         candidates.ReadAcceptedAsync(snapshot, run, token);
@@ -36,9 +37,13 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
         candidates is IEngineeringReviewStore reviews ? reviews.ReadReviewAsync(accepted, token) :
             Task.FromResult<ReviewedBuild?>(null);
 
-    public async Task<SchedulingResult> RunAsync(ScheduledWork work, string worker, CancellationToken token)
+    public async Task<SchedulingResult> RunAsync(ScheduledWork work, string worker, CancellationToken token,
+        EngineeringOperationalControls? operationControls = null)
     {
+        bool MayDispatch() => (controls?.MayDispatch(work.ProviderId) ?? true) &&
+            (operationControls?.MayDispatch(work.ProviderId) ?? true);
         token.ThrowIfCancellationRequested();
+        if (!MayDispatch()) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var snapshot = await scheduler.ReadAsync(token);
         var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == work.Id);
         if (backend?.ContainmentApproved != true || work.Funding != ExecutionFunding.Local ||
@@ -63,6 +68,7 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             !backend.SupportsChecks(plan.Checks) || !await plans.IsCurrentAsync(plan, token))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
 
+        if (!MayDispatch()) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var acquired = await scheduler.AcquireAsync(stored.Id, worker, Guid.NewGuid(),
             plan.Timeout + TimeSpan.FromSeconds(20), token);
         if (acquired is not { Status: SchedulingStatus.Applied, Job: { } job }) return acquired;
@@ -86,7 +92,7 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
         return await scheduler.AcceptBuildCandidateAsync(job, reference, token);
 
         async Task<bool> CurrentAsync(CancellationToken cancellationToken) =>
-            await plans.IsCurrentAsync(plan, cancellationToken) &&
-            await scheduler.MayRunBuildChecksAsync(job, cancellationToken);
+            MayDispatch() && await plans.IsCurrentAsync(plan, cancellationToken) &&
+            await scheduler.MayRunBuildChecksAsync(job, cancellationToken) && MayDispatch();
     }
 }

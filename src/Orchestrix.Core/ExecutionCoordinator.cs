@@ -22,7 +22,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         ExecuteAsync(request, null, cancellationToken);
 
     internal async Task<CoordinatedExecutionResult> ExecuteAsync(CoordinatedExecutionRequest request,
-        Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken)
+        Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken,
+        Func<bool>? checkOperationalDispatch = null)
     {
         var run = new Run(clock);
         if (cancellationToken.IsCancellationRequested)
@@ -53,17 +54,19 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 return durable.Failure(run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason));
         }
 
-        var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token).ConfigureAwait(false);
+        var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token, checkOperationalDispatch).ConfigureAwait(false);
         return durable is null ? result : await durable.SettleAsync(result, run.AttemptInvoked).ConfigureAwait(false);
     }
 
     private async Task<CoordinatedExecutionResult> ExecuteCoreAsync(CoordinatedExecutionRequest request, Run run,
         DurableExecution? durable, Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken,
-        CancellationTokenSource deadline, CancellationToken token)
+        CancellationTokenSource deadline, CancellationToken token, Func<bool>? checkOperationalDispatch)
     {
         CancellationTokenSource? executionDeadline = null;
         try
         {
+            if (checkOperationalDispatch?.Invoke() == false)
+                return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             run.Next(StaticProviderDiscovery);
             token.ThrowIfCancellationRequested();
             var registration = registry.FindRegistration(request.ProviderId);
@@ -156,8 +159,13 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             // Even a factory that blocks before returning its task cannot block the coordinator's wait.
             if (checkDispatch is not null && !await checkDispatch(token).ConfigureAwait(false))
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
-            var provider = await Task.Run(() => registry.AcquireAsync(request.ProviderId, token), token)
-                .WaitAsync(token).ConfigureAwait(false);
+            if (checkOperationalDispatch?.Invoke() == false)
+                return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
+            var provider = await Task.Run(() =>
+            {
+                if (checkOperationalDispatch?.Invoke() == false) throw new OperationalDispatchStoppedException();
+                return registry.AcquireAsync(request.ProviderId, token);
+            }, token).WaitAsync(token).ConfigureAwait(false);
             var useBoundExecution = requiresBinding ||
                 (provider is IAgentExecution && request.Execution.Mode == ExecutionMode.PureInference);
             var actualCapabilities = await RunProviderOperationAsync(
@@ -232,6 +240,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             {
                 executionToken.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
+                if (checkOperationalDispatch?.Invoke() == false) throw new OperationalDispatchStoppedException();
                 if (!run.TryStartAttempt())
                     throw new OperationCanceledException(ct);
                 return useBoundExecution
@@ -295,6 +304,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             run.CloseAttempt();
             if (Interruption(cancellationToken, deadline, executionDeadline) is { } stopped)
                 return run.Stop(stopped.Outcome, stopped.Reason);
+            if (error is OperationalDispatchStoppedException)
+                return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             if (error is TimeoutException)
                 return run.Stop(CoordinatedExecutionOutcome.TimedOut, ProviderOperationTimedOut);
             if (error is OperationCanceledException && run.Stage == ExecutionDispatch)
@@ -315,6 +326,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             executionDeadline?.Dispose();
         }
     }
+
+    private sealed class OperationalDispatchStoppedException : Exception;
 
     private Task<T> RunProviderOperationAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken token) =>
         registry.RunBorrowedAsync(async () =>

@@ -1142,3 +1142,23 @@ flowchart LR
 No client-side policy, provider credential or database connection is introduced.
 The host can omit bundled assets. T06 has local API/CLI and synthetic browser verification; live
 issuer CORS and target deployment remain unverified. [Decision](../adr/0032-optional-workspace-clients.md).
+
+## T07 operational stop boundary
+
+```mermaid
+flowchart LR
+    Config[Trusted startup configuration] --> Stops[Stop-only operational controls]
+    Stops --> Admission[Admission transaction]
+    Stops --> Dispatch[Final acquisition and invocation fences]
+    Stops --> Build[Build checkpoints]
+    Stops --> Publish[Still-approved publication callback]
+    Authority[Existing product authorization and ledger] --> Admission
+    Authority --> Dispatch
+    Authority --> Publish
+    Publish --> Claims[Durable claim and receipt reconciliation]
+    Plan[Read-only pilot planner] --> Gates[Open deployment evidence gates]
+```
+
+Controls remove permission only. They preserve holds, exact human approvals and
+uncertain claims; they do not undo an in-flight effect. The planner has no execution
+or credential-loading path. [ADR 0033](../adr/0033-pilot-operational-stops-and-rehearsal.md).

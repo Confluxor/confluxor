@@ -101,9 +101,12 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
 
     internal Task<SchedulingResult> EnqueueEngineeringAsync(ScheduledWork work, Guid workspace, Guid task,
         Guid requester, Workflows.StepInputDefinition definition,
-        ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token) =>
+        ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token,
+        Workflows.EngineeringOperationalControls? controls = null) =>
         storage.TransactAsync(tx =>
         {
+            if (controls is not null && (!controls.AdmissionEnabled || !controls.MayDispatch(work.ProviderId)))
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             var authority = tx.ResolveBacklogAuthority(workspace, task, requester);
             if (authority is null || tx.GetMemberCredit(workspace, requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);

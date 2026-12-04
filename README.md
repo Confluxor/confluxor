@@ -180,6 +180,12 @@ flowchart LR
 [Architecture overview](docs/architecture/overview.md) ·
 [Detailed diagrams](docs/architecture/diagrams.md)
 
+**T07 offline pilot rehearsal.** [Review-only profiles and templates](deploy/pilot/README.md)
+validate public configuration without credentials or provisioning. Stop-only runtime
+controls and real isolated PostgreSQL restart/restore have synthetic local evidence.
+Production workflow composition, remote ingress and live target gates remain open.
+[Executed scope and limitations](docs/verification/t07-pilot.md).
+
 **Planned T08 adoption and outcomes.** An optional reporting projection will
 provide scoped engineer coaching and admin drill-down from existing task,
 review and usage evidence. The chart examples contain synthetic data.

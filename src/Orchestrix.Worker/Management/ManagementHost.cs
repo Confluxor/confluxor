@@ -23,6 +23,7 @@ public static class ManagementHost
     {
         try
         {
+            var operationConfiguration = ManagementOperationalConfiguration.Read(Environment.GetEnvironmentVariable);
             var backend = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND");
             if (backend == "stdin" && !Console.IsInputRedirected)
                 return 2;
@@ -62,6 +63,7 @@ public static class ManagementHost
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
             var workflow = workflowComposition?.Invoke(scheduling!);
+            if (workflow is not null) operationConfiguration.Apply(workflow.Controls);
             var sourceProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES");
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
                 (sourceProfile is not null && workSources is not null))

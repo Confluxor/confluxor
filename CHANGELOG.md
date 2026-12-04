@@ -7,6 +7,12 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Add the T07 review-only pilot package, public-settings validator, monotonic admission,
+  dispatch/provider and publication stops, and real disposable PostgreSQL recovery
+  rehearsal. Preserve uncertain claims/holds and all runtime authorization. Repair
+  source revision serialization with byte-compatible generated metadata. Live
+  deployment gates remain open. [Evidence](docs/verification/t07-pilot.md)
+
 - Complete scoped local T05 acceptance: isolate Git configuration from publication,
   fence again after durable claim acquisition, require an open draft on creation,
   correct the portable migration 1009 schema count, and verify direct API publication

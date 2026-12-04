@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
+using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Core.Scheduling;
 
@@ -27,7 +28,7 @@ public sealed record ScheduledExecutionResult(SchedulingResult Scheduling, Coord
 /// </summary>
 public sealed class ScheduledExecution(
     DurableScheduling scheduling, IOrchestrationPersistence persistence, ProviderRegistry registry,
-    IScheduledExecutionResolver resolver, TimeProvider timeProvider)
+    IScheduledExecutionResolver resolver, TimeProvider timeProvider, EngineeringOperationalControls? controls = null)
 {
     private readonly DurableScheduling scheduling = scheduling ?? throw new ArgumentNullException(nameof(scheduling));
     private readonly ExecutionCoordinator coordinator = new(registry, timeProvider,
@@ -48,6 +49,12 @@ public sealed class ScheduledExecution(
     public async Task<ScheduledExecutionResult> RunAsync(Guid jobId, string worker, TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
+        if (controls is not null)
+        {
+            var pending = (await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false)).Jobs.SingleOrDefault(j => j.Work.Id == jobId);
+            if (!controls.DispatchEnabled || pending is not null && !controls.MayDispatch(pending.Work.ProviderId))
+                return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred));
+        }
         var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, cancellationToken).ConfigureAwait(false);
         if (acquired.Status != SchedulingStatus.Applied) return new(acquired);
         var job = acquired.Job!;
@@ -92,6 +99,11 @@ public sealed class ScheduledExecution(
             var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
             return new(deferred with { Reason = SchedulingReason.PolicyDenied });
         }
+        if (controls?.MayDispatch(job.Work.ProviderId) == false)
+        {
+            var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
+            return new(deferred with { Reason = SchedulingReason.PolicyDeferred });
+        }
         var dispatchId = Guid.NewGuid();
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
@@ -103,7 +115,8 @@ public sealed class ScheduledExecution(
         // an existing identity rather than redispatch it. The work reference never carries grants.
         var result = await coordinator.ExecuteAsync(
             request with { PersistenceExecutionId = dispatchId, StepInputs = inputs ?? request.StepInputs },
-            inputs?.MembershipRevision is null ? null : CheckCurrentDispatchAsync, cancellationToken).ConfigureAwait(false);
+            inputs?.MembershipRevision is null && controls is null ? null : CheckCurrentDispatchAsync, cancellationToken,
+            controls is null ? null : () => controls.MayDispatch(job.Work.ProviderId)).ConfigureAwait(false);
 
         var noDispatch = result.Consumption.Attempts == 0;
         var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded;
@@ -122,10 +135,13 @@ public sealed class ScheduledExecution(
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
         {
+            if (controls?.MayDispatch(job.Work.ProviderId) == false) return false;
+            if (inputs?.MembershipRevision is null) return true;
             var snapshot = await scheduling.ReadAsync(token).ConfigureAwait(false);
             var utc = clock.GetUtcNow();
             var timestamp = utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond));
-            return new SchedulingTransaction(snapshot, timestamp).MayInvokeDispatched(jobId, dispatchId);
+            return new SchedulingTransaction(snapshot, timestamp).MayInvokeDispatched(jobId, dispatchId) &&
+                (controls?.MayDispatch(job.Work.ProviderId) ?? true);
         }
     }
 

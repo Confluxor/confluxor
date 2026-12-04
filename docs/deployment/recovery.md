@@ -60,3 +60,37 @@ previously accepted digest, confirm compatibility with persisted schema and
 data, and verify recovery in isolation. Historical migration SQL remains
 immutable. Restore or cut over only with an approved recovery point and
 operator authority.
+
+## T07 pilot control sequence (offline rehearsal verified)
+
+Only trusted server composition controls workflow stops. They never replace current
+membership, exact-revision approval, funding or containment checks. The startup
+settings are `ORCHESTRIX_MANAGEMENT_ADMISSION`, `ORCHESTRIX_MANAGEMENT_DISPATCH` and
+`ORCHESTRIX_MANAGEMENT_PUBLICATION` (`enabled`/`disabled`), plus the explicit
+`ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS` list. Live environment changes require a
+supervised restart; editing a shell variable does not change an already-running service.
+
+1. To drain, stop new admission while allowing already acknowledged work to finish
+   and settle. Track waiting work separately; do not invent missing answers to drain it.
+2. To freeze new effects, stop dispatch and publication. Wait for bounded in-flight
+   operations to return/cancel and collect durable outcome evidence. A stop cannot
+   undo an external effect already started or prove zero provider consumption.
+3. Keep pending questions, work/dedup identities, leases, reservations, publication
+   claims and receipts. Do not delete a claim or clear a reservation to make the
+   dashboard look empty. Record any unreconciled effects before backup.
+4. Quiesce writes before a consistent database/artifact backup. Record exact source,
+   configuration, migration lineage/checksums, backup cutoff and artifact digests.
+   Encrypt real backups using an approved maintained mechanism and separate key
+   authority; local plaintext synthetic fixtures do not establish this live control.
+5. Restore to an isolated database and private candidate-artifact root, using separate
+   credentials and no provider/publication egress. Verify identities, scoped questions,
+   decisions, deduplication, ledger totals and candidate hashes before reconnecting.
+6. Recheck current membership and source/repository authority after restore. A backup
+   cannot reinstate a revoked grant or authorize a duplicate uncertain effect. Keep
+   publishing disabled until the original stable key and remote state reconcile.
+7. Roll back binaries only to a reviewed immutable artifact compatible with the
+   restored schema. Do not roll back migration checksums or automatically drop new
+   schema. If compatibility is unproven, hold the service and investigate.
+
+No production restore, credential change or infrastructure mutation is authorized
+by this runbook. The T07 evidence records only executed disposable resources.

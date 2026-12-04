@@ -117,7 +117,8 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
 
     protected static SourceIssue Version(SourceIssue issue) => issue with
     {
-        Revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(issue)))
+        Revision = Convert.ToHexStringLower(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(issue, IssueSourceJsonContext.Default.SourceIssue)))
     };
 
     private sealed class SourceUnavailable(DateTimeOffset? retryAt, bool restart) : Exception

@@ -49,8 +49,8 @@ The acceptance records for A, P and B retain their existing scope.
 | T02 | [Draft work sources and backlog](docs/implementation/milestone-t02.md). Offline integration and live pilot acceptance pending. |
 | T03 | [Requester allowances, B settlement and scoped reporting](docs/implementation/milestone-t03.md) integrated at `ab6ee87e5893bc4038c0060674118575c4e0a496`. |
 | T04 | [Integrated workflow](docs/implementation/milestone-t04.md), with recorded Release workflow, both-lineage queued recovery and macOS containment evidence. Linux/internal-step recovery and paid inference remain gated. |
-| T05–T06 | T05 [local acceptance](docs/verification/t05-acceptance.md) covers offline/API/Git and disposable PostgreSQL; integrated at `70c5eff`; hosted publication remains unverified. T06 optional portal and engineer CLI passed [local API/client acceptance](docs/verification/t06-clients.md); private integration is next. |
-| T07 | Package and rehearse the Builvero EC2 pilot. Record target-specific identity, funding, containment, recovery and authorised live evidence before acceptance. |
+| T05–T06 | T05 [local acceptance](docs/verification/t05-acceptance.md) covers offline/API/Git and disposable PostgreSQL; integrated at `70c5eff`; hosted publication remains unverified. T06 optional portal and engineer CLI passed [local API/client acceptance](docs/verification/t06-clients.md); integrated privately at `584354a`. |
+| T07 | Scoped offline pilot package and isolated recovery rehearsal verified. Target-specific production composition, identity, funding, containment, encrypted recovery and authorised live evidence remain deployment-readiness gates. [Evidence](docs/verification/t07-pilot.md). |
 | T08 | Optional rebuildable adoption and outcome reporting, deterministic coaching, scoped admin drill-down and provider-neutral export. Accept formulas, replay, independent client access, disclosure suppression and sparse-data handling with synthetic fixtures first. |
 
 T08 distinguishes eligible human adoption from reviewed task outcomes and

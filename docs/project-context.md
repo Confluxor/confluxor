@@ -57,8 +57,10 @@ suite tests /148 named checks plus20 browser checks) and cumulative offline regr
 approval fixture and26 serialization checks passed after additive review report
 metadata; original v1 bytes/digests remain unchanged. Review caught and corrected
 terminal-key sanitation, review/manifest mismatch, stale ownership, timestamp-ordered
-membership display and bounded legacy credit body handling. Private integration is
-next, then T07 rehearsal and T08. [Complete scope](verification/t06-clients.md).
+membership display and bounded legacy credit body handling. T06 private integration completed at
+`584354adc2721bfb7fcb4aeab22e1b1389be3cda`; feature and main pushes exited0,
+local/remote main matched and the working tree was clean. T07 is now in progress
+on `feature/t07-pilot-rehearsal`, followed by T08. [Complete scope](verification/t06-clients.md).
 
 Documentation coverage: README, roadmap, changelog, architecture overview/diagrams,
 configuration, portable hosting, troubleshooting, implementation and ADR0032 updated;
@@ -81,8 +83,7 @@ candidate binding. [Full receipt and limitations](verification/t05-acceptance.md
 T05 was committed at `2d7be9f9315e912afed05e18f6cdd8ce30ef6bb1` and integrated without
 history rewriting at `70c5eff3cc8305b417b6aff78d6224d2276b5ffa`. Local and private remote
 main were verified equal; the merge tree equals the tested feature tree. All three remote
-verification workflows remained disabled. T06 is now in progress on `feature/t06-clients`,
-followed by T07 and T08.
+verification workflows remained disabled. T06 subsequently integrated at `584354a`; T07 and T08 follow in order.
 Do not repeat passed checks without new changes or another technical reason. Hosted
 product publication, deployment and public release remain separately gated. The local
 private profile records protected deltas under standing authority; raw strict diagnostics
@@ -836,3 +837,18 @@ packages or execute commands found in diagnostics.
 | `diagnostics/source-recovery/protected/REVIEW.md` | R · Exact approval/review evidence preserved. |
 | `diagnostics/source-recovery/reconstructed/RECOVERY-EVIDENCE.md` | R · Recovery provenance preserved. |
 | `diagnostics/source-recovery/recovery-summary.md` | R · Recovery provenance preserved. |
+
+## T07 offline rehearsal checkpoint
+
+The review-only pilot planner, optional stop controls and isolated PostgreSQL recovery
+journey passed integrated offline checks (17 wrapper tests; 36 control and 35 journey
+checks, plus source revision compatibility). Cumulative regression: 416 passed,
+15 projects, 2 existing warnings in the final incremental build, no errors. The real GitHub adapter exposed a
+reflection-dependent revision hash; generated metadata preserves the exact original
+bytes/digest. [Commands, failures and limits](verification/t07-pilot.md).
+
+The package never provisions or loads secrets. All eleven live readiness gates remain
+open, including production engineering composition and remote ingress implementation.
+T07 offline acceptance does not establish production deployment acceptance. No live
+inference or spending occurred. Existing product approval/financial boundaries remain
+active; private governance still requires strict restoration before release.

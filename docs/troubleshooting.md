@@ -366,3 +366,11 @@ intentionally unavailable; publication still requires a separately recorded huma
 Credit bodies are bounded to4096 bytes. The legacy credit route and versioned client
 route explicitly enable only their request body under the management host's zero-body
 default. Do not raise the global body allowance to work around rejected requests.
+
+## Pilot plan or operational stop denies work
+
+A valid pilot plan intentionally returns exit 3 from `require-ready` until named
+implementation and target evidence gates are resolved. Do not treat it as deployment
+authority. Runtime admission/dispatch/publication settings are startup-only; reviewed
+recomposition is required to resume. Never delete a claim or release an uncertain
+reservation to recover. See [pilot guidance](../deploy/pilot/README.md).

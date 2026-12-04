@@ -334,3 +334,23 @@ Public client tokens stay in process/tab memory. Web assets can be omitted witho
 removing any API route. CLI packaging has no Worker/Core/database/provider or web
 asset dependency. [Decision](../adr/0032-optional-workspace-clients.md) ·
 [Client evidence](../verification/t06-clients.md).
+
+## T07 operational stop boundary
+
+```mermaid
+flowchart LR
+    Config[Trusted startup configuration] --> Stops[Stop-only operational controls]
+    Stops --> Admission[Admission transaction]
+    Stops --> Dispatch[Final acquisition and invocation fences]
+    Stops --> Build[Build checkpoints]
+    Stops --> Publish[Still-approved publication callback]
+    Authority[Existing product authorization and ledger] --> Admission
+    Authority --> Dispatch
+    Authority --> Publish
+    Publish --> Claims[Durable claim and receipt reconciliation]
+    Plan[Read-only pilot planner] --> Gates[Open deployment evidence gates]
+```
+
+Controls remove permission only. They preserve holds, exact human approvals and
+uncertain claims; they do not undo an in-flight effect. The planner has no execution
+or credential-loading path. [ADR 0033](../adr/0033-pilot-operational-stops-and-rehearsal.md).

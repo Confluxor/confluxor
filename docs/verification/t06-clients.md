@@ -1,7 +1,9 @@
 # T06 scoped local client acceptance
 
 Baseline: T05 merge `70c5eff3cc8305b417b6aff78d6224d2276b5ffa`, macOS ARM64,
-.NET 10.0.404. Required local T06 gates passed; private integration follows this receipt. No live identity issuer,
+.NET 10.0.404. Required local T06 gates passed. Private integration completed at
+`584354adc2721bfb7fcb4aeab22e1b1389be3cda`: feature/main push, fast-forward merge
+and local/remote equality verification exited0, with a clean working tree. No live identity issuer,
 inference, hosted draft publication, production database or paid service was used.
 
 ## Executed evidence
@@ -54,7 +56,8 @@ Final integrated client runner exited0:6 Python tests with148 named internal che
 none failed or skipped. `bash scripts/verify-clients.sh` requires existing isolated
 Playwright tooling and never installs it automatically. Development integrity against
 T05 merge and Core dependency verification exited0. Independent review findings were
-corrected and their focused checks retained. Private integration remains next.
+corrected and their focused checks retained. All three remote verification workflows remained disabled, and repository visibility
+remained private. Integration preserved history and historical branches/worktrees.
 Live IdP registration/CORS, other browsers/operating systems, hosted ingress and
 production workflow catalog composition remain unverified. The server's existing
 loopback HTTPS deployment boundary is preserved. No new provider SDK, runtime
@@ -70,3 +73,8 @@ Original operations UI and subscription-first native macOS defaults remain prese
 team/disabled portal options are explicit and configurable. No provider coupling was
 introduced; concrete Git/filesystem and PostgreSQL acceptance remains within T05
 evidence. Local logs retain development failures; no warning was suppressed.
+
+Final focused journey compilation reported2NU1510 and1existingCS9124 warning
+emissions; other focused Worker rebuilds reported existingCA1416 Unix-file-mode
+warnings. The isolated historical serialization oracle retains4IL2026/IL3050
+warnings. Final cumulative build:2NU1510,0errors; CLI-only build:0warnings/errors.
