@@ -17,7 +17,7 @@ ARM64/x64. ARM64 macOS retains the full reference regression. [P acceptance](../
 
 The probe reports the selected profile, host OS, process architecture and
 registry counts. It exits successfully after static startup validation.
-The worker remains the heartbeat entry point. [Configuration](../configuration.md)
+The worker defaults to heartbeat. Its separate [management candidate](#management-candidate) is opt-in. [Configuration](../configuration.md)
 
 | Lifecycle | Preparation after platform acceptance |
 | --- | --- |
@@ -139,3 +139,26 @@ inference listener on the same loopback, and verify the effective isolation
 before confirming local inference. The default container command remains a
 static check. Cross-platform and container execution for C are pending.
 [Configuration and explicit invocation](../configuration.md#loopback-chat-draft)
+
+## Management candidate
+
+The foreground worker's unverified `manage` mode is designed for a supervisor
+that provides a dedicated service user, a local private state directory,
+TLS files and one explicit credential backend. Treat the ASP.NET Core .NET 10
+runtime as a prerequisite for framework-dependent worker binaries. Keep the
+listener on literal IPv4 loopback within the same host or network namespace.
+The existing published probe/container path is separate. No service unit,
+installation, port publishing or deployment artifact is included.
+
+After operator approval for a service run, the supervisor's executable is
+the published worker with the single argument `manage`. It checks live and
+ready separately at `https://127.0.0.1:<port>/health/live` and
+`https://127.0.0.1:<port>/health/ready` with normal certificate validation.
+Use a normal termination signal and allow time for the 15-second host shutdown
+window plus local storage latency before a forced stop. Use restart backoff
+and investigate persistent startup failures or loss of readiness. Restart
+with the same identity and state directory so pending checks can resume.
+Platform-specific supervisor setup and stop/restart evidence are pending.
+
+[Configuration](../configuration.md#management-draft) ·
+[Draft receipt](../verification/milestone-g.md)

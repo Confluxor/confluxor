@@ -32,7 +32,25 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Current status · Milestone F candidate
+## Current status · Milestone G candidate
+
+G drafts an opt-in HTTPS loopback dashboard and management API for a fixed
+queue-check task. The worker owns readiness, bounded processing and restartable
+local state. The supervisor selects its management credential backend. The
+original macOS/subscription-first workflow and the existing B scheduling
+boundary remain in place. A trusted work resolver and authorised real-task
+composition are open. C through F are integrated within their documented scopes. G is pending candidate validation and protected review.
+
+G documentation coverage includes README, roadmap, changelog, this context,
+technical index, configuration, installation, portable hosting, reference profile,
+troubleshooting, overview and diagrams, third-party redistribution guidance,
+and draft ADR 0023.
+ADRs 0005, 0016, 0018, 0020 and 0021 informed the review.
+Application of the private draft is distinct from protected merge approval
+and deferred execution evidence.
+[G implementation](implementation/milestone-g.md) · [G draft receipt](verification/milestone-g.md)
+
+## Earlier Milestone F candidate
 
 F drafts advisory routing and bounded synthetic author and reviewer coordination
 in Core. The routing library evaluates caller-supplied evidence and returns
@@ -339,7 +357,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | D | Private draft for local context and reviewed knowledge. | Run offline and platform acceptance, compare representative tasks, and review protected additions at merge. |
 | E | Private draft for managed snapshot text reads and fixed synthetic execution. Existing strict Codex gate retained. | Run deferred synthetic and regression checks, review protected inputs at merge, and require containment evidence before broader activation. |
 | F | Private draft for advisory routing and synthetic multi-agent coordination with independent checks and review hold. | Run deferred verification, review protected inputs at merge, and establish evidence for runtime integration. |
-| G | Heartbeat worker only; operational UI/API and unattended operation are planned. | Deliver basic management and verified service lifecycle/credentials. |
+| G | Private loopback management and queue-check draft. Default worker remains heartbeat. | Offline acceptance, protected review, supervisor lifecycle and credential verification, trusted work resolver. |
 | H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |
 | I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
 

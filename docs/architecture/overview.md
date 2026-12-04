@@ -91,7 +91,7 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C, D and E landed on main within their documented scopes: opt-in loopback inference, scoped local context and managed operation grants. F adds candidate advisory routing and synthetic coordination. Managed context beyond that scope, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C, D and E landed on main within their documented scopes: opt-in loopback inference, scoped local context and managed operation grants. F landed with advisory routing and synthetic coordination. G proposes opt-in HTTPS loopback management for a fixed queue check. Managed context beyond that scope, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Planned T08 adoption and outcome reporting
 
@@ -136,6 +136,8 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 19. [Fresh portable PostgreSQL lineage](../adr/0019-fresh-portable-postgresql-lineage.md)
 20. [Cryptographic agility and post-quantum readiness](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
 21. [Atomic accounting and durable scheduling](../adr/0021-atomic-accounting-and-durable-scheduling.md)
+22. [Loopback chat inference](../adr/0022-loopback-chat-inference.md)
+23. [Local management host](../adr/0023-local-management-host.md)
 
 ## Capability overview
 
@@ -162,8 +164,8 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | Intelligent routing | **Draft · F** | Propose an eligible provider and model using reviewed comparative evidence. |
 | Multi-agent orchestration | **Draft · F** | Coordinate staged synthetic author and reviewer submissions with independent verification and a review hold. Durable integration remains planned. |
 | Evaluation and benchmarking | **Planned · F/H** | Compare quality, latency and resource consumption on representative workloads. |
-| Management dashboard and API | **Planned · G** | Submit and inspect tasks through management interfaces. |
-| Unattended operation | **Planned · G** | Operational hosting and credential access. The current worker is a heartbeat scaffold. |
+| Management dashboard and API | **G draft** | Loopback HTTPS, explicit bearer grants, fixed queue checks and status. |
+| Unattended operation | **G draft** | Foreground supervisor contract, readiness and restart recovery for the local queue. Runtime and service credential evidence pending. |
 | Integrated observability | **Planned · I, after H** | Cost reconciliation, quality and versioned-baseline drift, correlated telemetry, alerts and durable drill-down. Technology remains undecided. |
 | Cryptographic agility | **Accepted direction · verification pending** | ADR 0020 preserves immutable hashes and requires capability-aware policy, migration and H readiness evidence; no post-quantum security claim. |
 
@@ -245,7 +247,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
 - **Codex preventive containment remains outstanding.** Strict coordinated execution is denied. Hard prevention of usage-credit consumption remains unverified, and subscription quota checks are non-atomic.
 - **Execution and storage have separate failure boundaries.** Provider inference lies outside database transactions. B has local evidence for lost application acknowledgement after a real commit; this does not establish provider completion or new PostgreSQL wire-level fault acceptance.
-- **The worker is a scaffold.** B scheduling/accounting is an accepted library path. The C host draft composes loopback chat. Context assembly, managed agents and management interfaces remain planned.
+- **The worker is a scaffold.** B scheduling/accounting is an accepted library path. The C host draft composes loopback chat. Context assembly, managed agents and real-task management integration remain planned. The separate G draft manages fixed local queue checks.
 
 ## B scheduling boundary
 

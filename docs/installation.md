@@ -186,7 +186,8 @@ checksums and Git whitespace. See the separate
 | [DatabaseOperations](deployment/portable-postgresql.md#run-authorised-test-migration-and-runtime-checks) | Run the same migration operations using a typed configuration file, a selected lineage and purpose-bound credentials. |
 | [CodexProbe](../tools/CodexProbe/Program.cs) | Developer protocol diagnostic. Keep raw output private because it can include account data. |
 
-Start the worker after building and stop it with Ctrl+C. It logs a heartbeat about once a second and has no task ingestion, database, scheduling or provider wiring.
+Start the default worker after building and stop it with Ctrl+C. It logs a
+heartbeat about once a second. The separate [management candidate](deployment/portable-hosting.md#management-candidate) uses the ASP.NET Core shared runtime and has unverified startup and lifecycle behavior.
 
 ```bash
 dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile

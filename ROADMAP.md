@@ -18,7 +18,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | [Local retrieval draft](docs/implementation/milestone-d.md). Offline acceptance pending. |
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | [Managed tools draft](docs/implementation/milestone-e.md). Runtime and containment acceptance pending. |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | [Private draft](docs/implementation/milestone-f.md). Offline acceptance and runtime integration pending. |
-| G | Dashboard, management API and unattended operation | Planned |
+| G | Dashboard, management API and unattended operation | [Private draft](docs/implementation/milestone-g.md). Synthetic queue checks only. Lifecycle and credential acceptance pending. |
 | H | Hardening, benchmarking and operator-approved public release | Planned |
 | I | Integrated observability platform for cost, quality, drift and operations | Planned · final milestone after H |
 
@@ -116,7 +116,8 @@ flowchart TB
     class B live
     class INTEGRITY,BRAND partial
     class C,D partial
-    class E,F,G,H,OBS,CORE,TEAM,REPORT planned
+    class E,F,G partial
+    class H,OBS,CORE,TEAM,REPORT planned
 ```
 
 ## Milestones B–H delivery boundaries

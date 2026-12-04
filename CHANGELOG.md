@@ -7,6 +7,10 @@
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
 
+- Draft Milestone G opt-in loopback HTTPS management, role-gated task status
+  and submission, and restartable local queue checks.
+  [G draft receipt](docs/verification/milestone-g.md)
+
 - Draft Milestone F advisory routing over policy-eligible model variants and
   versioned synthetic comparisons, plus bounded author and reviewer checks.
   [F draft receipt](docs/verification/milestone-f.md)

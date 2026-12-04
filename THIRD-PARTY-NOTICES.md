@@ -102,3 +102,11 @@ dependency and upstream notice inventory for that artifact.
 | `actions/checkout` | 4.4.0 | MIT. [Upstream licence](https://github.com/actions/checkout/blob/11d5960a326750d5838078e36cf38b85af677262/LICENSE) |
 | `actions/setup-dotnet` | 6.1.0 | MIT. [Upstream licence](https://github.com/actions/setup-dotnet/blob/0f4a354dd5547a28c70b7853dbd95d5b67886e73/LICENSE) |
 | `actions/create-github-app-token` | 3.2.0 | MIT. [Upstream licence](https://github.com/actions/create-github-app-token/blob/bcd2ba49218906704ab6c1aa796996da409d3eb1/LICENSE) |
+
+Milestone G's private management candidate adds a framework reference to
+`Microsoft.AspNetCore.App` for the worker. A framework-dependent deployment
+expects the .NET 10 ASP.NET Core shared runtime on the host. Before distributing
+any worker bundle or image, inventory the resolved runtime and its transitive
+components and preserve the applicable upstream licences and notices. A
+runtime payload and its version-specific notice set have yet to be reviewed
+for this draft.

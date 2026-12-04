@@ -270,3 +270,30 @@ Subscription-first defaults to enabled. Weights, observation ages and
 minimum coverage are caller options. The host settings schema has no F
 entries. A route proposal requires independent admission before any future
 dispatch. [Milestone F inputs and defaults](implementation/milestone-f.md)
+
+## Management draft
+
+The worker's explicit `manage` mode reads these startup settings. Management is
+disabled by default. The existing worker and provider configuration still use
+their original entry points.
+
+| Environment setting | Value |
+| --- | --- |
+| `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Choose `environment` or `stdin`. |
+| `ORCHESTRIX_MANAGEMENT_READ_TOKEN` and `ORCHESTRIX_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
+| `ORCHESTRIX_MANAGEMENT_CERT_PEM` and `ORCHESTRIX_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
+| `ORCHESTRIX_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing 0700 local directory with no symlinks in its path. Use a separate directory per service instance and trust domain. |
+| `ORCHESTRIX_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
+| `ORCHESTRIX_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
+| `ORCHESTRIX_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
+| `ORCHESTRIX_MANAGEMENT_POLL_MS` | 1000 ms by default, valid range 250–10000 ms. |
+
+For `stdin`, supply the read token and then the submit token, each as 64 hex
+characters followed by a single LF, through supervisor-owned redirected input.
+Startup requires both frames within five seconds. Credential files, service
+identity and the TLS key's parent directories belong to the trusted supervisor
+configuration. Use a dedicated account to avoid sharing process environment
+access with an unrelated service. Changes to credentials and certificate require
+a deliberate restart. The service does not change stored credentials.
+
+[Management implementation](implementation/milestone-g.md)

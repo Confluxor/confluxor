@@ -40,7 +40,11 @@ flowchart LR
     CORE --> STORE["I · Optional persistence contracts"]
     STORE --> PG["L · Legacy and portable PostgreSQL<br/>Local test scope"]
     CREDS["I · Purpose-bound credential adapters"] --> PG
-    WORKER["I · Separate worker"] --> BEAT["I · Heartbeat"]
+    WORKER["I · Separate worker"] --> BEAT["I · Default heartbeat"]
+    WORKER --> API["D · Opt-in HTTPS loopback dashboard and API"]
+    LOCALOP["X · Local operator with read or submit token"] --> API
+    SUP["X · Supervisor with explicit credential backend"] --> API
+    API --> CHECKS["D · Local queue checks and private restart state"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
@@ -313,7 +317,7 @@ flowchart LR
     subgraph Mini["X · Apple Silicon Mac mini reference host"]
         subgraph Mac["X · macOS host"]
             Worker["I · .NET worker heartbeat"]
-            Management["P · Management interface"]
+            Management["D · Loopback HTTPS management"]
             Tools["I · Operator CLIs and scripts"]
             DB["L · PostgreSQL 17 test persistence"]
             Keychain["X · macOS Keychain"]
@@ -322,7 +326,8 @@ flowchart LR
             Tools -->|"L · Native retrieval in interactive session"| Keychain
             Tools -->|"L · Test verification"| DB
             Tools -->|"L · Codex discovery"| Codex
-            Management -.->|"Future service wiring"| Worker
+            Worker -->|"D · Explicit management mode"| Management
+            Management --> Checks["D · Local queue-check state"]
             Worker -.->|"Future runtime wiring"| DB
             Worker -.->|"Future provider wiring"| Local
         end
@@ -336,7 +341,7 @@ flowchart LR
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class Worker,Tools,Profile,Probe implemented
     class DB live
-    class Management,Local planned
+    class Local planned
     class Mini,Mac,Service,Keychain,Codex,Remote,Services external
 ```
 
@@ -779,13 +784,13 @@ Tasks may be project-scoped or unscoped. Quota rows can stand alone, or referenc
 
 ### Deployment architecture
 
-This view records the macOS ARM64 reference workflow and shows future integration paths. See the cross-platform deployment diagram below for the targets. The standalone worker is a heartbeat. The smoke CLI and database tooling are separate entry points.
+This view records the macOS ARM64 reference workflow and shows future integration paths. See the cross-platform deployment diagram below for the targets. The standalone worker defaults to heartbeat and has a separate management candidate. The smoke CLI and database tooling are separate entry points.
 
 ```mermaid
 flowchart TB
     PROFILE["I · Explicit macOS reference profile"] --> PROBE["I · Static configuration check"]
     SERVICE["X · Native macOS service manager"] -.->|"P · Managed startup"| WORKER
-    REMOTE["P · Remote operator access"] -.-> API["P · Management dashboard and API"]
+    LOCALOP["X · Local authorised operator"] --> API["D · HTTPS loopback dashboard and API"]
     subgraph HOST["X · Apple Silicon macOS reference host"]
         WORKER["I · .NET worker heartbeat"]
         LIB["I · Coordinator and operator CLIs"]
@@ -797,7 +802,8 @@ flowchart TB
         DBTOOLS -->|"Npgsql and operator tooling"| PG
         LIB -->|"Discovery and delegated adapter"| CODEX
     end
-    API -.->|"Future runtime wiring"| WORKER
+    WORKER -->|"D · Explicit management mode"| API
+    API --> CHECKS["D · Local queue-check state"]
     CODEX -->|"ChatGPT subscription"| SUB["X · Codex service"]
     LIB -.-> NATIVE["D/P · Optional loopback chat draft and planned native adapters"]
     NATIVE -.-> LOCAL["X · Local inference runtime"]
@@ -809,7 +815,7 @@ flowchart TB
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
     class WORKER,LIB,DBTOOLS,PROFILE,PROBE implemented
     class PG live
-    class REMOTE,API,NATIVE planned
+    class NATIVE planned
     class KEYCHAIN,CODEX,SUB,LOCAL,CLOUD,DBTARGET,SERVICE external
 ```
 

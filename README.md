@@ -23,6 +23,8 @@ drafts opt-in local context retrieval and reviewed knowledge promotion.
 for exact reads from supplied repository snapshots and fixed synthetic execution.
 [Milestone F](docs/implementation/milestone-f.md) drafts advisory provider/model
 routing and independent checks of staged synthetic author and reviewer submissions.
+[Milestone G](docs/implementation/milestone-g.md) drafts an opt-in local management
+dashboard, API and restartable queue checks.
 
 ## Table of Contents
 
@@ -59,8 +61,8 @@ for the same command. The native probe and portable suites passed on macOS, Linu
 
 On macOS, use the [reference profile](config/providers.json) to check the
 subscription-first settings and inspect the [native startup workflow](docs/installation.md#native-startup).
-The worker logs a heartbeat. Task submission and unattended hosting remain
-planned.
+The default worker logs a heartbeat. The private management candidate has a
+separate [configuration and supervisor contract](docs/deployment/portable-hosting.md#management-candidate).
 
 [Installation and PATH setup](docs/installation.md) ·
 [Configuration](docs/configuration.md) ·
@@ -142,7 +144,9 @@ flowchart LR
     Core --> Store["Optional PostgreSQL persistence"]
     Queue --> Store
     ConfiguredMigration["Operator migration CLI"] --> Store
-    Worker["Worker"] --> Heartbeat["Heartbeat logs"]
+    Worker["Worker"] --> Heartbeat["Default · Heartbeat logs"]
+    Worker --> Management["G draft · HTTPS loopback dashboard and API"]
+    Management --> Checks["G draft · Local restartable queue checks"]
 ```
 
 [Architecture overview](docs/architecture/overview.md) ·

@@ -1,0 +1,153 @@
+using System.Text.Json;
+
+namespace Orchestrix.Worker.Management;
+
+public sealed record TaskReceipt(Guid Id, string State);
+
+// One process owns an operator-provisioned local state directory. Each successful
+// replacement publishes the entire bounded snapshot before acknowledging a change.
+public sealed class QueueState : IDisposable
+{
+    private readonly object gate = new();
+    private readonly FileStream ownership;
+    private readonly string snapshot;
+    private readonly int capacity;
+    private Dictionary<Guid, bool> tasks;
+    private bool ready;
+    private bool failed;
+
+    public QueueState(string directory, int capacity)
+    {
+        if (capacity is < 1 or > 4096 || !Path.IsPathFullyQualified(directory))
+            throw new InvalidOperationException("Invalid management state configuration.");
+        var root = new DirectoryInfo(Path.GetFullPath(directory));
+        for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
+            if (!parent.Exists || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Management state requires a local directory without links.");
+        if (OperatingSystem.IsWindows() ||
+            File.GetUnixFileMode(root.FullName) != (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+            throw new InvalidOperationException("Management state requires a private Unix directory with mode 0700.");
+
+        var lockPath = Path.Combine(root.FullName, "management.lock");
+        snapshot = Path.Combine(root.FullName, "tasks-v1.json");
+        RejectSpecialAttributes(lockPath);
+        RejectSpecialAttributes(snapshot);
+        this.capacity = capacity;
+        ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            tasks = Load();
+        }
+        catch
+        {
+            ownership.Dispose();
+            throw;
+        }
+    }
+
+    public bool Ready { get { lock (gate) return ready && !failed; } }
+
+    public void Start()
+    {
+        lock (gate)
+            if (!failed)
+                ready = true;
+    }
+
+    public void Stop()
+    {
+        lock (gate)
+            ready = false;
+    }
+
+    public int Submit(Guid id)
+    {
+        lock (gate)
+        {
+            if (!ready || failed) return 503;
+            if (id == Guid.Empty) return 400;
+            if (tasks.ContainsKey(id)) return 200;
+            if (tasks.Count >= capacity) return 429;
+            Save(new(tasks) { [id] = false });
+            return 202;
+        }
+    }
+
+    public TaskReceipt? Find(Guid id)
+    {
+        lock (gate)
+            return tasks.TryGetValue(id, out var complete) ? new(id, complete ? "completed" : "queued") : null;
+    }
+
+    public void ProcessOne(CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (!ready || failed || cancellationToken.IsCancellationRequested) return;
+            var next = tasks.FirstOrDefault(task => !task.Value);
+            // The only operation is an idempotent queue check. No external dispatch.
+            if (next.Key != Guid.Empty)
+                Save(new(tasks) { [next.Key] = true });
+        }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        ownership.Dispose();
+    }
+
+    private Dictionary<Guid, bool> Load()
+    {
+        if (!File.Exists(snapshot)) return [];
+        using var input = File.OpenRead(snapshot);
+        if (input.Length > 256 * 1024)
+            throw new InvalidDataException("Management state exceeds its size limit.");
+        var entries = JsonSerializer.Deserialize<Dictionary<Guid, bool>>(input);
+        if (entries is null || entries.Count > capacity || entries.ContainsKey(Guid.Empty))
+            throw new InvalidDataException("Invalid management state.");
+        return entries;
+    }
+
+    private void Save(Dictionary<Guid, bool> next)
+    {
+        var temporary = snapshot + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var output = new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            }))
+            {
+                JsonSerializer.Serialize(output, next);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, snapshot, overwrite: true);
+            tasks = next;
+        }
+        catch
+        {
+            failed = true;
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private static void RejectSpecialAttributes(string path)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                throw new InvalidDataException("Invalid management state file.");
+        }
+        catch (FileNotFoundException)
+        {
+            // First startup.
+        }
+    }
+}

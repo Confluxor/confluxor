@@ -219,3 +219,19 @@ ordinal tie break within the selected funding group. An escalated synthetic
 workflow needs review of its fixture, verifier version and typed check
 outcome. A participant's success claim supplies no verification evidence.
 [Milestone F decision and receipt fields](implementation/milestone-f.md)
+
+## Management candidate startup and readiness
+
+For an unready or unavailable candidate, check the explicit management mode,
+dedicated service identity, chosen credential backend, token framing, TLS
+files and permissions, local state directory and configured port. Use the
+literal loopback URL and a client that trusts the configured certificate.
+The service emits a generic startup failure so credential and path details
+stay private. A liveness success with readiness failure can indicate stopped
+admission after a write error. Inspect disk availability and state permissions
+locally. Preserve the snapshot when diagnosing restart and retry a submission
+with the original UUID if its acknowledgement was uncertain. A 429 means the
+state directory has reached its configured task capacity.
+
+[Configuration](configuration.md#management-draft) ·
+[Lifecycle and recovery](implementation/milestone-g.md)
