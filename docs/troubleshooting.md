@@ -209,3 +209,13 @@ For `Unsupported`, check the operation's access envelope. For `Unavailable`,
 check the trusted text projection for the granted key. Strict coordinated
 Codex denial indicates missing preventive capabilities or policy binding.
 [Managed tool policy and delegated evidence](implementation/milestone-e.md)
+
+## Advisory routing and synthetic verification
+
+When no route is proposed, inspect the assessment's eligibility reason
+first. Eligible routes need fresh reviewed observations for every fixture
+in the selected comparison version. A zero score margin records an
+ordinal tie break within the selected funding group. An escalated synthetic
+workflow needs review of its fixture, verifier version and typed check
+outcome. A participant's success claim supplies no verification evidence.
+[Milestone F decision and receipt fields](implementation/milestone-f.md)

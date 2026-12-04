@@ -9,7 +9,7 @@ runtime workflow remains planned.
 
 ## Default profile and deployment model
 
-The reference profile is an always-on Apple Silicon Mac mini running natively on macOS with local PostgreSQL and macOS Keychain. It prefers subscription-backed inference and Codex, and keeps commercial APIs explicitly budgeted and AWS, Ergo and local inference optional. The configuration probe loads these preferences explicitly. Native service management, routing and unattended operation remain planned. The current worker is a heartbeat scaffold and the database operator tooling is macOS-specific. [Original default profile](../deployment/default-profile.md)
+The reference profile is an always-on Apple Silicon Mac mini running natively on macOS with local PostgreSQL and macOS Keychain. It prefers subscription-backed inference and Codex, and keeps commercial APIs explicitly budgeted and AWS, Ergo and local inference optional. The configuration probe loads these preferences explicitly. Native service management, integrated routing and unattended operation remain planned. The current worker is a heartbeat scaffold and the database operator tooling is macOS-specific. [Original default profile](../deployment/default-profile.md)
 
 Target deployments include native macOS, Linux and Windows on ARM64 and x64, Docker on ARM64 and x64, Kubernetes, bare metal and virtual machines. Additional architectures depend on the runtime and dependencies. A CPU-only or GPU-equipped orchestration host can use a separately selected local or remote inference host. Acceleration belongs to the inference runtime. Platform support claims require evidence for each OS, architecture and deployment mode. The recorded reference evidence covers native macOS ARM64. [Platform portability](platform-portability.md)
 
@@ -39,9 +39,9 @@ or services already exist. Keep their concrete implementations replaceable.
 | Providers | Registry and adapters own capability, authentication, transport and usage translation. Native inference needs no agent fields; managed and delegated agent mechanisms keep separate containment obligations. |
 | Context intelligence | D retrieves permitted repository content and reviewed history, validates provenance/freshness and budgets context before authorised disclosure. |
 | Agent execution and containment | The E draft mediates exact snapshot reads and fixed synthetic execution. Delegated runtime admission requires preventive evidence across filesystem, processes, network, disclosure and external effects. [E scope](../implementation/milestone-e.md) |
-| Deterministic verification | Existing policy and result checks are a foundation. F's engineering workflow runs reproducible build/test and acceptance gates independently of model claims, preserving protected test integrity. |
-| Routing | F filters by mandatory capability, security, disclosure and funding gates before ranking by reviewed quality, latency and cost evidence. |
-| Review and escalation | F records independent review and human intervention; unresolved quality, authority or evidence gaps hold work for review. G exposes operational status without granting new permissions. |
+| Deterministic verification | Existing policy and result checks are a foundation. F drafts independent deterministic checks over synthetic artifacts. Build/test integration remains planned. |
+| Routing | F drafts advisory filtering by mandatory eligibility gates before ranking by reviewed quality, latency and token evidence. Monetary ranking remains planned. |
+| Review and escalation | F drafts typed escalation and a review hold. Recording durable human decisions remains planned. G exposes operational status without granting new permissions. |
 | Observability | Existing typed lifecycle/quota/consumption records are evidence foundations. Final I correlates metrics, logs and traces with jobs, quality, costs and drift, under redaction, access and retention controls. |
 
 [Current and planned diagrams](diagrams.md#planned-end-state) ·
@@ -75,7 +75,7 @@ uncertain publication before retry. Humans retain merge and release authority.
 
 D drafts library retrieval from a scoped repository snapshot and explicitly promoted historical evidence. It filters for access, freshness and relevance and returns budgeted, attributed reference text. Disclosure and coordinator integration remain planned. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
 
-Target routing applies required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
+Integrated routing will apply required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
 
 Budget preflight exists today. Quota windows, usage credits and currency-denominated spend remain distinct. B supplies atomic reservations and reconciliation within its accepted scope. Monetary dispatch remains disabled. T03 plans fixed-point member grants, capped reservations against versioned prices and attributable settlement through that same accounting boundary. [Accounting](../adr/0004-quota-and-cost-accounting.md) · [Budget preflight](../adr/0012-budget-policy.md)
 
@@ -91,7 +91,7 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C drafts an opt-in loopback native inference adapter. D drafts scoped local repository and reviewed-history retrieval. Managed context beyond that scope, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C, D and E landed on main within their documented scopes: opt-in loopback inference, scoped local context and managed operation grants. F adds candidate advisory routing and synthetic coordination. Managed context beyond that scope, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Planned T08 adoption and outcome reporting
 
@@ -159,8 +159,8 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | Durable scheduling | **Accepted · B scope** | Durable eligibility, fenced leases, pre-dispatch deferral and uncertainty recovery. Local database and six native hosted targets passed. |
 | Context intelligence | **D draft** | Scoped local sources and reviewed history with provenance, relevance ranking and byte/estimated-token ceilings. |
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
-| Intelligent routing | **Planned · F** | Select eligible provider and model using reviewed outcome evidence. |
-| Multi-agent orchestration | **Planned · F** | Coordinate specialised work and independent verification through durable evidence. |
+| Intelligent routing | **Draft · F** | Propose an eligible provider and model using reviewed comparative evidence. |
+| Multi-agent orchestration | **Draft · F** | Coordinate staged synthetic author and reviewer submissions with independent verification and a review hold. Durable integration remains planned. |
 | Evaluation and benchmarking | **Planned · F/H** | Compare quality, latency and resource consumption on representative workloads. |
 | Management dashboard and API | **Planned · G** | Submit and inspect tasks through management interfaces. |
 | Unattended operation | **Planned · G** | Operational hosting and credential access. The current worker is a heartbeat scaffold. |

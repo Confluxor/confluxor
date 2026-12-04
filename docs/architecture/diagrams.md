@@ -24,6 +24,9 @@ linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 flowchart LR
     CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
     CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
+    CALLER --> ROUTE["D · Offline advisory ranking"]
+    REG --> ROUTE
+    CALLER --> SYNTH["D · Synthetic author and review coordination"]
     CALLER --> MANAGED["D · Exact managed operation and target grants"]
     MANAGED --> PROJECTION["D · Snapshot lookup or synthetic result"]
     CALLER --> LOCALCTX["D · Scoped local reference retrieval"]
@@ -554,20 +557,20 @@ sequenceDiagram
 
 ### Intelligent model routing
 
-**Planned.** Policy, required capabilities and authorised capacity are hard eligibility gates. Only eligible candidates are compared on reviewed quality, latency and resource evidence. A route still needs to pass coordinator preflight with fresh runtime evidence.
+**Advisory library draft with runtime integration planned.** Policy, required capabilities and authorised capacity are hard eligibility gates. Only eligible candidates are compared on reviewed quality, latency and resource evidence. A route still needs to pass coordinator preflight with fresh runtime evidence.
 
 ```mermaid
 flowchart TB
     TASK["Task complexity, required capabilities<br/>and context requirements"] --> FIT["Filter by mechanism, model capability<br/>and context capacity"]
     SECURITY["Security, disclosure grants, operator restrictions<br/>and verified controls"] --> FIT
-    FIT --> CAPACITY["Check provider availability, subscription<br/>quota and authorised monetary budget"]
+    FIT --> CAPACITY["Check snapshot availability, subscription<br/>quota or local capacity"]
     CAPACITY --> ELIGIBLE{"Any eligible provider and model?"}
     ELIGIBLE -->|"No"| DECIDE["Deny for mandatory constraints<br/>or defer for transient capacity"]
     PREF["Configured strategy and task preferences"] -.->|"Rank eligible routes only"| RANK
     ELIGIBLE -->|"Yes"| RANK["Rank against latency and quality<br/>requirements using reviewed evidence"]
     RANK --> SELECT["Propose route and record rationale"]
-    classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
-    class TASK,FIT,SECURITY,CAPACITY,ELIGIBLE,DECIDE,PREF,RANK,SELECT planned
+    classDef draft fill:#eaf2ff,stroke:#3563a1,color:#14263f
+    class TASK,FIT,SECURITY,CAPACITY,ELIGIBLE,DECIDE,PREF,RANK,SELECT draft
 ```
 
 [Evidence-based routing ADR](../adr/0007-evidence-based-routing.md)
@@ -629,6 +632,18 @@ flowchart TB
 [Independent quota and monetary accounting](../adr/0004-quota-and-cost-accounting.md) · [Deterministic budget preflight](../adr/0012-budget-policy.md)
 
 ### Multi-agent orchestration
+
+**Synthetic library draft.**
+
+```mermaid
+flowchart LR
+    A["Author artifact"] --> C["D · Bounded synthetic coordination"]
+    R["Reviewer artifact"] --> C
+    C -->|"Fixture metadata and artifacts"| V["D · Independent verifier contract"]
+    V -->|"Typed check outcome"| C
+    C -->|"Pass"| H["X · Human review pending"]
+    C -->|"Failed or unavailable check"| E["X · Escalation"]
+```
 
 **Target architecture.** Agent roles describe separate responsibilities. The coordinator assigns work within approved scopes and records outputs for downstream review and testing. Human approval applies when the requested disclosure, tool access or spend exceeds existing authority.
 

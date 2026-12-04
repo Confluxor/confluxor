@@ -17,7 +17,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | [Loopback chat draft](docs/implementation/milestone-c.md). Verification and wider provider acceptance pending. |
 | D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | [Local retrieval draft](docs/implementation/milestone-d.md). Offline acceptance pending. |
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | [Managed tools draft](docs/implementation/milestone-e.md). Runtime and containment acceptance pending. |
-| F | Intelligent provider and model routing, multi-agent execution and independent verification | Planned |
+| F | Intelligent provider and model routing, multi-agent execution and independent verification | [Private draft](docs/implementation/milestone-f.md). Offline acceptance and runtime integration pending. |
 | G | Dashboard, management API and unattended operation | Planned |
 | H | Hardening, benchmarking and operator-approved public release | Planned |
 | I | Integrated observability platform for cost, quality, drift and operations | Planned · final milestone after H |

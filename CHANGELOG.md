@@ -7,6 +7,10 @@
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
 
+- Draft Milestone F advisory routing over policy-eligible model variants and
+  versioned synthetic comparisons, plus bounded author and reviewer checks.
+  [F draft receipt](docs/verification/milestone-f.md)
+
 - Draft Milestone E managed operation grants for read-only repository text
   snapshots and fixed synthetic execution. Codex remains gated before strict
   coordinated acquisition. [E draft receipt](docs/verification/milestone-e.md)

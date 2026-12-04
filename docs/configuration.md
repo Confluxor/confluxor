@@ -262,3 +262,11 @@ and deployment defaults are preserved. [Local context configuration](implementat
 Trusted hosts can explicitly compose the E library with a repository text
 projection and exact per-session operation grants. The existing deployment
 profiles do not register it. [Composition and limits](implementation/milestone-e.md)
+
+## Advisory routing draft
+
+Trusted Core callers can set `RoutingPreferences` on each evaluation.
+Subscription-first defaults to enabled. Weights, observation ages and
+minimum coverage are caller options. The host settings schema has no F
+entries. A route proposal requires independent admission before any future
+dispatch. [Milestone F inputs and defaults](implementation/milestone-f.md)

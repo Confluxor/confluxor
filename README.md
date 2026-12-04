@@ -21,6 +21,8 @@ unverified candidate for explicit local chat inference. [Milestone D](docs/imple
 drafts opt-in local context retrieval and reviewed knowledge promotion.
 [Milestone E](docs/implementation/milestone-e.md) drafts opt-in managed tools
 for exact reads from supplied repository snapshots and fixed synthetic execution.
+[Milestone F](docs/implementation/milestone-f.md) drafts advisory provider/model
+routing and independent checks of staged synthetic author and reviewer submissions.
 
 ## Table of Contents
 
@@ -127,6 +129,9 @@ flowchart LR
     Profile["Deployment profile and settings"] --> Host["Host composition and static check"]
     Host --> Registry["Provider registry"]
     Caller["Trusted library caller"] --> Context["D draft · Local reference retrieval"]
+    Caller --> Routing["F draft · Advisory routing and versioned evidence"]
+    Registry --> Routing
+    Caller --> Review["F draft · Synthetic coordination and independent checks"]
     Caller --> Managed["E draft · Managed operation and target grants"]
     Managed --> Snapshot["E draft · Immutable repository text or synthetic response"]
     Caller --> Queue["Durable scheduling and accounting"]

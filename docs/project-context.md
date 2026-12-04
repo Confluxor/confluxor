@@ -32,7 +32,22 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Current status · Milestone D candidate
+## Current status · Milestone F candidate
+
+F drafts advisory routing and bounded synthetic author and reviewer coordination
+in Core. The routing library evaluates caller-supplied evidence and returns
+a proposal with rationale and coverage. The coordination receipt records
+independent checks and a human review hold. F leaves the deployed subscription-first
+macOS workflow intact. No new provider or platform dependency enters Core.
+C, D and E are integrated in their documented scopes. F still requires candidate validation and protected-file review.
+
+F documentation coverage includes README, roadmap, changelog, this context,
+architecture overview and diagrams, configuration, reference deployment,
+troubleshooting, and ADR 0007. ADRs 0004, 0005, 0008, 0010, 0012, 0013,
+0016, 0017 and 0020 were reviewed for the draft scope.
+[F implementation](implementation/milestone-f.md) · [F draft receipt](verification/milestone-f.md)
+
+## Earlier Milestone D candidate
 
 D drafts scoped repository and reviewed-history retrieval through a separate
 local library. The trusted caller selects the scope, snapshot, file grants
@@ -323,7 +338,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | C | Candidate loopback chat adapter, host command, B scheduling composition and synthetic tests. | Execute deferred checks, review protected inputs at merge, and separately authorise runtime acceptance. |
 | D | Private draft for local context and reviewed knowledge. | Run offline and platform acceptance, compare representative tasks, and review protected additions at merge. |
 | E | Private draft for managed snapshot text reads and fixed synthetic execution. Existing strict Codex gate retained. | Run deferred synthetic and regression checks, review protected inputs at merge, and require containment evidence before broader activation. |
-| F | Explicit-provider coordination exists. | Implement evidence-driven routing, multi-agent work, deterministic verification, independent review and escalation. |
+| F | Private draft for advisory routing and synthetic multi-agent coordination with independent checks and review hold. | Run deferred verification, review protected inputs at merge, and establish evidence for runtime integration. |
 | G | Heartbeat worker only; operational UI/API and unattended operation are planned. | Deliver basic management and verified service lifecycle/credentials. |
 | H | Security/governance/crypto requirements are recorded. | Hardening, benchmarks, licensing, remote enforcement and explicitly approved public release. |
 | I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
