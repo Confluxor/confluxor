@@ -320,3 +320,11 @@ The [local receipt guard](implementation/milestone-h.md#release-evidence-guard)
 helps compare exact tuples. Its result conveys no authority over current
 review state or merge eligibility. Any needed policy, workflow or ruleset
 change discovered in rehearsal requires separate review and approval.
+
+## Temporary first-version owner sign-off
+
+A sole maintainer may explicitly accept an exact protected change on their own PR during first-version development. The trusted-integrity environment must set `ORCHESTRIX_FIRST_VERSION_SIGNOFF=enabled` and its operator list must contain only the repository owner's numeric ID. Independent operator review remains available under the existing rules.
+
+Review the PR and protected delta, then copy the exact scope SHA-256 from the trusted job summary. From the owner's account dispatch `test-integrity.yml` on `main` with the PR number, `signoff_scope`, and a specific `signoff_reason`. The digest covers the repository, PR identity, base, head, and protected file changes. A changed revision requires a fresh sign-off. The job records the owner's reason. Re-running an old dispatch cannot grant a new sign-off.
+
+At first-version completion delete the environment variable `ORCHESTRIX_FIRST_VERSION_SIGNOFF` and restore the independent operator list. A published non-prerelease GitHub Release also makes this path ineligible. Owner sign-off neither grants merge access nor satisfies separate GitHub branch-review requirements.

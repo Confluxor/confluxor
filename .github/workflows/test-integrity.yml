@@ -9,6 +9,14 @@ on:
         description: Pull request number to reevaluate after operator review or dismissal
         type: number
         required: true
+      signoff_scope:
+        description: Optional exact scope SHA-256 from the trusted job summary
+        type: string
+        required: false
+      signoff_reason:
+        description: Owner's reason for accepting this exact first-version change
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -37,6 +45,7 @@ jobs:
           permission-checks: write
       - name: Evaluate candidate Git objects and publish on the verified test merge
         env:
+          ORCHESTRIX_FIRST_VERSION_SIGNOFF: ${{ vars.ORCHESTRIX_FIRST_VERSION_SIGNOFF }}
           ORCHESTRIX_OPERATOR_IDS: ${{ vars.ORCHESTRIX_OPERATOR_IDS }}
           ORCHESTRIX_REPOSITORY_ID: ${{ vars.ORCHESTRIX_REPOSITORY_ID }}
           READER_TOKEN: ${{ github.token }}

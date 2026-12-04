@@ -1,6 +1,7 @@
 """Trusted GitHub Actions entry point. Fetch candidate Git objects without a checkout."""
 
 from base64 import b64encode
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -104,6 +105,35 @@ def protected_merge_changes(objects, base, head, merge):
     return delta
 
 
+def scope_digest(scope):
+    encoded = json.dumps(scope, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def owner_signoff(repository, operators, author, scope, reader):
+    if (os.environ.get("ORCHESTRIX_FIRST_VERSION_SIGNOFF") != "enabled"
+            or repository != "mmeshref/orchestrix"
+            or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or operators != {author}
+            or str(author) != os.environ.get("GITHUB_REPOSITORY_OWNER_ID")
+            or str(author) != os.environ.get("GITHUB_ACTOR_ID")
+            or os.environ.get("GITHUB_TRIGGERING_ACTOR") != os.environ.get("GITHUB_ACTOR")
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
+        return False
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    inputs = event.get("inputs", {})
+    reason = inputs.get("signoff_reason", "").strip()
+    if not reason or inputs.get("signoff_scope") != scope_digest(scope):
+        return False
+    if any(not release["draft"] and not release["prerelease"]
+           for release in pages(f"/repos/{repository}/releases", reader)):
+        return False
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+        summary.write("\nFirst-version owner sign-off accepted. Reason (JSON):\n\n")
+        summary.write("    " + json.dumps(reason, ensure_ascii=True) + "\n")
+    return True
+
+
 def evaluate(repository, repo_id, number, reader, operators, snapshot):
     prefix = f"/repos/{repository}"
     pr_path = f"{prefix}/pulls/{number}"
@@ -125,6 +155,7 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
             dict(scope, reason="REPLACE WITH THE OPERATOR'S REASON"), indent=2,
         )
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+            summary.write(f"Exact scope SHA-256: `{scope_digest(scope)}`\n\n")
             summary.write("### Protected change approval scope\n\n")
             if len(review_template.encode()) <= 60000:
                 summary.write("Copy the review body below and replace the reason.\n\n")
@@ -133,12 +164,16 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
                 summary.write("The review body exceeds the supported size. Split the change.\n")
         reviews = pages(f"{pr_path}/reviews", reader)
         passed = authorised(scope, reviews, operators, author)
+        signed = not passed and owner_signoff(repository, operators, author, scope, reader)
+        passed = passed or signed
         if passed and any(
             other["number"] != number and other["head"]["sha"] == head
             for other in pages(f"{prefix}/pulls", reader, state="open", base="main")
         ):
             passed = False
             message = "An approved head may be used by only one open pull request targeting main."
+        elif signed:
+            message = "Exact protected changes signed off by the repository owner for the first version."
         else:
             message = ("Exact protected changes approved by an authorised operator." if passed
                        else "Protected changes require exact approval. See the trusted job summary.")
