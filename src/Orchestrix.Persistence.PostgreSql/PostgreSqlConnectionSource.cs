@@ -89,11 +89,17 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             var schedulingExists = await scheduling.ExecuteScalarAsync(token) is true;
             using var workSources = PostgreSqlMigrationSession.Command(connection, transaction,
                 "SELECT to_regclass('orchestration.work_sources') IS NOT NULL");
+            using var draftIntents = PostgreSqlMigrationSession.Command(connection, transaction,
+                "SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL");
+            using var draftEvents = PostgreSqlMigrationSession.Command(connection, transaction,
+                "SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL");
+            var draftEventsExist = await draftEvents.ExecuteScalarAsync(token) is true;
+            var draftIntentsExist = await draftIntents.ExecuteScalarAsync(token) is true;
             var workSourcesExist = await workSources.ExecuteScalarAsync(token) is true;
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
                 !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token,
                     schedulingExists, clarificationExists: schedulingExists, membershipExists: schedulingExists,
-                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist))
+                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist, draftIntentsExist: draftIntentsExist, draftEventsExist: draftEventsExist))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;

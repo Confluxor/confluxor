@@ -1,0 +1,77 @@
+# Private V1 autonomous development
+
+Active from the repository owner's standing directive of 4 December 2026 until
+the V1 pre-public-release boundary. This supersedes the earlier session-specific
+T05 exception. See the authoritative opening sections of AGENTS, operating rules,
+governance and canonical project context. No renewed routine approval is required.
+
+## Enforcement and boundaries
+
+`governance/development-profile.json` is repository-development configuration only.
+It must never feed product permission, funding, credential, publication or execution
+policy. `governance/development.py check` reports all protected Git deltas but permits
+routine changes under standing authority. It still rejects evaluation failures,
+invalid file modes/symlinks, modifications/deletions of previously embedded SQL
+migrations and changes to LICENSE. Regression, semantic review and honest evidence
+remain mandatory; authorization is not proof of correctness.
+
+The original `integrity.py`, `github_gate.py`, strict ruleset, both checked-in CI
+workflows and release receipt validator remain byte-identical. Their SHA-256 identities
+and the baseline commit are preserved in `governance/strict-v1/baseline.json`.
+The raw integrity command remains available for strict auditing, but its report of
+routine authorized edits is not a private V1 blocker. There are no configured local
+approval hooks. Remote rules and checks must be inspected before integration.
+
+Remote state read on activation: Offline verification, Trusted test integrity and
+the historical Pre-T05 focused reconciliation workflows were `disabled_manually`.
+Keep them disabled; do not dispatch them. The separately listed dynamic Copilot
+reviewer was active; it is not acceptance evidence and was not invoked. Private
+visibility was verified. No account permissions or credentials were changed.
+
+Typical local checks:
+
+```sh
+python3 -I -B governance/development.py check --base FULL_TRUSTED_COMMIT --worktree
+bash scripts/verify-milestone-offline.sh
+python3 -I -B tests/independent/governance/test_development_profile.py
+```
+
+The retained safety boundaries in AGENTS apply to all commands. Use disposable
+isolated test databases, never reinterpret production access as development scope.
+Before a push, inspect remote private visibility and disabled verification workflow
+state. Do not force-push, rewrite history, delete historical branches/worktrees or
+perform hosted product publication. Integrate only after local gates pass.
+
+## Mandatory restoration before public release
+
+1. Stop autonomous milestone progression at V1 pre-release. Select `strict` in the
+   profile and reconcile all instruction summaries to strict operation; retain this
+   directive and historical progress as records, not active private permission.
+2. Verify preserved strict implementation hashes. Any necessary change to the strict
+   baseline requires a documented independent security review, not silently replacing
+   the snapshot to obtain a pass.
+3. Run strict synthetic tests, protected-tree audits and full regression. Have an
+   independent reviewer verify changed tests preserve meaningful contracts and
+   reconcile every authorized private-period protected delta.
+4. Restore and independently verify remote strict workflow/ruleset enforcement with
+   publisher-bound checks, PR-only integration, stale-review invalidation and no
+   unauthorized bypass. Retained account-permission and spending boundaries apply;
+   request operator action where needed. Remote CI remains disabled until this gate.
+5. Independently collect a receipt for the exact candidate with `profile: strict`,
+   `result: verified`, distinct `reviewer` and `implementer`, an `evidence_reference`
+   and `remote_enforcement_verified: true`. Its provenance must be checked by the
+   release operator. A self-authored JSON receipt is not independent verification.
+6. Run `python3 -I -B governance/development.py release --evidence RECEIPT` and the
+   existing H release-evidence guard. The new gate always rejects an active private
+   profile, even with a nominally successful receipt. Neither command grants public
+   release authority. Obtain explicit operator approval before visibility/release.
+
+## Current progress
+
+T05 local acceptance is recorded in [the receipt](../verification/t05-acceptance.md).
+The recovered serialization repair is preserved, Git configuration/claim races and
+portable schema validation are corrected, and real disposable PostgreSQL checks passed.
+The independent review's release-gate candidate-binding issue was corrected. The gate
+requires clean committed governance inputs plus an exact independently verified receipt.
+Private integration is next, followed by T06–T08 in roadmap order. Live deployment,
+hosted product publication, external spending and public release remain gated.

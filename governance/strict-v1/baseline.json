@@ -1,0 +1,11 @@
+{
+  "baseline": "589f01b0ef0722b662116245f45fa13e596a2fc5",
+  "sha256": {
+    "governance/integrity.py": "3682f3cf23d58935e3ac6446d3f74f62ef3afdd2219ac2c8828866c4cf4551cf",
+    "governance/github_gate.py": "d5b0ce85e9846cc08211ae712724dc6a3dcf5f3f7e9c1622acde9b6032ef0b31",
+    "governance/main-ruleset.json": "cb8c09fa5a0b84bce8657d2f12aea64a8513d2ebf63d7e552b64086053e3b691",
+    ".github/workflows/test-integrity.yml": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",
+    ".github/workflows/offline-regression.yml": "608f1ff002ab516fafb26d3865b68300a659c5a4e19c637209cd2254e7ff0c9c",
+    "scripts/check-release-evidence.py": "21d93742bd9f6b7542b172888bea5fd25e281b212cd566d33c9444c44390a02a"
+  }
+}

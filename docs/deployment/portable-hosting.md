@@ -183,3 +183,12 @@ and verify isolation from the EC2 metadata and role credential path
 before enabling Build. The same test procedure applies to both hosts.
 The default native macOS orchestration profile remains in effect, and
 Linux requires no developer checkout. [Target verification procedure](../implementation/milestone-t04.md#integration-verification)
+
+### T05 publication deployment gate
+
+Local macOS SHA-1/SHA-256 Git and both-lineage disposable PostgreSQL acceptance are
+recorded in [T05 evidence](../verification/t05-acceptance.md). Hosted GitHub and other
+publisher platforms remain unverified. The operator must ensure exclusive trusted
+materialization, repository-scoped credentials and controls over concurrent privileged
+ref/repository changes; GitHub creation does not offer atomic expected-base/head binding.
+A claim without a discoverable PR must stay unresolved, without another POST.

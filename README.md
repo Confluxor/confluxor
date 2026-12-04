@@ -14,6 +14,9 @@ implements execution, policy and persistence contracts; the complete workflow
 remains [planned](docs/project-context.md#milestones-and-next-actions).
 
 This repository is private pending operator-approved public release.
+The [private V1 development profile](docs/development/private-v1.md) permits
+autonomous engineering; strict governance must be restored and independently
+verified before release.
 [Milestone P](docs/verification/milestone-p-closure.md) and
 [B accounting and scheduling](docs/implementation/milestone-b.md) have landed
 on main. [Milestone C](docs/implementation/milestone-c.md) has a private,
@@ -36,10 +39,12 @@ membership, client allowlists and revocation checks within its accepted scope.
 [T02](docs/implementation/milestone-t02.md) drafts an optional server-side
 Jira and GitHub backlog. [T03](docs/implementation/milestone-t03.md) integrates
 requester allowances and scoped activity reporting on the accepted T02 baseline.
-[T04](docs/implementation/milestone-t04.md) drafts authenticated Analyze,
+[T04](docs/implementation/milestone-t04.md) integrated authenticated Analyze,
 Assist and Docker Build workflows, candidate evidence and a transport-injected
-Bedrock adapter. Host containment, catalog composition and live paid inference
-remain gated.
+Bedrock adapter. Recorded macOS containment and queued recovery have scoped evidence; Linux
+containment, catalog composition and live paid inference remain gated.
+[T05 serialization compatibility](docs/verification/t05-serialization.md) has
+scoped offline evidence; hosted draft publication remains unverified.
 
 ## Table of Contents
 
@@ -60,7 +65,7 @@ repository is required.
 ```bash
 git clone https://github.com/mmeshref/orchestrix.git orchestrix
 cd orchestrix
-git switch milestone/b-accounting-scheduling-20261203
+git switch main
 ```
 
 ```bash

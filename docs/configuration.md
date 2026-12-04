@@ -392,3 +392,11 @@ CLI config directory, already available digest-pinned check image and
 named check commands. Leave containment approval unset until the exact
 host and image pass independent acceptance. Engine hosting and model
 provider selection are independent of the Build backend. [T04 draft](implementation/milestone-t04.md)
+
+## T05 publisher isolation
+
+The publisher remains opt-in through trusted host composition with a repository-scoped
+credential, engine-owned object source and explicit reviewer grants. Source Git config
+is ignored; only direct loose/packed review refs are supported. No private V1 development
+profile setting can enable product publication or bypass exact approval. See
+[T05 acceptance and recovery limits](verification/t05-acceptance.md).

@@ -18,6 +18,12 @@ public interface IEngineeringCandidateStore
     Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token);
 }
 
+public interface IEngineeringReviewStore : IEngineeringCandidateStore
+{
+    Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token);
+    Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token);
+}
+
 /// <summary>Only a scheduler-accepted artifact reference denotes a completed candidate.
 /// With no provider call, an interrupted attempt can retry from a fresh disposable workspace.</summary>
 public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngineeringBuildBackend? backend,
@@ -25,6 +31,10 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
 {
     internal Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token) =>
         candidates.ReadAcceptedAsync(snapshot, run, token);
+
+    internal Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token) =>
+        candidates is IEngineeringReviewStore reviews ? reviews.ReadReviewAsync(accepted, token) :
+            Task.FromResult<ReviewedBuild?>(null);
 
     public async Task<SchedulingResult> RunAsync(ScheduledWork work, string worker, CancellationToken token)
     {
@@ -66,9 +76,11 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             prerequisites = await scheduler.CheckPrerequisitesAsync(job, checkpoint.Inputs, WorkflowBoundary.Dispatch, token);
             if (prerequisites.Status != SchedulingStatus.Applied) return prerequisites;
         }
-        var candidate = await EngineeringBuild.RunAsync(backend, plan, CurrentAsync, token);
+        var candidate = await EngineeringBuild.RunWithDiffAsync(backend, plan, CurrentAsync, token);
         if (candidate is null) return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
-        var reference = await candidates.StageAsync(candidate, token);
+        var reference = candidates is IEngineeringReviewStore reviews
+            ? await reviews.StageReviewAsync(candidate, token)
+            : await candidates.StageAsync(candidate.Candidate, token);
         token.ThrowIfCancellationRequested();
         if (!await CurrentAsync(token)) return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         return await scheduler.AcceptBuildCandidateAsync(job, reference, token);

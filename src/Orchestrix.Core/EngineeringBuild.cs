@@ -78,6 +78,10 @@ public static class EngineeringBuild
     }
 
     public static async Task<EngineeringCandidate?> RunAsync(IEngineeringBuildBackend? backend,
+        EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token) =>
+        (await RunWithDiffAsync(backend, job, checkpoint, token))?.Candidate;
+
+    internal static async Task<ReviewedBuild?> RunWithDiffAsync(IEngineeringBuildBackend? backend,
         EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -97,22 +101,40 @@ public static class EngineeringBuild
         token.ThrowIfCancellationRequested();
         if (!await checkpoint(token)) return null;
 
-        var changed = job.BaseFiles.Keys.Union(job.CandidateFiles.Keys, StringComparer.Ordinal)
+        var (changed, diff) = EncodeDiff(job.BaseFiles, job.CandidateFiles);
+        var checks = job.Checks.Order(StringComparer.Ordinal).Select(name =>
+        {
+            EngineeringCheckEvidence[] matches = observed.IsDefault ? [] : observed.Where(check => check.Name == name).ToArray();
+            return matches.Length == 1 ? matches[0] : new EngineeringCheckEvidence(name, null);
+        }).ToImmutableArray();
+        ImmutableArray<string> risks = checks.Any(check => check.Outcome != EngineeringCheckOutcome.Passed)
+            ? ["Required verification failed or is incomplete."] : [];
+        var candidate = EngineeringCandidate.Capture(job.Run, job.TaskRevision, job.BaseRevisions, changed,
+            diff.Span, checks, risks);
+        return new(candidate, diff);
+    }
+
+    /// <summary>Produces the exact v1 diff bytes that the Build evidence digest covers.</summary>
+    public static (ImmutableArray<string> ChangedFiles, ReadOnlyMemory<byte> Bytes) EncodeDiff(
+        ImmutableDictionary<string, ImmutableArray<byte>> baseFiles,
+        ImmutableDictionary<string, ImmutableArray<byte>> candidateFiles)
+    {
+        var changed = baseFiles.Keys.Union(candidateFiles.Keys, StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
-            .Where(path => !job.BaseFiles.TryGetValue(path, out var before) ||
-                !job.CandidateFiles.TryGetValue(path, out var after) || !before.AsSpan().SequenceEqual(after.AsSpan()))
+            .Where(path => !baseFiles.TryGetValue(path, out var before) ||
+                !candidateFiles.TryGetValue(path, out var after) || !before.AsSpan().SequenceEqual(after.AsSpan()))
             .ToImmutableArray();
         // Canonical binary diff format v1: count, ordered paths, and length-framed before/after bytes.
-        using var diff = new MemoryStream();
-        using (var writer = new BinaryWriter(diff, System.Text.Encoding.UTF8, leaveOpen: true))
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(1);
             writer.Write(changed.Length);
             foreach (var path in changed)
             {
                 writer.Write(path);
-                WriteVersion(job.BaseFiles, path);
-                WriteVersion(job.CandidateFiles, path);
+                WriteVersion(baseFiles, path);
+                WriteVersion(candidateFiles, path);
             }
 
             void WriteVersion(ImmutableDictionary<string, ImmutableArray<byte>> tree, string path)
@@ -126,14 +148,6 @@ public static class EngineeringBuild
                 writer.Write(data.AsSpan());
             }
         }
-        var checks = job.Checks.Order(StringComparer.Ordinal).Select(name =>
-        {
-            EngineeringCheckEvidence[] matches = observed.IsDefault ? [] : observed.Where(check => check.Name == name).ToArray();
-            return matches.Length == 1 ? matches[0] : new EngineeringCheckEvidence(name, null);
-        }).ToImmutableArray();
-        ImmutableArray<string> risks = checks.Any(check => check.Outcome != EngineeringCheckOutcome.Passed)
-            ? ["Required verification failed or is incomplete."] : [];
-        return EngineeringCandidate.Capture(job.Run, job.TaskRevision, job.BaseRevisions, changed,
-            diff.GetBuffer().AsSpan(0, (int)diff.Length), checks, risks);
+        return (changed, stream.GetBuffer().AsMemory(0, checked((int)stream.Length)));
     }
 }

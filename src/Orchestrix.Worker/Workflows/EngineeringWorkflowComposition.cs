@@ -11,12 +11,13 @@ public static class EngineeringWorkflowComposition
     public static EngineeringWorkflowService Create(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
         ProviderRegistry providers, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
         TimeProvider clock, BuildBackendConfiguration? buildConfiguration = null,
-        IEngineeringBuildPlans? buildPlans = null, IEngineeringCandidateStore? candidates = null)
+        IEngineeringBuildPlans? buildPlans = null, IEngineeringCandidateStore? candidates = null,
+        IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null)
     {
         var backend = buildConfiguration?.CreateBackend();
         var build = backend is not null && buildPlans is not null && candidates is not null
             ? new ScheduledEngineeringBuild(new DurableScheduling(storage), backend, buildPlans, candidates, providers)
             : null;
-        return new(storage, persistence, providers, estimates, plans, clock, build, backend);
+        return new(storage, persistence, providers, estimates, plans, clock, build, backend, gitReviews, publisher);
     }
 }

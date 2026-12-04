@@ -6,7 +6,7 @@ using Orchestrix.Core.Workflows;
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Immutable, content-addressed metadata in an engine-owned directory outside workload access.</summary>
-public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
+public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore
 {
     private const string Prefix = "t04-candidate:";
     private readonly string directory;
@@ -28,11 +28,49 @@ public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
             throw new ArgumentException("A private candidate directory is required.");
     }
 
+    // Two 16 MiB trees and the length-framed paths for up to 4096 changed entries.
+    private const int MaxDiffBytes = 34 * 1024 * 1024;
+
+    public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
+    {
+        var bytes = build.Diff;
+        if (bytes.Length < 8 || bytes.Length > MaxDiffBytes ||
+            Convert.ToHexString(SHA256.HashData(bytes.Span)) != build.Candidate.DiffDigest)
+            throw new InvalidDataException("Diff does not match the candidate evidence.");
+        await WriteImmutableAsync(DiffPath(build.Candidate), bytes, token);
+        return await StageAsync(build.Candidate, token);
+    }
+
+    public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
+    {
+        if (accepted.DiffDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)) return null;
+        try
+        {
+            await using var file = File.OpenRead(DiffPath(accepted));
+            if (file.Length is < 8 or > MaxDiffBytes) return null;
+            var bytes = new byte[checked((int)file.Length)];
+            await file.ReadExactlyAsync(bytes, token);
+            return Convert.ToHexString(SHA256.HashData(bytes)) == digest ? new(accepted, bytes) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private string DiffPath(EngineeringCandidate candidate) =>
+        Path.Combine(directory, $"{candidate.Run:N}-{candidate.DiffDigest}.diff");
+
     public async Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, CandidateJsonContext.Default.EngineeringCandidate);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        var target = Path.Combine(directory, digest + ".json");
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, token);
+        return Prefix + digest;
+    }
+
+    private async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    {
         var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
@@ -50,9 +88,8 @@ public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
             catch (IOException) when (File.Exists(target))
             {
                 var existing = await File.ReadAllBytesAsync(target, token);
-                if (!existing.AsSpan().SequenceEqual(bytes)) throw;
+                if (!existing.AsSpan().SequenceEqual(bytes.Span)) throw;
             }
-            return Prefix + digest;
         }
         finally { File.Delete(temporary); }
     }
@@ -73,7 +110,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
             if (new FileInfo(path).Length > 1024 * 1024) return null;
             var bytes = await File.ReadAllBytesAsync(path, token);
             if (Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
-            var candidate = JsonSerializer.Deserialize<EngineeringCandidate>(bytes);
+            var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
             return candidate?.Run == run ? candidate : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -82,3 +119,6 @@ public sealed class FileEngineeringCandidateStore : IEngineeringCandidateStore
         }
     }
 }
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
+internal partial class CandidateJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

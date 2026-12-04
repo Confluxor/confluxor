@@ -323,3 +323,29 @@ and B allowance before continuing. A failed or incomplete candidate check
 remains visible in the review bundle. After an uncertain interruption,
 confirm old container cleanup and wait for B to recover the expired lease
 before retrying. [T04 verification](implementation/milestone-t04.md#integration-verification)
+
+## T05 reflection-disabled JSON
+
+A file-app error at `DraftReviewManifest.Seal()` means the serializer was asked
+to infer metadata while reflection defaults were disabled. The compatibility
+repair supplies generated metadata for the affected digest, candidate, publisher
+and scheduling paths. Do not enable reflection globally, disable AOT or change
+approved digest versions to work around it. The two T05 HTTP/round-trip fixtures
+also needed explicit JSON handling; their changes were authorized and applied.
+See [the verification receipt](verification/t05-serialization.md).
+
+On macOS, resolve temporary-directory symlinks before creating a standalone SDK
+project. Mixed `/var` and `/private/var` paths caused missing transitive project
+references in the new independent harness; `Path.resolve()` corrected it.
+
+## T05 unresolved publication and portable migration validation
+
+A persisted claim with no matching PR is uncertain, not safe to retry. Follow the
+[read-only recovery procedure](implementation/milestone-t05.md#claim-exists-but-no-matching-pull-request-is-visible).
+Expired authority or changed pins may block receipt recovery; do not delete the claim.
+
+Portable migration 1009 previously failed the infrastructure boundary because its
+nineteenth table was absent from the validator's count case. The validator now expects
+19 tables at that version and still rejects extra tables. Migration SQL is unchanged.
+A source-local Git URL rewrite previously redirected publication; isolated Git metadata
+now ignores source configuration. Unsupported symbolic/shared review layouts fail closed.

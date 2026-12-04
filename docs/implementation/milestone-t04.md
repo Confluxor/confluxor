@@ -1,9 +1,13 @@
 # Milestone T04 · Engineering workflows
 
-Unverified draft on the integrated T03 baseline
-`ab6ee87e5893bc4038c0060674118575c4e0a496`. This pass performed source
-inspection and authored code and fixtures. Builds, tests, SQL execution,
-Docker workloads, provider calls, spending and deployment remain unperformed.
+Integrated in [PR #3](https://github.com/mmeshref/orchestrix/pull/3), merge
+`a79cf54fadeba79cf8c22d04e87bd07a67970c72`. The PR records scoped verification on
+`22f2de0f48c2a45a2bbf491ccf7fd568981d48b5`: Release workflows, PostgreSQL queued-job
+restart recovery on both lineages, macOS Docker containment and cancellation/crash
+container removal. These are historical recorded results, not freshly rerun here.
+The T05 serialization repair subsequently ran the offline workflow suite successfully.
+Linux Docker containment, internal partially executed Build-step recovery, live provider
+inference and deployment-plan composition remain unverified or unimplemented as below.
 
 ## Existing contracts and extensions
 
@@ -100,11 +104,11 @@ recipient enforcement require separate evidence. [Converse API](https://docs.aws
    image digest. A fixture run alone does not approve containment.
 4. Verify the management routes with T01 credentials issued for a synthetic
    tenant and confirm PostgreSQL accepts the existing schema and transaction
-   flow. Run applicable offline regression and integrity checks only after
-   approval, recording actual counts and exit codes.
+   flow. Run applicable offline regression and profile-aware integrity checks under the
+   standing private V1 authorization, recording actual counts and exit codes.
 
 The Docker fixture covers allowed workspace writes and denied access outside
-the workspace, credential paths and egress. Both target hosts are pending.
+the workspace, credential paths and egress. The PR #3 record covers the named macOS runtime; Linux remains pending.
 The subscription-first native macOS reference remains unchanged. Docker is
 the configurable first Build backend and Bedrock lives behind its server
-adapter. Provider and platform independence verification is pending.
+adapter. Core dependency verification passes; wider target-specific acceptance remains pending.
