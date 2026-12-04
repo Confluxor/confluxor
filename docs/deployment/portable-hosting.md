@@ -192,3 +192,18 @@ publisher platforms remain unverified. The operator must ensure exclusive truste
 materialization, repository-scoped credentials and controls over concurrent privileged
 ref/repository changes; GitHub creation does not offer atomic expected-base/head binding.
 A claim without a discoverable PR must stay unresolved, without another POST.
+
+## Optional T06 client deployment
+
+The existing management listener remains loopback HTTPS with a private key and
+verified identity. `ORCHESTRIX_MANAGEMENT_PORTAL=disabled` removes bundled pages,
+JavaScript and CSS while preserving API access. Select `team` plus an absolute
+public registration file to expose `/team`, or retain the default `operations`
+surface. [Configuration](../configuration.md#optional-t06-clients-scoped-local-acceptance).
+
+Install the [engineer .NET tool](../../tools/OrchestrixCli/README.md) separately on
+a client with .NET10; no server checkout or browser assets are needed after package
+installation. The interactive login session is ephemeral. Browser public clients
+need issuer CORS and exact callback registration; those live deployment gates remain
+open. No remotely accessible listener, public ingress, live issuer or EC2 service
+is enabled by selecting a portal.

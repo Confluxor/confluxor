@@ -1,0 +1,103 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Orchestrix.Cli;
+
+var checks = 0;
+void Check(bool condition, string name) { if (!condition) throw new Exception(name); checks++; }
+var w = Guid.Parse("11111111-1111-4111-8111-111111111111");
+var t = Guid.Parse("22222222-2222-4222-8222-222222222222");
+var r = Guid.Parse("33333333-3333-4333-8333-333333333333");
+using var handler = new Handler();
+using var http = new HttpClient(handler);
+using var output = new StringWriter();
+var client = new EngineerClient(http, new("https://management.example/"), output);
+// Synthetic credential generated at runtime; never printed or checked into fixtures.
+var credential = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+client.SignIn(credential);
+Check(await client.SelectWorkspaceAsync(w), "workspace membership validation");
+Check(await client.ExecuteAsync(["task", "list"], true, true) == 0 && handler.Paths.Last() == $"/api/v1/workspaces/{w}/backlog", "task route");
+using (var response = JsonDocument.Parse(output.ToString())) Check(response.RootElement.GetProperty("version").GetInt32() == 1, "stable JSON envelope");
+output.GetStringBuilder().Clear();
+var before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], true, true) == 5 && handler.Paths.Count == before, "machine approval has no request");
+Check(await client.ExecuteAsync(["run", "start", t.ToString(), r.ToString(), "Build", "--poll", "3"], true, true) == 2 && handler.Paths.Count == before, "mutations not retried");
+handler.Reply = _ => (202, "{\"state\":\"WaitingForInput\"}");
+Check(await client.ExecuteAsync(["run", "start", t.ToString(), r.ToString(), "Build"], true, true) == 3, "waiting exit");
+handler.Reply = _ => (409, "secret payload must not print");
+Check(await client.ExecuteAsync(["assist", "continue", t.ToString(), r.ToString()], true, true) == 4 && !output.ToString().Contains("secret payload"), "conflict and redaction");
+handler.Reply = _ => (200, "{}");
+Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString(), "--poll", "21"], true, true) == 2, "poll limit");
+var digest = new string('A',64);
+var reportDigest = new string('B',64);
+var diffDigest = new string('C',64);
+var reviewJson = $$$$"""{"evidence":{"run":"{{{{r}}}}","taskRevision":"v1","diffDigest":"{{{{diffDigest}}}}","baseRevisions":{"repo":"base"}},"reportDigest":"{{{{reportDigest}}}}"}""";
+var manifestJson = $$$$"""{"digest":"{{{{digest}}}}","manifest":{"workspace":"{{{{w}}}}","task":"{{{{t}}}}","run":"{{{{r}}}}","taskRevision":"v1","diffDigest":"{{{{diffDigest}}}}","reportDigest":"{{{{reportDigest}}}}","git":{"repositoryKey":"repo","baseCommit":"base"}}}""";
+handler.Reply = request => request.Method != HttpMethod.Get ? (202, "{}") :
+    (200, request.RequestUri!.AbsolutePath.EndsWith("/review") ? reviewJson : manifestJson);
+before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], false, true, _ => Task.FromResult<string?>("yes")) == 4 && handler.Paths.Count == before + 2, "exact digest required");
+Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], false, true, _ => Task.FromResult<string?>(digest)) == 3 && handler.Paths.Last().EndsWith(digest+"/approve"), "interactive exact approval");
+handler.Reply = request => (200, request.RequestUri!.AbsolutePath.EndsWith("/review") ? reviewJson : manifestJson.Replace("v1", "v2"));
+before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], false, true, _ => throw new Exception("No stale prompt")) == 4 && handler.Paths.Count == before + 2, "review manifest stale mismatch");
+handler.Reply = _ => (200, "{}");
+Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], false, true, _ => throw new Exception("No incomplete prompt")) == 4, "incomplete binding fails closed");
+handler.Reply = _ => (200, "{\"echo\":\""+credential+"\"}");
+Check(await client.ExecuteAsync(["balance"], true, true) == 2 && !output.ToString().Contains(credential), "credential never rendered");
+handler.Reply = _ => (200, "{\"state\":\"Rejected\"}");
+Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString()], true, true) == 2, "failed run nonzero");
+handler.Reply = _ => (200, "{\"stale\":true}");
+Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString()], true, true) == 4, "stale run conflict");
+handler.Reply = _ => (200, "{}");
+foreach (var command in new[] { new[] {"run","continue",t.ToString(),r.ToString()}, new[] {"run","history",t.ToString()}, new[] {"run","history",t.ToString(),r.ToString()}, new[] {"questions","list"}, new[] {"balance"}, new[] {"usage","2026-12-01T00:00:00Z","2026-12-04T00:00:00Z"}, new[] {"candidate","show",t.ToString(),r.ToString()}, new[] {"candidate","manifest",t.ToString(),r.ToString()}, new[] {"candidate","publish",t.ToString(),r.ToString(),digest} })
+    Check(await client.ExecuteAsync(command, true, true) == 0, "engineer command mapping");
+var answerFile = Path.GetTempFileName();
+try
+{
+    await File.WriteAllTextAsync(answerFile, "{\"version\":1,\"scope\":{\"workspace\":\"" + w + "\",\"task\":\"" + t + "\",\"revision\":\"v1\"},\"values\":{\"expected\":\"synthetic answer\"}}");
+    Check(await client.ExecuteAsync(["questions", "answer", r.ToString(), answerFile], true, true) == 0 && handler.Paths.Last().EndsWith("/clarification/answer"), "explicit scoped answer");
+    await File.WriteAllTextAsync(answerFile, "{\"version\":1,\"scope\":{\"workspace\":\"" + Guid.NewGuid() + "\"},\"values\":{}}");
+    before = handler.Paths.Count;
+    Check(await client.ExecuteAsync(["questions", "answer", r.ToString(), answerFile], true, true) == 2 && handler.Paths.Count == before, "answer workspace mismatch denied");
+}
+finally { File.Delete(answerFile); }
+handler.Reply = _ => (401, "");
+Check(await client.ExecuteAsync(["balance"], true, true) == 5 && !client.IsSignedIn && client.Workspace == Guid.Empty, "revocation clears session");
+client.SignIn(credential); handler.Reply = _ => (200, "{}"); await client.SelectWorkspaceAsync(w);
+handler.Reply = _ => (404, "");
+Check(!await client.SelectWorkspaceAsync(Guid.NewGuid()) && client.Workspace == Guid.Empty, "failed switch clears previous workspace");
+handler.Reply = _ => (200, "{}"); await client.SelectWorkspaceAsync(w);
+await client.ExecuteAsync(["logout"], false, true);
+Check(!client.IsSignedIn && client.Workspace == Guid.Empty, "logout clears session");
+Check(!EngineerClient.ValidOrigin(new("http://management.example/")) && !EngineerClient.ValidOrigin(new("https://user:password@management.example/")), "secure origin required");
+client.SignIn(credential); handler.Reply = _ => (200, "{}"); await client.SelectWorkspaceAsync(w);
+Check(await client.ExecuteAsync(["task", "list", "--after", t.ToString(), "--limit", "20"], true, true) == 0 && handler.LastQuery.Contains("after=") && handler.LastQuery.Contains("limit=20"), "pagination forwarded");
+Check(await client.ExecuteAsync(["questions", "list", "--limit", "101"], true, true) == 2, "pagination bounded");
+handler.During = () => client.Logout();
+Check(await client.ExecuteAsync(["balance"], true, true) != 0 && !client.IsSignedIn, "logout fences inflight response");
+handler.During = null; client.SignIn(credential); await client.SelectWorkspaceAsync(w);
+handler.During = () => client.Logout();
+Check(!await client.SelectWorkspaceAsync(Guid.NewGuid()) && client.Workspace == Guid.Empty, "selection cannot revive logout");
+handler.During = null; client.SignIn(credential); handler.Reply = _ => (200, "{}"); await client.SelectWorkspaceAsync(w);
+handler.Reply = _ => (200, "{\"bad\\u001b[31mkey\":[\"value\"],\"empty\\u001bkey\":[]}");
+output.GetStringBuilder().Clear();
+Check(await client.ExecuteAsync(["balance"], true, false) == 0 && !output.ToString().Contains('\u001b'), "table keys cannot emit terminal controls");
+Console.WriteLine($"CLI checks: {checks} passed; 0 failed.");
+
+sealed class Handler : HttpMessageHandler
+{
+    internal List<string> Paths = [];
+    internal Action? During;
+    internal string LastQuery = "";
+    internal Func<HttpRequestMessage,(int,string)> Reply = _ => (200,"{}");
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Paths.Add(request.RequestUri!.AbsolutePath);
+        LastQuery = request.RequestUri.Query;
+        During?.Invoke();
+        if (request.RequestUri.Query.Contains("Bearer", StringComparison.OrdinalIgnoreCase)) throw new Exception("credential query");
+        var (status, body) = Reply(request);
+        return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8,"application/json") });
+    }
+}

@@ -1,0 +1,284 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Orchestrix.Clients;
+
+namespace Orchestrix.Cli;
+
+/// <summary>Optional API client. Policy, authority and persistence remain on the server.</summary>
+public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter output)
+{
+    public const int MaximumBytes = 1024 * 1024;
+    private string? bearer;
+    private Guid workspace;
+    private long generation;
+    public bool IsSignedIn => bearer is not null;
+    public Guid Workspace => workspace;
+
+    public static bool ValidOrigin(Uri uri) => PublicClientSignIn.IsHttps(uri) && uri.AbsolutePath == "/";
+    public void SignIn(string token)
+    {
+        if (!ValidOrigin(origin) || token.Length is < 1 or > 8185 || token.Any(char.IsWhiteSpace) || token.Any(char.IsControl))
+            throw new ArgumentException("Invalid client session.");
+        Logout();
+        bearer = token;
+    }
+    public void Logout() { Interlocked.Increment(ref generation); bearer = null; workspace = Guid.Empty; }
+
+    public async Task<bool> SelectWorkspaceAsync(Guid selected, CancellationToken cancellationToken = default)
+    {
+        var selectionGeneration = Interlocked.Increment(ref generation);
+        workspace = Guid.Empty;
+        if (selected == Guid.Empty || bearer is null) return false;
+        try
+        {
+            var response = await Send(HttpMethod.Get, $"api/v1/workspaces/{selected:D}/membership", null, cancellationToken);
+            if (response.Code != 200 || selectionGeneration != Volatile.Read(ref generation)) return false;
+            workspace = selected;
+            return true;
+        }
+        catch (InvalidOperationException) when (selectionGeneration != Volatile.Read(ref generation))
+        { return false; }
+    }
+
+    public async Task<int> ExecuteAsync(string[] args, bool machine, bool json,
+        Func<string, Task<string?>>? confirm = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (args is ["logout"]) { Logout(); return Emit("signed-out", 0, null, json); }
+            if (bearer is null) return Emit("sign-in-required", 401, null, json);
+            if (args is ["workspace", var selected] && Id(selected, out var selectedId))
+            {
+                // Clear selection before validating the replacement. No response cache survives selection.
+                var selectionGeneration = Interlocked.Increment(ref generation);
+                workspace = Guid.Empty;
+                var selection = await Send(HttpMethod.Get, $"api/v1/workspaces/{selectedId:D}/membership", null, cancellationToken);
+                if (selectionGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                if (selection.Code == 200) workspace = selectedId;
+                return Emit(selection.Status, selection.Code, selection.Data, json);
+            }
+            if (workspace == Guid.Empty) return Emit("workspace-required", 400, null, json);
+            var commandGeneration = Volatile.Read(ref generation);
+            var root = $"api/v1/workspaces/{workspace:D}";
+            string path;
+            var method = HttpMethod.Get;
+            byte[]? body = null;
+            var poll = 1;
+            if (args.Length > 2 && args[^2] == "--poll" && int.TryParse(args[^1], out var count) && count is >= 1 and <= 20)
+            { poll = count; args = args[..^2]; }
+            var paging = new List<string>();
+            while (args.Length >= 4 && args[^2] is "--after" or "--limit")
+            {
+                var name = args[^2]; var value = args[^1];
+                if (name == "--after" && !Id(value, out _) || name == "--limit" &&
+                    (!int.TryParse(value, out var pageSize) || pageSize is < 1 or > 100) ||
+                    paging.Any(item => item.StartsWith(name[2..] + "=", StringComparison.Ordinal)))
+                    return Emit("invalid-pagination", 400, null, json);
+                paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
+            }
+            if (paging.Count > 0 && args is not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"])
+                return Emit("invalid-pagination", 400, null, json);
+            switch (args)
+            {
+                case ["task", "list"]: path = root + "/backlog"; break;
+                case ["task", "show", var task] when Id(task, out _): path = root + $"/backlog/{task}"; break;
+                case ["run", "history", var task] when Id(task, out _): path = root + $"/backlog/{task}/runs"; break;
+                case ["run", "history", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/history"; break;
+                case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run); break;
+                case ["run", "start", var task, var run, var mode] when Id(task, out _) && Id(run, out _) && mode is "Analyze" or "Assist" or "Build":
+                    path = Run(root, task, run) + "?mode=" + mode; method = HttpMethod.Post; break;
+                case ["assist" or "run", "continue", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/continue"; method = HttpMethod.Post; break;
+                case ["questions", "list"]: path = root + "/questions"; break;
+                case ["questions", "answer", var run, var file] when Id(run, out _):
+                    path = $"api/v1/runs/{run}/clarification/answer";
+                    body = await ReadAnswer(file, cancellationToken); method = HttpMethod.Post; break;
+                case ["balance"]: path = root + "/balance"; break;
+                case ["usage", var from, var to] when Date(from) && Date(to):
+                    path = root + "/activity/self?fromUtc=" + Uri.EscapeDataString(from) + "&toUtc=" + Uri.EscapeDataString(to); break;
+                case ["candidate", "show", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/candidate/review"; break;
+                case ["candidate", "manifest", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/candidate/publication"; break;
+                case ["candidate", "approve", var task, var run] when Id(task, out _) && Id(run, out _):
+                {
+                    if (machine || confirm is null) return Emit("interactive-approval-required", 403, null, json);
+                    var review = await Send(HttpMethod.Get, Run(root, task, run) + "/candidate/review", null, cancellationToken);
+                    if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                    if (review.Code != 200) return Emit(review.Status, review.Code, review.Data, json);
+                    Emit(review.Status, review.Code, review.Data, json);
+                    var manifest = await Send(HttpMethod.Get, Run(root, task, run) + "/candidate/publication", null, cancellationToken);
+                    if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                    if (manifest.Code != 200) return Emit(manifest.Status, manifest.Code, manifest.Data, json);
+                    if (review.Data is not { } reviewedData || manifest.Data is not { } manifestData ||
+                        !ReviewMatches(reviewedData, manifestData, workspace, Guid.Parse(task), Guid.Parse(run)))
+                        return Emit("conflict", 409, null, json);
+                    Emit(manifest.Status, manifest.Code, manifest.Data, json);
+                    if (manifest.Data is not { } data || !data.TryGetProperty("digest", out var digestValue) ||
+                        digestValue.GetString() is not { } digest || !Digest(digest)) return Emit("invalid-response", 502, null, json);
+                    var answer = await confirm("Review the manifest above. To approve only this exact publication, type its full digest:");
+                    if (!string.Equals(answer, digest, StringComparison.Ordinal)) return Emit("approval-cancelled", 409, null, json);
+                    path = Run(root, task, run) + $"/candidate/publication/{digest}/approve"; method = HttpMethod.Post; break;
+                }
+                case ["candidate", "publish", var task, var run, var digest] when Id(task, out _) && Id(run, out _) && Digest(digest):
+                    path = Run(root, task, run) + $"/candidate/publication/{digest}/publish"; method = HttpMethod.Post; break;
+                default: return Emit("invalid-command", 400, null, json);
+            }
+            if (paging.Count > 0) path += "?" + string.Join("&", paging);
+            // Poll only read operations; never repeat a mutation after uncertainty.
+            if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(60));
+            Response response = new("unavailable", 503, null);
+            for (var attempt = 0; attempt < poll; attempt++)
+            {
+                if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                response = await Send(method, path, body, deadline.Token);
+                if (response.Code != 401 && commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                if (response.Status != "waiting" || attempt + 1 == poll) break;
+                await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
+            }
+            return Emit(response.Status, response.Code, response.Data, json);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or
+            OperationCanceledException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // Do not print exception messages, request bodies, credentials or uncertain server errors.
+            return Emit("unavailable-or-invalid-input", 503, null, json);
+        }
+    }
+
+    private static bool ReviewMatches(JsonElement review, JsonElement publication, Guid workspace, Guid task, Guid run)
+    {
+        try
+        {
+            var evidence = review.GetProperty("evidence");
+            var manifest = publication.GetProperty("manifest");
+            var git = manifest.GetProperty("git");
+            var report = review.GetProperty("reportDigest").GetString();
+            var diff = evidence.GetProperty("diffDigest").GetString();
+            var repositoryKey = git.GetProperty("repositoryKey").GetString();
+            return report is not null && Digest(report) && diff is not null && Digest(diff) && repositoryKey is not null &&
+                manifest.GetProperty("workspace").GetGuid() == workspace && manifest.GetProperty("task").GetGuid() == task &&
+                manifest.GetProperty("run").GetGuid() == run && evidence.GetProperty("run").GetGuid() == run &&
+                evidence.GetProperty("taskRevision").GetString() is { Length: > 0 } revision && revision == manifest.GetProperty("taskRevision").GetString() &&
+                diff == manifest.GetProperty("diffDigest").GetString() && report == manifest.GetProperty("reportDigest").GetString() &&
+                evidence.GetProperty("baseRevisions").GetProperty(repositoryKey).GetString() is { Length: > 0 } basis &&
+                basis == git.GetProperty("baseCommit").GetString();
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
+        { return false; }
+    }
+
+    private async Task<byte[]> ReadAnswer(string path, CancellationToken token)
+    {
+        var file = new FileInfo(path);
+        if (file.Length is <= 0 or > 8192) throw new ArgumentException("Answer size.");
+        var bytes = await File.ReadAllBytesAsync(path, token);
+        using var json = JsonDocument.Parse(bytes);
+        var root = json.RootElement;
+        if (!root.TryGetProperty("scope", out var scope) || !scope.TryGetProperty("workspace", out var w) ||
+            !Guid.TryParse(w.GetString(), out var actual) || actual != workspace ||
+            !root.TryGetProperty("version", out var v) || !v.TryGetInt64(out _) ||
+            !root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("Answer scope.");
+        return bytes;
+    }
+
+    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token)
+    {
+        var requestGeneration = Volatile.Read(ref generation);
+        var requestBearer = bearer;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(method, new Uri(origin, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestBearer);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+        if (body is not null)
+        { request.Content = new ByteArrayContent(body); request.Content.Headers.ContentType = new("application/json"); }
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (requestGeneration != Volatile.Read(ref generation)) throw new InvalidOperationException("Session changed.");
+        var code = (int)response.StatusCode;
+        if (code == 401) Logout();
+        if (code is < 200 or >= 300) return new(code switch
+        { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
+        if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Response size.");
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, deadline.Token)) > 0)
+        { if (buffer.Length + read > MaximumBytes) throw new IOException("Response size."); await buffer.WriteAsync(chunk.AsMemory(0, read), deadline.Token); }
+        JsonElement? data = null;
+        if (buffer.Length > 0)
+        {
+            var bytes = buffer.ToArray();
+            // Even a faulty/malicious API response must not echo a bearer to the terminal.
+            if (requestBearer is { } secret && Encoding.UTF8.GetString(bytes).Contains(secret, StringComparison.Ordinal))
+                throw new IOException("Credential response.");
+            using var document = JsonDocument.Parse(bytes);
+            if (requestBearer is { } current && ContainsSecret(document.RootElement, current)) throw new IOException("Credential response.");
+            data = document.RootElement.Clone();
+        }
+        if (requestGeneration != Volatile.Read(ref generation)) throw new InvalidOperationException("Session changed.");
+        var waiting = code == 202 || data is { ValueKind: JsonValueKind.Object } value &&
+            value.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String &&
+            state.GetString() is "WaitingForInput" or "Queued" or "Deferred" or "Leased" or "Dispatching" or "ReconciliationRequired" or "AwaitingClarification";
+        var status = waiting ? "waiting" : "ok";
+        if (data is { ValueKind: JsonValueKind.Object } result)
+        {
+            if (result.TryGetProperty("stale", out var stale) && stale.ValueKind == JsonValueKind.True) status = "conflict";
+            else if (result.TryGetProperty("state", out var terminal) && terminal.ValueKind == JsonValueKind.String &&
+                terminal.GetString() is "Rejected" or "Cancelled" or "Failed") status = "failed";
+        }
+        return new(status, code, data);
+    }
+
+    private int Emit(string status, int httpStatus, JsonElement? data, bool json)
+    {
+        if (json)
+        {
+            using var memory = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(memory))
+            {
+                writer.WriteStartObject(); writer.WriteNumber("version", 1); writer.WriteString("status", status);
+                writer.WriteNumber("httpStatus", httpStatus); writer.WritePropertyName("data");
+                if (data is { } value) value.WriteTo(writer); else writer.WriteNullValue(); writer.WriteEndObject();
+            }
+            output.WriteLine(Encoding.UTF8.GetString(memory.ToArray()));
+        }
+        else
+        {
+            output.WriteLine($"STATUS\t{status}\nHTTP\t{httpStatus}");
+            if (data is { } value) Render(value, "", output);
+        }
+        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" => 4,
+            "sign-in-required" or "denied" or "interactive-approval-required" => 5, _ => 2 };
+    }
+    private static bool ContainsSecret(JsonElement value, string secret) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString()!.Contains(secret, StringComparison.Ordinal),
+        JsonValueKind.Object => value.EnumerateObject().Any(p => p.Name.Contains(secret, StringComparison.Ordinal) || ContainsSecret(p.Value, secret)),
+        JsonValueKind.Array => value.EnumerateArray().Any(item => ContainsSecret(item, secret)),
+        _ => false
+    };
+    private static void Render(JsonElement value, string path, TextWriter writer)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+            foreach (var property in value.EnumerateObject()) Render(property.Value, path.Length == 0 ? property.Name : path + "." + property.Name, writer);
+        else if (value.ValueKind == JsonValueKind.Array)
+        { var i = 0; foreach (var item in value.EnumerateArray()) Render(item, path + "[" + i++ + "]", writer); if (i == 0) writer.WriteLine(Safe(path) + "\t(empty)"); }
+        else writer.WriteLine(Safe(path) + "\t" + Safe(value.ToString()));
+    }
+    private static string Safe(string value) => string.Concat(value.Select(c => char.IsControl(c) ? ' ' : c));
+    private static bool Id(string text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
+    private static bool Digest(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
+    private static bool Date(string text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Offset == TimeSpan.Zero;
+    private static string Run(string root, string task, string run) => root + $"/backlog/{task}/runs/{run}";
+    private sealed record Response(string Status, int Code, JsonElement? Data);
+}

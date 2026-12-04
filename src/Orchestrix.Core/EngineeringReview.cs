@@ -9,6 +9,9 @@ public sealed record ReviewedBuild(EngineeringCandidate Candidate, ReadOnlyMemor
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    /// <summary>Binds the displayed checks and risks to the existing version 1 publication report.</summary>
+    public string ReportDigest => DraftReviewManifest.Report(Candidate);
+
     public IReadOnlyList<ReviewFileChange> ReadChanges()
     {
         using var stream = new MemoryStream(Diff.ToArray(), writable: false);

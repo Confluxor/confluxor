@@ -400,3 +400,23 @@ credential, engine-owned object source and explicit reviewer grants. Source Git 
 is ignored; only direct loose/packed review refs are supported. No private V1 development
 profile setting can enable product publication or bypass exact approval. See
 [T05 acceptance and recovery limits](verification/t05-acceptance.md).
+
+## Optional T06 clients (scoped local acceptance)
+
+`ORCHESTRIX_MANAGEMENT_PORTAL` selects `operations` (existing default), `team`, or
+`disabled`. Disabled omits every bundled web route while preserving management APIs.
+Team requires workspace management and an absolute `ORCHESTRIX_MANAGEMENT_TEAM_PORTAL_FILE`
+path. Its public JSON registration has `issuer`, `discovery`, `authorizationEndpoint`,
+`tokenEndpoint`, `clientId`, `redirectUri`, `resourceParameter`, `resource`, and `scope`.
+No secret belongs in this file. Endpoints must use HTTPS; issuer/discovery authority
+must agree; the redirect must be the management origin's `/team/callback`. The portal
+opens at `/team`. Startup denies unknown profiles or missing required configuration.
+
+The existing native host still binds verified HTTPS to `127.0.0.1`; this option does
+not introduce a remotely accepted listener or bypass its TLS/private-key checks.
+Issuer CORS, approved callback/client/resource registration and tenant sign-in need
+independent deployment acceptance. The CSP permits only the configured discovery and
+token origins for issuer requests. Tokens remain in tab memory; closing/signing out
+clears them. No browser or CLI vendor credentials, direct database access or model
+configuration exists. The [standalone CLI](../tools/OrchestrixCli/README.md) needs
+only a public registration and the shared API; web assets are optional.

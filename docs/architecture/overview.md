@@ -324,3 +324,13 @@ or destination behavior. Both PostgreSQL lineages preserve intent, claim and rec
 across restart. Uncertain claims remain unresolved without another POST. See
 [ADR 0031](../adr/0031-isolated-git-publication-metadata.md) and
 [acceptance scope](../verification/t05-acceptance.md).
+
+## T06 optional clients (scoped local acceptance)
+
+The management API remains the only authority boundary for the optional engineer
+CLI and team portal. Scoped read projections reuse current membership, backlog and
+question policies; versioned credit receipts wrap the existing ledger transaction.
+Public client tokens stay in process/tab memory. Web assets can be omitted without
+removing any API route. CLI packaging has no Worker/Core/database/provider or web
+asset dependency. [Decision](../adr/0032-optional-workspace-clients.md) ·
+[Client evidence](../verification/t06-clients.md).

@@ -42,7 +42,7 @@ class SerializationCompatibility(unittest.TestCase):
         result = run_fixture()
         print(result.stdout, end="")
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("Tests passed: 25; failed: 0; skipped: 0", result.stdout)
+        self.assertIn("Tests passed: 26; failed: 0; skipped: 0", result.stdout)
 
 
 SOURCE = r'''
@@ -147,6 +147,8 @@ Check(m.Seal() == Hash(Expected("manifest")), "manifest SHA256 " + m.Seal());
 Check(m with { RequiredChecks = [] } is var empty && empty.Seal() == Hash(Expected("empty-manifest")), "empty manifest digest");
 var report = typeof(DraftReviewManifest).GetMethod("Report", BindingFlags.Static | BindingFlags.NonPublic)!;
 Check((string)report.Invoke(null, [c])! == Hash(Expected("report")), "report SHA256 " + Hash(Expected("report")));
+Check(new ReviewedBuild(c, ReadOnlyMemory<byte>.Empty).ReportDigest ==
+    "4E6BF2CC11476B23D0F8FD7FB34C447ECCF8B79548BFBE01BF42ACBD6D636815", "public review report digest preserves fixed v1 vector");
 Check((string)report.Invoke(null, [c with { ChangedFiles = [], Checks = [], OutstandingRisks = [] }])! ==
     Hash(Expected("empty-report")), "empty report digest");
 Check((string)typeof(EngineeringWorkflowStep).GetMethod("Bind", BindingFlags.Instance | BindingFlags.NonPublic)!

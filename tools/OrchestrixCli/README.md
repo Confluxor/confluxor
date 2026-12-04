@@ -1,0 +1,82 @@
+# Standalone engineer CLI
+
+This optional .NET 10 tool speaks only the versioned management API. It installs
+without the server, database, provider SDKs or web assets. Its assembly links the
+existing public-client PKCE implementation; it does not hold vendor credentials.
+
+```sh
+dotnet pack tools/OrchestrixCli/OrchestrixCli.csproj -o /tmp/orchestrix-packages
+dotnet tool install Orchestrix.Engineer.Cli --add-source /tmp/orchestrix-packages --tool-path /tmp/orchestrix-tools
+/tmp/orchestrix-tools/orchestrix help
+```
+
+Use a private deployment's pinned **public** registration JSON containing `origin`,
+`issuer`, `discovery`, `authorizationEndpoint`, `tokenEndpoint`, `clientId`,
+`redirectUri`, `resourceParameter`, `resource`, and `scope`. All endpoints use HTTPS
+except the existing PKCE callback at `http://127.0.0.1:PORT/callback/`. Request only
+the server-approved engineer scopes. No client secret or access token belongs in
+this file. Live tenant sign-in is a separate deployment acceptance gate.
+
+`orchestrix login registration.json` opens the existing browser PKCE flow, then an
+interactive command session. The short-lived access token remains in memory only.
+`workspace UUID` validates membership and selects a workspace. Selection clears
+previous context before checking the replacement. `logout` or `exit` clears the
+session. A rejected token clears it automatically. Login requires a terminal;
+there is no implicit refresh or stored token, no Keychain change and no token on
+an argument vector or in logs.
+
+Commands inside the session:
+
+| Command | Operation |
+| --- | --- |
+| `task list` / `task show TASK` | Scoped assigned/delegated backlog |
+| `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
+| `run show TASK RUN` / `run history TASK` | Current run / task run list |
+| `questions list` | Current scoped questions |
+| `questions answer RUN FILE` | Submit versioned JSON answer file |
+| `run continue TASK RUN` / `assist continue TASK RUN` | Explicit resume; server rechecks authority |
+| `balance` / `usage FROM TO` | Self balance / UTC period usage |
+| `candidate show TASK RUN` | Review evidence and diff |
+| `candidate manifest TASK RUN` | Exact publication manifest and digest |
+| `candidate approve TASK RUN` | Display current diff/evidence and manifest; require typing exact digest |
+| `candidate publish TASK RUN DIGEST` | Execute separately approved publication |
+
+`run history TASK` lists runs; `run history TASK RUN` reads the scoped event history.
+IDs must be canonical UUIDs. FROM/TO must parse as UTC timestamps. File paths within
+the interactive command session cannot contain spaces. Answer JSON uses the shared
+API contract: `version`, `scope` (`workspace`, `task`, `revision`), and `values`
+(object of required-fact keys to explicit answers). Maximum answer size is 8192
+bytes. The CLI checks selected workspace; the server checks scope, revision, owner,
+version and completeness. It never chooses missing answers.
+
+Machine mode uses a secure upstream credential process piping one bearer line into
+stdin (do not put a literal credential in shell history):
+
+```text
+credential-process | orchestrix --origin https://management.example/ --workspace UUID --token-stdin --json task list
+```
+
+`credential-process` is an operator-supplied secret source, not an included command.
+Credential input is capped at 8185 characters with a 15-second deadline. No environment-token or argument-token option exists. Machine mode never prompts
+and rejects `candidate approve` without sending any request. Existing explicit
+approval is still required by the server for `candidate publish`.
+
+JSON command results have `{version:1,status,httpStatus,data}`; tables use field
+paths and values, with terminal controls removed. Error payloads and exception
+messages are not printed. Exit codes: 0 success, 2 invalid/failed/unavailable,
+3 waiting, 4 conflict/cancelled approval, 5 authentication/authorization required.
+Task/run/question lists accept `--after UUID --limit N` (1–100), using the last returned task/run ID to reach subsequent pages. Read commands accept `--poll N` for 1–20 attempts, bounded by 60 seconds and 15
+seconds per request; mutations never retry. A waiting or uncertain publish outcome
+requires read-only server reconciliation, not a blind mutation retry.
+
+HTTPS certificate validation remains enabled, redirects/cookies are disabled,
+responses are capped at 1 MiB, and nothing is cached between commands. A server
+response containing the current bearer is rejected before rendering. Polling and
+client validation are usability controls; authorization remains server-owned.
+
+Before an approval prompt, the CLI binds displayed evidence to the returned manifest:
+workspace, task, run, task revision, diff digest, report digest and the selected
+repository base must agree. Missing or changed fields produce conflict without an
+approval request. The server still independently validates current authority and
+exact revision at approval/publication. Table field names and values both remove
+terminal controls; JSON retains normal escaped data.

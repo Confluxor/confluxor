@@ -1,0 +1,104 @@
+using System.Text.Json;
+using Orchestrix.Cli;
+using Orchestrix.Clients;
+
+return await MainAsync(args);
+
+static async Task<int> MainAsync(string[] args)
+{
+    const string usage = "orchestrix login <public-registration.json> | --origin <https-origin> --workspace <uuid> --token-stdin [--json] <command> | help";
+    if (args is ["help"] or [])
+    {
+        Console.WriteLine(usage);
+        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; candidate show|manifest|approve TASK RUN; candidate publish TASK RUN DIGEST; logout. Read commands allow --poll 1..20. Approval requires interactive login.");
+        return 0;
+    }
+    try
+    {
+        using var http = PublicClientSignIn.CreateClient();
+        if (args is ["login", var path])
+        {
+            if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
+            var registration = ReadRegistration(path);
+            var client = new EngineerClient(http, registration.Origin, Console.Out);
+            client.SignIn(await new PublicClientSignIn(registration.Identity).SignInAsync(CancellationToken.None));
+            Console.Error.WriteLine("Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
+            while (true)
+            {
+                Console.Error.Write("orchestrix> ");
+                var line = Console.ReadLine();
+                if (line is null or "exit") { client.Logout(); return 0; }
+                var command = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (command.Length == 0) continue;
+                var exitCode = await client.ExecuteAsync(command, false, false, prompt =>
+                { Console.Error.WriteLine(prompt); return Task.FromResult(Console.ReadLine()); });
+                if (!client.IsSignedIn) return exitCode;
+            }
+        }
+        if (args.Length < 6 || args[0] != "--origin" || args[2] != "--workspace" || args[4] != "--token-stdin" ||
+            !Uri.TryCreate(args[1], UriKind.Absolute, out var origin) || !EngineerClient.ValidOrigin(origin) || !Console.IsInputRedirected)
+            return Failure(usage, args.Contains("--json", StringComparer.Ordinal));
+        var json = args[5] == "--json";
+        var commandArgs = args[(json ? 6 : 5)..];
+        if (commandArgs is ["candidate", "approve", ..])
+        {
+            if (json) Console.WriteLine("{\"version\":1,\"status\":\"interactive-approval-required\",\"httpStatus\":403,\"data\":null}");
+            else Console.Error.WriteLine("Publication approval requires an interactive login session.");
+            return 5;
+        }
+        // Never prompt for or accept credentials on the argument vector/environment.
+        var token = await ReadTokenAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        if (token is null) return Failure("Credential input unavailable.", json);
+        var machine = new EngineerClient(http, origin, Console.Out);
+        machine.SignIn(token);
+        // Workspace membership is validated before any requested command. Its response is not cached.
+        if (!Guid.TryParseExact(args[3], "D", out var workspace) || !await machine.SelectWorkspaceAsync(workspace))
+        {
+            if (json) Console.WriteLine("{\"version\":1,\"status\":\"workspace-denied\",\"httpStatus\":0,\"data\":null}");
+            else Console.Error.WriteLine("Workspace selection denied; no command was sent.");
+            return 5;
+        }
+        return await machine.ExecuteAsync(commandArgs, true, json);
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
+        ArgumentException or InvalidOperationException or HttpRequestException or OperationCanceledException or TimeoutException or KeyNotFoundException or FormatException)
+    { return Failure("Client operation failed. No credential or protocol details were logged.", args.Contains("--json", StringComparer.Ordinal)); }
+}
+
+static int Failure(string message, bool json = false)
+{
+    if (json) Console.WriteLine("{\"version\":1,\"status\":\"invalid-or-unavailable\",\"httpStatus\":0,\"data\":null}");
+    else Console.Error.WriteLine(message);
+    return 2;
+}
+
+static (Uri Origin, PublicClientRegistration Identity) ReadRegistration(string path)
+{
+    if (new FileInfo(path).Length is <= 0 or > 16384) throw new ArgumentException("Registration size.");
+    using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+    var root = document.RootElement;
+    string[] fields = ["origin", "issuer", "discovery", "authorizationEndpoint", "tokenEndpoint", "clientId", "redirectUri", "resourceParameter", "resource", "scope"];
+    if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != fields.Length ||
+        root.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length ||
+        root.EnumerateObject().Any(p => !fields.Contains(p.Name, StringComparer.Ordinal) || p.Value.ValueKind != JsonValueKind.String))
+        throw new ArgumentException("Registration fields.");
+    string Field(string name) => root.GetProperty(name).GetString() ?? throw new ArgumentException("Registration field.");
+    var origin = new Uri(Field("origin"));
+    if (!EngineerClient.ValidOrigin(origin)) throw new ArgumentException("Origin.");
+    return (origin, new(new(Field("issuer")), new(Field("discovery")), new(Field("authorizationEndpoint")),
+        new(Field("tokenEndpoint")), Field("clientId"), new(Field("redirectUri")), Field("resourceParameter"),
+        Field("resource"), Field("scope")));
+}
+
+static async Task<string?> ReadTokenAsync()
+{
+    var buffer = new char[8186];
+    var length = 0;
+    while (length < buffer.Length)
+    {
+        var count = await Console.In.ReadAsync(buffer.AsMemory(length, 1));
+        if (count == 0 || buffer[length] == '\n') return length == 0 ? null : new string(buffer, 0, length).TrimEnd('\r');
+        length++;
+    }
+    throw new ArgumentException("Credential too long.");
+}

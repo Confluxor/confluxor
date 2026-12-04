@@ -73,5 +73,6 @@ The recovered serialization repair is preserved, Git configuration/claim races a
 portable schema validation are corrected, and real disposable PostgreSQL checks passed.
 The independent review's release-gate candidate-binding issue was corrected. The gate
 requires clean committed governance inputs plus an exact independently verified receipt.
-Private integration is next, followed by T06–T08 in roadmap order. Live deployment,
+T05 private integration completed at `70c5eff`; local/remote main were verified equal.
+T06 is in progress, followed by T07–T08 in roadmap order. Live deployment,
 hosted product publication, external spending and public release remain gated.

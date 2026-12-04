@@ -201,3 +201,14 @@ Durable workflow and identity integration remain open.
 - Verified migration integrity and fixture cleanup.
 - Preserved production metadata.
 - Corrected positional parameter binding in CreateExecutionAsync.
+
+## Private T06 local acceptance — 4 December 2026
+
+- T05 integrated privately at `70c5eff`, preserving the tested tree and history.
+- Added optional workspace portal and independently packaged engineer CLI under
+  the existing shared API; local client/API and cumulative gates passed.
+- Added bounded scoped client read projections and versioned credit adjustment
+  receipts. Corrected the existing credit route's body binding under the host's
+  zero-body request limit, retaining server authority and ledger semantics.
+- Bound displayed review evidence to the exact publication manifest before human approval; added unchanged v1 report digest as review metadata.
+- Added ADR 0032 and client configuration/verification documentation.

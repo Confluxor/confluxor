@@ -1,0 +1,32 @@
+"""Offline T06 shared API contracts through a real zero-body-default Kestrel listener."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+from xml.sax.saxutils import escape
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
+class WorkspaceClientContracts(unittest.TestCase):
+    def test_server_contracts(self):
+        self.assertIsNotNone(shutil.which("dotnet"))
+        with tempfile.TemporaryDirectory(prefix="orchestrix-t06-server-") as temporary:
+            folder = pathlib.Path(temporary).resolve()
+            (folder / "Program.cs").write_text((pathlib.Path(__file__).with_name("T06ServerChecks.cs")).read_text())
+            worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
+            cli = escape(str(ROOT / "tools/OrchestrixCli/OrchestrixCli.csproj"))
+            (folder / "Server.csproj").write_text(f'''<Project Sdk="Microsoft.NET.Sdk.Web">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+<ItemGroup><ProjectReference Include="{worker}" /><ProjectReference Include="{cli}" /></ItemGroup></Project>''')
+            result = subprocess.run(["dotnet", "run", "--project", str(folder / "Server.csproj")],
+                                    cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+            print(result.stdout, end="")
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("T06 server checks: 44 passed, 0 failed, 0 skipped.", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -18,5 +18,6 @@
     <Project Path="tools/CodexProbe/CodexProbe.csproj" />
     <Project Path="tools/CodexSmokeTest/CodexSmokeTest.csproj" />
     <Project Path="tools/DatabaseMigrator/DatabaseMigrator.csproj" />
+    <Project Path="tools/OrchestrixCli/OrchestrixCli.csproj" />
   </Folder>
 </Solution>

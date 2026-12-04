@@ -49,6 +49,23 @@ or release authority. Explicit operator public-release approval remains necessar
 See `docs/development/private-v1.md` for the restoration checklist and current evidence.
 
 
+## T06 local acceptance checkpoint
+
+T06 on `feature/t06-clients` passed the final integrated client runner (6 Python
+suite tests /148 named checks plus20 browser checks) and cumulative offline regression
+(416 tests,15 projects,2 existing NU1510 warnings,0errors). The existing T05 exact
+approval fixture and26 serialization checks passed after additive review report
+metadata; original v1 bytes/digests remain unchanged. Review caught and corrected
+terminal-key sanitation, review/manifest mismatch, stale ownership, timestamp-ordered
+membership display and bounded legacy credit body handling. Private integration is
+next, then T07 rehearsal and T08. [Complete scope](verification/t06-clients.md).
+
+Documentation coverage: README, roadmap, changelog, architecture overview/diagrams,
+configuration, portable hosting, troubleshooting, implementation and ADR0032 updated;
+ADRs0016/0026/0029 reviewed. No vendor SDK, provider requirement or persisted format
+change; existing defaults preserved. Live issuer/CORS, hosted publication, remote
+listener/EC2 deployment and non-macOS client execution remain unverified.
+
 ## T05 local acceptance checkpoint
 
 The standing private V1 profile is active and locally verified (8 new profile tests;
@@ -61,7 +78,11 @@ PostgreSQL migration/runtime-grant/restart checks on both lineages (4 tests, 12 
 Independent review found no remaining confirmed T05 blocker after fixing release-gate
 candidate binding. [Full receipt and limitations](verification/t05-acceptance.md).
 
-Private commit/push/main integration is the next action, followed by T06, T07 and T08.
+T05 was committed at `2d7be9f9315e912afed05e18f6cdd8ce30ef6bb1` and integrated without
+history rewriting at `70c5eff3cc8305b417b6aff78d6224d2276b5ffa`. Local and private remote
+main were verified equal; the merge tree equals the tested feature tree. All three remote
+verification workflows remained disabled. T06 is now in progress on `feature/t06-clients`,
+followed by T07 and T08.
 Do not repeat passed checks without new changes or another technical reason. Hosted
 product publication, deployment and public release remain separately gated. The local
 private profile records protected deltas under standing authority; raw strict diagnostics

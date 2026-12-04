@@ -52,7 +52,7 @@ internal static class EngineeringWorkflowApi
             var review = await workflows.ReadReviewAsync(workspace, task, reviewer.PrincipalId, run,
                 context.RequestAborted);
             if (review is null) return Results.NotFound();
-            return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges() });
+            return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges(), review.ReportDigest });
         });
 
         app.MapGet(route + "/candidate/publication", async (HttpContext context, Guid workspace, Guid task, Guid run) =>

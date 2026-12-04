@@ -1,0 +1,310 @@
+using System.Collections.Immutable;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Orchestrix.Cli;
+using Orchestrix.Worker.WorkSources;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Orchestrix.Worker.Management;
+using Orchestrix.Core;
+using Orchestrix.Core.Context;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
+using Orchestrix.Worker.Workflows;
+
+var checks = 0;
+if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+{
+    Console.WriteLine("Git and private file-store fixture requires Linux or macOS.");
+    return;
+}
+var git = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+    .Select(dir => Path.Combine(dir, "git")).First(File.Exists);
+var root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(),
+    "orchestrix-journey-" + Guid.NewGuid().ToString("N"));
+if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+try
+{
+    var working = Path.Combine(root, "working");
+    var mirror = Path.Combine(root, "mirror.git");
+    Git("init", "-q", "-b", "main", working);
+    var sourcePath = Path.Combine(working, "example.txt");
+    File.WriteAllText(sourcePath, "old");
+    Git("-C", working, "add", "example.txt");
+    Commit("base");
+    var baseId = Git("-C", working, "rev-parse", "HEAD");
+    Git("clone", "-q", "--bare", working, mirror);
+    File.WriteAllText(sourcePath, "new");
+    Git("-C", working, "add", "example.txt");
+    Commit("candidate");
+    var candidateId = Git("-C", working, "rev-parse", "HEAD");
+    var run = Guid.NewGuid();
+    var candidateRef = "refs/orchestrix/candidates/" + run.ToString("N");
+    Git("--git-dir", mirror, "fetch", "-q", working, "HEAD:" + candidateRef);
+
+    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(2).Select(m => m.Id).SequenceEqual(new long[] { 8, 9 }));
+    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
+        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(2).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009 }));
+    var store = new FixtureStore { Now = DateTimeOffset.UtcNow };
+    var scheduler = new DurableScheduling(store);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var requester = Guid.NewGuid();
+    var source = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture");
+    var output = new ResourceKey(ResourceKind.OutputTokens);
+    var task = await store.TransactAsync(tx =>
+    {
+        Check(tx.BootstrapWorkspace(workspace, admin) == SchedulingStatus.Applied);
+        Check(tx.ChangeMembership(workspace, admin, requester, 0, MembershipChange.Invite) == SchedulingStatus.Applied);
+        Check(tx.ChangeMembership(workspace, requester, requester, 1, MembershipChange.Accept) == SchedulingStatus.Applied);
+        Check(tx.ChangeMemberCredit(workspace, admin, requester,
+            new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 10, "Synthetic fixture")) == SchedulingStatus.Applied);
+        tx.ConfigureWorkSources([new(source, "fixture", TimeSpan.FromHours(1), [requester])]);
+        Check(tx.ApplyWorkSourcePage(source, admin, 0, new([
+            new("1", "BUG-1", "https://fixture.invalid/issues/1", store.Now, store.Now, "v1",
+                "Empty input returns an error", null, "open", ["owner"])
+        ]), store.Now, null) == SchedulingStatus.Applied);
+        Check(tx.SetSourceMapping(source, admin, "owner", requester,
+            tx.ReadWorkSource(source, admin)!.Version) == SchedulingStatus.Applied);
+        var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
+        foreach (var capacity in new CapacityDefinition[]
+        {
+            new(Guid.NewGuid(), CapacityScope.Global, null, concurrency, 4),
+            new(Guid.NewGuid(), CapacityScope.Provider, "fixture", concurrency, 4),
+            new(Guid.NewGuid(), CapacityScope.Global, null, output, 512)
+        })
+            Check(tx.Configure(capacity).Status == SchedulingStatus.Applied);
+        return tx.ReadBacklog(workspace, requester, Guid.Empty, 10)!.Value.Single();
+    });
+
+    await using var registry = new ProviderRegistry();
+    var capabilities = new ProviderCapabilities("fixture",
+        ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty.Add(ExecutionMode.PureInference, CapabilitySupport.Supported),
+        CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown,
+        CapabilitySupport.Unknown, CapabilitySupport.Unknown,
+        ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
+        ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty
+            .Add(ToolIsolationGuarantee.BlocksAllToolExecution, CapabilitySupport.Supported)
+            .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, CapabilitySupport.Supported)
+            .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, CapabilitySupport.Supported))
+        { Funding = ExecutionFunding.Local, PreventsAdditionalUsageCredits = CapabilitySupport.Supported };
+    registry.Register(capabilities, enabled: true, _ =>
+    {
+        return Task.FromResult<IProviderCapabilitySource>(new FixtureInference(capabilities));
+    });
+
+    var work = new ScheduledWork(run, "fixture", task.Id.ToString("D"), null, "fixture", task.Revision,
+        ExecutionFunding.Local, [new(output, 32)], store.Now);
+    var step = new EngineeringWorkflowStep(new(1, "v1", "build", WorkflowMode.Build,
+        [WorkflowBoundary.Enqueue, WorkflowBoundary.Resume, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry,
+         WorkflowBoundary.PreparePublication], [new("acceptance", "Apply the reviewed change?", TimeSpan.FromMinutes(20),
+            [new(ContextOrigin.OwnerDecision, "question-answer")], ["yes"])]), Set("repo"), [], Set("fixture"), [], 32, 20, Set("unit"));
+    var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("example.txt", [.. "old"u8]);
+    var job = new EngineeringBuildJob(run, task.Revision, ImmutableDictionary<string,string>.Empty.Add("repo", baseId),
+        files, files.SetItem("example.txt", [.. "new"u8]), Set("unit"), TimeSpan.FromSeconds(10));
+    var action = new EngineeringWorkflowAction(WorkflowMode.Build, "fixture", ExecutionMode.PureInference,
+        Set("repo"), [], Set("unit"), 32, true, false) { BuildInputDigest = EngineeringBuild.InputDigest(job) };
+    var workflowPlans = new FixtureWorkflowPlans(store.Now);
+    workflowPlans.Proposals.Add(run, new(work, step, action, []));
+    var estimate = new FixtureEstimate { Quote = new("quote", store.Now, store.Now.AddMinutes(10), 5, true) };
+    var backend = new FixtureBuildBackend { Results = [new("unit", 0)] };
+    var execution = new ScheduledEngineeringBuild(scheduler, backend, new FixtureBuildPlans(new(job, step, action)),
+        new FileEngineeringCandidateStore(root), registry);
+    var bindings = new LocalGitReviewBindings(git, [new(workspace, "repo", "42", "fixture/repo", "main", mirror, [requester])]);
+    var publisher = new ApprovalFixturePublisher();
+    var workflow = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, estimate,
+        workflowPlans, new FixtureClock(store.Now), execution, backend, bindings, publisher);
+    var builder = WebApplication.CreateBuilder();
+    builder.Logging.ClearProviders();
+    builder.WebHost.ConfigureKestrel(options => { options.Limits.MaxRequestBodySize = 0; options.Listen(IPAddress.Loopback, 0); });
+    await using var app = builder.Build();
+    var tokens = new JourneyIdentity(requester, store.Now);
+    var identity = new ManagementIdentity(new ScopedApiIdentity(tokens,
+        new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), new FixtureClock(store.Now)),
+        [tokens], "fixture-api");
+    var managementAssembly = typeof(ManagementHost).Assembly;
+    managementAssembly.GetType("Orchestrix.Worker.Management.EngineeringWorkflowApi")!.GetMethod("Map")!
+        .Invoke(null, [app, workflow, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
+    managementAssembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!.GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+        .Invoke(null, [app, store, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
+    WorkspaceClientApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
+    new ClarificationApi(store, requireMembership: true).Map(app, _ => CryptoEvidence.VerifiedClassical, identity);
+    BacklogApi.Map(app, store, new WorkSourceBacklog(store, [], new FixtureClock(store.Now)), identity,
+        _ => CryptoEvidence.VerifiedClassical, new FixtureClock(store.Now));
+    await app.StartAsync();
+    var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+    using var transport = new LocalTransport(new(address));
+    using var cliHttp = new HttpClient(transport);
+    using var text = new StringWriter();
+    var cli = new EngineerClient(cliHttp, new("https://management.fixture/"), text);
+    cli.SignIn(tokens.Bearer);
+    Check(await cli.SelectWorkspaceAsync(workspace));
+    Check(await cli.ExecuteAsync(["task", "list"], true, true) == 0);
+    using var portal = new HttpClient { BaseAddress = new(address), Timeout = TimeSpan.FromSeconds(15) };
+    portal.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Bearer);
+    string Root(Guid selected) => $"/api/v1/workspaces/{selected:D}";
+    var runPath = Root(workspace) + $"/backlog/{task.Id:D}/runs/{run:D}";
+    Check((await portal.GetAsync(Root(workspace) + "/members")).StatusCode == HttpStatusCode.NotFound);
+    Check((await portal.GetAsync(Root(Guid.NewGuid()) + "/questions")).StatusCode == HttpStatusCode.NotFound);
+    Check(await cli.ExecuteAsync(["run", "start", task.Id.ToString(), run.ToString(), "Build"], true, true) == 3);
+    Check(store.Snapshot.Jobs.Single().State == ScheduledState.AwaitingClarification && store.Snapshot.DraftIntents.IsEmpty);
+    text.GetStringBuilder().Clear();
+    Check(await cli.ExecuteAsync(["questions", "list"], true, true) == 0);
+    using var listed = JsonDocument.Parse(text.ToString());
+    var cliQuestion = listed.RootElement.GetProperty("data")[0];
+    using var portalQuestions = JsonDocument.Parse(await portal.GetStringAsync(Root(workspace) + "/questions"));
+    var portalQuestion = portalQuestions.RootElement[0];
+    Check(cliQuestion.GetProperty("id").GetGuid() == portalQuestion.GetProperty("id").GetGuid());
+    using var bytes = new MemoryStream();
+    using (var writer = new Utf8JsonWriter(bytes))
+    {
+        writer.WriteStartObject(); writer.WriteNumber("version", portalQuestion.GetProperty("version").GetInt64());
+        writer.WritePropertyName("scope"); portalQuestion.GetProperty("scope").WriteTo(writer);
+        writer.WritePropertyName("values"); writer.WriteStartObject(); writer.WriteString("acceptance", "yes");
+        writer.WriteEndObject(); writer.WriteEndObject();
+    }
+    using var answer = new ByteArrayContent(bytes.ToArray()); answer.Headers.ContentType = new("application/json");
+    Check((await portal.PostAsync($"/api/v1/runs/{run:D}/clarification/answer", answer)).StatusCode == HttpStatusCode.NoContent);
+    Check(store.Snapshot.DraftIntents.IsEmpty);
+    var continued = await cli.ExecuteAsync(["run", "continue", task.Id.ToString(), run.ToString()], true, true);
+    Check(continued is 0 or 3 && store.Snapshot.Jobs.Single().State == ScheduledState.Completed);
+    Check(await cli.ExecuteAsync(["run", "history", task.Id.ToString(), run.ToString()], true, true) == 0);
+    using var manifestResponse = JsonDocument.Parse(await portal.GetStringAsync(runPath + "/candidate/publication"));
+    var seal = manifestResponse.RootElement.GetProperty("digest").GetString()!;
+    Check(manifestResponse.RootElement.GetProperty("manifest").GetProperty("git").GetProperty("candidateCommit").GetString() == candidateId);
+    Check(await cli.ExecuteAsync(["candidate", "publish", task.Id.ToString(), run.ToString(), seal], true, true) == 4 && publisher.Calls == 0);
+    Check(await cli.ExecuteAsync(["candidate", "approve", task.Id.ToString(), run.ToString()], true, true) == 5 && store.Snapshot.DraftIntents.IsEmpty);
+    text.GetStringBuilder().Clear();
+    var approval = await cli.ExecuteAsync(["candidate", "approve", task.Id.ToString(), run.ToString()], false, true,
+        _ => { Check(text.ToString().Contains("example.txt", StringComparison.Ordinal) && text.ToString().Contains(seal, StringComparison.Ordinal)); return Task.FromResult<string?>(seal); });
+    Check(approval == 3 && store.Snapshot.DraftIntents.Single().Digest == seal);
+    Check(await cli.ExecuteAsync(["candidate", "publish", task.Id.ToString(), run.ToString(), seal], true, true) == 0);
+    Check((await portal.PostAsync(runPath + $"/candidate/publication/{seal}/publish", null)).StatusCode == HttpStatusCode.OK);
+    Check(publisher.Calls == 1 && store.Snapshot.DraftEvents.Length == 2 && store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) == 1);
+    var balance = await portal.GetStringAsync(Root(workspace) + "/balance");
+    text.GetStringBuilder().Clear(); Check(await cli.ExecuteAsync(["balance"], true, true) == 0);
+    using var cliBalance = JsonDocument.Parse(text.ToString()); using var portalBalance = JsonDocument.Parse(balance);
+    Check(JsonElement.DeepEquals(cliBalance.RootElement.GetProperty("data"), portalBalance.RootElement));
+    await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, requester,
+        tx.FindMembership(workspace, requester)!.Revision, MembershipChange.Disable));
+    Check((await portal.PostAsync(runPath + "/continue", null)).StatusCode == HttpStatusCode.NotFound);
+    Check(await cli.ExecuteAsync(["run", "continue", task.Id.ToString(), run.ToString()], true, true) == 2);
+    tokens.Revoked = true;
+    Check(await cli.ExecuteAsync(["balance"], true, true) == 5 && !cli.IsSignedIn && cli.Workspace == Guid.Empty);
+    Check(!text.ToString().Contains(tokens.Bearer, StringComparison.Ordinal));
+    await app.StopAsync();
+    Console.WriteLine($"T06 journey checks: {checks} passed, 0 failed, 0 skipped.");
+    void Commit(string message) => Git("-C", working, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", message);
+}
+finally { Directory.Delete(root, recursive: true); }
+string Git(params string[] args)
+{
+    var info = new ProcessStartInfo(git) { RedirectStandardOutput = true, UseShellExecute = false };
+    foreach (var arg in args) info.ArgumentList.Add(arg);
+    using var p = Process.Start(info)!;
+    var output = p.StandardOutput.ReadToEnd();
+    p.WaitForExit();
+    if (p.ExitCode != 0) throw new Exception("Git fixture command failed.");
+    return output.TrimEnd();
+}
+
+static ImmutableHashSet<string> Set(params string[] values) => values.ToImmutableHashSet(StringComparer.Ordinal);
+
+void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+{
+    checks++;
+    if (!value) throw new InvalidOperationException($"T06 journey failure at line {line}.");
+}
+
+sealed class FixtureEstimate : IEngineeringWorkflowEstimate
+{
+    public MemberUsageQuote? Quote { get; set; }
+    public MemberUsageQuote? Find(ScheduledWork work) => Quote;
+}
+
+sealed class FixtureStore : IAtomicSchedulingStorage
+{
+    public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public SchedulingSnapshot Snapshot { get; set; } = SchedulingSnapshot.Empty;
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (this)
+        {
+            var transaction = new SchedulingTransaction(Snapshot, Now);
+            var result = transition(transaction);
+            Snapshot = transaction.Snapshot;
+            return Task.FromResult(result);
+        }
+    }
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(Snapshot);
+}
+
+sealed class FixtureBuildBackend : IEngineeringBuildBackend
+{
+    public bool ContainmentApproved { get; set; } = true;
+    public ImmutableArray<EngineeringCheckEvidence> Results { get; set; } = [];
+    public bool SupportsChecks(ImmutableHashSet<string> checks) => checks.All(name => name is "unit" or "integration");
+    public async Task<ImmutableArray<EngineeringCheckEvidence>> ExecuteAsync(EngineeringBuildJob job,
+        Func<CancellationToken, Task<bool>> checkpoint, CancellationToken cancellationToken)
+    {
+        if (!await checkpoint(cancellationToken)) return [];
+        return Results;
+    }
+}
+
+sealed class FixtureBuildPlans(EngineeringBuildPlan plan) : IEngineeringBuildPlans
+{
+    public bool Current { get; set; } = true;
+    public EngineeringBuildPlan Plan { get; set; } = plan;
+    public Task<EngineeringBuildPlan?> ResolveAsync(ScheduledWork work, CancellationToken token) =>
+        Task.FromResult<EngineeringBuildPlan?>(work.Id == Plan.Job.Run ? Plan : null);
+    public Task<bool> IsCurrentAsync(EngineeringBuildJob job, CancellationToken token) => Task.FromResult(Current);
+}
+
+
+sealed class ApprovalFixturePublisher : IDraftPublisher
+{
+    public int Calls;
+    public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
+        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
+        CancellationToken token, bool reconcileOnly = false)
+    {
+        Calls++;
+        if (reconcileOnly || !await stillApproved(token) || !await claimCreate(token))
+            throw new Exception("Fixture publication lacked fresh authority or a unique create claim");
+        return new(DraftPublishState.Published, new(17, 3, "https://github.com/fixture/repo/pull/3", "draft"));
+    }
+}
+
+sealed class JourneyIdentity(Guid principal, DateTimeOffset now) : IApiIdentityLinks, IApiIssuerAdapter
+{
+    public string Bearer { get; } = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+    public bool Revoked;
+    public string Issuer => "fixture-issuer";
+    public ApiIdentityLink? FindVerified(string issuer, string subject) => !Revoked && issuer == Issuer && subject == "owner"
+        ? new(principal, ApiIdentityKind.User) : null;
+    public VerifiedApiToken? VerifyAccessToken(string bearer) => !Revoked && bearer == Bearer
+        ? new(Issuer, "owner", "fixture-api", ["workspace:read", "workspace:admin", "workflow:run", "workflow:review", "workflow:approve-publication", "question:read", "question:answer"], now, now, now.AddMinutes(2), CryptoEvidence.VerifiedClassical) : null;
+}
+
+// Test-only forwarding: exercise real HTTP handlers while production CLI retains HTTPS-only origins.
+// This does not claim TLS acceptance; synthetic transport evidence is injected at the API boundary.
+sealed class LocalTransport(Uri address) : HttpMessageHandler
+{
+    private readonly HttpMessageInvoker inner = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        request.RequestUri = new Uri(address, request.RequestUri!.PathAndQuery);
+        return inner.SendAsync(request, token);
+    }
+    protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+}

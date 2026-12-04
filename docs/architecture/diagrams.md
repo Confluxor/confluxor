@@ -1123,3 +1123,22 @@ flowchart LR
     Uncertain --> Receipt
     Uncertain --> Hold[No matching PR: preserve claim and investigate]
 ```
+
+## T06 optional client boundary (scoped local acceptance)
+
+```mermaid
+flowchart LR
+    CLI["Standalone engineer CLI · ephemeral session"] --> API["Versioned shared management API"]
+    PORTAL["Optional team portal · tab memory"] --> API
+    DIRECT["Independent customer client"] --> API
+    IDP["Pinned public issuer · PKCE"] --> CLI
+    IDP --> PORTAL
+    API --> AUTH["Current membership + owner/delegate + revision"]
+    AUTH --> CORE["Existing workflow / ledger / questions"]
+    AUTH --> DRAFT["Exact human approval → publication intent"]
+    DRAFT --> PUBLISHER["Scoped publisher credential · server only"]
+```
+
+No client-side policy, provider credential or database connection is introduced.
+The host can omit bundled assets. T06 has local API/CLI and synthetic browser verification; live
+issuer CORS and target deployment remain unverified. [Decision](../adr/0032-optional-workspace-clients.md).

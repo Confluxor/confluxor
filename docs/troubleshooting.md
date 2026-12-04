@@ -349,3 +349,20 @@ nineteenth table was absent from the validator's count case. The validator now e
 19 tables at that version and still rejects extra tables. Migration SQL is unchanged.
 A source-local Git URL rewrite previously redirected publication; isolated Git metadata
 now ignores source configuration. Unsupported symbolic/shared review layouts fail closed.
+
+## T06 optional client issues
+
+The optional team portal requires the configured loopback HTTPS origin and an exact
+`/team/callback` registration. Wrong callback origin fails startup. Failed issuer CORS,
+PKCE support, client/resource allowlisting or popup support fails sign-in; do not bypass
+TLS, issuer pins or crypto requirements. Live tenant acceptance remains separate.
+
+Client session data is ephemeral. After logout, expiry or revocation, sign in again and
+select the workspace. A late response from the former workspace is discarded. A409
+requires fresh review/version data. A503 publication result is uncertain: use the T05
+claim recovery runbook and do not blindly repeat publication. CLI machine approval is
+intentionally unavailable; publication still requires a separately recorded human intent.
+
+Credit bodies are bounded to4096 bytes. The legacy credit route and versioned client
+route explicitly enable only their request body under the management host's zero-body
+default. Do not raise the global body allowance to work around rejected requests.

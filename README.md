@@ -43,8 +43,10 @@ requester allowances and scoped activity reporting on the accepted T02 baseline.
 Assist and Docker Build workflows, candidate evidence and a transport-injected
 Bedrock adapter. Recorded macOS containment and queued recovery have scoped evidence; Linux
 containment, catalog composition and live paid inference remain gated.
-[T05 serialization compatibility](docs/verification/t05-serialization.md) has
-scoped offline evidence; hosted draft publication remains unverified.
+[T05](docs/verification/t05-acceptance.md) is integrated with scoped offline, local Git
+and disposable PostgreSQL acceptance; hosted draft publication remains unverified.
+[T06 clients](docs/verification/t06-clients.md) have scoped local acceptance: a separately
+installable [engineer CLI](tools/OrchestrixCli/README.md) and optional team portal.
 
 ## Table of Contents
 

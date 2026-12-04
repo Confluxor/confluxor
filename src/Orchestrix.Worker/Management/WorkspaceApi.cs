@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Observability;
@@ -49,10 +52,29 @@ internal static class WorkspaceApi
 
         var reports = new MemberActivityReports(storage, storage as IOrchestrationPersistence);
         app.MapPost(route + "/members/{principal:guid}/credit",
-            async (HttpContext context, Guid workspace, Guid principal, MemberCreditCommand command) =>
+            async (HttpContext context, Guid workspace, Guid principal) =>
             {
                 var actor = Actor(context, "workspace:admin");
                 if (actor is null) return Results.Unauthorized();
+                const int maximumBody = 4096;
+                if (context.Request.ContentLength is null or <= 0 or > maximumBody ||
+                    context.Request.Headers.ContainsKey("Transfer-Encoding") || !context.Request.HasJsonContentType())
+                {
+                    if (context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
+                        context.Response.Headers.Connection = "close";
+                    return Results.BadRequest();
+                }
+                if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false } bodyLimit)
+                    return Results.StatusCode(503);
+                bodyLimit.MaxRequestBodySize = maximumBody;
+                MemberCreditCommand? command;
+                try
+                {
+                    command = await context.Request.ReadFromJsonAsync(LegacyCreditJson.Default.MemberCreditCommand,
+                        context.RequestAborted);
+                }
+                catch (JsonException) { return Results.BadRequest(); }
+                if (command is null) return Results.BadRequest();
                 var status = await storage.TransactAsync(tx => tx.ChangeMemberCredit(workspace,
                     actor.PrincipalId, principal, command), context.RequestAborted);
                 return status switch
@@ -106,3 +128,7 @@ internal static class WorkspaceApi
         }
     }
 }
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(MemberCreditCommand))]
+internal partial class LegacyCreditJson : JsonSerializerContext;

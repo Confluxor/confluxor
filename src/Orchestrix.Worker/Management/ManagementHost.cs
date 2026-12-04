@@ -48,6 +48,13 @@ public static class ManagementHost
                 "enabled" => true,
                 _ => throw new InvalidOperationException("Unsupported workspace profile.")
             };
+            var portalProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PORTAL") ?? "operations";
+            if (portalProfile is not ("operations" or "team" or "disabled"))
+                throw new InvalidOperationException("Unsupported management portal profile.");
+            if (portalProfile == "team" && !workspaceEnabled)
+                throw new InvalidOperationException("The team portal requires workspace management.");
+            var teamPortal = portalProfile == "team"
+                ? TeamPortal.LoadRegistration(AbsolutePath("TEAM_PORTAL_FILE")) : null;
             var bootstrapWorkspace = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE");
             var bootstrapAdmin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN");
             if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
@@ -66,6 +73,9 @@ public static class ManagementHost
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock);
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
+            if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
+                new Uri($"https://127.0.0.1:{port}/team/callback"))
+                throw new InvalidOperationException("The portal callback must match the configured management listener.");
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
             var protocols = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") switch
@@ -126,16 +136,23 @@ public static class ManagementHost
                 }
 
                 context.Response.Headers.CacheControl = "no-store";
-                context.Response.Headers["Content-Security-Policy"] =
-                    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+                context.Response.Headers["Content-Security-Policy"] = teamPortal is not null &&
+                    context.Request.Path.StartsWithSegments("/team")
+                    ? TeamPortal.ContentSecurityPolicy(teamPortal)
+                    : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
                 await next(context);
             });
 
-            app.MapGet("/", () => Results.Content(telemetry is null ? Dashboard.Html : Dashboard.WithTelemetry, "text/html; charset=utf-8"));
-            app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
-            app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
+            if (portalProfile == "operations")
+            {
+                app.MapGet("/", () => Results.Content(telemetry is null ? Dashboard.Html : Dashboard.WithTelemetry, "text/html; charset=utf-8"));
+                app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
+                app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
+            }
+            else if (teamPortal is not null)
+                TeamPortal.Map(app, teamPortal);
             app.MapGet("/health/live", () => Results.Ok());
             app.MapGet("/health/ready", () => api.Health());
             app.MapGet("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
@@ -157,7 +174,10 @@ public static class ManagementHost
             {
                 MapIdentity(app, identity, questions);
                 if (workspaceEnabled)
+                {
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
+                    WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
+                }
                 if (workflow is not null)
                     EngineeringWorkflowApi.Map(app, workflow, identity, Transport);
                 if (backlog is not null)

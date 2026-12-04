@@ -111,8 +111,10 @@ PostgreSQL stays in its adapter, no new runtime default was added, and the origi
 configurable subscription-first native macOS profile is preserved. Existing Unix candidate
 storage and optional GitHub transport remain explicit adapters. Product controls are intact.
 
-Private integration is pending the final commit/push/main verification recorded in
-canonical project context. Remote verification workflows were confirmed disabled;
+Private integration completed: candidate `2d7be9f9315e912afed05e18f6cdd8ce30ef6bb1`,
+merge `70c5eff3cc8305b417b6aff78d6224d2276b5ffa`. Feature push, merge, main push and
+remote-main verification exited 0. The merge tree equals the tested candidate; working
+tree was clean. Initial sandbox DNS failure was retried through authorized execution. Remote verification workflows were confirmed disabled;
 private visibility was verified. The private-plan branch-rules endpoint returned 403,
 so independent strict remote enforcement remains a mandatory pre-release gate, not an
 assumption. No history rewrite or historical branch/worktree deletion is authorized.
