@@ -16,6 +16,8 @@ The intended profile is an always-on Apple Silicon Mac mini with native macOS ho
 
 An alternative profile may choose a Linux, Windows or container host, an approved secret backend, verified TLS to a remote PostgreSQL instance, local-first inference or no inference provider. The portable profile and probe can express these choices. A production adapter is available only where explicitly implemented. Each deployment must demonstrate the capabilities and security controls it requires. A selected profile grants no task permissions, disclosure authority or spending approval.
 
+The [planned EC2 release pilot](portable-hosting.md#planned-ec2-release-pilot) uses server-side Bedrock and workspace identity. The native Mac mini reference profile keeps its subscription-first Codex configuration.
+
 [Configuration and precedence](../configuration.md) · [Provider architecture](../architecture/providers.md) · [Platform targets](../architecture/platform-portability.md) · [Reference installation](../installation.md) · [Milestone A evidence](../verification/milestone-a-final.md)
 
 Final Milestone I will measure observability CPU, memory, storage growth and query
