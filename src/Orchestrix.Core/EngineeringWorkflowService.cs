@@ -92,6 +92,21 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
         return snapshot is not null ? await build.ReadAcceptedAsync(snapshot, run, token) : null;
     }
 
+    public async Task<ReviewedBuild?> ReadReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        CancellationToken token)
+    {
+        var candidate = await ReadCandidateAsync(workspace, task, principal, run, token);
+        if (candidate is null || build is null) return null;
+        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        if (authority is null || authority.Scope.Revision != candidate.TaskRevision) return null;
+        var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
+        if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != candidate.TaskRevision ||
+            plan.Action.Mode != WorkflowMode.Build || plan.Step.Inputs.Mode != WorkflowMode.Build ||
+            !plan.Action.Repositories.SetEquals(candidate.BaseRevisions.Keys) ||
+            !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
+        return await build.ReadReviewAsync(candidate, token);
+    }
+
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
         ScheduledStepInputs registered, TimeProvider clock) : IGovernedScheduledExecutionResolver
     {

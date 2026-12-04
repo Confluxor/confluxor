@@ -78,6 +78,10 @@ public static class EngineeringBuild
     }
 
     public static async Task<EngineeringCandidate?> RunAsync(IEngineeringBuildBackend? backend,
+        EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token) =>
+        (await RunWithDiffAsync(backend, job, checkpoint, token))?.Candidate;
+
+    internal static async Task<ReviewedBuild?> RunWithDiffAsync(IEngineeringBuildBackend? backend,
         EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -105,8 +109,9 @@ public static class EngineeringBuild
         }).ToImmutableArray();
         ImmutableArray<string> risks = checks.Any(check => check.Outcome != EngineeringCheckOutcome.Passed)
             ? ["Required verification failed or is incomplete."] : [];
-        return EngineeringCandidate.Capture(job.Run, job.TaskRevision, job.BaseRevisions, changed,
+        var candidate = EngineeringCandidate.Capture(job.Run, job.TaskRevision, job.BaseRevisions, changed,
             diff.Span, checks, risks);
+        return new(candidate, diff);
     }
 
     /// <summary>Produces the exact v1 diff bytes that the Build evidence digest covers.</summary>

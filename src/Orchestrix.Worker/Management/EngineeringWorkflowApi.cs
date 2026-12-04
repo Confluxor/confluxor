@@ -44,6 +44,17 @@ internal static class EngineeringWorkflowApi
             return candidate is null ? Results.NotFound() : Results.Json(candidate);
         });
 
+        app.MapGet(route + "/candidate/review", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (identity.Authorize(context.Request.Headers.Authorization, "workflow:review",
+                    ApiIdentityKind.User, transport(context)) is not { } reviewer) return Results.Unauthorized();
+            var review = await workflows.ReadReviewAsync(workspace, task, reviewer.PrincipalId, run,
+                context.RequestAborted);
+            if (review is null) return Results.NotFound();
+            return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges() });
+        });
+
         ApiActor? Actor(HttpContext context) => identity.Authorize(context.Request.Headers.Authorization,
             "workflow:run", ApiIdentityKind.User, transport(context));
     }
