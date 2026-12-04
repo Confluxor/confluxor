@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Persistence;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
 
@@ -44,6 +46,41 @@ internal static class WorkspaceApi
         app.MapPut(route + "/members/{principal:guid}/role",
             (HttpContext context, Guid workspace, Guid principal, long revision, WorkspaceRole role) =>
                 Change(context, workspace, principal, revision, MembershipChange.ChangeRole, role, "workspace:admin"));
+
+        var reports = new MemberActivityReports(storage, storage as IOrchestrationPersistence);
+        app.MapPost(route + "/members/{principal:guid}/credit",
+            async (HttpContext context, Guid workspace, Guid principal, MemberCreditCommand command) =>
+            {
+                var actor = Actor(context, "workspace:admin");
+                if (actor is null) return Results.Unauthorized();
+                var status = await storage.TransactAsync(tx => tx.ChangeMemberCredit(workspace,
+                    actor.PrincipalId, principal, command), context.RequestAborted);
+                return status switch
+                {
+                    SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
+                    SchedulingStatus.Conflict => Results.Conflict(),
+                    _ => Results.NotFound()
+                };
+            });
+        app.MapGet(route + "/activity/self", (HttpContext context, Guid workspace, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>
+            Activity(context, workspace, null, fromUtc, toUtc, true));
+        app.MapGet(route + "/members/{principal:guid}/activity",
+            (HttpContext context, Guid workspace, Guid principal, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>
+                Activity(context, workspace, principal, fromUtc, toUtc, false));
+        app.MapGet(route + "/activity", (HttpContext context, Guid workspace, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>
+            Activity(context, workspace, null, fromUtc, toUtc, false));
+
+        async Task<IResult> Activity(HttpContext context, Guid workspace, Guid? target,
+            DateTimeOffset fromUtc, DateTimeOffset toUtc, bool self)
+        {
+            var actor = Actor(context, self ? "workspace:read" : "workspace:admin");
+            if (actor is null) return Results.Unauthorized();
+            if (fromUtc.Offset != TimeSpan.Zero || toUtc.Offset != TimeSpan.Zero || toUtc <= fromUtc)
+                return Results.BadRequest();
+            var report = await reports.ReadAsync(workspace, actor.PrincipalId, self ? actor.PrincipalId : target,
+                fromUtc, toUtc, context.RequestAborted);
+            return report is null ? Results.NotFound() : Results.Json(report);
+        }
 
         ApiActor? Actor(HttpContext context, string scope) =>
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));

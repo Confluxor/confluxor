@@ -78,3 +78,6 @@ open. G has a separate queue-check source and cannot infer real-work execution
 or quality from it. JSON is served only for authorized local reads and contains
 the same allowlisted event DTO stored in memory. Raw logs, headers, prompts,
 repository paths, grant metadata and provider payloads have no fields in it.
+
+[T03](milestone-t03.md) drafts member allowances and scoped reports using this
+boundary. See its integration gates for verification and live acceptance.

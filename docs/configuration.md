@@ -373,3 +373,12 @@ local assignment. Administrative mutations use query parameters and an
 empty request body.
 
 [T02 implementation and integration checks](implementation/milestone-t02.md)
+
+### Draft T03 workspace allowances
+
+The existing workspace management profile exposes scoped credit administration
+once the additive T03 migration is present. Explicit pilot enrolment activates
+the workspace allowance programme. Administrators can override the initial
+USD 50 limit, adjust unreserved allowance and set a cumulative hard ceiling.
+Trusted application composition supplies the versioned per-attempt quote
+through governed scheduling. See the [T03 contract and gates](implementation/milestone-t03.md).

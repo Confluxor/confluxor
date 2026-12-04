@@ -117,12 +117,12 @@ public sealed partial class SchedulingTransaction
         return job.Governed && checkpoint?.Inputs is { } registered &&
             registered.Authority.Scope == inputs.Authority.Scope &&
             registered.Authority.Requester == inputs.Authority.Requester &&
-            registered.MembershipRevision == inputs.MembershipRevision;
+            registered.MembershipRevision == inputs.MembershipRevision && registered.UsageQuote == inputs.UsageQuote;
     }
 
     internal bool MayInvokeDispatched(Guid jobId, Guid dispatchId) =>
         jobs.TryGetValue(jobId, out var job) && job.State == ScheduledState.Dispatching &&
-        job.DispatchId == dispatchId && job.LeaseExpiresAt > now && MembershipAllows(job);
+        job.DispatchId == dispatchId && job.LeaseExpiresAt > now && MembershipAllows(job) && CreditAllowsDispatch(job);
 
     private bool MembershipAllows(ScheduledJob job) =>
         job.Governed ? clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&

@@ -8,6 +8,8 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepInputAuthority Authority,
     string Checkpoint, ImmutableArray<StepInputEvidence> Evidence)
 {
+    public MemberUsageQuote? UsageQuote { get; init; }
+
     public long? MembershipRevision { get; init; }
 
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
@@ -224,6 +226,7 @@ public sealed partial class SchedulingTransaction
         {
             Authority = checkpoint.Inputs.Authority,
             MembershipRevision = checkpoint.Inputs.MembershipRevision,
+            UsageQuote = checkpoint.Inputs.UsageQuote,
             Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision)
                 .Concat(checkpoint.Inputs.Evidence.Where(item => item.Provenance.Origin == ContextOrigin.OwnerDecision)).ToImmutableArray()
         };

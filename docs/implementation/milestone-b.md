@@ -93,3 +93,6 @@ The single lock and full-ledger load have no demonstrated high-volume throughput
 or retention acceptance. Real provider usage, external database networks, external
 database deployments and high-volume performance remain outside this acceptance. Unknown-use holds
 require trusted reconciliation; no administrative release bypass is supplied.
+
+[T03](milestone-t03.md) drafts member allowances and scoped reports using this
+boundary. See its integration gates for verification and live acceptance.

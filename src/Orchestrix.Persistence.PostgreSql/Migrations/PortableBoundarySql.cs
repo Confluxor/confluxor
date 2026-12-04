@@ -76,6 +76,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'clarification_events' WHERE $7
             UNION ALL SELECT 'orchestration', 'workspace_membership_events' WHERE $8
             UNION ALL SELECT 'orchestration', 'work_sources' WHERE $9
+            UNION ALL SELECT 'accounting', 'member_credit_events' WHERE $10
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i'
@@ -163,7 +164,7 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
-           AND (SELECT count(*) FROM tables) = CASE WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM tables) = CASE WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p

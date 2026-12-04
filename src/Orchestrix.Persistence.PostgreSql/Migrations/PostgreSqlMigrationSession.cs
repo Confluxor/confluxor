@@ -118,7 +118,7 @@ internal sealed class PostgreSqlMigrationTransaction(
         {
             // Preserve the runner's precise history drift errors before inspecting the matching schema stage.
             var applied = MigrationPlan.Create(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1), rows).Applied;
-            if (!await portable.VerifySchemaAsync(connection, transaction, true, applied.Length >= 1, applied.Length >= 2, token, applied.Length >= 3, applied.Any(m => m.Id == 1004), applied.Any(m => m.Id == 1005), applied.Any(m => m.Id == 1006)))
+            if (!await portable.VerifySchemaAsync(connection, transaction, true, applied.Length >= 1, applied.Length >= 2, token, applied.Length >= 3, applied.Any(m => m.Id == 1004), applied.Any(m => m.Id == 1005), applied.Any(m => m.Id == 1006), applied.Any(m => m.Id == 1007)))
                 return new(MigrationInfrastructure.Unexpected, []);
         }
         return new(rows.Count == 0 ? MigrationInfrastructure.Empty : MigrationInfrastructure.Existing, rows.ToImmutable());

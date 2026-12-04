@@ -28,7 +28,7 @@ An account has a stable internal identity in the workspace. A signed-in client h
 
 ## 6. Know who pays, and never charge twice
 
-For the Builvero pilot, the default is a **one-off USD 50 allowance per member**, charged to the requester by default. It is not a monthly renewal. Admins may top up or revoke unused, unreserved credit with a reason. Reserve an enforceable upper bound before paid dispatch; stop if the bound, funds or price are unknown. Settle once using provider usage. If the outcome is uncertain, hold the reservation and reconcile before retrying. Subscription capacity is a separate resource; do not invent a per-token cost or automatically redeem reset credits. A quota is a limit on governed model work, not a cap on the entire AWS bill.
+For the Builvero pilot, the default is a **one-off USD 50 allowance per member**, applied only to the requester’s workspace usage limit. It is not a monthly renewal. Admins may top up or revoke unused, unreserved credit with a reason. Reserve an enforceable upper bound before paid dispatch; stop if the bound, funds or price are unknown. Settle once using provider usage. If the outcome is uncertain, hold the reservation and reconcile before retrying. Subscription capacity is a separate resource; do not invent a per-token cost or automatically redeem reset credits. A quota is a limit on governed model work, not a cap on the entire AWS bill.
 
 ## 7. Treat tickets, repositories and generated output as data
 

@@ -29,8 +29,10 @@ public sealed partial class SchedulingTransaction
         workSources = snapshot.WorkSources.ToDictionary(source => source.Registration.Key);
         importedTaskSources = snapshot.WorkSources.SelectMany(source => source.Tasks)
             .ToDictionary(task => task.Id, task => task.Source);
+        memberCreditEvents = snapshot.MemberCreditEvents.ToList();
         ValidateMembershipHistory();
         ValidateSnapshot();
+        ValidateMemberCredits();
     }
 
     public SchedulingSnapshot Snapshot => new(
@@ -41,12 +43,14 @@ public sealed partial class SchedulingTransaction
         {
             Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
             MembershipEvents = membershipEvents.ToImmutableArray(),
-            WorkSources = workSources.Values.ToImmutableArray()
+            WorkSources = workSources.Values.ToImmutableArray(),
+            MemberCreditEvents = memberCreditEvents.ToImmutableArray()
         };
 
     public SchedulingResult Configure(CapacityDefinition definition)
     {
         Validate(definition);
+        if (definition.Resource == MemberAllowanceUsd) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (accounts.TryGetValue(definition.Id, out var existing))
             return new(existing.Definition == definition ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict);
         accounts.Add(definition.Id, new(definition, definition.InitialConsumed, 0));
@@ -94,7 +98,7 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
                 Version = job.Version + 1 }, SchedulingStatus.Denied);
 
-        var scoped = accounts.Values.Where(a => MatchesScope(a.Definition, job.Work) &&
+        var scoped = accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd && MatchesScope(a.Definition, job.Work) &&
             ApplicableFunding(a.Definition.Resource.Kind, job.Work.Funding)).ToArray();
         // Expiration is not permission to discard a configured constraint. A new period must
         // be explicitly supplied; no quota reset or calendar budget is invented here.
@@ -129,6 +133,23 @@ public sealed partial class SchedulingTransaction
             if (!relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Global) ||
                 !relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Provider))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+        }
+        var credit = CreditFor(job);
+        if (credit.Required)
+        {
+            if (credit.Account is not { } member)
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+            if (!CurrentQuote(job, credit.Quote))
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job);
+            var amount = credit.Quote!.MaximumUsd;
+            var balance = CreditBalance(member, credit.History);
+            if (amount > balance.AvailableUsd || balance.HardCeilingUsd is { } ceiling &&
+                amount > ceiling - member.Consumed - member.Reserved ||
+                member.Consumed + member.Reserved > CreditLimit(member, credit.History))
+                return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
+                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+            relevant = [.. relevant, member];
+            quantities.Add(MemberAllowanceUsd, amount);
         }
         var epoch = (long)job.Claims + 1;
         var expires = now.Add(duration);
@@ -165,6 +186,7 @@ public sealed partial class SchedulingTransaction
         if (job!.State != ScheduledState.Leased || job.DispatchId is not null ||
             jobs.Values.Any(j => j.DispatchId == dispatchId))
             return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
+        if (!CreditAllowsDispatch(job)) return Defer(lease, null) with { Status = SchedulingStatus.Deferred, Reason = SchedulingReason.MissingEstimate };
         return Save(job with { State = ScheduledState.Dispatching, DispatchId = dispatchId,
             Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
@@ -252,6 +274,19 @@ public sealed partial class SchedulingTransaction
         var resources = active.Select(r => accounts[r.AccountId].Definition.Resource).ToHashSet();
         if (observations.Keys.Any(k => !resources.Contains(k) || Occupancy(k.Kind)))
             return new(SchedulingStatus.Conflict, SchedulingReason.InvalidInput, job);
+        if (resources.Contains(MemberAllowanceUsd) && ProviderCostKind(job.Work.Funding) is { } cost)
+        {
+            if (observations.ContainsKey(MemberAllowanceUsd))
+                return new(SchedulingStatus.Conflict, SchedulingReason.InvalidInput, job);
+            var actual = observations.GetValueOrDefault(new ResourceKey(cost, "USD"));
+            // Round up only for the allowance ledger. Provider cost retains exact observed evidence.
+            if (actual is { } amount && amount <= 1_000_000_000_000m)
+                observations[MemberAllowanceUsd] = decimal.Ceiling(amount * 1_000_000m) / 1_000_000m;
+        }
+        if (resources.Contains(MemberAllowanceUsd) && ProviderCostKind(job.Work.Funding) is null &&
+            observations.TryGetValue(MemberAllowanceUsd, out var debit) && debit is { } memberDebit &&
+            memberDebit != 0 && memberDebit != CreditFor(job).Quote!.MaximumUsd)
+            return new(SchedulingStatus.Conflict, SchedulingReason.InvalidInput, job);
         if (job.TerminalConfirmed && !evidence.TerminalConfirmed)
             return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
         // Validate the entire update before changing any capacity or reservation.
@@ -276,7 +311,9 @@ public sealed partial class SchedulingTransaction
                 Consumed = checked(account.Consumed + consumedDelta) };
             accounts[row.AccountId] = updated;
             reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = held, Actual = actual };
-            overrun |= actual > row.Reserved || updated.Consumed > updated.Definition.Limit;
+            var limit = key == MemberAllowanceUsd
+                ? CreditLimit(updated, CreditFor(job).History) : updated.Definition.Limit;
+            overrun |= actual > row.Reserved || updated.Consumed > limit;
         }
         settlements.Add(evidence.Id, new(evidence, now));
         var unresolved = !terminal || active.Any(row => reservations[(row.JobId, row.Epoch, row.AccountId)].Actual is null);
@@ -411,7 +448,7 @@ public sealed partial class SchedulingTransaction
     private static void Validate(CapacityDefinition d)
     {
         ArgumentNullException.ThrowIfNull(d); Nonempty(d.Id); Validate(d.Resource); Quantity(d.Limit); Quantity(d.InitialConsumed);
-        if (!Money(d.Resource.Kind) && d.Resource.Kind != ResourceKind.UsageCredits &&
+        if (!Money(d.Resource.Kind) && d.Resource.Kind is not (ResourceKind.UsageCredits or ResourceKind.MemberAllowanceUsd) &&
             (decimal.Truncate(d.Limit) != d.Limit || decimal.Truncate(d.InitialConsumed) != d.InitialConsumed))
             throw new ArgumentException("Resource capacity must be integral.");
         if (!Enum.IsDefined(d.Scope)) throw new ArgumentException("Invalid capacity scope.");
@@ -442,6 +479,7 @@ public sealed partial class SchedulingTransaction
         foreach (var item in w.Resources)
         {
             ArgumentNullException.ThrowIfNull(item); Validate(item.Resource); Quantity(item.Amount);
+            if (item.Resource == MemberAllowanceUsd) throw new ArgumentException("Member allowance is server bound.");
             if (!keys.Add(item.Resource)) throw new ArgumentException("Duplicate resource estimate.");
             if (item.Resource.Kind == ResourceKind.ConcurrentExecutions && item.Amount != 1)
                 throw new ArgumentException("One execution occupies one concurrency slot.");
@@ -471,7 +509,9 @@ public sealed partial class SchedulingTransaction
             if (observation.Amount is { } amount)
             {
                 Quantity(amount);
-                if (!Money(observation.Resource.Kind) && observation.Resource.Kind != ResourceKind.UsageCredits && decimal.Truncate(amount) != amount)
+                if (observation.Resource == MemberAllowanceUsd && !IsAllowanceUsd(amount))
+                    throw new ArgumentException("Invalid USD allowance observation.");
+                if (observation.Resource != MemberAllowanceUsd && !Money(observation.Resource.Kind) && observation.Resource.Kind != ResourceKind.UsageCredits && decimal.Truncate(amount) != amount)
                     throw new ArgumentException("Resource observation must be integral.");
             }
         }

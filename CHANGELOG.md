@@ -7,6 +7,10 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Draft requester-only pilot allowances in the B ledger, scoped credit
+  administration and UTC activity reporting. Add isolated fixture cases
+  and additive migrations. [Open acceptance gates](docs/implementation/milestone-t03.md)
+
 - Draft optional Jira, GitHub and synthetic work sources, durable sync cursors,
   verified account mappings, task ownership history and API backlog views.
   Existing scheduler checks now bind imported work to its current backlog

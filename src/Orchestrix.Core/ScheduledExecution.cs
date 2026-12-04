@@ -53,11 +53,15 @@ public sealed class ScheduledExecution(
         var job = acquired.Job!;
         // A failed resolver leaves an undispatched lease recoverable after its deadline.
         ScheduledStepInputs? inputs = null;
+        var memberHold = false;
         if (job.Governed)
         {
             if (resolver is not IGovernedScheduledExecutionResolver governed)
                 return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
             var snapshot = await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var memberAccounts = snapshot.Accounts.Where(a => a.Definition.Resource == SchedulingTransaction.MemberAllowanceUsd)
+                .Select(a => a.Definition.Id).ToHashSet();
+            memberHold = snapshot.Reservations.Any(r => r.JobId == jobId && r.Epoch == job.Claims && memberAccounts.Contains(r.AccountId));
             var checkpoint = snapshot.Clarifications.LastOrDefault(item => item.JobId == jobId);
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
             if (checkpoint is not null && checkpoint.Inputs.Authority.Scope == inputs.Authority.Scope)
@@ -104,6 +108,9 @@ public sealed class ScheduledExecution(
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not
                 (ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots))
             .Select(r => new ResourceObservation(r.Resource, noDispatch ? 0 : Observed(r.Resource, result.Consumption))).ToImmutableArray();
+        if (memberHold && inputs?.UsageQuote is { } quote && SchedulingTransaction.ProviderCostKind(job.Work.Funding) is null)
+            observations = observations.Add(new(SchedulingTransaction.MemberAllowanceUsd,
+                noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
         var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, $"execution:{dispatchId:N}");
         using var settlement = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         // Reconciliation is deliberate here: the worker may have completed after its lease expired.
@@ -114,7 +121,9 @@ public sealed class ScheduledExecution(
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
         {
             var snapshot = await scheduling.ReadAsync(token).ConfigureAwait(false);
-            return new SchedulingTransaction(snapshot, clock.GetUtcNow()).MayInvokeDispatched(jobId, dispatchId);
+            var utc = clock.GetUtcNow();
+            var timestamp = utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond));
+            return new SchedulingTransaction(snapshot, timestamp).MayInvokeDispatched(jobId, dispatchId);
         }
     }
 

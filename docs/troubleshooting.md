@@ -305,3 +305,11 @@ member before linking or explicitly assigning the task. For a conflict, clear
 or align the local assignment with current verified source ownership.
 
 [T02 configuration](configuration.md#work-sources-t02-draft)
+
+### Draft T03 allowance admission
+
+For a pilot workspace, check that the requester has an active membership and
+pilot grant. A missing or expired quote, an unconfirmed provider bound, and
+insufficient allowance or hard-ceiling headroom can each stop admission.
+Use scoped activity reporting to inspect balances and reconcile unresolved
+usage before retrying after a lost provider response.

@@ -6,7 +6,7 @@ public enum ResourceKind
 {
     MonetarySpend, PrepaidDebit, UsageCredits, SubscriptionPercent,
     InputTokens, OutputTokens, TotalTokens, DurationTicks, Attempts,
-    ConcurrentExecutions, LocalComputeSlots
+    ConcurrentExecutions, LocalComputeSlots, MemberAllowanceUsd
 }
 
 public enum CapacityScope { Global, Provider, Project, Task, Daily, Monthly }
@@ -61,6 +61,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 
     public ImmutableArray<WorkSourceState> WorkSources { get; init; } = [];
 
+    public ImmutableArray<MemberCreditEvent> MemberCreditEvents { get; init; } = [];
+
     public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
 }
 
@@ -98,6 +100,14 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             if (!tx.MayReplayGovernedWork(work.Id, bound))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (bound.UsageQuote is { } quote)
+            {
+                if (string.IsNullOrWhiteSpace(quote.PriceVersion) || quote.PriceVersion.Length > 120 ||
+                    !quote.PriceVersion.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ||
+                    !SchedulingTransaction.IsAllowanceUsd(quote.MaximumUsd) ||
+                    quote.ValidFrom >= quote.ExpiresAt)
+                    return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+            }
             var result = tx.EnqueueGoverned(work);
             if (result.Status != SchedulingStatus.Applied) return result;
             tx.RegisterPrerequisites(result.Job!, bound);

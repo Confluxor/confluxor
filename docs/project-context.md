@@ -1,5 +1,14 @@
 # Orchestrix project context
 
+## T03 draft checkpoint
+
+[T03](implementation/milestone-t03.md) extends B accounting on accepted T02
+baseline `062d7bd44a12adb017e5ee47c30730181eef9c4a`. ADR 0028 records requester
+attribution and separate provider billing. The source and additive fixtures
+await integration. Coverage included the README diagram, roadmap, architecture,
+team specification, operating rules and B/I implementation guidance.
+The native macOS and subscription-first profile remains the default.
+
 ## T02 draft checkpoint
 
 The operator's integration receipt supersedes the T01 draft status below.

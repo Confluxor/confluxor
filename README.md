@@ -34,7 +34,8 @@ durable clarification and opt-in direct API identity. The
 [integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
 membership, client allowlists and revocation checks within its accepted scope.
 [T02](docs/implementation/milestone-t02.md) drafts an optional server-side
-Jira and GitHub backlog. T02 integration verification is pending.
+Jira and GitHub backlog. [T03](docs/implementation/milestone-t03.md) drafts
+requester allowances and scoped activity reporting on the accepted T02 baseline.
 
 ## Table of Contents
 
@@ -161,6 +162,7 @@ flowchart LR
     Management --> Membership["T01 · Workspace roles and membership"]
     Membership --> Queue
     Membership --> Backlog["T02 draft · Scoped backlog and source revisions"]
+    Backlog --> Credits["T03 draft · B ledger allowance and scoped activity"]
     Backlog --> Store
 ```
 
