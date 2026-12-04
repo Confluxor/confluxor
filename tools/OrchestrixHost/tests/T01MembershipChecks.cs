@@ -112,9 +112,14 @@ Check((await scheduler.EnqueueWorkspaceAsync(Work(), inputs with
     Authority = new(new(Guid.NewGuid().ToString("D"), scope.Task, scope.Revision), engineer, engineer, [])
 })).Status == SchedulingStatus.Denied, "Team admission requires a provisioned workspace.");
 
-Check(MigrationCatalog.LoadEmbedded().Migrations.Last() is { Id: 5, Name: "workspace_membership" } &&
-    MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Last() is
-    { Id: 1005, Name: "workspace_membership" }, "Both lineages append membership migrations.");
+var legacyMigrations = MigrationCatalog.LoadEmbedded().Migrations;
+var portableMigrations = MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations;
+Check(legacyMigrations[4] is { Id: 5, Name: "workspace_membership" } &&
+    portableMigrations[4] is { Id: 1005, Name: "workspace_membership" },
+    "Both lineages preserve the membership migration in its original position.");
+Check(legacyMigrations.Last() is { Id: 6, Name: "work_sources" } &&
+    portableMigrations.Last() is { Id: 1006, Name: "work_sources" },
+    "Both lineages append the work-source migration.");
 return 0;
 
 ScheduledWork Work() => new(Guid.NewGuid(), "fixture", scope.Task, null, "synthetic", scope.Revision,
