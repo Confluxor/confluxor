@@ -93,7 +93,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
                 !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token,
                     schedulingExists, clarificationExists: schedulingExists, membershipExists: schedulingExists,
-                    workSourcesExist: workSourcesExist))
+                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;
