@@ -21,7 +21,8 @@ public interface IEngineeringWorkflowPlans
 /// <summary>Composes T01/T02 authority, CORE questions, B/T03 admission, F routing, and the coordinator.</summary>
 public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
-    TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null)
+    TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null,
+    IGitReviewBindings? gitReviews = null)
 {
     private readonly DurableScheduling scheduler = new(storage);
     private const string Worker = "engineering-workflow";
@@ -105,6 +106,41 @@ public sealed class EngineeringWorkflowService(IAtomicSchedulingStorage storage,
             !plan.Action.Repositories.SetEquals(candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
         return await build.ReadReviewAsync(candidate, token);
+    }
+
+    public async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token)
+    {
+        if (gitReviews is null) return null;
+        var review = await ReadReviewAsync(workspace, task, principal, run, token);
+        if (review is null) return null;
+        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        if (authority is null || authority.Scope.Revision != review.Candidate.TaskRevision) return null;
+        var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
+        if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != review.Candidate.TaskRevision ||
+            !review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
+            !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks) ||
+            !plan.Action.Repositories.SetEquals(review.Candidate.BaseRevisions.Keys) ||
+            !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
+        var git = await gitReviews.VerifyAsync(workspace, principal, review, token);
+        if (git is null) return null;
+        var report = DraftReviewManifest.Report(review.Candidate);
+        var policy = plan.Step.Bind(plan.Action);
+        var checks = plan.Step.RequiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
+        return await storage.TransactAsync(tx =>
+        {
+            var reference = tx.PublicationEvidence(workspace, task, principal, run, review.Candidate.TaskRevision, policy);
+            return reference is null ? null : new DraftReviewManifest(workspace, task, run, principal,
+                review.Candidate.TaskRevision, git, review.Candidate.DiffDigest, report, policy, reference, checks);
+        }, token);
+    }
+
+    public async Task<SchedulingResult> ApproveDraftAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        string reviewedDigest, CancellationToken token)
+    {
+        var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
+        if (manifest is null || manifest.Seal() != reviewedDigest) return new(SchedulingStatus.Conflict);
+        return await storage.TransactAsync(tx => tx.RecordDraftIntent(manifest, reviewedDigest), token);
     }
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,

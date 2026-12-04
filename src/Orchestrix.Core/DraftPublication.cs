@@ -1,0 +1,35 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Orchestrix.Core.Workflows;
+
+public sealed record GitReviewBinding(string RepositoryKey, string RepositoryId, string Repository,
+    string TargetBranch, string BaseCommit, string CandidateCommit);
+
+/// <summary>Trusted server configuration and Git evidence. No client-controlled repository or revision.</summary>
+public interface IGitReviewBindings
+{
+    Task<GitReviewBinding?> VerifyAsync(Guid workspace, Guid reviewer, ReviewedBuild build, CancellationToken token);
+}
+
+public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Guid Reviewer, string TaskRevision,
+    GitReviewBinding Git, string DiffDigest, string ReportDigest, string PolicyDigest, string AcceptedEvidence,
+    ImmutableArray<string> RequiredChecks)
+{
+    public string Seal() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        Version = 1, Action = "approve-draft-publication", Workspace, Task, Run, Reviewer, TaskRevision,
+        Git.RepositoryKey, Git.RepositoryId, Git.Repository, Git.TargetBranch, Git.BaseCommit, Git.CandidateCommit,
+        DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks
+    })));
+
+    internal static string Report(EngineeringCandidate candidate) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            candidate.ChangedFiles, Checks = candidate.Checks.OrderBy(c => c.Name, StringComparer.Ordinal),
+            candidate.OutstandingRisks
+        })));
+}
+
+public sealed record DraftPublicationIntent(DraftReviewManifest Manifest, string Digest, DateTimeOffset ApprovedAt);

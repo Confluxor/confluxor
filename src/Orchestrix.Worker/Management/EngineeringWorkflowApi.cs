@@ -55,6 +55,26 @@ internal static class EngineeringWorkflowApi
             return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges() });
         });
 
+        app.MapGet(route + "/candidate/publication", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
+            var manifest = await workflows.PrepareDraftAsync(workspace, task, reviewer.PrincipalId, run, context.RequestAborted);
+            return manifest is null ? Results.NotFound() : Results.Json(new { Manifest = manifest, Digest = manifest.Seal() });
+        });
+        app.MapPost(route + "/candidate/publication/{digest}/approve", async (HttpContext context, Guid workspace,
+            Guid task, Guid run, string digest) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
+            if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
+            return Reply(await workflows.ApproveDraftAsync(workspace, task, reviewer.PrincipalId, run, digest,
+                context.RequestAborted));
+        });
+
+        ApiActor? PublicationActor(HttpContext context) => identity.Authorize(context.Request.Headers.Authorization,
+            "workflow:approve-publication", ApiIdentityKind.User, transport(context));
+
         ApiActor? Actor(HttpContext context) => identity.Authorize(context.Request.Headers.Authorization,
             "workflow:run", ApiIdentityKind.User, transport(context));
     }
