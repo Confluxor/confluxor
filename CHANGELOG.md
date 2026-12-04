@@ -6,6 +6,10 @@
 - Document the planned team platform and Builvero pilot, including shared
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
+- Draft Milestone D's scoped local repository and reviewed history retrieval,
+  explicit knowledge promotion, deterministic ranking and output limits.
+  Synthetic acceptance and protected merge review remain pending.
+  [D draft receipt](docs/verification/milestone-d.md)
 
 - Record P and B as landed on main. Draft Milestone C's optional loopback
   chat adapter, explicit host invocation, B scheduling composition and

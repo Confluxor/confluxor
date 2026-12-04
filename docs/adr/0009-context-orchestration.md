@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted architecture. Context retrieval implementation remains pending. Phase 7.3 supplies a local read-only policy profile for provider execution and evaluates external data disclosure separately. [Policy profiles](../implementation/07.3-execution-policy.md#profiles)
+Accepted architecture. Local context retrieval and promotion have an unverified D library candidate. Phase 7.3 supplies a local read-only policy profile for provider execution and evaluates external data disclosure separately. [Policy profiles](../implementation/07.3-execution-policy.md#profiles)
 
 ## Context
 
@@ -19,21 +19,14 @@ independent of inference providers.
 
 Separate context retrieval from agent tool execution.
 
-## Planned components
+## D candidate boundary
 
-- IContextProvider
-- ContextOrchestrator
-- ContextRanker
-- ContextBudgetManager
-- ContextValidator
-- LocalRepositoryContextProvider
-- HistoricalContextProvider
-- AwsMcpContextProvider
-- AwsContextProvider
-- KnowledgePromotionService
-
-These names represent proposed component boundaries,
-not implemented classes.
+Core defines local retrieval, context data, review authority and an optional
+external retrieval contract. The local adapter consumes an explicitly granted,
+stable snapshot and a process-local catalog of promoted summaries. The caller
+supplies freshness and budget limits. Read results remain reference data and
+have no path to execution or disclosure in this candidate.
+[Implementation and operational prerequisites](../implementation/milestone-d.md)
 
 ## Context categories
 

@@ -17,7 +17,8 @@ This repository is private pending operator-approved public release.
 [Milestone P](docs/verification/milestone-p-closure.md) and
 [B accounting and scheduling](docs/implementation/milestone-b.md) have landed
 on main. [Milestone C](docs/implementation/milestone-c.md) has a private,
-unverified candidate for explicit local chat inference.
+unverified candidate for explicit local chat inference. [Milestone D](docs/implementation/milestone-d.md)
+drafts opt-in local context retrieval and reviewed knowledge promotion.
 
 ## Table of Contents
 
@@ -100,6 +101,9 @@ These rules describe the intended system. A capability is ready only when its mi
   the delegated Codex fixtures. C adds a draft production adapter for explicit
   [loopback chat](docs/configuration.md#loopback-chat-draft).
 
+- Retrieve scoped local repository text and explicitly reviewed execution
+  summaries through the unverified D library. External connectors remain optional design seams.
+
 [Detailed capability matrix](docs/architecture/overview.md#capability-overview) ·
 [Milestone A evidence](docs/verification/milestone-a-final.md)
 
@@ -120,7 +124,8 @@ The B scheduling library has scoped local database and six-target hosted accepta
 flowchart LR
     Profile["Deployment profile and settings"] --> Host["Host composition and static check"]
     Host --> Registry["Provider registry"]
-    Caller["Trusted library caller"] --> Queue["Durable scheduling and accounting"]
+    Caller["Trusted library caller"] --> Context["D draft · Local reference retrieval"]
+    Caller --> Queue["Durable scheduling and accounting"]
     Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
     Registry --> Core
     Core --> Provider["Optional adapters<br/>Codex · C loopback chat draft"]

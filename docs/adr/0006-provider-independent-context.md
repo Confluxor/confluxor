@@ -1,6 +1,6 @@
 # ADR 0006 · Optional provider-independent context
 
-**Status** Accepted design. Implementation is planned.
+**Status** Accepted design. The local library is drafted in [Milestone D](../implementation/milestone-d.md). Execution evidence and optional external adapters are pending.
 
 Define retrieval independently of inference providers. Start with scoped local repository content and reviewed historical execution evidence. Preserve provenance and permit only appropriately reviewed, verified outcomes to become trusted shared knowledge. Treat retrieved material as untrusted input and keep uploads off by default.
 

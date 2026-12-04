@@ -190,3 +190,14 @@ streaming, a tool result, truncation or an incompatible wire response. For
 absent usage, check the runtime's reported inclusive prompt and completion
 counters. Review uncertain dispatch before resubmitting after cancellation or
 a timeout. [Scope and limitations](implementation/milestone-c.md)
+
+## Local context library draft
+
+If a granted file is unavailable, check its exact relative spelling, physical
+root and ancestors, file permissions, UTF-8 encoding and size. macOS temporary
+paths may need their physical `/private` spelling. Preserve the deployment's
+stable snapshot guarantee. An empty result can also reflect freshness or
+search filtering, or a byte limit too small for the first Unicode scalar.
+A denied promotion requires a matching trusted review of the exact scoped
+summary and valid observation, verification and review times.
+[Local context behaviour](implementation/milestone-d.md#retrieval-behaviour)

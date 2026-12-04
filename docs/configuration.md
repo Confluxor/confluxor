@@ -247,3 +247,12 @@ dotnet run --file tools/OrchestrixHost/OrchestrixHost.cs -- infer config.json lo
 See the [C implementation](implementation/milestone-c.md) for the supported
 response subset and the [transport decision](adr/0022-loopback-chat-inference.md)
 for trust and cryptographic assumptions.
+
+## Local context library draft
+
+D uses trusted library composition. Supply an explicit project, repository,
+revision and task, a controlled local snapshot, exact file grants and per-query
+limits. Set `IncludeReviewedHistory` to false to exclude history. To enable
+explicit promotion, supply an authority backed by trusted review records.
+There are no new startup flags or deployment settings. The original inference
+and deployment defaults are preserved. [Local context configuration](implementation/milestone-d.md#library-entry-point)

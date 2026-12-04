@@ -15,7 +15,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | P | Platform and Provider Independence | **Accepted in documented P scope** · [Closure](docs/verification/milestone-p-closure.md) · [Scope](#milestone-p--platform-and-provider-independence) |
 | B | Atomic budget accounting, reservations and reconciliation, durable scheduling and recovery | **Accepted within documented B scope.** [Evidence and exact approval gate](docs/verification/milestone-b.md) |
 | C | Native inference providers, with commercial APIs evaluated under explicit spending controls and optional AWS and local adapters | [Loopback chat draft](docs/implementation/milestone-c.md). Verification and wider provider acceptance pending. |
-| D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | Planned |
+| D | Context intelligence over repository and reviewed history, with optional AWS Context and MCP | [Local retrieval draft](docs/implementation/milestone-d.md). Offline acceptance pending. |
 | E | Managed agents, explicitly authorised tools and verified execution containment, including Codex compatibility | Planned |
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | Planned |
 | G | Dashboard, management API and unattended operation | Planned |
@@ -90,7 +90,7 @@ The project is licensed under Apache-2.0. The repository remains private and pub
 
 ## Implementation roadmap diagram
 
-The diagram shows milestone order. Milestone A is accepted within test scope. P and B have landed on main. Their earlier acceptance records retain their original scope. C has a private unverified draft. D through I remain planned. Completed foundation work is not reset.
+The diagram shows milestone order. Milestone A is accepted within test scope. P and B have landed on main. Their earlier acceptance records retain their original scope. C and D have private unverified drafts. E through I remain planned. Completed foundation work is not reset.
 
 ```mermaid
 flowchart TB
@@ -99,7 +99,7 @@ flowchart TB
     BRAND --> PORT["P · Platform and Provider Independence<br/>Accepted · published closure tip hosted verified"]
     PORT --> B["B · Atomic budget and scheduling<br/>Accepted · local database and six native targets"]
     B --> C["C · Native inference adapters<br/>Loopback chat draft · verification pending"]
-    C --> D["D · Context intelligence"]
+    C --> D["D · Local context draft<br/>Verification pending"]
     D --> E["E · Managed tools and containment"]
     E --> F["F · Routing and multi-agent execution"]
     F --> G["G · Management and unattended operation"]
@@ -115,8 +115,8 @@ flowchart TB
     class PORT live
     class B live
     class INTEGRITY,BRAND partial
-    class C partial
-    class D,E,F,G,H,OBS,CORE,TEAM,REPORT planned
+    class C,D partial
+    class E,F,G,H,OBS,CORE,TEAM,REPORT planned
 ```
 
 ## Milestones B–H delivery boundaries

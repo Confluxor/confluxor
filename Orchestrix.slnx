@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Orchestrix.Context.LocalFiles/Orchestrix.Context.LocalFiles.csproj" />
     <Project Path="src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <Project Path="src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
     <Project Path="src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
@@ -7,6 +8,7 @@
     <Project Path="src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Orchestrix.Context.Tests/Orchestrix.Context.Tests.csproj" />
     <Project Path="tests/Orchestrix.Persistence.Tests/Orchestrix.Persistence.Tests.csproj" />
     <Project Path="tests/Orchestrix.Providers.Codex.Tests/Orchestrix.Providers.Codex.Tests.csproj" />
   </Folder>

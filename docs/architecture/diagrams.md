@@ -24,6 +24,7 @@ linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
 flowchart LR
     CFG["I · Typed profiles"] --> HOST["I · Static composition probe"] --> REG["I · Lazy registry"]
     CALLER["X · Trusted caller grants and explicit provider"] --> CORE["I · Coordinator and policy/budget gates"]
+    CALLER --> LOCALCTX["D · Scoped local reference retrieval"]
     CALLER --> SCHEDULER["I · B scheduling/accounting<br/>Accepted · local database and hosted evidence"]
     SCHEDULER --> CORE
     SCHEDULER --> STORE
@@ -71,7 +72,7 @@ flowchart TB
     QUESTION --> DB
     GATE -->|"Requirements and authority validated"| SCHED["I · B scheduling<br/>Accepted in documented scope"]
     PROFILE["I · Typed deployment configuration"] --> ADAPT["I/P · Credential, provider and host adapters"]
-    SCHED --> CTX["P · D permitted repository and reviewed-history context"]
+    SCHED --> CTX["D · Local context library<br/>P · Orchestration integration"]
     CTX --> ROUTE["P · F eligible-route ranking"]
     ROUTE --> COORD["I/P · Policy-bound coordination"]
     ADAPT --> COORD
@@ -190,7 +191,7 @@ flowchart LR
 
 ## Execution lifecycle
 
-The implemented sequence is a library call with an explicitly selected provider. General submission and routing remain planned; the B scheduler can precede the call with durable admission. The planned context stage applies its own data-access rules and prepares approved input before dispatch. Optional result acceptance is implemented. Independent engineering verification remains planned. B accounting has scoped acceptance; monetary invocation is disabled.
+The implemented sequence is a library call with an explicitly selected provider. General submission and routing remain planned; the B scheduler can precede the call with durable admission. The D library draft returns local reference data. The planned integrated stage applies recipient-specific disclosure before dispatch. Optional result acceptance is implemented. Independent engineering verification remains planned. B accounting has scoped acceptance; monetary invocation is disabled.
 
 ```mermaid
 sequenceDiagram
@@ -571,28 +572,25 @@ flowchart TB
 
 ### Context intelligence architecture
 
-**Planned.** Repository content, architecture decisions and reviewed history are the first sources. External retrieval and disclosure require separate authorisation. Execution feedback enters shared knowledge after provenance checks, verification and review.
+**D draft and target integration.** The opt-in library returns local reference data with provenance and limits. Recipient disclosure and external retrieval require separate authorisation and remain outside the draft runtime path.
 
 ```mermaid
 flowchart TB
-    REPO["Local repository context"] --> RET["P · Retrieve permitted context"]
-    ARCH["Architecture docs and ADRs"] --> RET
-    HISTORY["Reviewed historical execution knowledge"] --> RET
-    AWS["X · Optional AWS Context"] -.-> EXT["P · Verify external retrieval authorisation"]
-    MCP["X · Optional MCP context providers"] -.-> EXT
-    EXT -.-> RET
-    RET --> PROV["Validate provenance, freshness and access"]
-    PROV --> RANK["Rank relevance"]
-    RANK --> TOK["Allocate token budget"]
-    TOK --> DISC["Check disclosure grants for selected recipient"]
-    DISC --> ASM["Assemble approved context"]
-    ASM --> EXEC["Execution feedback"]
-    EXEC --> REVIEW["Verify and review before knowledge promotion"]
-    REVIEW --> HISTORY
+    REPO["X · Controlled local snapshot and explicit file grants"] --> RET["D · Scoped retrieval"]
+    EXEC["X · Attributable execution and verification evidence"] --> REVIEW["X · Trusted review of exact summary"]
+    REVIEW -->|"Explicit promotion"| HISTORY["D · Process-local reviewed knowledge"]
+    HISTORY --> RET
+    RET --> PROV["D · Provenance and freshness"]
+    PROV --> RANK["D · Deterministic ranking and limits"]
+    RANK --> DATA["D · Attributed reference data"]
+    DATA -.-> DISC["P · Verify recipient disclosure and assemble input"]
+    AWS["X · Optional AWS Context"] -.-> EXT["P · Separately authorised external retrieval"]
+    MCP["X · Optional MCP connectors"] -.-> EXT
+    EXT -.-> DISC
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class REPO,ARCH,HISTORY,EXT,RET,PROV,RANK,TOK,DISC,ASM,EXEC,REVIEW planned
-    class AWS,MCP external
+    class EXT,DISC planned
+    class AWS,MCP,REPO,EXEC,REVIEW external
 ```
 
 [Context orchestration and knowledge governance ADR](../adr/0009-context-orchestration.md)

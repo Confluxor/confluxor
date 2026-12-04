@@ -3,7 +3,7 @@
 [Milestone P acceptance and exact hosted evidence](verification/milestone-p-closure.md)
 is the accepted platform checkpoint. [B implementation](implementation/milestone-b.md)
 and [B acceptance evidence](verification/milestone-b.md) describe accounting and scheduling.
-The [Milestone C draft](implementation/milestone-c.md) adds optional loopback chat.
+The [Milestone C draft](implementation/milestone-c.md) adds optional loopback chat. The [Milestone D draft](implementation/milestone-d.md) adds opt-in local context.
 Earlier verification records retain their
 original scope and results.
 

@@ -32,7 +32,26 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Current status · Milestone C candidate
+## Current status · Milestone D candidate
+
+D drafts scoped repository and reviewed-history retrieval through a separate
+local library. The trusted caller selects the scope, snapshot, file grants
+and limits. Promotion requires an exact local review record backed by verified
+execution evidence. Reference data remains outside the instruction and
+disclosure paths. AWS Context and MCP have an optional connector contract.
+The subscription-first native macOS reference and portable startup behaviour
+are preserved. D adds no provider-specific or platform-specific dependency.
+All builds, execution checks, platform evidence and integrity checks are
+deferred. No external activity or merge approval occurred.
+
+D documentation coverage includes README, roadmap, changelog, this context,
+technical index, configuration, default profile, troubleshooting, architecture
+overview and diagrams, and context ADRs 0006 and 0009. ADRs 0016 and 0020
+were reviewed and retain their existing decisions. The receipt lists the
+protected build and test inputs awaiting exact review at merge.
+[D implementation](implementation/milestone-d.md) · [D draft receipt](verification/milestone-d.md)
+
+## Earlier Milestone C candidate
 
 P and B have landed on main per the operator. Historical acceptance and
 publication receipts below preserve the status at the time they were recorded.
@@ -302,7 +321,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
 | B | Landed on main per the operator. Historical acceptance records 507 offline, 18 local database groups, 890 hosted passes and 12 scoped skips. | Monetary dispatch remains blocked. |
 | C | Candidate loopback chat adapter, host command, B scheduling composition and synthetic tests. | Execute deferred checks, review protected inputs at merge, and separately authorise runtime acceptance. |
-| D | Architecture and historical execution evidence exist. | Implement context retrieval, provenance, budgets and reviewed knowledge promotion. |
+| D | Private draft for local context and reviewed knowledge. | Run offline and platform acceptance, compare representative tasks, and review protected additions at merge. |
 | E | Policy contracts and adapter restrictions exist. | Implement managed tools and verify containment, including delegated runtime gaps. |
 | F | Explicit-provider coordination exists. | Implement evidence-driven routing, multi-agent work, deterministic verification, independent review and escalation. |
 | G | Heartbeat worker only; operational UI/API and unattended operation are planned. | Deliver basic management and verified service lifecycle/credentials. |

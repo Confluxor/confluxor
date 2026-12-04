@@ -18,6 +18,7 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 | Component | Current responsibility | Target direction |
 | --- | --- | --- |
 | [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
+| [Local context adapter](../../src/Orchestrix.Context.LocalFiles/) | D drafts explicit snapshot retrieval and reviewed execution summaries using Core contracts. | Verify portability, representative quality and later disclosure integration. |
 | [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution. C drafts optional loopback chat. | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
 | [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and performance acceptance |
 | [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
@@ -72,7 +73,7 @@ uncertain publication before retry. Humans retain merge and release authority.
 
 ## Context, routing and resource governance
 
-Planned retrieval starts with permitted repository content, architecture documentation and reviewed historical evidence. Validate provenance, freshness and access, allocate context to the selected request and permit only verified, reviewed outcomes into trusted knowledge. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
+D drafts library retrieval from a scoped repository snapshot and explicitly promoted historical evidence. It filters for access, freshness and relevance and returns budgeted, attributed reference text. Disclosure and coordinator integration remain planned. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
 
 Target routing applies required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
 
@@ -90,7 +91,7 @@ Trusted callers authorise input and recipient, task access and funding separatel
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)
 
-Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C drafts an opt-in loopback native inference adapter. Context intelligence, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
+Milestone P verifies configurable composition and contract independence on ARM64 macOS. P.2 implements the fresh portable database lineage, mounted secrets and a separate database tool alongside the container probe. Local PostgreSQL and ARM64/x64 container acceptance is recorded, as are both interactive test-purpose .NET Keychain reads. Exact protected admission is reconciled and six native hosted targets passed. [P acceptance](../verification/milestone-p-closure.md). B subsequently accepted durable scheduling and accounting in its documented scope. C drafts an opt-in loopback native inference adapter. D drafts scoped local repository and reviewed-history retrieval. Managed context beyond that scope, managed agents, routing, management and unattended operation follow their roadmap gates. [Roadmap and acceptance criteria](../../ROADMAP.md)
 
 ## Planned T08 adoption and outcome reporting
 
@@ -156,7 +157,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | Atomic execution finalisation | **Implemented · live verified on test** | Terminal state, completion evidence and observed consumption commit together. Quota append is independent. |
 | Atomic financial reservations | **Accepted · B scope** | Atomic cross-account reservation and idempotent actual-use reconciliation. Six native hosted targets passed; monetary dispatch remains blocked. |
 | Durable scheduling | **Accepted · B scope** | Durable eligibility, fenced leases, pre-dispatch deferral and uncertainty recovery. Local database and six native hosted targets passed. |
-| Context intelligence | **Planned · D** | Local sources and reviewed history first, with provenance, ranking and token allocation. |
+| Context intelligence | **D draft** | Scoped local sources and reviewed history with provenance, relevance ranking and byte/estimated-token ceilings. |
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
 | Intelligent routing | **Planned · F** | Select eligible provider and model using reviewed outcome evidence. |
 | Multi-agent orchestration | **Planned · F** | Coordinate specialised work and independent verification through durable evidence. |
