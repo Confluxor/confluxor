@@ -20,6 +20,8 @@
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
     <Compile Include="../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs;../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs;../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs"
              Condition="'$(PortableEntryPoint)' == 'tests/CoreApiIdentityChecks.cs'" />
+    <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+                      Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />
