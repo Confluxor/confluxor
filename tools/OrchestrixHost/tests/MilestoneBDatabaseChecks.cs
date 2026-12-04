@@ -11,10 +11,10 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 
 var passed = 0; var failed = 0;
-await Test("BothLineagesHaveFourOrderedImmutableMigrations", () =>
+await Test("BothLineagesHaveFiveOrderedImmutableMigrations", () =>
 {
-    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L]));
-    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L]));
+    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L]));
+    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L]));
     return Task.CompletedTask;
 });
 await Test("SchedulingDdlIsIdenticalAcrossIdentityAdapters", () =>
@@ -50,12 +50,12 @@ if (args.Length != 0)
         {
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
             var plan = await runner.RunAsync(migrationSource, new(MigrationAction.Plan));
-            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 4);
+            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 5);
             var apply = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
             if (apply.Error != MigrationError.None) throw new InvalidOperationException($"Migration {apply.Error} at {apply.FailedMigrationId}");
-            Check(apply.Committed.Length == 4);
+            Check(apply.Committed.Length == 5);
             var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 4);
+            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 5);
         });
         if (failed != 0) break;
         var at = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);
