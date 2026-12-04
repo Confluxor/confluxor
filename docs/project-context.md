@@ -1,8 +1,8 @@
 # Orchestrix project context
 
-## Active V02 implementation
+## V02 local acceptance checkpoint
 
-The operator authorised V02 from private main at `e3a7d89a3a8db36554942c417be9328f71cd7212`. The verified starting state had one local branch, one remote branch, one registered worktree and no pending changes. Private visibility and disabled remote verification workflows were confirmed. The earlier V01 stop applied to the completed audit. The [V02 implementation record](implementation/milestone-v02.md) tracks all 50 assigned rows. No integrated or live V02 acceptance has been recorded. Continue to deny strict dispatch when preventive controls are unavailable.
+The operator authorised V02 from private main at `e3a7d89a3a8db36554942c417be9328f71cd7212`. The verified starting state had one local branch, one remote branch, one registered worktree and no pending changes. Private visibility and disabled remote verification workflows were confirmed. The earlier V01 stop applied to the completed audit. The [V02 implementation record](implementation/milestone-v02.md) tracks all 50 assigned rows. The clean source at `0feeb51cedf761330bf4d76feee5f96d95a6b773` passed all 51 applicable regression suites, including the installed engineering rehearsal on native macOS ARM64. The [runtime receipt](verification/v02-runtime-acceptance.md) covers bounded deterministic Analyze, Assist and Build, independent checks and restart. One requirement is locally closed, 31 have scoped verification, five are partial and 13 are blocked by missing preventive capabilities. Real subscription execution remains denied. Full V02 acceptance remains open. Stop at this checkpoint pending verifiable recipient controls and separate live authority.
 
 ## Historical V01 audit checkpoint
 
