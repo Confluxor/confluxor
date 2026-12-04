@@ -163,7 +163,7 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
-           AND (SELECT count(*) FROM tables) = CASE WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM tables) = CASE WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p
