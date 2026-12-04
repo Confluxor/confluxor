@@ -23,10 +23,16 @@
     <Compile Include="../../WorkspaceSignIn/PublicClientSignIn.cs"
              Condition="'$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj"
-                      Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs'" />
+                      Condition="'$(PortableEntryPoint)' == 'tests/MilestoneGChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05BuildReviewChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T05ExactApprovalChecks.cs'" />
     <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />
     <ProjectReference Include="../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PortableEntryPoint)' == 'tests/T05ExactApprovalChecks.cs'">
+    <Compile Include="../../../src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs" />
+    <Compile Include="../../../tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>
