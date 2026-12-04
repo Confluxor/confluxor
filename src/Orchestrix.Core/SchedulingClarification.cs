@@ -12,6 +12,8 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
 
     public long? MembershipRevision { get; init; }
 
+    public string? EngineeringPolicyDigest { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -73,7 +75,9 @@ public sealed partial class SchedulingTransaction
             return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied, job);
         var registered = clarifications.LastOrDefault(item => item.JobId == jobId);
         if (registered is null || registered.Inputs.Authority.Scope != inputs.Authority.Scope ||
-            !SameDefinition(registered.Inputs.Definition, inputs.Definition) || registered.Inputs.Checkpoint != inputs.Checkpoint)
+            !SameDefinition(registered.Inputs.Definition, inputs.Definition) ||
+            registered.Inputs.Checkpoint != inputs.Checkpoint ||
+            registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
         if (!MembershipAllows(current)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
@@ -88,6 +92,45 @@ public sealed partial class SchedulingTransaction
         return paused;
     }
 
+    internal bool MayRunBuildChecks(ScheduledJob expected)
+    {
+        if (expected.Lease is not { } lease || CheckLease(lease, out var job) is not null ||
+            job is not { State: ScheduledState.Leased, Governed: true } ||
+            job.Version != expected.Version || job.Work.Funding != ExecutionFunding.Local ||
+            !MembershipAllows(job) || !CreditAllowsDispatch(job) || !CreditFor(job).Required ||
+            clarifications.LastOrDefault(item => item.JobId == job.Work.Id)?.Inputs is not
+                { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs)
+            return false;
+        return inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered &&
+            (job.Claims == 1 || inputs.Evaluate(WorkflowBoundary.Retry, now).Covered);
+    }
+
+    internal SchedulingResult AcceptBuildCandidate(ScheduledJob job, string reference)
+    {
+        if (!MayRunBuildChecks(job))
+            return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        var inputs = clarifications.Last(item => item.JobId == job.Work.Id).Inputs;
+        var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs);
+        if (dispatch.Status != SchedulingStatus.Applied) return dispatch;
+
+        // This attempt ran local checks only. It did not acquire an inference provider.
+        var observed = reservations.Values.Where(row => row.JobId == job.Work.Id && row.Epoch == job.Lease!.Epoch)
+            .Select(row => accounts[row.AccountId].Definition.Resource)
+            .Where(resource => !Occupancy(resource.Kind)).Distinct()
+            .Select(resource => new ResourceObservation(resource, 0)).ToImmutableArray();
+        return Settle(job.Lease!, new(Guid.NewGuid(), job.Work.Id, true, observed, reference));
+    }
+
+    internal SchedulingResult CancelEngineering(Guid workspace, Guid task, Guid principal, Guid run)
+    {
+        var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
+        if (checkpoint?.Inputs is not { EngineeringPolicyDigest: not null } inputs ||
+            inputs.Authority.Requester != principal ||
+            ResolveBacklogAuthority(workspace, task, principal)?.Scope != inputs.Authority.Scope)
+            return new(SchedulingStatus.NotFound);
+        return Cancel(run);
+    }
+
     // An approval consumer must bind to the exact returned job version and input scope.
     // This preflight conveys prerequisite coverage only.
     public bool CanPreparePublication(Guid jobId, long version, ScheduledStepInputs inputs, Guid actor)
@@ -95,6 +138,7 @@ public sealed partial class SchedulingTransaction
         var current = clarifications.LastOrDefault(item => item.JobId == jobId);
         if (!jobs.TryGetValue(jobId, out var job) || !job.Governed || job.State != ScheduledState.Completed ||
             job.Version != version || current is not { Kind: ClarificationEventKind.Dispatched } ||
+            current.Inputs.EngineeringPolicyDigest is not null ||
             !MembershipAllows(current.Inputs) || !MayActInWorkspace(inputs.Authority.Scope.Workspace, actor) ||
             !current.Inputs.Authority.MayAnswer(inputs.Authority.Scope, actor) ||
             !SameDefinition(current.Inputs.Definition, inputs.Definition) || current.Inputs.Checkpoint != inputs.Checkpoint)
@@ -203,6 +247,12 @@ public sealed partial class SchedulingTransaction
         ImmutableArray<StepInputEvidence> evidence) => evidence.Select(item =>
             (item.Key, item.Value, item.Provenance.Origin, item.Provenance.SourceId, item.Provenance.ContentVersion)).ToHashSet();
 
+    internal bool MatchesEngineeringCheckpoint(Guid jobId, ScheduledStepInputs inputs) =>
+        !jobs.ContainsKey(jobId) ||
+        clarifications.LastOrDefault(item => item.JobId == jobId) is { Inputs: var existing } &&
+        existing.Checkpoint == inputs.Checkpoint && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
+        SameDefinition(existing.Definition, inputs.Definition);
+
     private static bool SameDefinition(StepInputDefinition? left, StepInputDefinition? right)
     {
         if (ReferenceEquals(left, right)) return true;
@@ -227,6 +277,7 @@ public sealed partial class SchedulingTransaction
             Authority = checkpoint.Inputs.Authority,
             MembershipRevision = checkpoint.Inputs.MembershipRevision,
             UsageQuote = checkpoint.Inputs.UsageQuote,
+            EngineeringPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest,
             Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision)
                 .Concat(checkpoint.Inputs.Evidence.Where(item => item.Provenance.Origin == ContextOrigin.OwnerDecision)).ToImmutableArray()
         };

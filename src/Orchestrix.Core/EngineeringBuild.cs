@@ -1,0 +1,139 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+
+namespace Orchestrix.Core.Workflows;
+
+/// <summary>Engine-materialized source and proposed changes. Checks receive only this disposable tree.</summary>
+public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
+    ImmutableDictionary<string, string> BaseRevisions,
+    ImmutableDictionary<string, ImmutableArray<byte>> BaseFiles,
+    ImmutableDictionary<string, ImmutableArray<byte>> CandidateFiles,
+    ImmutableHashSet<string> Checks, TimeSpan Timeout);
+
+public interface IEngineeringBuildBackend
+{
+    // Must be a trusted deployment capability covering filesystem, credentials, and egress.
+    // Availability alone cannot establish containment.
+    bool ContainmentApproved { get; }
+    bool SupportsChecks(ImmutableHashSet<string> checks);
+    Task<ImmutableArray<EngineeringCheckEvidence>> ExecuteAsync(EngineeringBuildJob job,
+        Func<CancellationToken, Task<bool>> checkpoint, CancellationToken cancellationToken);
+}
+
+public static class EngineeringBuild
+{
+    public static bool Valid(EngineeringBuildJob job) =>
+        job.Run != Guid.Empty && !string.IsNullOrWhiteSpace(job.TaskRevision) &&
+        job.BaseRevisions.Count > 0 && job.BaseRevisions.All(x => SafeSegment(x.Key) &&
+            x.Value.Length is 40 or 64 && x.Value.All(char.IsAsciiHexDigit)) &&
+        job.Checks.Count is > 0 and <= 16 && job.Checks.All(SafeSegment) &&
+        job.Timeout >= TimeSpan.FromSeconds(2) && job.Timeout <= TimeSpan.FromMinutes(10) &&
+        ValidTree(job.BaseFiles) && ValidTree(job.CandidateFiles);
+
+    private static bool ValidTree(ImmutableDictionary<string, ImmutableArray<byte>> files) =>
+        files.Count <= 2048 && files.Sum(file => file.Value.IsDefault ? 0L : file.Value.Length) <= 16 * 1024 * 1024 &&
+        files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).Count == files.Count &&
+        files.All(file => !file.Value.IsDefault && file.Key.Length <= 240 &&
+            file.Key.Split('/').All(SafeSegment) &&
+            !files.Keys.Any(other => other.StartsWith(file.Key + "/", StringComparison.OrdinalIgnoreCase)));
+
+    private static bool SafeSegment(string part) =>
+        part.Length > 0 && char.IsAsciiLetterOrDigit(part[0]) && part[^1] != '.' &&
+        part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
+    public static string InputDigest(EngineeringBuildJob job)
+    {
+        using var hash = SHA256.Create();
+        using var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(1);
+            writer.Write(job.Run.ToByteArray());
+            writer.Write(job.TaskRevision);
+            writer.Write(job.Timeout.Ticks);
+            writer.Write(job.Checks.Count);
+            foreach (var name in job.Checks.Order(StringComparer.Ordinal)) writer.Write(name);
+            writer.Write(job.BaseRevisions.Count);
+            foreach (var (repository, revision) in job.BaseRevisions.OrderBy(x => x.Key, StringComparer.Ordinal))
+            {
+                writer.Write(repository);
+                writer.Write(revision);
+            }
+            WriteTree(job.BaseFiles);
+            WriteTree(job.CandidateFiles);
+
+            void WriteTree(ImmutableDictionary<string, ImmutableArray<byte>> tree)
+            {
+                writer.Write(tree.Count);
+                foreach (var (path, data) in tree.OrderBy(x => x.Key, StringComparer.Ordinal))
+                {
+                    writer.Write(path);
+                    writer.Write(data.Length);
+                    writer.Write(data.AsSpan());
+                }
+            }
+        }
+        stream.FlushFinalBlock();
+        return Convert.ToHexString(hash.Hash!);
+    }
+
+    public static async Task<EngineeringCandidate?> RunAsync(IEngineeringBuildBackend? backend,
+        EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (backend?.ContainmentApproved != true || !Valid(job) || !backend.SupportsChecks(job.Checks) || token.IsCancellationRequested)
+            return null;
+        deadline.CancelAfter(job.Timeout);
+        ImmutableArray<EngineeringCheckEvidence> observed;
+        try
+        {
+            if (!await checkpoint(deadline.Token)) return null;
+            observed = await backend.ExecuteAsync(job, checkpoint, deadline.Token);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            observed = [];
+        }
+        token.ThrowIfCancellationRequested();
+        if (!await checkpoint(token)) return null;
+
+        var changed = job.BaseFiles.Keys.Union(job.CandidateFiles.Keys, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Where(path => !job.BaseFiles.TryGetValue(path, out var before) ||
+                !job.CandidateFiles.TryGetValue(path, out var after) || !before.AsSpan().SequenceEqual(after.AsSpan()))
+            .ToImmutableArray();
+        // Canonical binary diff format v1: count, ordered paths, and length-framed before/after bytes.
+        using var diff = new MemoryStream();
+        using (var writer = new BinaryWriter(diff, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(1);
+            writer.Write(changed.Length);
+            foreach (var path in changed)
+            {
+                writer.Write(path);
+                WriteVersion(job.BaseFiles, path);
+                WriteVersion(job.CandidateFiles, path);
+            }
+
+            void WriteVersion(ImmutableDictionary<string, ImmutableArray<byte>> tree, string path)
+            {
+                if (!tree.TryGetValue(path, out var data))
+                {
+                    writer.Write(-1);
+                    return;
+                }
+                writer.Write(data.Length);
+                writer.Write(data.AsSpan());
+            }
+        }
+        var checks = job.Checks.Order(StringComparer.Ordinal).Select(name =>
+        {
+            EngineeringCheckEvidence[] matches = observed.IsDefault ? [] : observed.Where(check => check.Name == name).ToArray();
+            return matches.Length == 1 ? matches[0] : new EngineeringCheckEvidence(name, null);
+        }).ToImmutableArray();
+        ImmutableArray<string> risks = checks.Any(check => check.Outcome != EngineeringCheckOutcome.Passed)
+            ? ["Required verification failed or is incomplete."] : [];
+        return EngineeringCandidate.Capture(job.Run, job.TaskRevision, job.BaseRevisions, changed,
+            diff.GetBuffer().AsSpan(0, (int)diff.Length), checks, risks);
+    }
+}

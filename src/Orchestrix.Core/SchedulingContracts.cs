@@ -93,26 +93,54 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
         CancellationToken token = default) => EnqueueAsync(work, inputs, true, token);
 
     private Task<SchedulingResult> EnqueueAsync(ScheduledWork work, ScheduledStepInputs inputs,
-        bool requireWorkspace, CancellationToken token) => storage.TransactAsync(tx =>
+        bool requireWorkspace, CancellationToken token) => storage.TransactAsync(
+            tx => Enqueue(tx, work, inputs, requireWorkspace), token);
+
+    internal Task<SchedulingResult> EnqueueEngineeringAsync(ScheduledWork work, Guid workspace, Guid task,
+        Guid requester, Workflows.StepInputDefinition definition,
+        ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token) =>
+        storage.TransactAsync(tx =>
         {
-            if (!SchedulingTransaction.MatchesScope(work, inputs) ||
-                !tx.BindMembership(inputs, requireWorkspace, out var bound))
-                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            if (!tx.MayReplayGovernedWork(work.Id, bound))
-                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            if (bound.UsageQuote is { } quote)
-            {
-                if (string.IsNullOrWhiteSpace(quote.PriceVersion) || quote.PriceVersion.Length > 120 ||
-                    !quote.PriceVersion.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ||
-                    !SchedulingTransaction.IsAllowanceUsd(quote.MaximumUsd) ||
-                    quote.ValidFrom >= quote.ExpiresAt)
-                    return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-            }
-            var result = tx.EnqueueGoverned(work);
-            if (result.Status != SchedulingStatus.Applied) return result;
-            tx.RegisterPrerequisites(result.Job!, bound);
-            return tx.CheckPrerequisites(work.Id, result.Job!.Version, inputs, Workflows.WorkflowBoundary.Enqueue);
+            var authority = tx.ResolveBacklogAuthority(workspace, task, requester);
+            if (authority is null || tx.GetMemberCredit(workspace, requester) is null)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
+            // A caller can only target the current imported task revision. Owner answers enter
+            // exclusively through the scheduler's question operation.
+            var inputs = new ScheduledStepInputs(definition, authority, work.Id.ToString("N"),
+                evidence.IsDefault ? [] : evidence.Where(fact => fact.Provenance.Origin !=
+                    Context.ContextOrigin.OwnerDecision).ToImmutableArray()) { UsageQuote = quote, EngineeringPolicyDigest = policyDigest };
+            if (!tx.MatchesEngineeringCheckpoint(work.Id, inputs))
+                return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
+            return Enqueue(tx, work, inputs, true);
         }, token);
+
+    private static SchedulingResult Enqueue(SchedulingTransaction tx, ScheduledWork work,
+        ScheduledStepInputs inputs, bool requireWorkspace)
+    {
+        if (!SchedulingTransaction.MatchesScope(work, inputs) ||
+            !tx.BindMembership(inputs, requireWorkspace, out var bound))
+            return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (!tx.MayReplayGovernedWork(work.Id, bound))
+            return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (bound.UsageQuote is { } quote)
+        {
+            if (string.IsNullOrWhiteSpace(quote.PriceVersion) || quote.PriceVersion.Length > 120 ||
+                !quote.PriceVersion.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ||
+                !SchedulingTransaction.IsAllowanceUsd(quote.MaximumUsd) ||
+                quote.ValidFrom >= quote.ExpiresAt)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+        }
+        var result = tx.EnqueueGoverned(work);
+        if (result.Status != SchedulingStatus.Applied) return result;
+        tx.RegisterPrerequisites(result.Job!, bound);
+        return tx.CheckPrerequisites(work.Id, result.Job!.Version, inputs, Workflows.WorkflowBoundary.Enqueue);
+    }
+
+    internal Task<bool> MayRunBuildChecksAsync(ScheduledJob job, CancellationToken token) =>
+        storage.TransactAsync(tx => tx.MayRunBuildChecks(job), token);
+
+    internal Task<SchedulingResult> AcceptBuildCandidateAsync(ScheduledJob job, string reference, CancellationToken token) =>
+        storage.TransactAsync(tx => tx.AcceptBuildCandidate(job, reference), token);
 
     public Task<SchedulingResult> CheckPrerequisitesAsync(ScheduledJob job, ScheduledStepInputs inputs,
         Workflows.WorkflowBoundary boundary, CancellationToken token = default) =>

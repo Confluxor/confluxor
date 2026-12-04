@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.WorkSources;
 
 namespace Orchestrix.Worker.Management;
@@ -17,7 +18,8 @@ namespace Orchestrix.Worker.Management;
 public static class ManagementHost
 {
     public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null,
-        IEnumerable<WorkSourceAdapter>? workSources = null)
+        IEnumerable<WorkSourceAdapter>? workSources = null,
+        Func<IAtomicSchedulingStorage, EngineeringWorkflowService>? workflowComposition = null)
     {
         try
         {
@@ -50,6 +52,9 @@ public static class ManagementHost
             var bootstrapAdmin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN");
             if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
                 throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
+            if (workflowComposition is not null && !workspaceEnabled)
+                throw new InvalidOperationException("Engineering workflows require workspace management.");
+            var workflow = workflowComposition?.Invoke(scheduling!);
             var sourceProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES");
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
                 (sourceProfile is not null && workSources is not null))
@@ -153,6 +158,8 @@ public static class ManagementHost
                 MapIdentity(app, identity, questions);
                 if (workspaceEnabled)
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
+                if (workflow is not null)
+                    EngineeringWorkflowApi.Map(app, workflow, identity, Transport);
                 if (backlog is not null)
                     BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock);
             }

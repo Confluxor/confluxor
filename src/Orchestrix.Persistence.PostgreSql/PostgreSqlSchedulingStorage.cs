@@ -228,6 +228,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         {
             var w = job.Work;
             if (!oldJobs.TryGetValue(w.Id, out var old))
+            {
+                if (after.Clarifications.Any(item => item.JobId == w.Id &&
+                    item.Kind == ClarificationEventKind.Registered && item.Inputs.EngineeringPolicyDigest is not null))
+                    await db.ExecuteAsync("""
+                        INSERT INTO orchestration.tasks (task_key, task_id, project_id, registered_at)
+                        SELECT $1, $2, $3, $4
+                        WHERE $3 IS NULL OR EXISTS (SELECT FROM orchestration.projects WHERE project_id = $3)
+                        ON CONFLICT (project_id, task_id) DO NOTHING
+                        """, token, Uuid(Guid.NewGuid()), Text(w.TaskId), Text(w.ProjectId), Time(job.EnqueuedAt));
                 await RequireOneAsync(db, """
                     INSERT INTO orchestration.scheduled_jobs (job_id, task_key, provider_id, work_reference, work_version,
                         format_version, funding, resource_bounds, requested_eligible_at, priority, maximum_claims,
@@ -241,6 +250,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     Int(w.Priority), Int(w.MaximumClaims), Time(job.EnqueuedAt), Time(job.EligibleAt), Small((short)job.State),
                     Int(job.Claims), Big(job.Version), Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch),
                     Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Bool(job.Governed));
+            }
             else if (job != old)
                 await RequireOneAsync(db, """
                     UPDATE orchestration.scheduled_jobs SET eligible_at = $2, state = $3, claims = $4, version = $5,
