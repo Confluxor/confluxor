@@ -81,7 +81,7 @@ try {
   check(await page.getByRole('table').count()===1,'assigned work renders an accessible table');
   await page.getByLabel('Task ID',{exact:true}).fill(task);await page.getByLabel('Run ID',{exact:true}).fill(run);
   await page.getByRole('button',{name:'Start run',exact:true}).click();await page.getByRole('status').filter({hasText:'Waiting.'}).waitFor();
-  check((await page.getByRole('status').textContent()).includes('no automatic answers'),'waiting state has no automatic answer');
+  check((await page.locator('#status').textContent()).includes('no automatic answers'),'waiting state has no automatic answer');
   await page.getByRole('button',{name:'Outstanding questions',exact:true}).click();
   const answerButton=page.getByRole('button',{name:'Answer questions for run '+run,exact:true});await answerButton.focus();await page.keyboard.press('Enter');
   await page.getByLabel('Apply the reviewed change?',{exact:true}).fill('yes');await page.getByRole('button',{name:'Submit answers for this revision',exact:true}).focus();await page.keyboard.press('Enter');

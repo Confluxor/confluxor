@@ -7,6 +7,13 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Add optional T08 reporting over existing execution/accounting receipts with a
+  separate retained evidence journal (additive migrations 10/1010), explicit reviewed
+  outcomes/corrections, run-bound follow-up, scoped API/CLI/portal views and three
+  deterministic coaching families. Freeze safe weekly aggregate releases and deny
+  sparse or changed disclosures; no external telemetry or execution authority.
+  [Evidence and limits](docs/verification/t08-outcomes.md)
+
 - Add the T07 review-only pilot package, public-settings validator, monotonic admission,
   dispatch/provider and publication stops, and real disposable PostgreSQL recovery
   rehearsal. Preserve uncertain claims/holds and all runtime authorization. Repair

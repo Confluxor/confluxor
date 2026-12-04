@@ -1,6 +1,8 @@
 # T07 evidence ledger
 
-Status: integrated offline checks passed; private integration pending. Deployment
+Status: integrated offline checks passed; committed and privately integrated at
+`a8554611bd68c4ec48938707aa3c3bc109d9e01b`. Local and remote main matched;
+all three remote verification workflows remained disabled. Deployment
 readiness remains blocked by the named implementation and live gates below.
 Baseline: T06 `584354adc2721bfb7fcb4aeab22e1b1389be3cda` on macOS ARM64,
 .NET 10.0.404, PostgreSQL 17.12. Detailed logs remain local under diagnostics.
@@ -10,7 +12,7 @@ Baseline: T06 `584354adc2721bfb7fcb4aeab22e1b1389be3cda` on macOS ARM64,
 | Public-settings planner | 13 tests; valid API/team/local profiles, bounded strict parsing, separate identities, disabled effects, opaque refs, deterministic hashes and unresolved readiness. |
 | Operational controls | 2 Python tests: 9 dispatch scenarios and 27 workflow assertions. Stop-only admission/dispatch/publication/provider fences, awaited and queued acquisition/invocation boundaries, Build checkpoints, drain, uncertain holds and durable claims. |
 | Portable PostgreSQL journey | 1 Python test / 35 C# assertions: actual GitHub adapter with three pinned synthetic HTTP reads; map/fund/ask; process and server restart; resume/check/exact review; simulated lost publication response; real custom-format pg_dump and pg_restore into a second disposable cluster; artifact hashes and full scheduler state; no blind POST retry; read-only receipt recovery and revoked membership denial. |
-| Source revision compatibility | 1 Python test / 3 checks: isolated historical reflection oracle versus production generated metadata, exact bytes and lower-case SHA-256 preserved with reflection default disabled. |
+| Source revision compatibility | 1 Python test / 4 assertions (the initial printed count of 3 omitted the later pinned-oracle digest assertion): isolated historical reflection oracle versus production generated metadata, exact bytes and lower-case SHA-256 preserved with reflection default disabled. |
 | Integrated pilot runner | `python3 -I -B -m unittest discover -s tests/independent/pilot -p 'test_*.py' -v`: exit 0, 17 tests, 0 failures/skips. Inner C# checks are reported separately, not added to wrapper test counts. |
 | Cumulative offline regression | `bash scripts/verify-milestone-offline.sh`: exit 0; 15 projects, 2 warnings, 0 errors; 416 tests (231 application, 87 persistence, 6 context, 8 managed tools, 10 routing, 74 scripts), 0 failed/skipped. |
 | Existing optional clients | `bash scripts/verify-clients.sh`: exit 0; 6 Python tests / 148 internal checks plus 20 rendered browser checks, 0 failures/skips. Synthetic API/CLI journeys work independently of portal deployment. |

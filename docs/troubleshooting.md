@@ -374,3 +374,17 @@ implementation and target evidence gates are resolved. Do not treat it as deploy
 authority. Runtime admission/dispatch/publication settings are startup-only; reviewed
 recomposition is required to resume. Never delete a claim or release an uncertain
 reservation to recover. See [pilot guidance](../deploy/pilot/README.md).
+
+## Optional report is unavailable, incomplete or suppressed
+
+Absent reporting configuration leaves report routes unavailable while ordinary work
+continues. Confirm current membership, resource rights and explicit report capability;
+administrator title alone does not permit named review. Use a Monday UTC week without
+custom filters. A missing token component or verified regime prevents a comparable
+ratio. A correct owner pause is not an intake defect.
+
+Small contributor groups and changed frozen releases are deliberately suppressed,
+including export. Do not reset a release to obtain a second precise view. Authorized
+self records and corrections remain separate. Retention applies to the original task
+admission and whole reporting correction stream; a recent retry cannot resurrect an
+expired intake. [Reporting policy](../deploy/reporting/README.md).

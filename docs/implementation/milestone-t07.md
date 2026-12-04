@@ -1,6 +1,6 @@
 # T07 · Pilot package and isolated recovery rehearsal
 
-Status: offline implementation and integrated pilot checks passed; integration pending. Baseline `584354adc2721bfb7fcb4aeab22e1b1389be3cda`.
+Status: offline implementation and integrated pilot checks passed; integrated privately at `a855461`. Baseline `584354adc2721bfb7fcb4aeab22e1b1389be3cda`.
 No deployment, hosted product publication, live issuer/provider call or spending.
 
 ## Bounded work

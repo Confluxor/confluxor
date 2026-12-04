@@ -34,7 +34,7 @@ var hash = Convert.ToHexStringLower(SHA256.HashData(expected));
 if (hash != "8ec5ebd754594c3b66a9418dceca2cd8505f1a4337242b2117a4b5115c00f4dd") throw new Exception("Historical oracle vector changed");
 if (Probe.Seal(issue).Revision != hash) throw new Exception("Historical revision changed");
 Console.WriteLine("Historical source SHA256: " + hash);
-Console.WriteLine("Tests passed: 3; failed: 0; skipped: 0");
+Console.WriteLine("Tests passed: 4; failed: 0; skipped: 0");
 sealed class Probe() : HttpIssueSource(new HttpClient(), new AuthenticationHeaderValue("Bearer", "synthetic"), TimeProvider.System) {
     public static SourceIssue Seal(SourceIssue value) => Version(value);
     protected override Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token) => throw new NotSupportedException();
@@ -59,7 +59,7 @@ class IssueRevisionCompatibility(unittest.TestCase):
                                         cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
                 print(result.stdout, end="")
                 self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertIn("Tests passed: 3; failed: 0; skipped: 0", result.stdout)
+            self.assertIn("Tests passed: 4; failed: 0; skipped: 0", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

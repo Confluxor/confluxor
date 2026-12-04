@@ -23,7 +23,7 @@ internal static class WorkspaceApi
             var tx = new SchedulingTransaction(await storage.ReadAsync(context.RequestAborted), DateTimeOffset.UtcNow);
             var member = tx.FindMembership(workspace, actor.PrincipalId);
             return member is { Status: MembershipStatus.Active or MembershipStatus.Invited }
-                ? Results.Json(member) : Results.NotFound();
+                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : Results.NotFound();
         });
 
         app.MapGet(route + "/membership-history", async (HttpContext context, Guid workspace) =>
@@ -131,4 +131,5 @@ internal static class WorkspaceApi
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(MemberCreditCommand))]
+[JsonSerializable(typeof(WorkspaceMembership))]
 internal partial class LegacyCreditJson : JsonSerializerContext;

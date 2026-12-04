@@ -42,3 +42,11 @@ and key versioning before adding application-owned formats. Existing
 migration and protected test checksums remain intact.
 
 [ADR 0020](../adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
+
+## T08 reporting identifiers
+
+Version 1 reporting uses SHA-256 for deterministic stream keys and release fingerprints.
+These are deduplication/disclosure identifiers, not encryption, authentication or a
+post-quantum claim. Schema and metric versions permit future representation changes.
+Existing manifest seals, immutable migration checksums and security providers are
+unchanged. Reporting payloads contain structured metadata only.

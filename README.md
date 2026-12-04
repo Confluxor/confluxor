@@ -186,12 +186,14 @@ controls and real isolated PostgreSQL restart/restore have synthetic local evide
 Production workflow composition, remote ingress and live target gates remain open.
 [Executed scope and limitations](docs/verification/t07-pilot.md).
 
-**Planned T08 adoption and outcomes.** An optional reporting projection will
-provide scoped engineer coaching and admin drill-down from existing task,
-review and usage evidence. The chart examples contain synthetic data.
-[Reporting PNG](docs/team-platform/assets/quality-reporting.png) ·
-[Mermaid](docs/team-platform/assets/quality-reporting.md) ·
-[Synthetic charts](docs/team-platform/assets/quality-dashboards.png)
+**T08 optional adoption and outcomes.** Rebuildable reports distinguish human-reviewed
+outcomes from completed jobs and PR publication, preserve requester provenance, and
+show metering gaps. API, CLI and optional portal share definitions; named access,
+retention and conservative aggregate suppression are enforced server-side. Reporting
+is disabled by default and never authorizes execution or spending.
+[Configuration and limitations](deploy/reporting/README.md) ·
+[Acceptance evidence](docs/verification/t08-outcomes.md) ·
+[Target reporting diagram](docs/team-platform/assets/quality-reporting.md)
 
 ## Provider and platform compatibility
 

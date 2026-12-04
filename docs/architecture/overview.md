@@ -354,3 +354,24 @@ flowchart LR
 Controls remove permission only. They preserve holds, exact human approvals and
 uncertain claims; they do not undo an in-flight effect. The planner has no execution
 or credential-loading path. [ADR 0033](../adr/0033-pilot-operational-stops-and-rehearsal.md).
+
+## T08 optional reporting boundary
+
+```mermaid
+flowchart LR
+    Runtime[Immutable scheduling and execution receipts] --> Projection[Rebuildable versioned projection]
+    Reviewed[Authorized human outcomes and structured metadata] --> Journal[Retained reporting evidence journal]
+    Journal --> Projection
+    Rights[Current workspace and resource rights] --> API[Scoped reporting API]
+    Projection --> API
+    API --> Self[Self or explicitly granted named views]
+    API --> Disclosure[Small-group suppression and frozen weekly releases]
+    Disclosure --> Clients[Optional CLI and portal tables/charts]
+    Self --> Clients
+    Disclosure --> Export[Versioned aggregate-only sink contract]
+```
+
+There is no reporting-to-execution authority path. Human acceptance is distinct from
+job completion and PR publication. The optional journal never rewrites accounting.
+A sink is explicitly supplied by trusted integration; no vendor connector or background
+transmission is registered. [ADR 0034](../adr/0034-rebuildable-outcome-reporting.md).

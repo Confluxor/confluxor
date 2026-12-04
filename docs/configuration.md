@@ -420,3 +420,13 @@ token origins for issuer requests. Tokens remain in tab memory; closing/signing 
 clears them. No browser or CLI vendor credentials, direct database access or model
 configuration exists. The [standalone CLI](../tools/OrchestrixCli/README.md) needs
 only a public registration and the shared API; web assets are optional.
+
+## Optional T08 reporting
+
+`ORCHESTRIX_MANAGEMENT_REPORTING_FILE` selects a bounded absolute public JSON file;
+absence disables reporting without changing execution or pause/ask behavior. Durable
+workspace persistence and migrations 10/1010 are required. Configure notice, audience,
+retention, verified human/synthetic classification and separate aggregate/named/review/
+correction/export grants. No admin role implicitly grants named outcome reporting.
+A reviewed attempt-to-regime mapping supplies only otherwise missing identity, never
+token totals. [Complete schema/example, scopes and disclosure policy](../deploy/reporting/README.md).

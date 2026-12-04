@@ -1,0 +1,87 @@
+using System.Collections.Immutable;
+using System.Text;
+using Npgsql;
+using NpgsqlTypes;
+using Orchestrix.Core.Observability;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvidenceStore
+{
+    public Task<ImmutableArray<ReportingEntry>> ReadReportingAsync(Guid workspace, CancellationToken token) =>
+        UseAsync(async (connection, _, cancellation) =>
+        {
+            await using var command = new NpgsqlCommand("SELECT event_id, kind, logical_id, revision, recorded_at, payload::text FROM observability.reporting_events WHERE workspace_id = $1 ORDER BY recorded_at,event_id LIMIT 20001", connection);
+            command.Parameters.Add(Uuid(workspace));
+            var entries = ImmutableArray.CreateBuilder<ReportingEntry>();
+            long payloadBytes = 0;
+            await using var reader = await command.ExecuteReaderAsync(cancellation);
+            while (await reader.ReadAsync(cancellation))
+            {
+                if (entries.Count >= 20000 || reader.GetString(5).Length > 262144 || (payloadBytes += Encoding.UTF8.GetByteCount(reader.GetString(5))) > 16777216) throw new InvalidOperationException("Reporting history bound exceeded.");
+                entries.Add(new(workspace, reader.GetGuid(0), (ReportingEntryKind)reader.GetInt16(1), reader.GetGuid(2),
+                    reader.GetInt64(3), reader.GetFieldValue<DateTimeOffset>(4), reader.GetString(5)));
+            }
+            return entries.ToImmutable();
+        }, token);
+
+    public Task<ReportingWriteStatus> AppendReportingAsync(ReportingEntry entry, long expectedRevision,
+        Func<SchedulingTransaction, bool> authorize, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        if (entry.Workspace == Guid.Empty || entry.EventId == Guid.Empty || entry.LogicalId == Guid.Empty ||
+            !Enum.IsDefined(entry.Kind) || expectedRevision is < 0 or long.MaxValue || entry.RecordedAt.Offset != TimeSpan.Zero || entry.PayloadJson is null || entry.Revision != expectedRevision + 1 ||
+            Encoding.UTF8.GetByteCount(entry.PayloadJson) > 262144)
+            throw new ArgumentException("Invalid reporting entry.");
+        return UseAsync(async (connection, markCommitting, cancellation) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellation);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, cancellation);
+            var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", cancellation))!);
+            if (!authorize(new SchedulingTransaction(await LoadSchedulingAsync(db, cancellation), now)))
+                return ReportingWriteStatus.Denied;
+            // Signal payloads have a validated task identity. Fence redaction under the same scheduler lock.
+            if (entry.Kind == ReportingEntryKind.Signal && await db.ScalarAsync("""
+                SELECT EXISTS (SELECT FROM observability.reporting_events WHERE workspace_id=$1 AND kind=2
+                    AND logical_id=($2::jsonb->'signal'->>'task')::uuid)
+                """, cancellation, Uuid(entry.Workspace), Text(entry.PayloadJson)) is true)
+                return ReportingWriteStatus.Denied;
+            var replay = await db.ScalarAsync("""
+                SELECT kind=$3 AND logical_id=$4 AND revision=$5 AND payload=$6::jsonb AND recorded_at=$7
+                FROM observability.reporting_events WHERE workspace_id=$1 AND event_id=$2
+                """, cancellation, Uuid(entry.Workspace), Uuid(entry.EventId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind },
+                Uuid(entry.LogicalId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Bigint, Value=entry.Revision }, Text(entry.PayloadJson), Time(entry.RecordedAt));
+            if (replay is bool same) return same ? ReportingWriteStatus.AlreadyApplied : ReportingWriteStatus.Conflict;
+            var current = (long)(await db.ScalarAsync("SELECT COALESCE(MAX(revision),0) FROM observability.reporting_events WHERE workspace_id=$1 AND kind=$2 AND logical_id=$3",
+                cancellation, Uuid(entry.Workspace), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind }, Uuid(entry.LogicalId)))!;
+            if (current != expectedRevision) return ReportingWriteStatus.Conflict;
+            await db.ExecuteAsync("""
+                INSERT INTO observability.reporting_events(workspace_id,event_id,kind,logical_id,revision,recorded_at,payload)
+                VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
+                """, cancellation, Uuid(entry.Workspace), Uuid(entry.EventId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind },
+                Uuid(entry.LogicalId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Bigint, Value=entry.Revision }, Time(entry.RecordedAt), Text(entry.PayloadJson));
+            markCommitting();
+            await transaction.CommitAsync(cancellation);
+            return ReportingWriteStatus.Applied;
+        }, token);
+    }
+
+    public Task<int> PruneReportingAsync(Guid workspace, DateTimeOffset beforeUtc, CancellationToken token) =>
+        UseAsync(async (connection, markCommitting, cancellation) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellation);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, cancellation);
+            // Expire a whole correction chain when its oldest record expires; never retain expired payloads or orphan correction links.
+            var count = await db.ExecuteAsync("""
+                DELETE FROM observability.reporting_events e WHERE workspace_id=$1 AND EXISTS (
+                    SELECT FROM observability.reporting_events live WHERE live.workspace_id=e.workspace_id
+                    AND live.kind=e.kind AND live.logical_id=e.logical_id AND live.recorded_at < $2)
+                """, cancellation, Uuid(workspace), Time(beforeUtc));
+            markCommitting();
+            await transaction.CommitAsync(cancellation);
+            return count;
+        }, token);
+}

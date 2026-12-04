@@ -40,6 +40,9 @@ Commands inside the session:
 | `candidate manifest TASK RUN` | Exact publication manifest and digest |
 | `candidate approve TASK RUN` | Display current diff/evidence and manifest; require typing exact digest |
 | `candidate publish TASK RUN DIGEST` | Execute separately approved publication |
+| `report self WEEK` / `report aggregate WEEK` | Authorized weekly outcome or adoption report |
+| `report member PRINCIPAL WEEK` / `report task TASK` | Separately granted named report / scoped evidence |
+| `report outcome TASK FILE` | Interactive reviewed outcome or correction; separate from publication |
 
 `run history TASK` lists runs; `run history TASK RUN` reads the scoped event history.
 IDs must be canonical UUIDs. FROM/TO must parse as UTC timestamps. File paths within
@@ -80,3 +83,18 @@ repository base must agree. Missing or changed fields produce conflict without a
 approval request. The server still independently validates current authority and
 exact revision at approval/publication. Table field names and values both remove
 terminal controls; JSON retains normal escaped data.
+
+## Optional outcome reports
+
+WEEK is a Monday `yyyy-MM-dd` in UTC. The existing table/JSON output renders server
+results without client metric calculations. Reporting must be explicitly configured
+on the server; unknown, suppressed and partial results are never converted to zero.
+A report-only registration can request `report:read`/`report:write` and workspace
+selection scope without requesting execution authority. Configured grants and current
+resource rights still apply. Existing engineer scopes remain compatible.
+
+Outcome FILE contains `operation`, `expectedRevision`, `run`, `candidateDigest`,
+`reportDigest`, `disposition`, `supersedes`, and optional boolean `materialRework`.
+Use current task evidence for exact revision/digest values. Submission is server-owned.
+The interactive client requires an explicit confirmation; machine mode cannot submit
+human outcome evidence. [Policy and API contract](../../deploy/reporting/README.md).

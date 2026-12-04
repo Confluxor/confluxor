@@ -63,6 +63,11 @@ public static class ManagementHost
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
             var workflow = workflowComposition?.Invoke(scheduling!);
+            var reportingPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_REPORTING_FILE");
+            var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Orchestrix.Core.Observability.IReportingEvidenceStore evidence &&
+                scheduling is Orchestrix.Core.Persistence.IOrchestrationPersistence receipts
+                ? new OutcomeReportingService(scheduling, evidence, receipts, ReportingConfiguration.Load(reportingPath), workflow)
+                : throw new InvalidOperationException("Reporting requires workspace management and durable reporting storage.");
             if (workflow is not null) operationConfiguration.Apply(workflow.Controls);
             var sourceProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES");
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
@@ -179,6 +184,7 @@ public static class ManagementHost
                 {
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
+                    if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
                 }
                 if (workflow is not null)
                     EngineeringWorkflowApi.Map(app, workflow, identity, Transport);

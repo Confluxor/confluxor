@@ -98,6 +98,31 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["questions", "answer", var run, var file] when Id(run, out _):
                     path = $"api/v1/runs/{run}/clarification/answer";
                     body = await ReadAnswer(file, cancellationToken); method = HttpMethod.Post; break;
+                case ["report", "task", var task] when Id(task, out _):
+                    path = root + $"/reports/tasks/{task}"; break;
+                case ["report", "outcome", var task, var file] when Id(task, out _):
+                {
+                    if (machine || confirm is null) return Emit("interactive-outcome-confirmation-required", 403, null, json);
+                    var metadata = await Send(HttpMethod.Get, root + $"/reports/tasks/{task}", null, cancellationToken);
+                    if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
+                    if (metadata.Code != 200) return Emit(metadata.Status, metadata.Code, metadata.Data, json);
+                    Emit(metadata.Status, metadata.Code, metadata.Data, json);
+                    body = await ReadOutcome(file, cancellationToken);
+                    using var supplied = JsonDocument.Parse(body);
+                    if (bearer is { } currentBearer && ContainsSecret(supplied.RootElement, currentBearer))
+                        return Emit("invalid-outcome-input", 400, null, json);
+                    Emit("outcome-review", 0, supplied.RootElement, json);
+                    var disposition = supplied.RootElement.GetProperty("disposition").GetString()!;
+                    var answer = await confirm($"Confirm the reviewed outcome for task {task}. Type {disposition}; this does not approve publication:");
+                    if (!string.Equals(answer, disposition, StringComparison.Ordinal)) return Emit("approval-cancelled", 409, null, json);
+                    path = root + $"/reports/tasks/{task}/outcomes"; method = HttpMethod.Post; break;
+                }
+                case ["report", "self", var week] when Week(week):
+                    path = root + "/reports/self?week=" + week; break;
+                case ["report", "aggregate", var week] when Week(week):
+                    path = root + "/reports/aggregate?week=" + week; break;
+                case ["report", "member", var member, var week] when Id(member, out _) && Week(week):
+                    path = root + $"/reports/members/{member}?week=" + week; break;
                 case ["balance"]: path = root + "/balance"; break;
                 case ["usage", var from, var to] when Date(from) && Date(to):
                     path = root + "/activity/self?fromUtc=" + Uri.EscapeDataString(from) + "&toUtc=" + Uri.EscapeDataString(to); break;
@@ -173,6 +198,34 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         }
         catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
         { return false; }
+    }
+
+    private static async Task<byte[]> ReadOutcome(string path, CancellationToken token)
+    {
+        if (new FileInfo(path).Length is <= 0 or > 4096) throw new ArgumentException("Outcome size.");
+        var bytes = await File.ReadAllBytesAsync(path, token);
+        if (bytes.Length > 4096) throw new ArgumentException("Outcome size.");
+        using var json = JsonDocument.Parse(bytes);
+        var value = json.RootElement;
+        string[] fields = ["operation", "expectedRevision", "run", "candidateDigest", "reportDigest", "disposition", "supersedes"];
+        if (value.ValueKind != JsonValueKind.Object || fields.Any(name => !value.TryGetProperty(name, out _)) ||
+            value.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != value.EnumerateObject().Count() ||
+            value.EnumerateObject().Any(p => !fields.Contains(p.Name, StringComparer.Ordinal) && p.Name != "materialRework") ||
+            !Id(value.GetProperty("operation").GetString() ?? "", out _) ||
+            !Id(value.GetProperty("run").GetString() ?? "", out _) ||
+            !value.GetProperty("expectedRevision").TryGetInt64(out var revision) || revision < 0 ||
+            value.GetProperty("disposition").GetString() is not ("Accepted" or "Rejected" or "Cancelled"))
+            throw new ArgumentException("Outcome fields.");
+        if (value.TryGetProperty("materialRework", out var rework) && rework.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new ArgumentException("Outcome review fields.");
+        foreach (var name in new[] { "candidateDigest", "reportDigest" })
+            if (value.GetProperty(name) is { ValueKind: not JsonValueKind.Null } digest &&
+                (digest.ValueKind != JsonValueKind.String || !Digest(digest.GetString()!)))
+                throw new ArgumentException("Outcome digest.");
+        if (value.GetProperty("supersedes") is { ValueKind: not JsonValueKind.Null } prior &&
+            (prior.ValueKind != JsonValueKind.String || !Id(prior.GetString()!, out _)))
+            throw new ArgumentException("Outcome correction.");
+        return bytes;
     }
 
     private async Task<byte[]> ReadAnswer(string path, CancellationToken token)
@@ -258,7 +311,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (data is { } value) Render(value, "", output);
         }
         return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" => 4,
-            "sign-in-required" or "denied" or "interactive-approval-required" => 5, _ => 2 };
+            "sign-in-required" or "denied" or "interactive-approval-required" or "interactive-outcome-confirmation-required" => 5, _ => 2 };
     }
     private static bool ContainsSecret(JsonElement value, string secret) => value.ValueKind switch
     {
@@ -278,6 +331,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
     private static string Safe(string value) => string.Concat(value.Select(c => char.IsControl(c) ? ' ' : c));
     private static bool Id(string text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
     private static bool Digest(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
+    private static bool Week(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+        DateTimeStyles.None, out var date) && date.DayOfWeek == DayOfWeek.Monday;
     private static bool Date(string text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Offset == TimeSpan.Zero;
     private static string Run(string root, string task, string run) => root + $"/backlog/{task}/runs/{run}";
     private sealed record Response(string Status, int Code, JsonElement? Data);

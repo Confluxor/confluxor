@@ -1,5 +1,16 @@
 # Orchestrix project context
 
+## Active continuation — T08 through private V1 pre-release
+
+The operator explicitly rescinded the temporary T05-only stop on 4 December 2026
+and confirmed that T05, T06 and T07 are integrated. Resume the preserved T08 working
+tree on `feature/t08-outcome-reporting`; complete mandatory acceptance, regression,
+documentation and private integration. Then produce consolidated V1 readiness and
+stop at the pre-release boundary. Do not restore strict development governance,
+reactivate CI or change public visibility yet. Do not revisit accepted milestones
+unless a confirmed regression requires it. The [temporary stop receipt](verification/t05-scope-stop.md)
+is historical and superseded by this latest directive.
+
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for
@@ -59,8 +70,8 @@ metadata; original v1 bytes/digests remain unchanged. Review caught and correcte
 terminal-key sanitation, review/manifest mismatch, stale ownership, timestamp-ordered
 membership display and bounded legacy credit body handling. T06 private integration completed at
 `584354adc2721bfb7fcb4aeab22e1b1389be3cda`; feature and main pushes exited0,
-local/remote main matched and the working tree was clean. T07 is now in progress
-on `feature/t07-pilot-rehearsal`, followed by T08. [Complete scope](verification/t06-clients.md).
+local/remote main matched and the working tree was clean. T07 subsequently integrated at `a855461`; T08 is in progress
+on `feature/t08-outcome-reporting`. [Complete scope](verification/t06-clients.md).
 
 Documentation coverage: README, roadmap, changelog, architecture overview/diagrams,
 configuration, portable hosting, troubleshooting, implementation and ADR0032 updated;
@@ -852,3 +863,33 @@ open, including production engineering composition and remote ingress implementa
 T07 offline acceptance does not establish production deployment acceptance. No live
 inference or spending occurred. Existing product approval/financial boundaries remain
 active; private governance still requires strict restoration before release.
+
+## Current continuation: T08
+
+T07 integrated at `a8554611bd68c4ec48938707aa3c3bc109d9e01b`; feature and remote main
+matched, clean working tree, remote verification workflows disabled. T08 is now being
+implemented on `feature/t08-outcome-reporting`. It adds optional rebuildable reporting,
+explicit human outcomes, disclosure controls and client parity; it must not become
+execution authority or a second ledger. [Decision](adr/0034-rebuildable-outcome-reporting.md)
+records metric, attribution, retention and fixed-release disclosure choices.
+
+## T08 acceptance and final handoff preparation
+
+Mandatory scoped T08 acceptance passed on the current candidate: reporting runner
+exit 0 (10 wrapper tests; 24 Core scenarios, 64 server/aggregate checks, 33 client
+checks, 50 PostgreSQL reporting assertions and 14 browser checks separately counted).
+Final cumulative regression: 416 passed, 15 projects, 2 existing warnings, 0 errors.
+Affected existing clients and exact approval catalog regression passed. Integration
+is the remaining routine step; then stop at the pre-release boundary per the latest
+operator instruction. Do not activate CI or restore strict governance yet.
+
+[Complete evidence and failed-check ledger](verification/t08-outcomes.md) ·
+[Consolidated readiness and open release/deployment gates](verification/v1-readiness.md).
+No live inference or external spending occurred. Existing product controls and all
+historical SQL hashes remain unchanged. New reporting is optional and provider-neutral.
+
+Documentation coverage: README, ROADMAP, CHANGELOG, configuration, CLI guidance,
+architecture overview/diagrams/cryptographic inventory, troubleshooting, private V1
+progress, T07 integration receipt, T08 implementation/verification, ADR 0034, reporting
+configuration and V1 readiness were reviewed or updated. Canonical supplied target
+assets remain unchanged; historical acceptance remains scoped to its recorded revision.
