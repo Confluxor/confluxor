@@ -7,6 +7,10 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Draft T01 workspace membership with revisioned audit, scoped administration,
+  revocation checks for admitted work, issuer client allowlists and browser
+  PKCE sign-in. [Implementation and open gates](docs/implementation/milestone-t01.md)
+
 - Document the planned team platform and Builvero pilot, including shared
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.

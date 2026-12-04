@@ -6,6 +6,9 @@ public enum ApiIdentityKind { User, Service }
 public enum CryptoRequirement { Classical, PostQuantumRequired }
 public enum CryptoEvidence { Unverified, VerifiedClassical, VerifiedPostQuantum }
 
+public enum CryptoPolicyStatus { Unverified, Degraded, MeetsPolicy }
+public sealed record ApiCryptoStatus(CryptoPolicyStatus TransportKeyEstablishment, CryptoPolicyStatus TokenSignature);
+
 public sealed record ApiTokenPolicy(TimeSpan MaximumLifetime, CryptoRequirement Transport,
     CryptoRequirement Signature);
 
@@ -54,6 +57,14 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         return links.FindVerified(token.Issuer, token.Subject) is { } link &&
             link.PrincipalId != Guid.Empty && link.Kind == kind ? new(link.PrincipalId, link.Kind) : null;
     }
+
+    public ApiCryptoStatus Describe(CryptoEvidence transport, CryptoEvidence signature) =>
+        new(Status(policy.Transport, transport), Status(policy.Signature, signature));
+
+    private static CryptoPolicyStatus Status(CryptoRequirement requirement, CryptoEvidence evidence) =>
+        Meets(requirement, evidence) ? CryptoPolicyStatus.MeetsPolicy :
+            evidence is CryptoEvidence.VerifiedClassical or CryptoEvidence.VerifiedPostQuantum
+                ? CryptoPolicyStatus.Degraded : CryptoPolicyStatus.Unverified;
 
     public bool IsVerifiedUser(Guid principalId) => principalId != Guid.Empty && links.IsVerifiedUser(principalId);
 

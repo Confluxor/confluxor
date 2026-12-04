@@ -1,0 +1,28 @@
+# ADR 0026 · Workspace membership authority
+
+**Status** Draft. Offline and live acceptance pending.
+
+Workspace authorisation has two inputs. The management identity boundary
+authenticates an API bearer and resolves a canonical principal. Current
+workspace membership grants workspace roles. CORE independently checks the
+task owner or explicit delegate on each question operation.
+
+Record membership as an append-only revision sequence in the existing
+scheduler transaction. A workspace's first event is an explicitly configured
+operator bootstrap. Admin actions and self-acceptance append attributable
+events against an expected revision. Invitations grant the engineer role
+after acceptance. Admin role changes require a distinct authorised action.
+
+Bind team admission to the requesting membership revision. Revocation and
+durable dispatch serialize through the scheduler state row. Recheck the
+dispatched job and membership at coordinator effect boundaries. In-flight
+calls are still governed by cancellation and settlement. Imported task
+identities and a durable portal session are later concerns.
+
+Issuer keys and client registration IDs are pinned per issuer. A controlled
+configuration replacement supports key overlap and retirement. Strict crypto
+policy treats key establishment and token signatures as independent
+requirements. This decision uses the existing provider and storage
+boundaries and preserves the opt-in deployment model.
+
+[Milestone implementation and review gates](../implementation/milestone-t01.md)

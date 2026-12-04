@@ -38,7 +38,17 @@ public static class ManagementHost
                 throw new InvalidOperationException("Select one clarification storage source.");
             await using var database = databaseEnabled ? CreateClarificationDatabase() : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
-            var questions = scheduling is null ? null : new ClarificationApi(scheduling);
+            var workspaceEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") switch
+            {
+                null => false,
+                "enabled" => true,
+                _ => throw new InvalidOperationException("Unsupported workspace profile.")
+            };
+            var bootstrapWorkspace = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE");
+            var bootstrapAdmin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN");
+            if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
+                throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
+            var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
@@ -128,13 +138,28 @@ public static class ManagementHost
                 return result;
             });
             if (identity is not null)
+            {
                 MapIdentity(app, identity, questions);
+                if (workspaceEnabled)
+                    WorkspaceApi.Map(app, scheduling!, identity, Transport);
+            }
             if (telemetry is not null)
             {
                 app.MapGet("/api/v1/tasks/{id:guid}/telemetry", (HttpRequest request, Guid id) =>
                     telemetry.Read(request.Headers.Authorization, id));
                 app.MapGet("/api/v1/telemetry/operations", (HttpRequest request) =>
                     telemetry.Operations(request.Headers.Authorization));
+            }
+            if (bootstrapWorkspace is not null || bootstrapAdmin is not null)
+            {
+                if (!workspaceEnabled || !Guid.TryParseExact(bootstrapWorkspace, "D", out var workspace) ||
+                    !Guid.TryParseExact(bootstrapAdmin, "D", out var administrator) ||
+                    !identity!.IsVerifiedUser(administrator))
+                    throw new InvalidOperationException("Workspace bootstrap requires operator configuration and a linked user.");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var status = await scheduling!.TransactAsync(tx => tx.BootstrapWorkspace(workspace, administrator), deadline.Token);
+                if (status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Workspace bootstrap was denied.");
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();
@@ -147,12 +172,21 @@ public static class ManagementHost
         }
     }
 
+    private static CryptoEvidence Transport(HttpContext context) =>
+        context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
+            ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
+
     private static void MapIdentity(WebApplication app, ManagementIdentity identity, ClarificationApi? questions)
     {
-        static CryptoEvidence Transport(HttpContext context) =>
-            context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
-                ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
-
+        app.MapGet("/health/identity-crypto", (HttpContext context) =>
+        {
+            var status = identity.DescribeCrypto(Transport(context));
+            return Results.Json(new
+            {
+                transportKeyEstablishment = status.TransportKeyEstablishment.ToString(),
+                tokenSignature = status.TokenSignature.ToString()
+            });
+        });
         app.MapGet("/api/v1/identity", (HttpContext context) =>
             identity.Authorize(context.Request.Headers.Authorization, "identity:read", ApiIdentityKind.User, Transport(context))
                 is { } actor ? Results.Json(actor) : Results.Unauthorized());

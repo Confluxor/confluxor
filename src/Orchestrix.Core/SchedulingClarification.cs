@@ -8,6 +8,8 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepInputAuthority Authority,
     string Checkpoint, ImmutableArray<StepInputEvidence> Evidence)
 {
+    public long? MembershipRevision { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -70,6 +72,7 @@ public sealed partial class SchedulingTransaction
             !SameDefinition(registered.Inputs.Definition, inputs.Definition) || registered.Inputs.Checkpoint != inputs.Checkpoint)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
+        if (!MembershipAllows(current)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         var evaluation = current.Evaluate(boundary, now);
         if (evaluation.Covered) return new(SchedulingStatus.Applied, Job: job);
 
@@ -88,6 +91,7 @@ public sealed partial class SchedulingTransaction
         var current = clarifications.LastOrDefault(item => item.JobId == jobId);
         if (!jobs.TryGetValue(jobId, out var job) || !job.Governed || job.State != ScheduledState.Completed ||
             job.Version != version || current is not { Kind: ClarificationEventKind.Dispatched } ||
+            !MembershipAllows(current.Inputs) || !MayActInWorkspace(inputs.Authority.Scope.Workspace, actor) ||
             !current.Inputs.Authority.MayAnswer(inputs.Authority.Scope, actor) ||
             !SameDefinition(current.Inputs.Definition, inputs.Definition) || current.Inputs.Checkpoint != inputs.Checkpoint)
             return false;
@@ -98,7 +102,8 @@ public sealed partial class SchedulingTransaction
     public SchedulingResult Supersede(Guid jobId, long version, StepInputScope scope, Guid actor, string replacementRevision)
     {
         var current = clarifications.LastOrDefault(item => item.JobId == jobId);
-        if (!jobs.TryGetValue(jobId, out var job) || current is null || !current.Inputs.Authority.MayAnswer(scope, actor) ||
+        if (!jobs.TryGetValue(jobId, out var job) || current is null ||
+            !MayActInWorkspace(scope.Workspace, actor) || !current.Inputs.Authority.MayAnswer(scope, actor) ||
             string.IsNullOrWhiteSpace(replacementRevision) || replacementRevision.Length > 256 || replacementRevision == scope.Revision)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (current.Kind == ClarificationEventKind.Superseded || job.Version != version ||
@@ -115,7 +120,8 @@ public sealed partial class SchedulingTransaction
     }
 
     public ClarificationEvent? ReadQuestion(Guid jobId, StepInputScope scope, Guid actor) =>
-        CurrentQuestion(jobId) is { } question && question.Inputs.Authority.MayAnswer(scope, actor) ? question : null;
+        MayActInWorkspace(scope.Workspace, actor) && CurrentQuestion(jobId) is { } question &&
+            question.Inputs.Authority.MayAnswer(scope, actor) ? question : null;
 
     public SchedulingResult AnswerQuestion(Guid jobId, long version, StepInputScope scope, Guid actor,
         IReadOnlyDictionary<string, string> answers)
@@ -143,6 +149,8 @@ public sealed partial class SchedulingTransaction
         }
         var inputs = question.Inputs with { Evidence = evidence };
         var evaluation = inputs.Evaluate(WorkflowBoundary.Resume, now);
+        if (evaluation.Covered && !MembershipAllows(inputs))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (evaluation.Covered)
         {
             // Use the same B admission rules without creating a live lease or holds.
@@ -172,7 +180,8 @@ public sealed partial class SchedulingTransaction
     {
         if (!jobs.TryGetValue(jobId, out var job) || ReadQuestion(jobId, scope, actor) is not { } question ||
             question.Inputs.Authority.Owner != actor || owner == Guid.Empty || delegates.IsDefault ||
-            delegates.Any(id => id == Guid.Empty))
+            !MayActInWorkspace(scope.Workspace, owner) ||
+            delegates.Any(id => id == Guid.Empty || !MayActInWorkspace(scope.Workspace, id)))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Version != version || job.State != ScheduledState.AwaitingClarification)
             return new(SchedulingStatus.Conflict, Job: job);
@@ -210,6 +219,7 @@ public sealed partial class SchedulingTransaction
         inputs with
         {
             Authority = checkpoint.Inputs.Authority,
+            MembershipRevision = checkpoint.Inputs.MembershipRevision,
             Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision)
                 .Concat(checkpoint.Inputs.Evidence.Where(item => item.Provenance.Origin == ContextOrigin.OwnerDecision)).ToImmutableArray()
         };

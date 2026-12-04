@@ -78,7 +78,8 @@ public sealed class ManagedToolSession
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (stepInputs is not null && !stepInputs.Evaluate(Workflows.WorkflowBoundary.ToolAction, clock.GetUtcNow()).Covered)
+        if (stepInputs is not null && (stepInputs.MembershipRevision is not null ||
+            !stepInputs.Evaluate(Workflows.WorkflowBoundary.ToolAction, clock.GetUtcNow()).Covered))
             return new(ManagedToolStatus.Denied);
 
         // Every access dimension outside the operation's exact envelope is unavailable.

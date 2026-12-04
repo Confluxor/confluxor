@@ -135,12 +135,32 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             while (await reader.ReadAsync(token))
                 clarifications.Add(JsonSerializer.Deserialize<ClarificationEvent>(reader.GetString(0), SchedulingJson)
                     ?? throw new InvalidOperationException("Invalid clarification event."));
+        var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
+        using (var command = db.Command("""
+            SELECT workspace_id, principal_id, revision, member_role, member_status, actor_id, recorded_at
+            FROM orchestration.workspace_membership_events ORDER BY recorded_at, workspace_id, principal_id, revision
+            """))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                memberships.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
+                    (WorkspaceRole)reader.GetInt16(3), (MembershipStatus)reader.GetInt16(4)),
+                    reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)));
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
-        { Clarifications = clarifications.ToImmutable() };
+        { Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable() };
     }
 
     private static async Task SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
     {
+        foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
+        {
+            var member = item.Membership;
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.workspace_membership_events
+                    (workspace_id, principal_id, revision, member_role, member_status, actor_id, recorded_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                """, token, Uuid(member.Workspace), Uuid(member.Principal), Big(member.Revision),
+                Small((short)member.Role), Small((short)member.Status), Uuid(item.Actor), Time(item.RecordedAt));
+        }
         var oldAccounts = before.Accounts.ToDictionary(x => x.Definition.Id);
         foreach (var account in after.Accounts)
         {

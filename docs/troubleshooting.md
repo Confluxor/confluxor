@@ -273,3 +273,18 @@ version before submitting an answer. An out-of-date version or a revoked
 delegate cannot resume the job. A sufficient answer still requires verified
 capacity. Keep ambiguous dispatches in the B reconciliation flow.
 [CORE setup and acceptance gates](implementation/milestone-core.md)
+
+
+## Workspace identity draft
+
+- A workspace 401 calls for checking the configured issuer, API audience, token
+  type, client, scopes and key pins. Inspect the crypto status, and keep bearer
+  contents out of logs and support exchanges.
+- A workspace 404 can indicate a disabled, absent or inaccessible membership.
+  Review history through an active admin in that workspace. A 409 calls for
+  reading the current revision before retrying.
+- If the CLI cannot bind the loopback callback, verify the registered redirect
+  path and port, local port availability and host listener permissions.
+- A held pre-dispatch lease expires through B recovery. If the membership
+  revision changed, use a fresh authorised admission. Reconcile any uncertain
+  dispatch before retrying. [T01 operational details](implementation/milestone-t01.md)

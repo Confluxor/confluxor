@@ -22,6 +22,11 @@ public sealed partial class SchedulingTransaction
         reservations = snapshot.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         settlements = snapshot.Settlements.ToDictionary(x => x.Evidence.Id);
         clarifications = snapshot.Clarifications.OrderBy(item => item.Version).ToList();
+        membershipEvents = snapshot.MembershipEvents.ToList();
+        memberships = membershipEvents.GroupBy(e => (e.Membership.Workspace, e.Membership.Principal))
+            .ToDictionary(group => group.Key, group => group.MaxBy(e => e.Membership.Revision)!.Membership);
+        workspaces = memberships.Keys.Select(key => key.Workspace).ToHashSet();
+        ValidateMembershipHistory();
         ValidateSnapshot();
     }
 
@@ -30,7 +35,10 @@ public sealed partial class SchedulingTransaction
         jobs.Values.OrderBy(x => x.Work.Id).ToImmutableArray(),
         reservations.Values.OrderBy(x => x.JobId).ThenBy(x => x.Epoch).ThenBy(x => x.AccountId).ToImmutableArray(),
         settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray())
-        { Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray() };
+        {
+            Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
+            MembershipEvents = membershipEvents.ToImmutableArray()
+        };
 
     public SchedulingResult Configure(CapacityDefinition definition)
     {
@@ -61,7 +69,7 @@ public sealed partial class SchedulingTransaction
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
-        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now)
+        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
             .Take(limit).ToImmutableArray();
     }
@@ -70,6 +78,7 @@ public sealed partial class SchedulingTransaction
     {
         Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
+        if (!MembershipAllows(job)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
         if (jobs.Values.Any(j => j.Lease?.Token == leaseToken)) return new(SchedulingStatus.Conflict);

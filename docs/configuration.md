@@ -317,3 +317,13 @@ enable durable clarification routes. The operator supplies issuer public keys,
 verified identity mappings and independent transport and signature requirements.
 The reference profile needs no new setting. See the
 [CORE identity and storage configuration](implementation/milestone-core.md#direct-management-api).
+
+
+## Workspace identity draft
+
+Set `ORCHESTRIX_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and
+portable clarification database profile. Each configured Cognito and Auth0
+issuer requires a `Clients` array with the trusted public or confidential
+application IDs. The resource and scopes remain specific to the shared API.
+Role and membership changes use the scoped management routes. See the
+[operator bootstrap, routes and client policy](implementation/milestone-t01.md).

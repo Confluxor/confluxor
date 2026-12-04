@@ -57,6 +57,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 {
     public ImmutableArray<ClarificationEvent> Clarifications { get; init; } = [];
 
+    public ImmutableArray<MembershipEvent> MembershipEvents { get; init; } = [];
+
     public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
 }
 
@@ -80,13 +82,23 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
     private readonly IAtomicSchedulingStorage storage = storage ?? throw new ArgumentNullException(nameof(storage));
 
     public Task<SchedulingResult> EnqueueGovernedAsync(ScheduledWork work, ScheduledStepInputs inputs,
-        CancellationToken token = default) => storage.TransactAsync(tx =>
+        CancellationToken token = default) => EnqueueAsync(work, inputs, false, token);
+
+    /// <summary>Team admission requires a provisioned workspace and an active requesting member.</summary>
+    public Task<SchedulingResult> EnqueueWorkspaceAsync(ScheduledWork work, ScheduledStepInputs inputs,
+        CancellationToken token = default) => EnqueueAsync(work, inputs, true, token);
+
+    private Task<SchedulingResult> EnqueueAsync(ScheduledWork work, ScheduledStepInputs inputs,
+        bool requireWorkspace, CancellationToken token) => storage.TransactAsync(tx =>
         {
-            if (!SchedulingTransaction.MatchesScope(work, inputs))
+            if (!SchedulingTransaction.MatchesScope(work, inputs) ||
+                !tx.BindMembership(inputs, requireWorkspace, out var bound))
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (!tx.MayReplayGovernedWork(work.Id, bound))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             var result = tx.EnqueueGoverned(work);
             if (result.Status != SchedulingStatus.Applied) return result;
-            tx.RegisterPrerequisites(result.Job!, inputs);
+            tx.RegisterPrerequisites(result.Job!, bound);
             return tx.CheckPrerequisites(work.Id, result.Job!.Version, inputs, Workflows.WorkflowBoundary.Enqueue);
         }, token);
 

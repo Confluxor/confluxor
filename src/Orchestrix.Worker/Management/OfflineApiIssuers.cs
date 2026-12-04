@@ -11,15 +11,22 @@ public sealed record ApiRsaKey(string Id, string PublicKeyPem);
 public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
 {
     private readonly IReadOnlyDictionary<string, RSAParameters> keys;
+    private readonly HashSet<string> allowedClients;
     public string Issuer { get; }
+    internal bool ConstrainsClients => allowedClients.Count != 0;
 
-    protected OfflineRsaApiIssuer(string issuer, IEnumerable<ApiRsaKey> publicKeys)
+    protected OfflineRsaApiIssuer(string issuer, IEnumerable<ApiRsaKey> publicKeys, IEnumerable<string>? clients = null)
     {
         if (!Uri.TryCreate(issuer, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0)
+            uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0)
             throw new ArgumentException("An HTTPS issuer identifier is required.");
         Issuer = issuer;
-        keys = publicKeys.ToDictionary(key => key.Id, key =>
+        var clientIds = clients?.Take(33).ToArray() ?? [];
+        allowedClients = new(clientIds, StringComparer.Ordinal);
+        if (clientIds.Length > 32 || allowedClients.Count != clientIds.Length ||
+            allowedClients.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 256))
+            throw new ArgumentException("Invalid permitted issuer clients.");
+        keys = publicKeys.Take(33).ToDictionary(key => key.Id, key =>
         {
             if (string.IsNullOrWhiteSpace(key.Id) || !key.PublicKeyPem.TrimStart().StartsWith("-----BEGIN PUBLIC KEY-----", StringComparison.Ordinal))
                 throw new ArgumentException("An identified public signing key is required.");
@@ -28,7 +35,7 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             if (rsa.KeySize < 2048) throw new ArgumentException("Signing keys must be at least 2048 bits.");
             return rsa.ExportParameters(false);
         }, StringComparer.Ordinal);
-        if (keys.Count == 0) throw new ArgumentException("At least one signing key is required.");
+        if (keys.Count is < 1 or > 32) throw new ArgumentException("Between one and 32 signing keys are required.");
     }
 
     public VerifiedApiToken? VerifyAccessToken(string bearer)
@@ -52,6 +59,7 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             using var payload = JsonDocument.Parse(Decode(segments[1]));
             var claims = payload.RootElement;
             if (!UniqueObject(claims) || Read(claims, "iss") != Issuer || !IsAccessToken(h, claims) ||
+                (ConstrainsClients && (Client(claims) is not { } client || !allowedClients.Contains(client))) ||
                 Read(claims, "sub") is not { } subject || Read(claims, "scope") is not { } scopes ||
                 Resource(claims) is not { } resource)
                 return null;
@@ -68,6 +76,8 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
     }
 
     protected abstract bool IsAccessToken(JsonElement header, JsonElement claims);
+
+    protected virtual string? Client(JsonElement claims) => Read(claims, "client_id");
 
     private static string? Resource(JsonElement claims)
     {
@@ -100,12 +110,24 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
     }
 }
 
-public sealed class CognitoApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys) : OfflineRsaApiIssuer(issuer, keys)
+public sealed class CognitoApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null)
+    : OfflineRsaApiIssuer(issuer, keys, clients)
 {
     protected override bool IsAccessToken(JsonElement header, JsonElement claims) => Read(claims, "token_use") == "access";
 }
 
-public sealed class Auth0ApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys) : OfflineRsaApiIssuer(issuer, keys)
+public sealed class Auth0ApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null)
+    : OfflineRsaApiIssuer(issuer, keys, clients)
 {
     protected override bool IsAccessToken(JsonElement header, JsonElement claims) => Read(header, "typ") == "at+jwt";
+
+    protected override string? Client(JsonElement claims)
+    {
+        var client = Read(claims, "client_id");
+        var party = Read(claims, "azp");
+        if ((client is null && claims.TryGetProperty("client_id", out _)) ||
+            (party is null && claims.TryGetProperty("azp", out _)))
+            return null;
+        return client is not null && party is not null && client != party ? null : client ?? party;
+    }
 }

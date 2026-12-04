@@ -259,3 +259,15 @@ recorded scope. CORE writers need the forward schema. Disable and drain
 governed work, then reconcile unresolved dispatches before rolling back a
 deployment. Preserve clarification and accounting history.
 [CORE migration and integration scope](../implementation/milestone-core.md)
+
+
+## T01 forward migration draft
+
+Membership migrations are 1005 (portable) and 5 (legacy). The current
+scheduler store requires this forward schema. Before enabling workspace
+access, verify the append-only grant on the correct database lineage and
+compare previous history and checksums. The migrator owns schema changes.
+Runtime uses the existing verified TLS connection and the scheduler's
+serialization row. Disable and drain workspace work before any rollback.
+Preserve the membership journal and prevent older writers from bypassing the
+revocation checks. [T01 implementation and review](../implementation/milestone-t01.md)

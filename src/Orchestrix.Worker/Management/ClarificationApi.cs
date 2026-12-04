@@ -8,7 +8,7 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed class ClarificationApi(IAtomicSchedulingStorage storage)
+public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requireMembership = false)
 {
     public void Map(WebApplication app, Func<HttpContext, CryptoEvidence> transport, ManagementIdentity identity)
     {
@@ -18,8 +18,9 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage)
             var actor = Actor(context, "question:read");
             if (actor is null) return Results.Unauthorized();
             var snapshot = await storage.ReadAsync(context.RequestAborted);
-            var question = new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow)
-                .ReadQuestion(id, new(workspace, task, revision), actor.PrincipalId);
+            var tx = new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow);
+            if (!Member(tx, workspace, actor.PrincipalId)) return Results.NotFound();
+            var question = tx.ReadQuestion(id, new(workspace, task, revision), actor.PrincipalId);
             return question is null ? Results.NotFound() : Results.Json(new { question.Id, question.Version, question.Gaps });
         });
         app.MapPost(route + "/answer", (HttpContext context, Guid id) =>
@@ -28,13 +29,17 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage)
         app.MapPost(route + "/assignment", (HttpContext context, Guid id) =>
             Mutate<Assignment>(context, id, "question:assign", (tx, command, actor) =>
                 identity.IsVerifiedUser(command.Owner) && !command.Delegates.IsDefault &&
-                    command.Delegates.All(identity.IsVerifiedUser)
+                    Member(tx, command.Scope.Workspace, command.Owner) &&
+                    command.Delegates.All(principal => identity.IsVerifiedUser(principal) && Member(tx, command.Scope.Workspace, principal))
                     ? tx.AssignQuestion(id, command.Version, command.Scope, actor, command.Owner, command.Delegates)
                     : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)));
 
         app.MapPost(route + "/supersede", (HttpContext context, Guid id) =>
             Mutate<Supersession>(context, id, "question:supersede", (tx, command, actor) =>
                 tx.Supersede(id, command.Version, command.Scope, actor, command.ReplacementRevision)));
+
+        bool Member(SchedulingTransaction tx, string workspace, Guid principal) =>
+            !requireMembership || Guid.TryParse(workspace, out var id) && tx.IsActiveMember(id, principal);
 
         ApiActor? Actor(HttpContext context, string scope) =>
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
@@ -62,7 +67,10 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage)
             }
             if (command?.Scope is null || command is Answer { Values: null })
                 return Results.BadRequest();
-            var result = await storage.TransactAsync(tx => operation(tx, command, actor.PrincipalId), context.RequestAborted);
+            var result = await storage.TransactAsync(tx =>
+                Member(tx, command.Scope.Workspace, actor.PrincipalId)
+                    ? operation(tx, command, actor.PrincipalId)
+                    : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), context.RequestAborted);
             return result.Status switch
             {
                 SchedulingStatus.Applied => Results.NoContent(),

@@ -73,6 +73,25 @@ flowchart LR
 
 [CORE implementation and integration gates](../implementation/milestone-core.md)
 
+## T01 draft boundaries
+
+```mermaid
+flowchart LR
+    PORTAL["P · Optional portal session"] --> API
+    CLI["D · Public CLI code flow with PKCE"] -->|"API access token"| API["D · Management API"]
+    CLI -->|"Browser sign-in and pinned discovery"| ISSUER["X · Configured issuer"]
+    OP["X · Authorised operator provisioning"] --> TX
+    API --> CORE["I · CORE token policy and canonical principal"]
+    CORE --> TX["D · Atomic workspace membership and audit"]
+    TX --> Q["I · CORE owner and delegate check"]
+    Q -->|"Resume with current requester membership"| TX
+    TX -->|"Current revision required"| SCHED["I · B lease and dispatch"]
+    SCHED -->|"Recheck before acquisition and invocation"| EXEC["D · T01 coordinator admission"]
+    TX --> DB["D · Optional PostgreSQL append-only membership history"]
+```
+
+[T01 implementation and integration gates](../implementation/milestone-t01.md)
+
 ## Milestone I evidence boundary
 
 ```mermaid

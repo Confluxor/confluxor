@@ -1,5 +1,25 @@
 # Orchestrix project context
 
+## T01 draft checkpoint
+
+The operator handoff records accepted CORE at
+`b9d1505937bf7baaaee69539355d2f9b61ca3fc5`. Its later integration receipt
+has SHA-256
+`3310c040c0e07a26b48da78553cb64fa3dffb973c74817973315fbdb830bdc49`
+and supersedes the historical draft status below. Synthetic token HTTPS and
+separate PostgreSQL persistence and race checks were in scope. Live tenant
+sign-in, production deployment, notification delivery and positive
+post-quantum negotiation are open.
+
+[T01](implementation/milestone-t01.md) drafts versioned workspace membership,
+an operator bootstrap, membership-gated clarification and effect checks,
+client allowlists, public PKCE sign-in and separate crypto status. Source
+and fixtures await verification. The documentation coverage review included
+README, roadmap, architecture overview and diagrams, configuration, PostgreSQL
+deployment, troubleshooting and ADRs 0016, 0020 and 0025. ADR 0026 records
+the new membership decision. Team-platform diagrams and operating rules
+continue to describe the target and its policy boundaries.
+
 ## CORE draft checkpoint
 
 The supplied C–I integration acceptance establishes `f0a6aca` for CORE.

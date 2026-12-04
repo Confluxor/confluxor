@@ -29,8 +29,10 @@ dashboard, API and restartable queue checks.
 checks, queue benchmarks, recovery and private release gates.
 [Milestone I](docs/implementation/milestone-i.md) drafts opt-in task telemetry
 over G and typed cost, quality and drift projections for supplied evidence.
-The [CORE draft](docs/implementation/milestone-core.md) adds governed scheduling,
-durable clarification and opt-in direct API identity. CORE acceptance is pending.
+[CORE](docs/implementation/milestone-core.md) integrated governed scheduling,
+durable clarification and opt-in direct API identity. The
+[T01 draft](docs/implementation/milestone-t01.md) adds workspace membership,
+client allowlists and revocation checks. T01 verification is pending.
 
 ## Table of Contents
 
@@ -154,6 +156,8 @@ flowchart LR
     Worker --> Management["G draft · HTTPS loopback dashboard and API"]
     Management --> Checks["G draft · Local restartable queue checks"]
     Management --> Journal["I draft · Scoped in-memory task observations"]
+    Management --> Membership["T01 draft · Workspace roles and membership"]
+    Membership --> Queue
 ```
 
 [Architecture overview](docs/architecture/overview.md) ·

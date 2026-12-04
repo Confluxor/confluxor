@@ -26,6 +26,14 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 
 The [composition probe](../../tools/OrchestrixHost/OrchestrixHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
 
+## Workspace identity draft
+
+CORE verifies the API access token and resolves a canonical actor. The T01
+workspace gate checks active membership in the same scheduling state that
+controls queued and resumed work. Membership administration and task-owner
+question authority have distinct rules. PostgreSQL is an optional adapter
+for the atomic store. See the [T01 draft boundary](diagrams.md#t01-draft-boundaries).
+
 ## Stable end-state boundaries
 
 These responsibilities are architectural boundaries, not claims that new classes

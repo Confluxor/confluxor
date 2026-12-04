@@ -17,8 +17,12 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
     public ExecutionCoordinator(ProviderRegistry registry, TimeProvider timeProvider) : this(registry, timeProvider, null) { }
 
-    public async Task<CoordinatedExecutionResult> ExecuteAsync(
-        CoordinatedExecutionRequest request, CancellationToken cancellationToken = default)
+    public Task<CoordinatedExecutionResult> ExecuteAsync(
+        CoordinatedExecutionRequest request, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(request, null, cancellationToken);
+
+    internal async Task<CoordinatedExecutionResult> ExecuteAsync(CoordinatedExecutionRequest request,
+        Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken)
     {
         var run = new Run(clock);
         if (cancellationToken.IsCancellationRequested)
@@ -29,6 +33,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             return run.Stop(CoordinatedExecutionOutcome.InvalidRequest, CoordinationReason.InvalidRequest);
 
         if (request.StepInputs is { } inputs && (inputs.Authority.Scope.Task != request.TaskId ||
+            (inputs.MembershipRevision is not null && checkDispatch is null) ||
             !inputs.Evaluate(Workflows.WorkflowBoundary.Dispatch, clock.GetUtcNow()).Covered))
             return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
 
@@ -48,12 +53,13 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 return durable.Failure(run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason));
         }
 
-        var result = await ExecuteCoreAsync(request, run, durable, cancellationToken, deadline, token).ConfigureAwait(false);
+        var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token).ConfigureAwait(false);
         return durable is null ? result : await durable.SettleAsync(result, run.AttemptInvoked).ConfigureAwait(false);
     }
 
     private async Task<CoordinatedExecutionResult> ExecuteCoreAsync(CoordinatedExecutionRequest request, Run run,
-        DurableExecution? durable, CancellationToken cancellationToken, CancellationTokenSource deadline, CancellationToken token)
+        DurableExecution? durable, Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken,
+        CancellationTokenSource deadline, CancellationToken token)
     {
         CancellationTokenSource? executionDeadline = null;
         try
@@ -148,6 +154,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             run.Next(ProviderAcquisition, needsQuota ? EvidenceRequired : Passed);
             token.ThrowIfCancellationRequested();
             // Even a factory that blocks before returning its task cannot block the coordinator's wait.
+            if (checkDispatch is not null && !await checkDispatch(token).ConfigureAwait(false))
+                return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             var provider = await Task.Run(() => registry.AcquireAsync(request.ProviderId, token), token)
                 .WaitAsync(token).ConfigureAwait(false);
             var useBoundExecution = requiresBinding ||
@@ -212,6 +220,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             if (durable is not null && !await durable.StartAsync(run.Evidence, token).ConfigureAwait(false))
                 return run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason);
             token.ThrowIfCancellationRequested();
+            if (checkDispatch is not null && !await checkDispatch(token).ConfigureAwait(false))
+                return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             var executionLimit = ExecutionLimit(request);
             executionDeadline = executionLimit is { } limit ? new(limit, clock) : null;
             using var execution = CancellationTokenSource.CreateLinkedTokenSource(

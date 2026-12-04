@@ -32,6 +32,7 @@ public sealed class ScheduledExecution(
     private readonly DurableScheduling scheduling = scheduling ?? throw new ArgumentNullException(nameof(scheduling));
     private readonly ExecutionCoordinator coordinator = new(registry, timeProvider,
         persistence ?? throw new ArgumentNullException(nameof(persistence)));
+    private readonly TimeProvider clock = timeProvider;
     private readonly ProviderRegistry registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly IScheduledExecutionResolver resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
 
@@ -90,9 +91,14 @@ public sealed class ScheduledExecution(
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.DispatchGovernedAsync(job, dispatchId, inputs, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
+        // Use the recorded membership revision rather than a resolver-supplied stamp.
+        // The final authority check uses the dispatch identity and current storage.
         // A distinct durable execution identity per admitted attempt. The coordinator will reject
         // an existing identity rather than redispatch it. The work reference never carries grants.
-        var result = await coordinator.ExecuteAsync(request with { PersistenceExecutionId = dispatchId, StepInputs = inputs ?? request.StepInputs }, cancellationToken).ConfigureAwait(false);
+        var result = await coordinator.ExecuteAsync(
+            request with { PersistenceExecutionId = dispatchId, StepInputs = inputs ?? request.StepInputs },
+            inputs?.MembershipRevision is null ? null : CheckCurrentDispatchAsync, cancellationToken).ConfigureAwait(false);
+
         var noDispatch = result.Consumption.Attempts == 0;
         var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded;
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not
@@ -104,6 +110,12 @@ public sealed class ScheduledExecution(
         // Only attributable terminal evidence can release its remaining reservations.
         var settled = await scheduling.ReconcileAsync(evidence, settlement.Token).ConfigureAwait(false);
         return new(settled, result);
+
+        async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
+        {
+            var snapshot = await scheduling.ReadAsync(token).ConfigureAwait(false);
+            return new SchedulingTransaction(snapshot, clock.GetUtcNow()).MayInvokeDispatched(jobId, dispatchId);
+        }
     }
 
     private bool Matches(ScheduledWork work, CoordinatedExecutionRequest request)

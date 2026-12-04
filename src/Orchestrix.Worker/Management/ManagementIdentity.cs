@@ -11,7 +11,7 @@ public sealed partial class ManagementIdentity
 
     public ManagementIdentity(ScopedApiIdentity boundary, IReadOnlyList<IApiIssuerAdapter> issuers, string resource)
     {
-        if (issuers.Count == 0 || issuers.Select(adapter => adapter.Issuer).Distinct(StringComparer.Ordinal).Count() != issuers.Count ||
+        if (issuers.Count is < 1 or > 32 || issuers.Select(adapter => adapter.Issuer).Distinct(StringComparer.Ordinal).Count() != issuers.Count ||
             string.IsNullOrWhiteSpace(resource))
             throw new ArgumentException("Distinct trusted issuers and an API resource are required.");
         this.boundary = boundary;
@@ -34,6 +34,12 @@ public sealed partial class ManagementIdentity
         return actor;
     }
 
+    internal ApiCryptoStatus DescribeCrypto(CryptoEvidence transport) =>
+        boundary.Describe(transport, CryptoEvidence.Unverified);
+
+    internal bool SupportsWorkspaceClients =>
+        issuers.All(issuer => issuer is not OfflineRsaApiIssuer offline || offline.ConstrainsClients);
+
     internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId);
 
     internal static ManagementIdentity Load(string path)
@@ -41,6 +47,11 @@ public sealed partial class ManagementIdentity
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidOperationException("An absolute identity configuration path is required.");
         using var stream = File.OpenRead(path);
+        return Load(stream);
+    }
+
+    internal static ManagementIdentity Load(Stream stream)
+    {
         if (stream.Length > 256 * 1024)
             throw new InvalidOperationException("Identity configuration exceeds its size limit.");
         var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
@@ -53,10 +64,12 @@ public sealed partial class ManagementIdentity
             throw new InvalidOperationException("Invalid maximum token lifetime.");
         var adapters = config.Issuers.Select<IssuerConfiguration, IApiIssuerAdapter>(issuer => issuer.Provider switch
         {
-            null or "cognito" => new CognitoApiIssuer(issuer.Issuer, issuer.Keys),
-            "auth0" => new Auth0ApiIssuer(issuer.Issuer, issuer.Keys),
+            null or "cognito" => new CognitoApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients),
+            "auth0" => new Auth0ApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients),
             _ => throw new InvalidOperationException("Unsupported configured issuer.")
         }).ToArray();
+        if (config.Links.Any(link => !adapters.Any(adapter => adapter.Issuer == link.Issuer)))
+            throw new InvalidOperationException("Identity links require a trusted issuer.");
         return new(new(new IdentityLinks(config.Links),
             new(TimeSpan.FromSeconds(config.MaximumLifetimeSeconds), config.Transport, config.Signature), TimeProvider.System),
             adapters, config.Resource);
@@ -70,7 +83,7 @@ public sealed partial class ManagementIdentity
     private sealed record IdentityConfiguration(string Resource, int MaximumLifetimeSeconds,
         [property: JsonRequired] CryptoRequirement Transport, [property: JsonRequired] CryptoRequirement Signature,
         IssuerConfiguration[] Issuers, IdentityMapping[] Links);
-    private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider);
+    private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider, string[]? Clients);
     private sealed record IdentityMapping(string Issuer, string Subject, Guid PrincipalId, ApiIdentityKind Kind);
 
     private sealed class IdentityLinks : IApiIdentityLinks
