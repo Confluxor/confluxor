@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
 
@@ -37,13 +38,14 @@ internal static class ManagementHost
             using var certificate = X509Certificate2.CreateFromPemFile(AbsolutePath("CERT_PEM"), keyPath);
             using var queue = new QueueState(AbsolutePath("STATE_DIR"), capacity);
             var api = new ManagementApi(queue, access);
+            var telemetry = CreateTelemetry(queue, access);
 
             var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
             builder.Host.UseConsoleLifetime();
             builder.WebHost.UseKestrel().PreferHostingUrls(false);
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
-            builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval)));
+            builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry));
             builder.WebHost.ConfigureKestrel(options =>
             {
                 // Use the explicit listener exclusively, including when hosting configuration is present.
@@ -85,16 +87,33 @@ internal static class ManagementHost
                 await next(context);
             });
 
-            app.MapGet("/", () => Results.Content(Dashboard.Html, "text/html; charset=utf-8"));
+            app.MapGet("/", () => Results.Content(telemetry is null ? Dashboard.Html : Dashboard.WithTelemetry, "text/html; charset=utf-8"));
             app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
             app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
             app.MapGet("/health/live", () => Results.Ok());
             app.MapGet("/health/ready", () => api.Health());
             app.MapGet("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
-                api.Status(request.Headers.Authorization, id));
+            {
+                var result = api.Status(request.Headers.Authorization, id);
+                if (result is IStatusCodeHttpResult { StatusCode: 200 or null })
+                    telemetry?.Observe(id);
+                return result;
+            });
             app.MapPut("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
-                api.Submit(request.Headers.Authorization, id, request.ContentLength,
-                    request.Headers.ContainsKey("Transfer-Encoding")));
+            {
+                var result = api.Submit(request.Headers.Authorization, id, request.ContentLength,
+                    request.Headers.ContainsKey("Transfer-Encoding"));
+                if (result is IStatusCodeHttpResult { StatusCode: 200 or 202 })
+                    telemetry?.Observe(id);
+                return result;
+            });
+            if (telemetry is not null)
+            {
+                app.MapGet("/api/v1/tasks/{id:guid}/telemetry", (HttpRequest request, Guid id) =>
+                    telemetry.Read(request.Headers.Authorization, id));
+                app.MapGet("/api/v1/telemetry/operations", (HttpRequest request) =>
+                    telemetry.Operations(request.Headers.Authorization));
+            }
             await app.StartAsync();
             await app.WaitForShutdownAsync();
             return 0;
@@ -104,6 +123,18 @@ internal static class ManagementHost
             Console.Error.WriteLine("Management service startup or shutdown failed.");
             return 1;
         }
+    }
+
+    private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)
+    {
+        // No retention or capacity assumptions when telemetry is disabled.
+        var retentionSeconds = ReadInteger("TELEMETRY_RETENTION_SECONDS", 0, 1, 31_536_000);
+        var capacity = ReadInteger("TELEMETRY_CAPACITY", 0, 1, 100_000);
+        if (retentionSeconds == 0 && capacity == 0) return null;
+        if (retentionSeconds == 0 || capacity == 0)
+            throw new InvalidOperationException("Management telemetry requires retention and capacity.");
+        var clock = TimeProvider.System;
+        return new(queue, access, new TelemetryJournal(clock, TimeSpan.FromSeconds(retentionSeconds), capacity), clock);
     }
 
     private static string AbsolutePath(string name)
@@ -124,7 +155,7 @@ internal static class ManagementHost
     }
 }
 
-internal sealed class ManagementPump(QueueState queue, TimeSpan interval) : BackgroundService
+internal sealed class ManagementPump(QueueState queue, TimeSpan interval, ManagementTelemetry? telemetry) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -134,6 +165,7 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval) : Back
             try
             {
                 queue.ProcessOne(stoppingToken);
+                telemetry?.Expire();
             }
             catch (IOException)
             {

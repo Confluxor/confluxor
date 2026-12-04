@@ -32,7 +32,18 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Current status · Milestone G candidate
+## Current status · Milestone I candidate
+
+I drafts an optional in-memory observability journal and scoped read views
+over G. Core projects supplied execution, resource and reviewed quality
+evidence, with synthetic source for replay, redaction, drift and alert
+transitions. Runtime B/F ingestion, a durable backend and measured deployment
+budgets are open. C through H are integrated on main within their documented scopes.
+Execution and independent review are deferred. Protected additions await
+exact review at merge. [I implementation](implementation/milestone-i.md) ·
+[I draft receipt](verification/milestone-i.md)
+
+## Earlier Milestone G candidate
 
 G drafts an opt-in HTTPS loopback dashboard and management API for a fixed
 queue-check task. The worker owns readiness, bounded processing and restartable
@@ -359,7 +370,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | F | Private draft for advisory routing and synthetic multi-agent coordination with independent checks and review hold. | Run deferred verification, review protected inputs at merge, and establish evidence for runtime integration. |
 | G | Private loopback management and queue-check draft. Default worker remains heartbeat. | Offline acceptance, protected review, supervisor lifecycle and credential verification, trusted work resolver. |
 | H | Private draft with an offline release evidence guard, queue fixtures, recovery runbooks and source-level cryptographic/licence inventories. | Execution evidence, exact protected review, private activation rehearsal and explicit release approval. [H receipt](verification/milestone-h.md) |
-| I | Planned final integrated observability platform, after H. | Deliver correlation, cost reconciliation, quality/drift evaluation, alerts, durable history and Mac mini resource measurements against [measurable criteria](../ROADMAP.md#milestone-i--observability-platform). |
+| I | Private draft for scoped G observations, typed execution/accounting/quality projection, drift and alert transitions. | Deferred build, regression and exact protected review. Trusted B/F runtime composition, durable history, alert delivery, backend selection and reference measurements remain open. [I receipt](verification/milestone-i.md) |
 
 Historical P-era work order, superseded by the current status above:
 
@@ -600,6 +611,16 @@ listed above, not silently treated as completed documentation.
 | `docs/verification/readme-onboarding.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
 | `scripts/postgresql/README.md` | U | Legacy operator workflow and unchanged authorisation boundary. |
 | `docs/project-context.md` | U · new | Single durable decisions, evidence, next-action and coverage record. |
+
+### Milestone I documentation coverage
+
+The private draft updates README, ROADMAP, CHANGELOG, the documentation index,
+architecture overview and diagrams, configuration, portable hosting, and
+troubleshooting. The new implementation and verification documents distinguish
+candidate source, deferred evidence and pending authorisation. ADR 0024 records
+the instrument and measurement proposal. ADRs 0004, 0007, 0016, 0020, 0021 and
+0023 were reviewed for applicability. No earlier approvals or immutable evidence
+were amended. [I receipt](verification/milestone-i.md)
 
 ### Retained local diagnostic documentation
 

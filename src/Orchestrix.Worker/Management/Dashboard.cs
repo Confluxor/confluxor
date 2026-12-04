@@ -30,6 +30,11 @@ internal static class Dashboard
         </html>
         """;
 
+    internal static string WithTelemetry => Html.Replace(
+        "<p id=\"result\" role=\"status\"></p>",
+        """<p id="result" role="status"></p><button id="telemetry" type="button">View task telemetry</button><p id="trace" role="status"></p>""",
+        StringComparison.Ordinal);
+
     internal const string Style = """
         :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
         body { margin: 0; background: Canvas; color: CanvasText; }
@@ -108,6 +113,35 @@ internal static class Dashboard
 
         buttons[0].addEventListener("click", () => void operate(true));
         buttons[1].addEventListener("click", () => void operate(false));
+        element("telemetry")?.addEventListener("click", async () => {
+          const trace = element("trace");
+          const token = tokenField.value.trim();
+          const id = idField.value.trim();
+          if (!/^[0-9a-f]{64}$/i.test(token) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+            trace.textContent = "Enter a valid management token and task ID.";
+            return;
+          }
+          const button = element("telemetry");
+          button.disabled = true;
+          try {
+            const response = await request("/api/v1/tasks/" + id + "/telemetry",
+              { headers: { Authorization: "Bearer " + token } });
+            if (!response.ok) {
+              trace.textContent = "Task telemetry unavailable.";
+              return;
+            }
+            const view = await response.json();
+            const events = view.telemetry.events;
+            const lines = events.map(event => (event.signal === 0 ? "Observed queued" : "Observed completed")
+              + " at " + event.occurredAt);
+            trace.textContent = view.task.id + " · " + view.task.state + ". "
+              + (lines.length ? lines.join(" · ") : "No retained observations.");
+          } catch {
+            trace.textContent = "Task telemetry unavailable.";
+          } finally {
+            button.disabled = false;
+          }
+        });
         void refreshHealth();
         """;
 }

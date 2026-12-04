@@ -138,6 +138,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 21. [Atomic accounting and durable scheduling](../adr/0021-atomic-accounting-and-durable-scheduling.md)
 22. [Loopback chat inference](../adr/0022-loopback-chat-inference.md)
 23. [Local management host](../adr/0023-local-management-host.md)
+24. [Observability instruments and reference overhead](../adr/0024-observability-instruments.md)
 
 ## Capability overview
 
@@ -166,7 +167,7 @@ outside Core. T08 starts with a fixture sink and synthetic chart data.
 | Evaluation and benchmarking | **H draft · synthetic queue fixture** | Durable admission, reopen and drain timing plus reliability assertions. Representative model quality and deployed performance remain open. |
 | Management dashboard and API | **G draft** | Loopback HTTPS, explicit bearer grants, fixed queue checks and status. |
 | Unattended operation | **G draft** | Foreground supervisor contract, readiness and restart recovery for the local queue. Runtime and service credential evidence pending. |
-| Integrated observability | **Planned · I, after H** | Cost reconciliation, quality and versioned-baseline drift, correlated telemetry, alerts and durable drill-down. Technology remains undecided. |
+| Integrated observability | **Private draft · I** | Scoped G task observations and typed B/F evidence projection with cost, quality, drift and alert evaluation. Durable telemetry, runtime B/F composition and backend selection remain open. [I implementation](../implementation/milestone-i.md) |
 | Cryptographic agility | **Accepted direction · verification pending** | ADR 0020 preserves immutable hashes and requires capability-aware policy, migration and H readiness evidence; no post-quantum security claim. |
 
 [Architecture overview and ADR index](overview.md) · [Provider architecture](providers.md) · [Milestone A implementation](../implementation/08-milestone-a.md)

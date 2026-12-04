@@ -7,6 +7,10 @@
   owner clarification, exact-draft publishing and the optional T08 reporting
   foundation. Design-only revision. Existing acceptance evidence retains its scope.
 
+- Draft Milestone I's scoped G task observations, provider-independent typed
+  evidence, accounting, quality, drift and alert evaluation. Backend selection
+  and execution evidence are pending. [I draft receipt](docs/verification/milestone-i.md)
+
 - Draft Milestone H offline release evidence guard, synthetic queue benchmarks,
   recovery procedures, cryptographic inventory and private enforcement gates.
   [H draft receipt](docs/verification/milestone-h.md)

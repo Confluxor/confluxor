@@ -106,15 +106,16 @@ failed before evaluation; enforcement remains the existing
 [Governance](../governance.md) ·
 [GitHub-hosted runner matrix](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-## Planned observability operations
+## Observability candidate operations
 
-Final I follows G's basic UI and H's release/security gates. Select the telemetry
-backend through an ADR before adding services. Record versions, licences,
-deployment costs, storage/retention and operational tradeoffs, then measure idle
-and loaded impact on the reference Mac mini. A runbook must cover redaction,
-scoped access, evidence retention/retrieval, backup/recovery, alert delivery,
-drift investigation and authorised rollback. Validate with synthetic known costs,
-quality regressions and intentional drift. No candidate stack is mandatory.
+The I journal is optional in G's loopback process and starts empty on restart.
+Use the local supervisor and approved G role and TLS boundary. Explicit telemetry
+retention applies to the journal only. B's ledger and G's queue snapshot retain
+their original lifecycle. Restarting G can leave gaps in task observations.
+Keep runtime composition, durable query and any external telemetry sink out of
+the deployment until separately approved. Use ADR 0024 for the Mac mini
+measurement and backend decision. [I configuration](../configuration.md#management-telemetry-draft) ·
+[ADR 0024](../adr/0024-observability-instruments.md)
 [Measurable acceptance](../../ROADMAP.md#milestone-i--observability-platform)
 
 ## Planned EC2 release pilot

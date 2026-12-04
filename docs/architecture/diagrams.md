@@ -45,6 +45,8 @@ flowchart LR
     LOCALOP["X · Local operator with read or submit token"] --> API
     SUP["X · Supervisor with explicit credential backend"] --> API
     API --> CHECKS["D · Local queue checks and private restart state"]
+    API -->|"Authorized task observations"| JOURNAL["D · I scoped in-memory journal"]
+    API -->|"Exact task grant"| JOURNAL
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
@@ -52,6 +54,21 @@ flowchart LR
     class PG live
     class CALLER,LISTENER external
 ```
+
+## Milestone I evidence boundary
+
+```mermaid
+flowchart LR
+    B["B durable execution and ledger evidence"] -.->|"Future trusted runtime composition"| PROJECT["D · Typed projection"]
+    F["F reviewed fixture facts"] -.->|"Future trusted runtime composition"| PROJECT
+    PROJECT --> JOURNAL["D · In-memory journal and retention"]
+    G["D · Authenticated G status and submission"] -->|"Observed task state"| JOURNAL
+    JOURNAL -->|"Authorized slice"| EVAL["D · Accounting, quality, drift and alert evaluation"]
+    JOURNAL -->|"G task scope"| VIEW["D · G loopback dashboard and JSON"]
+    EVAL -.-> SINK["P · Durable history, external instruments and alert delivery"]
+```
+
+[Evidence and authorization contract](../implementation/milestone-i.md)
 
 ## Planned end state
 

@@ -177,11 +177,23 @@ into its examples. Unknown data stays unknown and denies an operation when
 required by policy. Eligible Codex subscription authentication is one configurable
 default; subscription entitlement, API credit and direct billing are independent.
 
-Future observability configuration will cover backend selection, correlation,
-redaction, access, retention, evaluation baseline versions, drift thresholds,
-sample minima, alerts and resource budgets. These settings remain planned and
-have no settled schema or default values. Cryptographic minimum policy and
-capability discovery follow ADR 0020 without changing immutable hashes.
+The I draft exposes local management telemetry settings below. Trusted library
+composition supplies correlation aliases, a baseline, a sample minimum and
+alert rules explicitly. Backend settings and deployment budgets remain open.
+Cryptographic minimum policy and capability discovery follow ADR 0020.
+
+### Management telemetry draft
+
+| Environment key | Value |
+| --- | --- |
+| `ORCHESTRIX_MANAGEMENT_TELEMETRY_RETENTION_SECONDS` | Integer from 1 to 31,536,000. |
+| `ORCHESTRIX_MANAGEMENT_TELEMETRY_CAPACITY` | Integer from 1 to 100,000 retained events. |
+
+Supply both keys to opt in under G's explicit management mode. A partial or
+invalid pair fails startup. Both absent keeps task telemetry disabled.
+The settings apply only to the process-local journal. Existing queue
+persistence and credential settings retain their G contract.
+[I implementation](implementation/milestone-i.md)
 [Canonical context](project-context.md) · [Final observability requirements](../ROADMAP.md#milestone-i--observability-platform)
 
 ## B scheduling configuration boundary

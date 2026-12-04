@@ -27,6 +27,8 @@ routing and independent checks of staged synthetic author and reviewer submissio
 dashboard, API and restartable queue checks.
 [Milestone H](docs/implementation/milestone-h.md) drafts offline release evidence
 checks, queue benchmarks, recovery and private release gates.
+[Milestone I](docs/implementation/milestone-i.md) drafts opt-in task telemetry
+over G and typed cost, quality and drift projections for supplied evidence.
 
 ## Table of Contents
 
@@ -149,6 +151,7 @@ flowchart LR
     Worker["Worker"] --> Heartbeat["Default · Heartbeat logs"]
     Worker --> Management["G draft · HTTPS loopback dashboard and API"]
     Management --> Checks["G draft · Local restartable queue checks"]
+    Management --> Journal["I draft · Scoped in-memory task observations"]
 ```
 
 [Architecture overview](docs/architecture/overview.md) ·

@@ -20,7 +20,7 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 | F | Intelligent provider and model routing, multi-agent execution and independent verification | [Private draft](docs/implementation/milestone-f.md). Offline acceptance and runtime integration pending. |
 | G | Dashboard, management API and unattended operation | [Private draft](docs/implementation/milestone-g.md). Synthetic queue checks only. Lifecycle and credential acceptance pending. |
 | H | Hardening, benchmarking and operator-approved public release | [Private draft](docs/implementation/milestone-h.md). Verification, activation and release held. |
-| I | Integrated observability platform for cost, quality, drift and operations | Planned · final milestone after H |
+| I | Integrated observability platform for cost, quality, drift and operations | Private draft · execution evidence and backend selection pending |
 
 ## Team platform delivery
 
@@ -138,12 +138,12 @@ execution, persistence or database-lineage designs.
 
 ## Milestone I – Observability platform
 
-**Planned final milestone after H.** Earlier milestones may design and emit
-portable telemetry. G retains its initial operational UI; H retains all release
-and security obligations. No observability service is implemented by this plan.
-Grafana, OpenObserve, Prometheus or a justified combination are candidates.
-Select technology only through an explicit ADR comparing licensing, cost,
-storage, retention, portability and operational burden; none is mandatory now.
+**Private, unverified candidate.** The draft adds opt-in local task observations,
+a typed evidence journal, and accounting, quality, drift and alert evaluation.
+The criteria below remain open. G retains its basic UI and queue-check scope.
+H retains its release and security obligations. Backend and instrument acceptance
+remain pending. [I implementation](docs/implementation/milestone-i.md) ·
+[Draft receipt](docs/verification/milestone-i.md) · [ADR 0024](docs/adr/0024-observability-instruments.md)
 
 | Deliverable | Measurable acceptance evidence required |
 | --- | --- |

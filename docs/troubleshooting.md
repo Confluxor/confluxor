@@ -250,3 +250,16 @@ local scratch directory under trusted parents. G denies Windows management
 state. Storage failures or missing timing rows invalidate the sample set.
 Keep the run context privately and investigate permissions, available
 space and filesystem behavior before retrying. [Recovery](deployment/recovery.md)
+
+
+## Management telemetry draft
+
+| Symptom | Check |
+| --- | --- |
+| Task telemetry action is absent | The candidate route requires both explicit telemetry settings under `manage`. Confirm the server is running the I candidate and check the documented settings. |
+| A task exists with no retained observations | Check whether normal authenticated task status or submission has observed it in this process. Restart, expiry and journal capacity can all produce gaps. |
+| The task shows completed with no queued observation | G samples status on authenticated requests. Fast completion can occur between samples. |
+| Drift or an alert reports insufficient data | Inspect the exact cohort, fixture coverage, window and retention settings. Keep an active alert open while evidence is missing. |
+
+[Implementation limits](implementation/milestone-i.md) ·
+[Management telemetry settings](configuration.md#management-telemetry-draft)
