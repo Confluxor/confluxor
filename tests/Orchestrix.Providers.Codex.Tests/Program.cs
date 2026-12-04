@@ -3,6 +3,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orchestrix.Providers.Codex;
 
+if (args is ["--synthetic-child-environment-test"])
+{
+    await ExecutionTests.ExerciseSyntheticChildEnvironment();
+    return 0;
+}
+
 var policyCompatibilityOnly = args is ["--policy-compatibility"];
 var persistenceOnly = args is ["--persistence-contracts"];
 if (args.Length != 0 && !policyCompatibilityOnly && !persistenceOnly)

@@ -13,6 +13,8 @@ Contact a project maintainer privately through an established private channel. I
 
 Require confirmed preventive controls across deployment profiles. Enforce least privilege, separate production and test access, verified TLS for remote PostgreSQL, and loopback-only plaintext. Missing credentials or an unverified control cannot authorise broader access, fallback or spending.
 
+Codex discovery, login and execution pass only the service's explicit locator variables to child processes. Use an isolated service identity and trusted executable and profile locations. Strict coordinated dispatch still requires independently established filesystem, tool, egress and funding controls. [V02 enforcement matrix](docs/verification/v02-security-boundaries.md)
+
 See the [security and spending ADR](docs/adr/0005-security-and-spending.md) and [configuration guide](docs/configuration.md).
 
 ## Cryptographic and telemetry boundaries

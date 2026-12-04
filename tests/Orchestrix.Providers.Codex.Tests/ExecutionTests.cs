@@ -174,33 +174,47 @@ internal static class ExecutionTests
             result.ToolActivity);
     }
 
+    internal static readonly string[] SentinelVariables =
+    [
+        "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL",
+        "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN",
+        "GIT_ASKPASS", "PGPASSWORD", "SSH_AUTH_SOCK", "UNRELATED_APP_SECRET",
+        "ORCHESTRIX_SECRET_TEST", "NODE_OPTIONS", "HTTPS_PROXY"
+    ];
+
     internal static async Task PreservesCodexHomeAndStripsAuthenticationOverrides()
     {
         using var directory = new TestDirectory();
-        var overrides = new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL" };
-        var previous = overrides.Append("CODEX_HOME").ToDictionary(name => name, Environment.GetEnvironmentVariable);
-        try
+        var start = new System.Diagnostics.ProcessStartInfo(TestData.Options().ExecutablePath)
         {
-            foreach (var name in overrides)
-                Environment.SetEnvironmentVariable(name, "synthetic-override");
-            Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(directory.Path, "fixture-codex-home"));
+            UseShellExecute = false
+        };
+        CodexChildEnvironment.Apply(start);
+        start.Environment["CODEX_HOME"] = Path.Combine(directory.Path, "fixture-codex-home");
+        start.Environment[OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME"] = directory.Path;
+        foreach (var name in SentinelVariables)
+            start.Environment[name] = "synthetic-override";
+        start.ArgumentList.Add("--synthetic-child-environment-test");
+        using var process = System.Diagnostics.Process.Start(start)!;
+        await process.WaitForExitAsync();
+        Check.Equal(0, process.ExitCode);
+    }
 
-            var result = await new CodexExecutionAdapter(TestData.Options()).ExecuteAsync(Request(directory, "fixture-success"));
-            Check.Equal(ExecutionStatus.Succeeded, result.Status);
-            foreach (var name in new[] { "login-args.json", "exec-args.json" })
-            {
-                var invocation = TestData.Json(await File.ReadAllTextAsync(Path.Combine(directory.Path, name)));
-                Check.Equal(false, invocation.GetProperty("apiKeyPresent").GetBoolean());
-                Check.Equal(false, invocation.GetProperty("codexApiKeyPresent").GetBoolean());
-                Check.Equal(false, invocation.GetProperty("accessTokenPresent").GetBoolean());
-                Check.Equal(false, invocation.GetProperty("baseUrlPresent").GetBoolean());
-                Check.Equal(true, invocation.GetProperty("fixtureCodexHomePreserved").GetBoolean());
-            }
-        }
-        finally
+    internal static async Task ExerciseSyntheticChildEnvironment()
+    {
+        using var directory = new TestDirectory();
+        Check.Equal(true, SentinelVariables.All(name => Environment.GetEnvironmentVariable(name) == "synthetic-override"));
+        await using var discovery = await TestData.ConnectAsync();
+        var result = await new CodexExecutionAdapter(TestData.Options()).ExecuteAsync(Request(directory, "fixture-success"));
+        Check.Equal(ExecutionStatus.Succeeded, result.Status);
+        foreach (var name in new[] { "login-args.json", "exec-args.json" })
         {
-            foreach (var (name, value) in previous)
-                Environment.SetEnvironmentVariable(name, value);
+            var invocation = TestData.Json(await File.ReadAllTextAsync(Path.Combine(directory.Path, name)));
+            Check.Equal(false, invocation.GetProperty("apiKeyPresent").GetBoolean());
+            Check.Equal(false, invocation.GetProperty("codexApiKeyPresent").GetBoolean());
+            Check.Equal(false, invocation.GetProperty("accessTokenPresent").GetBoolean());
+            Check.Equal(false, invocation.GetProperty("baseUrlPresent").GetBoolean());
+            Check.Equal(true, invocation.GetProperty("fixtureCodexHomePreserved").GetBoolean());
         }
     }
 

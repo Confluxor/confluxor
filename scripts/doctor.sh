@@ -37,8 +37,7 @@ postgres_17() {
 }
 chatgpt_login() {
   local status_output line
-  status_output="$(env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN -u OPENAI_BASE_URL \
-    codex login status </dev/null 2>&1)" || return 1
+  status_output="$(env -i PATH="$PATH" HOME="$HOME" ${CODEX_HOME:+"CODEX_HOME=$CODEX_HOME"} codex login status </dev/null 2>&1)" || return 1
   while IFS= read -r line; do
     [[ "$line" == 'Logged in using ChatGPT' ]] && return 0
   done <<< "$status_output"
@@ -70,7 +69,7 @@ if (( offline )); then
   exit "$failed"
 fi
 
-check 'Codex executable' codex --version
+check 'Codex executable' env -i PATH="$PATH" HOME="$HOME" codex --version
 check 'Codex ChatGPT authentication status' chatgpt_login
 check 'PostgreSQL 17 psql executable' postgres_17 psql
 check 'PostgreSQL 17 pg_isready executable' postgres_17 pg_isready

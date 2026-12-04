@@ -58,7 +58,7 @@ has_python() {
   python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
 }
 
-has_codex() { codex --version >/dev/null 2>&1; }
+has_codex() { env -i PATH="$PATH" HOME="$HOME" codex --version >/dev/null 2>&1; }
 
 postgres_tools_ready() {
   local directory="$1" tool version

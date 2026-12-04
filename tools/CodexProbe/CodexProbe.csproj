@@ -7,4 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="../../src/Orchestrix.Providers.Codex/CodexChildEnvironment.cs" Link="CodexChildEnvironment.cs" />
+  </ItemGroup>
 </Project>

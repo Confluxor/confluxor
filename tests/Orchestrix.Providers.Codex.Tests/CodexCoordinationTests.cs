@@ -379,16 +379,17 @@ internal static class CodexCoordinationTests
 
     private sealed class InvocationLog : IDisposable
     {
-        private const string Variable = "ORCHESTRATOR_FIXTURE_INVOCATIONS";
+        private const string Variable = "CODEX_HOME";
         private readonly string? prior = Environment.GetEnvironmentVariable(Variable);
         private readonly TestDirectory directory = new();
         private readonly string path;
 
         internal InvocationLog(string scenario = "")
         {
-            path = Path.Combine(directory.Path, "invocations");
+            var home = Directory.CreateDirectory(Path.Combine(directory.Path, "fixture-invocations")).FullName;
+            path = Path.Combine(home, "invocations");
             File.WriteAllText(path + ".scenario", scenario);
-            Environment.SetEnvironmentVariable(Variable, path);
+            Environment.SetEnvironmentVariable(Variable, home);
         }
 
         internal void Expect(params string[] calls) =>

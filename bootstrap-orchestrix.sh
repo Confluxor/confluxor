@@ -45,11 +45,11 @@ if ! command -v dotnet >/dev/null || ! dotnet --list-sdks | grep -Eq '^10\.'; th
 fi
 need dotnet
 dotnet --list-sdks | grep -Eq '^10\.' || die '.NET 10 SDK not found; install it and rerun.'
-if ! command -v codex >/dev/null 2>&1 || ! codex --version >/dev/null 2>&1; then
+if ! command -v codex >/dev/null 2>&1 || ! env -i PATH="$PATH" HOME="$HOME" codex --version >/dev/null 2>&1; then
   brew install --cask codex || true
   hash -r
 fi
-if ! command -v codex >/dev/null 2>&1 || ! codex --version >/dev/null 2>&1; then
+if ! command -v codex >/dev/null 2>&1 || ! env -i PATH="$PATH" HOME="$HOME" codex --version >/dev/null 2>&1; then
   if ! command -v npm >/dev/null 2>&1; then brew install node; fi
   need npm
   NPM_PREFIX="$HOME/.local/engineering-orchestrator"
@@ -63,9 +63,9 @@ if ! command -v codex >/dev/null 2>&1 || ! codex --version >/dev/null 2>&1; then
   done
 fi
 need codex
-codex --version || die 'Codex installed but cannot execute.'
-codex exec --help >/dev/null || die 'Codex non-interactive execution unavailable.'
-/bin/zsh -lic 'command -v codex >/dev/null && codex --version && command -v dotnet >/dev/null && command -v aws >/dev/null && command -v jq >/dev/null && command -v git >/dev/null' || die 'Fresh zsh session failed dependency checks; inspect shell startup files.'
+env -i PATH="$PATH" HOME="$HOME" codex --version || die 'Codex installed but cannot execute.'
+env -i PATH="$PATH" HOME="$HOME" codex exec --help >/dev/null || die 'Codex non-interactive execution unavailable.'
+/bin/zsh -lic 'command -v codex >/dev/null && env -i PATH="$PATH" HOME="$HOME" codex --version && command -v dotnet >/dev/null && command -v aws >/dev/null && command -v jq >/dev/null && command -v git >/dev/null' || die 'Fresh zsh session failed dependency checks; inspect shell startup files.'
 PG_BIN="$(brew --prefix postgresql@17)/bin"
 for tool in pg_isready psql createdb pg_dump; do [[ -x "$PG_BIN/$tool" ]] || die "Missing PostgreSQL executable: $tool"; done
 brew services start postgresql@17

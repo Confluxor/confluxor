@@ -2,7 +2,9 @@ using System.Text.Json;
 
 internal static class FakeCodex
 {
-    private static string? InvocationLog => Environment.GetEnvironmentVariable("ORCHESTRATOR_FIXTURE_INVOCATIONS");
+    private static string? InvocationLog =>
+        Environment.GetEnvironmentVariable("CODEX_HOME") is { } home && Path.GetFileName(home) == "fixture-invocations"
+        ? Path.Combine(home, "invocations") : null;
 
     private static void Record(string invocation)
     {
@@ -12,6 +14,8 @@ internal static class FakeCodex
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        if (ExecutionTests.SentinelVariables.Any(name => Environment.GetEnvironmentVariable(name) is not null))
+            return 98;
         if (args.Contains("app-server", StringComparer.Ordinal))
             return await RunServerAsync(args);
         if (args.Contains("login", StringComparer.Ordinal))
