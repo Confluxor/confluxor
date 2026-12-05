@@ -2,7 +2,7 @@
 
 Starting private main was 7f7c785be95c0610d30050a0a61f7f5c8c5c8b7b. Its independent operator regression receipt covers all 51 mandatory V02 suites. Branch creation in the supplied checkout failed because its Git metadata is read-only in the execution sandbox. Work proceeded on a dedicated milestone branch in a disposable clone. Integration requires a passing fixed-input full regression. [Historical operator receipt](../verification/v02-regression-foundation.md) · [Current verification](../verification/v02-8-runtime-acceptance.md)
 
-## Shipped workflow
+## Workflow in the milestone candidate
 
 Use the normal management Worker and an authenticated workspace. It resolves an exact task, member and run against operator-controlled policy. A qualified inference deployment can receive bounded text, author source and independently review the exact candidate through the durable scheduler. Grants can bind different runs to commercial, prepaid or local recipients in the same catalog. No model can select its provider, funding, verification commands, allowed files, review identity or publishing authority. The personal subscription and optional Apple registrations deny acquisition until their own controls qualify. No external provider deployment or live model reasoning has been accepted in this milestone. [Decision](../adr/0036-engineering-recipients-and-funding.md) · [Deployment](../../deploy/engineering/README.md)
 
@@ -26,3 +26,5 @@ Use the normal management Worker and an authenticated workspace. It resolves an 
 The V02 register has 50 rows. Its original counts are 31 scoped, 13 blocked, five partial and one locally verified. The matrix preserves those fields and carries separate V02.8 evidence. No general or subscription requirement closes on synthetic reasoning. [Matrix](../audit/v1-requirements-matrix.csv) · [Gap register](../audit/v1-gap-register.md)
 
 No vendor-specific or OS-specific code entered Core. Worker adapters own the optional Apple framework, gateway TLS/authentication and provider protocols. The existing macOS preference is explicit. The portable and qualified profiles require no Codex login or installed Codex CLI. The current commercial member-allowance ledger uses USD. Other currencies require a separately reviewed accounting policy. External service qualification, the gateway wire contract, exact private Git storage on supported platforms and native-only test prerequisites remain deployment dependencies. No wider V03 implementation was started.
+
+**Integration held.** The complete run on 4b0aac898fb7a236902e7735cffadf869d2fdf8c exited 1 (47 passed, seven failed, six separately gated). The five PostgreSQL and two Chromium setup failures require a native verification environment. Private main remains at the trusted baseline. The subsequent documentation-only receipt records this decision. [Per-suite results](../verification/v02-8-runtime-acceptance.md#fixed-input-regression-and-integration-decision)

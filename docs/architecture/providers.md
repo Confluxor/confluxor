@@ -14,7 +14,7 @@ Declare support only for capabilities the adapter implements. Preserve supported
 
 | Mechanism | Contract and enforcement | Status |
 | --- | --- | --- |
-| Native pure inference | `PureInference` for tool-free model execution | P has offline synthetic transport evidence. C drafts the loopback chat adapter through the same coordinator. |
+| Native pure inference | `PureInference` for tool-free model execution | V02.8 exercises qualified gateway author/reviewer dispatch through the stock scheduler with synthetic transport. The existing loopback chat and optional native Apple adapters have separate deployment gates. |
 | Orchestrator-managed agents | `AgentExecution` with task tool mediation and policy enforcement in the orchestrator | E drafts a standalone managed tool boundary for snapshot reads and fixed synthetic execution. Agent loop integration remains planned. |
 | Delegated external agents | `AgentExecution` with enforcement supplied by the selected runtime and verified for the requested scope | Codex adapter implemented. Live discovery and earlier direct agent execution have evidence. Strict coordinated dispatch is denied. |
 
@@ -44,7 +44,7 @@ The operator can select commercial-only, local-only or mixed qualified recipient
 | Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
 | OpenAI-compatible local chat | Tool-free, non-streaming chat on an explicitly selected loopback listener. | **C draft.** Protocol and live runtime acceptance pending. |
 | OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |
-| AWS Bedrock | Optional native inference via AWS. | **Planned.** No AWS dependency for offline development. |
+| AWS Bedrock | Optional native inference via AWS. | A tool-free Converse wire adapter with an injected signing transport exists. Commercial deployment qualification, a stock Bedrock engineering route and live acceptance remain outstanding. |
 | Ergo | Planned adapter category. | **Planned · capability-dependent.** Adapter and execution contract remain to be established. |
 | Other commercial and managed services | Anthropic, Gemini, Azure AI and Vertex AI. | **Planned · capability-dependent.** Contracts and compatibility await evaluation. |
 | Local inference | Optional native provider backed by CPU or accelerator runtimes such as llama.cpp, Ollama or MLX. | **Planned · capability-dependent.** Ollama and llama.cpp are planned categories; MLX remains an optional candidate. Runtime verification remains open. |
