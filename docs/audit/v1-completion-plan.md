@@ -40,7 +40,7 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 ## V04 · Integrate operational observability
 
-**Prerequisites** V02. **Delivery** Wire B/F and workflow evidence into correlated logs, metrics and traces. Build scoped financial, quality, drift and operations views and alert lifecycle. Retain separate T08 definitions.
+**Prerequisites** V03 local acceptance. **Delivery** Wire B/F and workflow evidence into correlated logs, metrics and traces. Build scoped financial, quality, drift and operations views and alert lifecycle. Retain separate T08 definitions.
 
 **Acceptance and definition of done** On seeded tasks reconcile observations to ledger and attempt records. Exercise lost ingestion, redaction, deduplication, acknowledge/recover, retention and restart. Publish paired idle/load reference measurements, p50/p95 ingestion/query, event loss, CPU, RSS and disk growth against predeclared budgets.
 
