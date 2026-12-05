@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -104,10 +105,13 @@ public sealed partial class EngineeringWorkflowService
             if (authorDispatch == reviewDispatch) return await RejectParentAsync();
             if (preview is null)
             {
-                if (!ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest)) return await RejectParentAsync();
+                var accepts = ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest);
+                if (!await RecordReviewAsync(accepts ? "accept" : "invalid", [])) return Unavailable();
+                if (!accepts) return await RejectParentAsync();
                 break;
             }
             var decision = SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview);
+            if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
             if (decision?.Disposition == "accept") break;
             if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();
             previousDiff = candidateDigest;
@@ -116,6 +120,13 @@ public sealed partial class EngineeringWorkflowService
             authorInput["previousEdits"] = edits.DeepClone();
             authorInput["review"] = JsonNode.Parse(reviewer.Response);
         }
+
+        Task<bool> RecordReviewAsync(string disposition, IReadOnlyList<SourceReviewFinding> findings) =>
+            storage is Observability.IOperationalReviewStore evidence
+                ? evidence.RecordReviewAsync(new(workspace, task, work.Id, reviewDispatch, candidateDigest, disposition,
+                    findings.Count(f => f.Severity == "info"), findings.Count(f => f.Severity == "warning"),
+                    findings.Count(f => f.Severity == "error")), token)
+                : Task.FromResult(true);
 
         async Task<bool> SourceCurrentAsync(CancellationToken ct) => Controls.MayDispatch(work.ProviderId) &&
             (await scheduler.CheckPrerequisitesAsync(parent, checkpoint.Inputs, WorkflowBoundary.Dispatch, ct)).Status == SchedulingStatus.Applied &&
@@ -128,6 +139,7 @@ public sealed partial class EngineeringWorkflowService
             (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
         // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
         reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch, CoauthorDispatch = coauthorDispatch } };
+        using var candidateSpan = EngineTrace.Start(EngineOperation.Candidate, work.Id, workspace, task);
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
@@ -157,6 +169,8 @@ public sealed partial class EngineeringWorkflowService
             // enforces one stage per parent/role and returns the recorded work on replay.
             var prior = (await scheduler.ReadAsync(ct)).Jobs.SingleOrDefault(j => j.Work.WorkReference.StartsWith(refPrefix, StringComparison.Ordinal));
             var stageId = prior?.Work.Id ?? Guid.NewGuid();
+            using var stageSpan = EngineTrace.Start(role.StartsWith("review", StringComparison.Ordinal)
+                ? EngineOperation.IndependentReview : EngineOperation.Stage, stageId, workspace, task);
             var original = plans is IEngineeringStagePlans stages
                 ? await stages.PrepareStageAsync(authority, stageId, work.Id, ct, role)
                 : await plans.PrepareAsync(authority, WorkflowMode.Analyze, stageId, ct);

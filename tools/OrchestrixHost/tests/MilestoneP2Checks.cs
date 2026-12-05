@@ -115,8 +115,8 @@ static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
 {
     var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
     var first = Row(catalog.Migrations[0]);
-    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L]));
-    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L]));
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L]));
     foreach (var row in new[]
     {
         Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
@@ -149,7 +149,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
 {
     var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
     var result = await Run(session);
-    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L]));
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L]));
     Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
         "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
         "write", "sql:1003", "record:1003", "commit", "write", "sql:1004", "record:1004", "commit",
@@ -158,7 +158,8 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
         "write", "sql:1007", "record:1007", "commit",
         "write", "sql:1008", "record:1008", "commit",
         "write", "sql:1009", "record:1009", "commit",
-        "write", "sql:1010", "record:1010", "commit", "unlock"]));
+        "write", "sql:1010", "record:1010", "commit",
+        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

@@ -60,6 +60,7 @@ public sealed partial class StockEngineeringCatalog
         PriorDraftEvidence[] prior, string? contract, string model, string recipient, string stage, ExecutionContextBudget budget,
         CancellationToken token)
     {
+        using var assemblySpan = Orchestrix.Core.Observability.EngineTrace.Start(Orchestrix.Core.Observability.EngineOperation.ContextAssembly, plan.Work.Id);
         var scope = new ContextScope(authority.Scope.Workspace, settings.Repository, settings.BaseRevision, authority.Scope.Task);
         var citation = decisions.Citations[0];
         var binding = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -76,6 +77,7 @@ public sealed partial class StockEngineeringCatalog
         if (settings.Context is not { } options || !options.Recipients.Contains(recipient, StringComparer.Ordinal)) return Finish();
 
         var paths = options.DocumentPaths;
+        using var retrievalSpan = Orchestrix.Core.Observability.EngineTrace.Start(Orchestrix.Core.Observability.EngineOperation.ContextRetrieval, plan.Work.Id);
         var documents = paths.Length == 0 ? [] : await ReadSourcesAsync(token, paths);
         // A missing or substituted configured object is a configuration error. No partial snapshot.
         if (documents.Length != paths.Length) return null;

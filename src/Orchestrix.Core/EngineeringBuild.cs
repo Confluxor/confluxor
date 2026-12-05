@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 
@@ -84,6 +85,7 @@ public static class EngineeringBuild
     internal static async Task<ReviewedBuild?> RunWithDiffAsync(IEngineeringBuildBackend? backend,
         EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {
+        using var verifySpan = EngineTrace.Start(EngineOperation.Verification, job.Run);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         if (backend?.ContainmentApproved != true || !Valid(job) || !backend.SupportsChecks(job.Checks) || token.IsCancellationRequested)
             return null;
@@ -92,6 +94,7 @@ public static class EngineeringBuild
         try
         {
             if (!await checkpoint(deadline.Token)) return null;
+            using var toolsSpan = EngineTrace.Start(EngineOperation.ManagedTool, job.Run);
             observed = await backend.ExecuteAsync(job, checkpoint, deadline.Token);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)

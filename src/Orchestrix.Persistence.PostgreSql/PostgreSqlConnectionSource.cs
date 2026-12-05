@@ -96,12 +96,17 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             var draftEventsExist = await draftEvents.ExecuteScalarAsync(token) is true;
             using var reporting = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.reporting_events') IS NOT NULL");
             var reportingExists = await reporting.ExecuteScalarAsync(token) is true;
+            using var operational = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.operational_events') IS NOT NULL");
+            var operationalEventsExist = await operational.ExecuteScalarAsync(token) is true;
+            using var incidents = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.incident_transitions') IS NOT NULL");
+            var incidentsExist = await incidents.ExecuteScalarAsync(token) is true;
             var draftIntentsExist = await draftIntents.ExecuteScalarAsync(token) is true;
             var workSourcesExist = await workSources.ExecuteScalarAsync(token) is true;
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
                 !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token,
                     schedulingExists, clarificationExists: schedulingExists, membershipExists: schedulingExists,
-                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist, draftIntentsExist: draftIntentsExist, draftEventsExist: draftEventsExist, reportingExists: reportingExists))
+                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist, draftIntentsExist: draftIntentsExist, draftEventsExist: draftEventsExist, reportingExists: reportingExists,
+                    operationalEventsExist: operationalEventsExist, incidentsExist: incidentsExist))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;

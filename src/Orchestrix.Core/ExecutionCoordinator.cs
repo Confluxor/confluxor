@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
 using static Orchestrix.Core.CoordinatedExecutionOutcome;
@@ -259,24 +260,32 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 token, executionDeadline?.Token ?? CancellationToken.None);
             var executionToken = execution.Token;
             var effective = requirements with { RequiredAccess = policy.EffectiveAccess! };
-            var result = await RunProviderOperationAsync(ct =>
+            var result = await RunProviderOperationAsync(async ct =>
             {
                 executionToken.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
                 if (checkOperationalDispatch?.Invoke() == false) throw new OperationalDispatchStoppedException();
                 if (!CurrentMonetaryAuthority()) throw new FinancialAuthorityExpiredException(MonetaryEnforcementUnavailable);
                 if (!CurrentCreditAuthority()) throw new FinancialAuthorityExpiredException(UsageCreditEnforcementUnavailable);
-                if (!run.TryStartAttempt())
-                    throw new OperationCanceledException(ct);
+                if (!run.TryStartAttempt()) throw new OperationCanceledException(ct);
+                using var inference = EngineTrace.Start(EngineOperation.Inference, dispatch: request.PersistenceExecutionId);
+                inference?.SetTag("orchestrix.provider", request.ProviderId);
+                Task<ExecutionResult> invocation;
                 if (monetary)
-                    return ((IMonetaryBoundExecution)provider).ExecuteWithMonetaryLimitAsync(request.Execution, effective,
+                    invocation = ((IMonetaryBoundExecution)provider).ExecuteWithMonetaryLimitAsync(request.Execution, effective,
                         request.Tier, reservation!, ct);
-                if (usesCredits)
-                    return ((IUsageCreditBoundExecution)provider).ExecuteWithCreditLimitAsync(request.Execution, effective,
+                else if (usesCredits)
+                    invocation = ((IUsageCreditBoundExecution)provider).ExecuteWithCreditLimitAsync(request.Execution, effective,
                         request.Tier, creditLimit!, ct);
-                return useBoundExecution
-                    ? ((IPolicyBoundExecution)provider).ExecuteAsync(request.Execution, effective, request.Tier, ct)
-                    : executor.ExecuteAsync(request.Execution, ct);
+                else
+                    invocation = useBoundExecution
+                        ? ((IPolicyBoundExecution)provider).ExecuteAsync(request.Execution, effective, request.Tier, ct)
+                        : executor.ExecuteAsync(request.Execution, ct);
+                var receipt = await invocation.ConfigureAwait(false);
+                inference?.SetTag("orchestrix.provider.status", receipt.Status);
+                if (receipt.Usage?.OutputTokens is >= 0 and var output)
+                    inference?.SetTag("orchestrix.output.tokens", output);
+                return receipt;
             }, executionToken).ConfigureAwait(false);
 
             run.Next(ResultValidation);

@@ -330,6 +330,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
 
     internal sealed class Session(NpgsqlConnection connection, NpgsqlTransaction? transaction)
     {
+        internal NpgsqlBatch Batch() => new(connection, transaction);
+
         internal NpgsqlCommand Command(string sql, params NpgsqlParameter[] arguments)
         {
             var command = new NpgsqlCommand(sql, connection, transaction);

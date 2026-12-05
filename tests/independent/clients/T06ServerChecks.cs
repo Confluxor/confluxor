@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
+using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Management;
@@ -72,6 +73,7 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 await using var app = builder.Build();
 WorkspaceClientApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
+WorkspaceObservabilityApi.MapViews(app, store, new EmptyEvidence(), null, identity, _ => CryptoEvidence.VerifiedClassical);
 // Exercise the original internal route registration without changing its production visibility.
 typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!
     .GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
@@ -82,6 +84,33 @@ using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = fals
 { BaseAddress = new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()),
     Timeout = TimeSpan.FromSeconds(10) };
 var root = $"/api/v1/workspaces/{workspace:D}";
+var day = store.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+var until = store.Now.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+var observations = "/observability/execution?from=" + day + "&until=" + until;
+var observed = await Get(observations, "admin");
+Check(observed.Status == 200 && observed.Json.GetProperty("workspace").GetGuid() == workspace &&
+    observed.Json.GetProperty("data").GetProperty("pendingClarification").GetInt32() == 2,
+    "operational counts derive from queued clarification jobs");
+Check((await Get(observations, "engineer")).Status == 404, "ordinary member with administrative token scope denied dashboard");
+Check((await Get(observations, "stranger")).Status == 404, "other workspace administrator denied dashboard");
+Check((await Get(observations + "&from=" + day, "admin")).Status == 400, "duplicate observability filter rejected");
+Check((await Get("/observability/execution?from=2026-01-01&until=2026-03-01", "admin")).Status == 400, "query window bounded");
+var financial = await Get(observations.Replace("/execution", "/financial"), "admin");
+Check(financial.Status == 200 && financial.Json.GetProperty("data").GetProperty("currency").GetString() == "USD",
+    "financial dashboard preserves currency");
+var quality = await Get(observations.Replace("/execution", "/quality"), "admin");
+Check(quality.Status == 200 && quality.Json.GetProperty("data").GetProperty("suppressed").GetBoolean(),
+    "small administrative quality cohort suppressed");
+Check((await Get(observations.Replace("/execution", "/self-financial"), "engineer")).Status == 200,
+    "member can inspect own financial activity");
+Check((await Get(observations.Replace("/execution", "/self-financial") + "&requester=" + admin, "engineer")).Status == 400,
+    "member cannot select another requester");
+Check((await Get(observations.Replace("/execution", "/runs"), "engineer")).Json.GetProperty("runs").GetArrayLength() == 0,
+    "generic scheduler checks cannot masquerade as engineering run investigation");
+store.OverBudget = true;
+Check((await Get(observations, "admin")).Status == 429, "scoped query explicitly reports preflight capacity");
+Check((await Get(observations, "stranger")).Status == 404, "role denial precedes query capacity disclosure");
+store.OverBudget = false;
 var runRoot = $"/backlog/{task.Id:D}/runs/{run:D}";
 Check((await Get("/team", "engineer", absolute: true)).Status == 404,
     "API and CLI server runs without bundled portal routes");
@@ -222,11 +251,24 @@ async Task<(int Status, JsonElement Json)> Send(string path, string actor, strin
     var body = await response.Content.ReadAsStringAsync();
     return ((int)response.StatusCode, body.Length == 0 ? default : JsonDocument.Parse(body).RootElement.Clone());
 }
-sealed class Store : IAtomicSchedulingStorage
+sealed class EmptyEvidence : IOperationalEvidenceStore
+{
+    public Task<ImmutableArray<OperationalEvent>> ReadEventsAsync(Guid workspace, Guid? task, long after, int limit,
+        DateTimeOffset since, CancellationToken token) => throw new InvalidOperationException("Aggregate query must use authoritative records.");
+    public Task<ImmutableArray<OperationalEvent>> ReadRunEventsAsync(Guid workspace, Guid task, Guid run, long after, int limit,
+        DateTimeOffset since, CancellationToken token) => throw new InvalidOperationException("Unauthorized history access.");
+}
+sealed class Store : IAtomicSchedulingStorage, IOperationalSnapshotReader
 {
     public DateTimeOffset Now { get; } = DateTimeOffset.UtcNow;
     public SchedulingSnapshot Snapshot { get; private set; } = SchedulingSnapshot.Empty;
     public bool ReverseMembershipReads { get; set; }
+    public bool OverBudget { get; set; }
+    public Task<SchedulingSnapshot> ReadOperationalSnapshotAsync(int maximumRows, int maximumBytes, CancellationToken token)
+    {
+        if(OverBudget) throw new OperationalQueryCapacityException();
+        return ReadAsync(token);
+    }
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> change, CancellationToken cancellationToken = default)
     {
         lock (this)

@@ -68,6 +68,24 @@ async function main(){
   session();elements.get('task').value=selection.task;elements.get('run').value=selection.run;
   responder=async url=>response(200,url.endsWith('/candidate/review')?{...changes,reportDigest:'B'.repeat(64)}:publication);
   const before=requests.length;await elements.get('review').listeners.click();assert.equal(run('review'),null);assert.equal(elements.get('approve').disabled,true);assert.equal(elements.get('publish').disabled,true);await elements.get('approve').listeners.click();assert.equal(requests.slice(before).filter(request=>request.options.method==='POST').length,0);checks++;
+  session();elements.get('obs-view').value='financial';
+  const financial={version:1,workspace,view:'financial',source:'Synthetic provider rehearsal',
+    fromUtc:'2026-12-01',untilUtc:'2026-12-05',asOfUtc:'2026-12-05',data:{knownSettledUsd:1.75,heldUsd:null}};
+  responder=async()=>response(200,financial);await run('dashboard()');
+  assert.equal(elements.get('obs-results').children[1].children[1].children[1].textContent,'1.75');
+  assert.equal(elements.get('obs-results').children[1].children[2].children[1].textContent,'Unknown');checks++;
+  responder=async()=>response(200,{...financial,workspace:crypto.randomUUID()});await run('dashboard()');
+  assert.equal(elements.get('obs-results').children.length,0);checks++;
+  responder=()=>new Promise(resolve=>complete=resolve);const late=run('dashboard()');run('clearScope()');
+  complete(response(200,financial));await late;assert.equal(elements.get('obs-results').children.length,0);checks++;
+  session();elements.get('obs-view').value='incidents';const rule=crypto.randomUUID();
+  responder=async()=>response(200,[{state:'Open',rule,revision:3,severity:'Warning'}]);await run('dashboard()');
+  const acknowledge=elements.get('obs-results').children.find(c=>c.textContent==='Acknowledge '+rule);
+  assert.ok(acknowledge);
+  responder=async(url,opts)=>opts.method==='POST'?response(200,{}):response(200,[{state:'Acknowledged',rule,revision:4}]);
+  await acknowledge.listeners.click();
+  assert(requests.some(r=>r.options.method==='POST'&&r.url.endsWith('/incidents/'+rule+'/ack?revision=3')));
+  assert(!elements.get('obs-results').children.some(c=>c.textContent==='Acknowledge '+rule));checks++;
   console.log(`${checks} portal contract checks passed`);
 }
 main().catch(()=>{console.error('Portal contract check failed');process.exitCode=1;});

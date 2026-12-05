@@ -81,19 +81,25 @@ public static class TeamPortal
         <section aria-labelledby="work-title"><h2 id="work-title">My work</h2><div class="actions"><button id="tasks">Assigned work</button><button id="runs">Run history</button><button id="questions">Outstanding questions</button><button id="balance">Remaining credit</button></div>
         <label for="task">Task ID</label><input id="task" maxlength="36"><label for="run">Run ID</label><input id="run" maxlength="36">
         <label for="mode">Mode</label><select id="mode"><option>Analyze</option><option>Assist</option><option>Build</option></select>
-        <div class="actions"><button id="task-show">Task details</button><button id="run-start">Start run</button><button id="run-show">Run status</button><button id="run-graph">Stage graph</button><button id="run-output">Analysis or assistance output</button><button id="history">Run events</button><button id="continue">Continue run</button><button id="review">Review candidate and publication manifest</button></div>
+        <div class="actions"><button id="task-show">Task details</button><button id="run-start">Start run</button><button id="run-show">Run status</button><button id="run-graph">Stage graph</button><button id="run-investigate">Investigate run</button><button id="run-output">Analysis or assistance output</button><button id="history">Run events</button><button id="continue">Continue run</button><button id="review">Review candidate and publication manifest</button></div>
         <div id="question-fields"></div><button id="answer" disabled>Submit answers for this revision</button>
         <h3>Candidate approval</h3><p>Read the changes and exact manifest below before approving. Approval and publication are separate actions.</p>
         <label for="digest">Reviewed manifest digest</label><input id="digest" maxlength="64" readonly>
         <label for="approval"><input id="approval" type="checkbox">I reviewed this exact manifest and approve draft publication.</label>
         <button id="approve" disabled>Approve exact manifest</button> <button id="publish" disabled>Publish approved draft</button></section>
         <section aria-labelledby="usage-title"><h2 id="usage-title">Usage</h2><label for="from">From (UTC)</label><input id="from" type="date"><label for="to">Until, exclusive (UTC)</label><input id="to" type="date"><button id="usage">My usage</button></section>
+        <section aria-labelledby="observability-title"><h2 id="observability-title">Workspace observability</h2>
+        <label for="obs-view">Dashboard</label><select id="obs-view"><option value="execution">Execution</option><option value="financial">Workspace financial</option><option value="self-financial">My financial activity</option><option value="quality">Engineering quality</option><option value="providers">Provider comparisons</option><option value="incidents">Alerts and drift</option><option value="policies">Rules and baselines</option></select>
+        <label for="obs-from">Start date (UTC)</label><input id="obs-from" type="date">
+        <label for="obs-until">End date, exclusive (UTC)</label><input id="obs-until" type="date">
+        <button id="obs-load">Load dashboard</button> <button id="obs-runs">Find my runs in this window</button><p id="obs-status" role="status" aria-live="polite"></p><div id="obs-results"></div>
+        <a href="#outcomes-title">Reviewed outcomes and weekly adoption reports</a></section>
         <section aria-labelledby="outcomes-title"><h2 id="outcomes-title">My AI work and team adoption</h2>
         <p>Optional weekly reports describe reviewed outcomes and evidence coverage. They do not grant execution or publication permission.</p>
         <label for="report-week">Week starting Monday (UTC)</label><input id="report-week" type="date">
         <label for="report-scope">Report scope</label><select id="report-scope"><option value="self">My work</option><option value="aggregate">Workspace aggregate</option><option value="member">Authorised named review</option></select>
         <label for="report-member">Named member ID (requires a separate review grant)</label><input id="report-member" maxlength="36" autocomplete="off">
-        <button id="report-load">View weekly report</button><p id="report-status" role="status" aria-live="polite">Reporting has not been requested.</p>
+        <button id="report-load">View weekly report</button> <button id="self-cost">My cost per accepted task</button><p id="report-status" role="status" aria-live="polite">Reporting has not been requested.</p>
         <div id="report-results"></div>
         <details><summary>Confirm or correct a reviewed task outcome</summary><p>Outcome confirmation records review evidence. It does not approve publication or change execution permissions. After an uncertain response, reload the task history before another decision.</p>
         <label for="report-task">Outcome task ID</label><input id="report-task" maxlength="36" autocomplete="off"><button id="outcome-load">Inspect current task outcome</button>
@@ -131,11 +137,11 @@ public static class TeamPortal
     public const string Script = """
         "use strict";
         const el=id=>document.getElementById(id), status=message=>{el("status").textContent=message;};
-        let bearer=null, workspace=null, generation=0, reportGeneration=0, outcomeGeneration=0, outcomeReview=null, question=null, review=null, approved=null, credit=null;
+        let bearer=null, workspace=null, generation=0, reportGeneration=0, observationGeneration=0, outcomeGeneration=0, outcomeReview=null, question=null, review=null, approved=null, credit=null;
         const guid=value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value);
         const id=name=>{const value=el(name).value.trim();if(!guid(value))throw new Error("Enter a valid "+name+" ID.");return value;};
         const text=value=>value===null?"Unknown":typeof value==="object"?JSON.stringify(value,null,2):String(value);
-        function clearScope(){generation++;reportGeneration++;clearOutcome();workspace=null;question=review=approved=credit=null;el("results").replaceChildren();el("report-results").replaceChildren();el("report-status").textContent="Reporting has not been requested.";el("question-fields").replaceChildren();for(const name of ["task","run","digest","member","connection","container","account","mapping-principal","mapping-version","reason","usd","report-member","report-task"])el(name).value="";el("approval").checked=false;for(const name of ["answer","approve","publish","credit"])el(name).disabled=true;}
+        function clearScope(){generation++;reportGeneration++;clearObservations();clearOutcome();workspace=null;question=review=approved=credit=null;el("results").replaceChildren();el("report-results").replaceChildren();el("report-status").textContent="Reporting has not been requested.";el("question-fields").replaceChildren();for(const name of ["task","run","digest","member","connection","container","account","mapping-principal","mapping-version","reason","usd","report-member","report-task"])el(name).value="";el("approval").checked=false;for(const name of ["answer","approve","publish","credit"])el(name).disabled=true;}
         function logout(){bearer=null;clearScope();el("workspace").value="";status("Signed out. Session data cleared.");}
         const fieldLabel=key=>({id:"ID",task:"Task ID",run:"Run ID",workspace:"Workspace ID",requester:"Requester",distinctRequested:"Requested tasks",distinctProduced:"Produced tasks",distinctCompleted:"Completed tasks",availableUsd:"Available USD",reservedUsd:"Reserved USD",settledUsd:"Settled USD",providerSettledUsd:"Provider settled USD",unresolvedUsd:"Unresolved USD",hardCeilingUsd:"Hard ceiling USD",fromUtc:"From (UTC)",toUtc:"Until (UTC)",balanceAsOfUtc:"Balance as of (UTC)",digest:"Manifest digest"}[key]??key.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./,first=>first.toUpperCase()));
         const modeLabel=value=>({0:"Analyze",1:"Build",2:"Assist"}[value]??String(value));
@@ -178,6 +184,180 @@ public static class TeamPortal
             el("results").append(section);
           }
         });
+        function clearObservations() {
+          observationGeneration++;
+          el("obs-results").replaceChildren();
+          el("obs-status").textContent = "";
+        }
+        for (const name of ["obs-view","obs-from","obs-until","task","run"])
+          el(name).addEventListener("input", clearObservations);
+        function presentObservations(data,title) {
+          if (Array.isArray(data)) { render(data,title,true,"obs-results"); return; }
+          const scalars = {};
+          for (const [name,value] of Object.entries(data)) {
+            if (value && typeof value === "object") {
+              presentObservations(value,fieldLabel(name));
+            } else scalars[name] = value;
+          }
+          if (Object.keys(scalars).length) render(scalars,title,true,"obs-results");
+        }
+        function presentDimension(rows, key, title) {
+          const root = el("obs-results"), label=document.createElement("label"), select=document.createElement("select");
+          select.id="obs-dimension";label.htmlFor=select.id;label.textContent="Filter "+title.toLowerCase();
+          for(const value of [...new Set(rows.map(row=>row[key]))].sort()){
+            const option=document.createElement("option");option.value=value;option.textContent=fieldLabel(value);select.append(option);
+          }
+          const area=document.createElement("div");area.id="obs-dimension-rows";root.append(label,select,area);
+          function draw(){
+            const visible=rows.filter(row=>row[key]===select.value);render(visible,title,false,area.id);
+            if(key==="provider")for(const cohort of new Set(visible.map(row=>row.cohort))) {
+              if(typeof cohort!=="string" || !/^[0-9a-f]{64}$/i.test(cohort))continue;
+              const open=document.createElement("button");open.textContent="Inspect my comparable runs for "+cohort.slice(0,12);
+              open.addEventListener("click",()=>relatedRuns(null,{cohort}));area.append(open);
+            }
+          }
+          select.addEventListener("change",draw); draw();
+        }
+        async function relatedRuns(after,filter={}) {
+          clearObservations();const request=observationGeneration;
+          try {
+            const query=new URLSearchParams({from:el("obs-from").value,until:el("obs-until").value,...filter});
+            if(after)query.set("after",after);
+            const data=await api(base()+"/observability/runs?"+query,"GET",undefined,false);
+            if(request!==observationGeneration)return;
+            render(data.runs,"My runs in the selected UTC window",true,"obs-results");
+            for(const row of data.runs) {
+              if(!guid(row.task)||!guid(row.run))continue;
+              const open=document.createElement("button");open.textContent="Investigate "+row.run;
+              open.addEventListener("click",()=>{el("task").value=row.task;el("run").value=row.run;void investigate();});
+              el("obs-results").append(open);
+            }
+            if(data.nextAfter && guid(data.nextAfter)) {
+              const next=document.createElement("button");next.textContent="Next runs";
+              next.addEventListener("click",()=>relatedRuns(data.nextAfter,filter));el("obs-results").append(next);
+            }
+          } catch {if(request===observationGeneration)el("obs-status").textContent="Run list unavailable or access denied.";}
+        }
+        el("obs-runs").addEventListener("click",()=>relatedRuns());
+        async function dashboard() {
+          clearObservations();
+          const request = observationGeneration, view = el("obs-view").value;
+          el("obs-status").textContent = "Loading dashboard…";
+          try {
+            const incidentView = view === "incidents" || view === "policies";
+            const query = new URLSearchParams({from:el("obs-from").value,until:el("obs-until").value});
+            const data = await api(base()+"/observability/"+view+(incidentView?"":"?"+query),"GET",undefined,false);
+            if (request !== observationGeneration) return;
+            if (incidentView) {
+              if (!Array.isArray(data)) throw new Error();
+              let display=data;
+              if(view==="incidents") {
+                const policies=await api(base()+"/observability/policies","GET",undefined,false);
+                if(request!==observationGeneration)return;
+                if(!Array.isArray(policies))throw new Error();
+                display=data.map(row=>{
+                  const policy=policies.find(p=>p.rule===row.rule && p.version===row.policyVersion);
+                  return {...row,metric:policy?.metric??null,threshold:policy?.baseline?.threshold??policy?.threshold??null,
+                    baselineValue:policy?.baseline?.expected??null,referenceSamples:policy?.baseline?.referenceSamples??null,
+                    minimumSamples:policy?.minimumSamples??null,cohortTask:policy?.baseline?.task??null};
+                });
+              }
+              render(display,view==="incidents"?"Alert and drift state":"Versioned policy baselines",true,"obs-results");
+              if(view === "policies") for(const policy of data) {
+                if(!guid(policy.rule))continue;
+                if(guid(policy.baseline?.task)) {
+                  const investigate=document.createElement("button");investigate.textContent="Inspect my runs for baseline task "+policy.baseline.task;
+                  investigate.addEventListener("click",()=>relatedRuns(null,{task:policy.baseline.task}));el("obs-results").append(investigate);
+                }
+                const versions=document.createElement("button");versions.textContent="Changes to rule "+policy.rule;
+                let after=0;
+                versions.addEventListener("click",async()=>{
+                  if(request!==observationGeneration)return;versions.disabled=true;
+                  try {
+                    const rows=await api(base()+"/observability/policies/"+policy.rule+"/versions?after="+after,"GET",undefined,false);
+                    if(request!==observationGeneration)return;
+                    render(rows,"Rule versions and authorship",true,"obs-results");
+                    if(rows.length===32 && rows[31].policy.version>after) {
+                      after=rows[31].policy.version;versions.textContent="More versions of "+policy.rule;versions.disabled=false;
+                    }
+                  } catch {if(request===observationGeneration)el("obs-status").textContent="Rule history unavailable.";}
+                });el("obs-results").append(versions);
+              }
+              if (view === "incidents") for (const row of data) {
+                if (!guid(row.rule) || !Number.isSafeInteger(row.revision)) continue;
+                const history = document.createElement("button");
+                history.textContent = "Delivery and transition history for "+row.rule;
+                history.addEventListener("click", async () => {
+                  if(request!==observationGeneration)return;
+                  try {
+                    const records = await api(base()+"/observability/incidents/"+row.rule+"/history","GET",undefined,false);
+                    if (request === observationGeneration) render(records,"Incident history",true,"obs-results");
+                  } catch { if (request === observationGeneration) el("obs-status").textContent="History unavailable."; }
+                });
+                el("obs-results").append(history);
+                if (!["Open","Escalated"].includes(row.state)) continue;
+                const ack = document.createElement("button");
+                ack.textContent = "Acknowledge "+row.rule;
+                ack.addEventListener("click", async () => {
+                  if(request!==observationGeneration)return;
+                  ack.disabled = true;
+                  try {
+                    await api(base()+"/observability/incidents/"+row.rule+"/ack?revision="+row.revision,"POST",undefined,false);
+                    if (request === observationGeneration) await dashboard();
+                  } catch { if (request === observationGeneration) el("obs-status").textContent="Reload the alert to check its current state."; }
+                });
+                el("obs-results").append(ack);
+              }
+              el("obs-status").textContent = "Current durable workspace records.";
+            } else {
+              if (data?.version!==1 || String(data.workspace).toLowerCase()!==workspace.toLowerCase() || data.view!==view || data.data==null) throw new Error();
+              if((view==="financial" || view==="self-financial") && data.data.attribution?.length) {
+                const {attribution,...summary}=data.data;
+                presentObservations(summary,"Financial");
+                presentDimension(attribution,"dimension","Cost attribution");
+              } else if(view==="providers" && data.data.length) {
+                presentDimension(data.data,"provider","Provider comparisons");
+              } else presentObservations(data.data,fieldLabel(view));
+              el("obs-status").textContent = data.source+" · "+data.fromUtc+" to "+data.untilUtc+" · observed "+data.asOfUtc+" · "+(data.coverage??"Coverage unavailable");
+            }
+          } catch {
+            if (request === observationGeneration) {
+              el("obs-results").replaceChildren();
+              el("obs-status").textContent="Dashboard unavailable. Select up to 31 UTC days and check workspace administrator access.";
+            }
+          }
+        }
+        el("obs-load").addEventListener("click", dashboard);
+        async function investigate(after=0) {
+          clearObservations();
+          const request = observationGeneration, task = id("task"), run = id("run");
+          try {
+            const value = await api(base()+"/observability/tasks/"+task+"/runs/"+run+"?after="+after,"GET",undefined,false);
+            if (request !== observationGeneration) return;
+            if (value.version!==1 || String(value.workspace).toLowerCase()!==workspace.toLowerCase() || String(value.task).toLowerCase()!==task.toLowerCase() || String(value.run).toLowerCase()!==run.toLowerCase() ||
+                !Array.isArray(value.stages) || !Array.isArray(value.events)) throw new Error();
+            render(value.stages.map(s=>({role:s.role,state:s.state,plannedOrScheduledProvider:s.provider,actualProvider:s.actualProvider??null,plannedFunding:s.plannedFunding,
+              actualFunding:s.funding,claims:s.claims,dispatch:s.dispatch,settlement:s.settlement})),"Stage execution and funding",true,"obs-results");
+            for (const stage of value.stages) {
+              const section=document.createElement("details"),label=document.createElement("summary");
+              label.textContent=stage.role+" evidence";section.append(label,detail(stage,"Execution and context receipts"));el("obs-results").append(section);
+            }
+            render({elapsedMs:value.elapsedMs??null},"Run elapsed time from committed admission to terminal state",true,"obs-results");
+            render(value.timings??[],"Stage and queue timing from the database clock",true,"obs-results");
+            render(value.effects??[],"Execution charges and usage",true,"obs-results");
+            render(value.reviews??[],"Independent review decisions",true,"obs-results");
+            if (value.candidate) render(value.candidate,"Candidate and executed checks",true,"obs-results");
+            render(value.spans??[],"Recent execution spans (milliseconds) · "+(value.spans?.length??0)+" of "+(value.retainedSpans??"unknown")+" retained",true,"obs-results");
+            render(value.events,"Committed run events",true,"obs-results");
+            if (Number.isSafeInteger(value.nextAfter) && value.nextAfter>after) {
+              const next=document.createElement("button"); next.textContent="Next event page";
+              next.addEventListener("click",()=>investigate(value.nextAfter)); el("obs-results").append(next);
+            }
+            el("obs-status").textContent=value.source+" · "+value.state+" · revision "+value.revision;
+            el("observability-title").scrollIntoView?.();
+          } catch { if (request===observationGeneration) el("obs-status").textContent="Run investigation unavailable or access denied."; }
+        }
+        safeOn("run-investigate",()=>investigate());
         safeOn("run-output",async()=>render(await api(runPath()+"/output"),"Engineering output"));
         safeOn("history",async()=>render(await api(runPath()+"/history"),"Run history"));
         safeOn("continue",async()=>render(await api(runPath()+"/continue","POST"),"Run continuation"));
@@ -234,12 +414,21 @@ public static class TeamPortal
           if(attempt!==reportGeneration)return;presentReports(rows,scope);el("report-status").textContent="Reports shown exactly as authorised by the server. Suppressed or incomplete values are not zero. No execution permission changed.";
         }catch(error){if(attempt!==reportGeneration)return;el("report-results").replaceChildren();el("report-status").textContent=error instanceof Error&&error.message==="Select a Monday UTC week."?error.message:"Reporting unavailable, denied or changed. Execution and review controls are unchanged.";}}
         el("report-load").addEventListener("click",loadReports);
+        el("self-cost").addEventListener("click",async()=>{
+          clearReports();const request=reportGeneration;
+          try {
+            const cost=await api(base()+"/reports/self/financial?week="+encodeURIComponent(el("report-week").value),"GET",undefined,false);
+            if(request!==reportGeneration)return;
+            render(cost,"Cost per explicitly accepted task",false,"report-results");
+            el("report-status").textContent="Personal reviewed outcome cohort.";
+          } catch { if(request===reportGeneration)el("report-status").textContent="Personal reviewed cost is unavailable."; }
+        });
         function clearOutcome(){outcomeGeneration++;outcomeReview=null;el("outcome-results").replaceChildren();el("outcome-run").replaceChildren();el("outcome-supersedes").value="";el("outcome-rework").checked=false;el("outcome-confirmed").checked=false;el("outcome-disposition").value="";el("outcome-save").disabled=true;el("outcome-status").textContent="";}
         el("report-task").addEventListener("input",clearOutcome);
         async function loadOutcome(){clearOutcome();const attempt=outcomeGeneration;try{const task=id("report-task"),data=await api(base()+"/reports/tasks/"+task,"GET",undefined,false);if(attempt!==outcomeGeneration)return;if(!data||!Number.isSafeInteger(data.revision)||data.revision<0||!Array.isArray(data.runs)||!Array.isArray(data.outcomes))throw new Error("Invalid outcome metadata.");render(data,"Current outcome history and review bindings",false,"outcome-results");for(const run of data.runs){if(!guid(run.run))throw new Error("Invalid run metadata.");const option=document.createElement("option");option.value=run.run;option.textContent=modeLabel(run.mode)+" · "+run.taskRevision+" · "+run.run;el("outcome-run").append(option);}outcomeReview={task,data,operation:crypto.randomUUID()};el("outcome-save").disabled=data.runs.length===0;el("outcome-status").textContent=data.runs.length?"Review the evidence, choose the exact run and outcome, and confirm explicitly.":"No currently accessible run is available for confirmation.";}catch{if(attempt!==outcomeGeneration)return;clearOutcome();el("outcome-status").textContent="Outcome history is unavailable or not authorised. No execution permission changed.";}}
         el("outcome-load").addEventListener("click",loadOutcome);
         el("outcome-save").addEventListener("click",async()=>{const current=outcomeReview,attempt=outcomeGeneration;try{if(!current||current.task!==id("report-task")||!el("outcome-confirmed").checked)throw new Error();const selected=current.data.runs.find(run=>run.run===el("outcome-run").value),disposition=el("outcome-disposition").value,prior=el("outcome-supersedes").value.trim();if(!selected||!["Accepted","Rejected","Cancelled"].includes(disposition)||prior&&!guid(prior))throw new Error();el("outcome-save").disabled=true;const result=await api(base()+"/reports/tasks/"+current.task+"/outcomes","POST",{operation:current.operation,expectedRevision:current.data.revision,run:selected.run,candidateDigest:selected.candidateDigest??null,reportDigest:selected.reportDigest??null,disposition,supersedes:prior||null,materialRework:el("outcome-rework").checked},false);if(attempt!==outcomeGeneration)return;outcomeReview=null;el("outcome-confirmed").checked=false;render(result,"Outcome confirmation receipt",true,"outcome-results");clearReports();el("outcome-status").textContent="Reviewed outcome recorded. Publication was not approved. Reload reports to inspect current permitted measures.";}catch{if(attempt!==outcomeGeneration)return;el("outcome-save").disabled=true;el("outcome-status").textContent="Outcome was not confirmed by this response. Reload history and review current evidence before another decision.";}});
         window.addEventListener("pagehide",logout);
-        const today=new Date();const monday=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate()-((today.getUTCDay()+6)%7)));el("report-week").value=monday.toISOString().slice(0,10);el("to").value=today.toISOString().slice(0,10);el("from").value=new Date(today.getTime()-7*86400000).toISOString().slice(0,10);
+        const today=new Date();el("obs-from").value=new Date(today.getTime()-6*86400000).toISOString().slice(0,10);el("obs-until").value=new Date(today.getTime()+86400000).toISOString().slice(0,10);const monday=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate()-((today.getUTCDay()+6)%7)));el("report-week").value=monday.toISOString().slice(0,10);el("to").value=today.toISOString().slice(0,10);el("from").value=new Date(today.getTime()-7*86400000).toISOString().slice(0,10);
         """;
 }

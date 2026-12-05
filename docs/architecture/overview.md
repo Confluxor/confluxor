@@ -208,7 +208,7 @@ flowchart LR
 | Evaluation and benchmarking | **H draft · synthetic queue fixture** | Durable admission, reopen and drain timing plus reliability assertions. Representative model quality and deployed performance remain open. |
 | Management dashboard and API | **G draft** | Loopback HTTPS, explicit bearer grants, fixed queue checks and status. |
 | Unattended operation | **G draft** | Foreground supervisor contract, readiness and restart recovery for the local queue. Runtime and service credential evidence pending. |
-| Integrated observability | **Private draft · I** | Scoped G task observations and typed B/F evidence projection with cost, quality, drift and alert evaluation. Durable telemetry, runtime B/F composition and backend selection remain open. [I implementation](../implementation/milestone-i.md) |
+| Integrated observability | **Private V04 candidate** | Transactional workspace evidence, measured spans, scoped dashboards, ledger projections, drift policies and incident delivery. [Reference topology](../adr/0039-integrated-operational-observability.md) · [Acceptance status](../verification/v04-runtime-acceptance.md) |
 | Cryptographic agility | **Accepted direction · verification pending** | ADR 0020 preserves immutable hashes and requires capability-aware policy, migration and H readiness evidence; no post-quantum security claim. |
 
 [Architecture overview and ADR index](overview.md) · [Provider architecture](providers.md) · [Milestone A implementation](../implementation/08-milestone-a.md)

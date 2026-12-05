@@ -13,6 +13,11 @@ if (args is ["--reject-https-peer", var evidenceFile, var rootKey, var address])
     await QualifiedTlsJourney.RejectPeerAsync(evidenceFile, rootKey, address);
     return;
 }
+if (args is ["--qualified-telemetry", "on" or "off", var profileCatalog, var profileAuthority, var profileEndpoint])
+{
+    await TelemetryProfileProbe.RunAsync(args[1], profileCatalog, profileAuthority, profileEndpoint);
+    return;
+}
 if (args is ["--qualified-https", var catalog, var authority, var endpoint])
 {
     await QualifiedTlsJourney.RunAsync(catalog, authority, endpoint);
@@ -31,6 +36,7 @@ if (args is ["--docker-containment", var executable, var socket, var config, var
 }
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 GeneratedBuildChecks.Run();
+OperationalDriftChecks.Run();
 await AppleFoundationModelsChecks.RunAsync();
 await QualifiedGatewayChecks.RunAsync();
 await NativeProviderChecks.RunAsync();

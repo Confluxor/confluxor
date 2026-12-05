@@ -54,6 +54,19 @@ try {
       assert.equal(request.headers().authorization,'Bearer '+bearer);
       assert.ok(!url.href.includes(bearer));
       if(revoked)return reply({},401);
+      if(url.pathname.endsWith('/observability/financial')){
+        assert.ok(url.searchParams.get('from')<url.searchParams.get('until'));
+        return reply({version:1,workspace,view:'financial',source:'Synthetic provider rehearsal',
+          fromUtc:url.searchParams.get('from'),untilUtc:url.searchParams.get('until'),asOfUtc:'2026-12-05T00:00:00Z',
+          data:{currency:'USD',knownSettledUsd:2.25,heldUsd:null,unknownCharges:1}});
+      }
+      if(url.pathname.endsWith('/observability/tasks/'+task+'/runs/'+run)){
+        assert.equal(url.searchParams.get('after'),'0');
+        return reply({version:1,workspace,task,run,source:'Synthetic provider rehearsal',revision:'v1',state:'Completed',
+          stages:[{role:'author',state:'Completed',provider:'qualified-author',funding:'Local',plannedFunding:'Local'},
+            {role:'author-revision',state:'NotRun',provider:'qualified-author',funding:'Unknown',plannedFunding:'MeteredMonetary'}],
+          events:[{sequence:5,kind:'JobTransition',state:5}],spans:[],candidate:null,nextAfter:null});
+      }
       if(url.pathname.endsWith('/membership'))return reply({principal:member,status:'Active'});
       if(url.pathname.endsWith('/backlog')){
         if(delayTasks){delayTasks=false;await new Promise(resolve=>delayed=resolve);}
@@ -103,6 +116,18 @@ try {
   await page.getByText('Workspace administration',{exact:true}).click();await page.getByRole('button',{name:'Members',exact:true}).click();await page.getByRole('status').filter({hasText:'Permission denied.'}).waitFor();check(true,'server permission denial shown');
   await page.getByLabel('Member ID',{exact:true}).fill(member);await page.getByRole('button',{name:'Load credit and version',exact:true}).click();await page.getByRole('heading',{name:'Credit before change and version',exact:true}).waitFor();await page.getByLabel('Credit change',{exact:true}).selectOption('1');await page.getByLabel('USD (up to six decimal places)',{exact:true}).fill('2');await page.getByLabel('Reason',{exact:true}).fill('Synthetic top-up');await page.getByRole('button',{name:'Apply versioned credit change',exact:true}).click();await page.getByRole('heading',{name:'Credit before and after (server result)',exact:true}).waitFor();check(credit===7&&version===3,'quota update displays authoritative before/after');
   await page.getByRole('button',{name:'My usage',exact:true}).click();await page.getByRole('heading',{name:'Mode totals (same API values)',exact:true}).waitFor();check((await page.getByRole('table',{name:'Mode totals (same API values)',exact:true}).textContent()).includes('3'),'usage table retains API totals');
+  await page.getByLabel('Dashboard',{exact:true}).selectOption('financial');
+  await page.getByRole('button',{name:'Load dashboard',exact:true}).click();
+  await page.getByRole('table',{name:'Financial',exact:true}).waitFor();
+  check((await page.locator('#obs-results').textContent()).includes('2.25') &&
+    (await page.locator('#obs-results').textContent()).includes('Unknown') &&
+    (await page.locator('#obs-status').textContent()).includes('Synthetic provider rehearsal'),
+    'dashboard reports known charge, unknown exposure and source');
+  await page.getByRole('button',{name:'Investigate run',exact:true}).click();
+  await page.getByRole('table',{name:'Stage execution and funding',exact:true}).waitFor();
+  check((await page.getByRole('table',{name:'Stage execution and funding',exact:true}).textContent()).includes('NotRun') &&
+    (await page.getByRole('table',{name:'Committed run events',exact:true}).textContent()).includes('JobTransition'),
+    'investigation shows materialization and committed event evidence');
   await page.screenshot({path:'/private/tmp/orchestrix-t06-browser/desktop.png',fullPage:true});
   stale=true;await page.getByRole('button',{name:'Review candidate and publication manifest',exact:true}).click();await page.getByRole('heading',{name:'Exact publication manifest',exact:true}).waitFor();await page.getByLabel('I reviewed this exact manifest and approve draft publication.',{exact:true}).check();await page.getByRole('button',{name:'Approve exact manifest',exact:true}).click();await page.getByRole('status').filter({hasText:'Stale revision'}).waitFor();check(await page.getByRole('button',{name:'Publish approved draft',exact:true}).isDisabled(),'stale approval clears publication state');
   delayTasks=true;await page.getByRole('button',{name:'Assigned work',exact:true}).click();while(!delayed)await new Promise(resolve=>setTimeout(resolve,10));await page.getByLabel('Workspace ID',{exact:true}).fill(other);await page.getByRole('button',{name:'Select workspace',exact:true}).click();await page.getByRole('heading',{name:'Current membership',exact:true}).waitFor();delayed();await page.getByRole('status').filter({hasText:'response discarded'}).waitFor();check(await page.getByText('Synthetic assigned work',{exact:true}).count()===0,'late previous-workspace response discarded');

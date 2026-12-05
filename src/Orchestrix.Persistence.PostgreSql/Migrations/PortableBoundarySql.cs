@@ -80,6 +80,10 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'observability', 'reporting_events' WHERE $13
+            UNION ALL SELECT 'observability', name FROM (VALUES
+                ('operational_events'), ('operational_consumers'), ('operational_streams')) operational(name) WHERE $14
+            UNION ALL SELECT 'observability', name FROM (VALUES
+                ('incident_policies'), ('incidents'), ('incident_transitions'), ('review_observations')) incidents(name) WHERE $15
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i'
@@ -101,6 +105,16 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'work_sources', 'payload', 'UPDATE' WHERE $9
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'SELECT' WHERE $7
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'INSERT' WHERE $7
+            UNION ALL SELECT table_name, name, 'UPDATE' FROM (VALUES
+                ('operational_streams', 'last_sequence'), ('operational_consumers', 'cursor_value'),
+                ('operational_consumers', 'offered_through'), ('operational_consumers', 'expired')) operational(table_name, name) WHERE $14
+            UNION ALL SELECT table_name, name, 'UPDATE' FROM (VALUES
+                ('incidents','revision'), ('incidents','policy_version'), ('incidents','evaluated_at'),
+                ('incidents','opened_at'), ('incidents','state'), ('incidents','severity'),
+                ('incidents','observed_value'), ('incidents','samples'), ('incidents','drift_state'),
+                ('incident_transitions','delivery_attempts'), ('incident_transitions','next_delivery_at'),
+                ('incident_transitions','delivered_at'), ('incident_transitions','delivery_status')
+            ) incidents(table_name,name) WHERE $15
         ), application_functions AS (
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
         ), metadata AS (
@@ -167,7 +181,7 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
-           AND (SELECT count(*) FROM tables) = CASE WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM tables) = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p
@@ -185,13 +199,13 @@ internal static class PortableBoundarySql
                   OR t.relowner <> i.owner_oid OR t.relkind <> 'r' OR t.relpersistence <> 'p'
                   OR t.relrowsecurity OR t.relforcerowsecurity OR t.relispartition
                   OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
-                  OR (t.relname = 'reporting_events' AND NOT has_table_privilege(i.runtime_oid, t.oid, 'DELETE'))
+                  OR (t.relname IN ('reporting_events','operational_events','incident_transitions') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'DELETE'))
                   OR (t.relname NOT IN ('executions', 'scheduler_state') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
                   OR EXISTS (
                       SELECT FROM aclexplode(COALESCE(t.relacl, acldefault('r', t.relowner))) a
                       WHERE a.grantee <> i.owner_oid
                         AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid OR a.is_grantable
-                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname = 'reporting_events' AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state') OR a.privilege_type <> 'INSERT')))
+                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname IN ('reporting_events','operational_events','incident_transitions') AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state') OR a.privilege_type <> 'INSERT')))
                   )
                   OR EXISTS (
                       SELECT FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a

@@ -163,7 +163,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         }
         catch (OperationCanceledException) { return Failure(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or InvalidOperationException or CryptographicException)
-        { return Failure(ExecutionStatus.InvalidOutput); }
+        {
+            if (e is HttpRequestException or IOException) Orchestrix.Core.Observability.EngineTrace.TransportFailed();
+            return Failure(ExecutionStatus.InvalidOutput);
+        }
     }
 
     private static bool ScopeText(string? value) => value is { Length: > 0 and <= 256 } && !value.Any(char.IsControl);

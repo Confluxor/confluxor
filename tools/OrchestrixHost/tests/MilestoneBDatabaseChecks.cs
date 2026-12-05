@@ -11,10 +11,10 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 
 var passed = 0; var failed = 0;
-await Test("BothLineagesHaveTenOrderedImmutableMigrations", () =>
+await Test("BothLineagesHaveTwelveOrderedImmutableMigrations", () =>
 {
-    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L]));
-    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L]));
+    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L]));
+    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L]));
     return Task.CompletedTask;
 });
 await Test("SchedulingDdlIsIdenticalAcrossIdentityAdapters", () =>
@@ -50,12 +50,12 @@ if (args.Length != 0)
         {
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
             var plan = await runner.RunAsync(migrationSource, new(MigrationAction.Plan));
-            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 10);
+            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 12);
             var apply = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
             if (apply.Error != MigrationError.None) throw new InvalidOperationException($"Migration {apply.Error} at {apply.FailedMigrationId}");
-            Check(apply.Committed.Length == 10);
+            Check(apply.Committed.Length == 12);
             var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 10);
+            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 12);
         });
         if (failed != 0) break;
         var at = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);

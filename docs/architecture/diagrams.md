@@ -1244,3 +1244,44 @@ flowchart TD
 ```
 
 Each external effect has its own identity, policy, context, grant, hold and receipt. A rejected merge or unresolved effect prevents acceptance. [Graph and recovery evidence](../verification/v03-multi-agent-coordination.md)
+
+## V04 telemetry and evidence flow
+
+```mermaid
+flowchart LR
+    engineer[Engineer portal or CLI] -->|current resource authority| api[Management API]
+    operator[Instance operator] -->|management read grant| ops[Operations view and metrics]
+    api --> sched[Admission, leased scheduler and accounting]
+    sched -->|same transaction| ledger[(Jobs, input receipts, reservations, settlements)]
+    sched -->|same transaction| stream[(Workspace event stream)]
+    catalog[Qualified provider catalog] -->|status evidence| ops
+    worker[Engineering worker] -->|context, routing, dispatch, verification and review spans| sampler[Bounded instance telemetry]
+    worker --> sched
+    sampler --> ops
+    stream -->|scoped read and replay| api
+    ledger -->|financial and engineering projections| api
+    ledger --> rules[Versioned cohort and rule evaluator]
+    rules --> incidents[(Incidents, transitions and notification delivery)]
+    incidents --> api
+    stream -->|cursor after receiver acknowledgement| otlp[Authorized OTLP receiver]
+    sampler -->|workspace-filtered optional traces| otlp
+    api --> t08[Separate T08 frozen and suppressed reporting]
+```
+
+## V04 deployment profiles
+
+```mermaid
+flowchart TB
+    subgraph native[Native control plane]
+        mac[Management and workers] --- localdb[(Existing PostgreSQL)]
+        mac --- state[Private bounded history]
+    end
+    subgraph hosted[Hosted design subject to V08.2]
+        cli[Remote engineer] --> ingress[Qualified authenticated ingress]
+        ingress --> service[Management instances with private local state]
+        service ---|verified TLS| shareddb[(Shared PostgreSQL)]
+        service -->|configured workspace export| receiver[Restricted external backend]
+    end
+```
+
+Authoritative decisions precede observability. Each deployment selects funding, providers and retention independently. The status of both live environments remains in the [acceptance register](../verification/v03-live-acceptance-register.md).

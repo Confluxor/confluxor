@@ -74,9 +74,10 @@ public static class ManagementHost
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
             await using var engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
+            StockEngineeringCatalog? catalog = null;
             if (engineeringFile is not null)
             {
-                var catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"));
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
@@ -127,14 +128,25 @@ public static class ManagementHost
             var api = new ManagementApi(queue, access);
             var telemetry = CreateTelemetry(queue, access);
 
+            var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
+            var workerCount = engineeringFile is null ? 0 : ReadInteger("ENGINEERING_WORKERS", 1, 1, 32);
+            var runtimeTelemetry = observabilityFile is null ? null : new RuntimeTelemetry(
+                RuntimeTelemetryConfiguration.Load(observabilityFile), AbsolutePath("STATE_DIR"), workerCount,
+                database, scheduling as IOperationalEventDeliveryStore, () => engineeringProviders?.ListRegistered()
+                    .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [])
+                { ManagementReadiness = () => queue.Ready };
+
             var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
             builder.Host.UseConsoleLifetime();
             builder.WebHost.UseKestrel().PreferHostingUrls(false);
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
+            if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
+            else if (scheduling is IOperationalEventDeliveryStore maintenance)
+                builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
             builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry));
             if (engineeringFile is not null && workflow is not null)
-                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), ReadInteger("ENGINEERING_WORKERS", 1, 1, 32)));
+                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry));
             builder.WebHost.ConfigureKestrel(options =>
             {
                 // Use the explicit listener exclusively, including when hosting configuration is present.
@@ -178,15 +190,16 @@ public static class ManagementHost
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
                 await next(context);
+                runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
             });
 
-            if (portalProfile == "operations")
+            if (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null)
             {
-                app.MapGet("/", () => Results.Content(telemetry is null ? Dashboard.Html : Dashboard.WithTelemetry, "text/html; charset=utf-8"));
+                app.MapGet(portalProfile == "operations" ? "/" : "/operations", () => Results.Content(Dashboard.Page(telemetry is not null, runtimeTelemetry is not null), "text/html; charset=utf-8"));
                 app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
                 app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
             }
-            else if (teamPortal is not null)
+            if (teamPortal is not null)
                 TeamPortal.Map(app, teamPortal);
             app.MapGet("/health/live", () => Results.Ok());
             app.MapGet("/health/ready", () => api.Health());
@@ -205,11 +218,49 @@ public static class ManagementHost
                     telemetry?.Observe(id);
                 return result;
             });
+            if (runtimeTelemetry is not null)
+            {
+                app.MapGet("/api/v1/observability/metrics", (HttpContext context) =>
+                {
+                    var status = access.Authorize(context.Request.Headers.Authorization, submit: false);
+                    if (status != 200) return Results.StatusCode(status);
+                    if (context.Request.Query.Count != 0) return Results.BadRequest();
+                    return Results.Text(runtimeTelemetry.Prometheus(), "text/plain; version=0.0.4; charset=utf-8");
+                });
+                app.MapGet("/api/v1/observability/operations", async (HttpContext context) =>
+                {
+                    var status = access.Authorize(context.Request.Headers.Authorization, submit: false);
+                    if (status != 200) return Results.StatusCode(status);
+                    if (context.Request.Query.Count != 0) return Results.BadRequest();
+                    var history = runtimeTelemetry.History();
+                    var latest = runtimeTelemetry.Read();
+                    var freshness = latest is null ? "Unknown" : DateTimeOffset.UtcNow - latest.ObservedAt > runtimeTelemetry.ObservationFreshness ? "Stale" : "Current";
+                    int? activeAlerts = null;
+                    if (runtimeTelemetry.OperationsWorkspace is {} operations && scheduling is PostgreSqlOrchestrationPersistence ledger)
+                    {
+                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                        try
+                        {
+                            var incidents = await ledger.ReadIncidentsAsync(operations, deadline.Token);
+                            activeAlerts = incidents.Count(row => row.State is "Open" or "Escalated" or "Acknowledged");
+                        }
+                        catch (Exception error) when (error is PostgreSqlPersistenceException or OperationCanceledException)
+                        { /* The latest infrastructure samples remain available during an incident-store outage. */ }
+                    }
+                    return Results.Json(new { Version = 1, Source = rehearsalDatabase ? "Synthetic provider rehearsal" : "Deployment",
+                        history.Deployment, Freshness = freshness, ActiveAlerts = activeAlerts, Ready = queue.Ready, Latest = latest, History = history.Samples.TakeLast(60),
+                        Timings = history.Spans.GroupBy(span => span.Operation).OrderBy(group => group.Key)
+                            .Select(group => WorkspaceObservabilityApi.Timing(group.Key, group.Select(span => span.Milliseconds))) });
+                });
+            }
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
                 if (workspaceEnabled)
                 {
+                    if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
+                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
@@ -247,6 +298,13 @@ public static class ManagementHost
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 if ((await scheduling!.ReadAsync(deadline.Token)).WorkSources.Any(source => source.Enabled))
                     await new WorkSourceBacklog(scheduling, [], clock).InitializeAsync(deadline.Token);
+            }
+            if (scheduling is PostgreSqlOrchestrationPersistence durableControl)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await durableControl.RecordControlProfileAsync(runtimeTelemetry?.ProcessInstance ?? Guid.NewGuid(),
+                    operationConfiguration.AdmissionEnabled, operationConfiguration.DispatchEnabled,
+                    operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length, deadline.Token);
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();
@@ -359,7 +417,7 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval, Manage
 }
 
 
-internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval, int workers) : BackgroundService
+internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval, int workers, RuntimeTelemetry? telemetry = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -370,11 +428,16 @@ internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeS
     private async Task PollAsync(CancellationTokenSource group)
     {
         using var timer = new PeriodicTimer(interval);
+        telemetry?.WorkerReady(1);
         try
         {
             while (await timer.WaitForNextTickAsync(group.Token))
-                await workflow.RunNextEngineeringAsync(group.Token);
+            {
+                telemetry?.WorkerBusy(1);
+                try { await workflow.RunNextEngineeringAsync(group.Token); }
+                finally { telemetry?.WorkerBusy(-1); }
+            }
         }
-        finally { await group.CancelAsync(); }
+        finally { telemetry?.WorkerReady(-1); await group.CancelAsync(); }
     }
 }

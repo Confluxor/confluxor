@@ -35,6 +35,16 @@ internal static class Dashboard
         """<p id="result" role="status"></p><button id="telemetry" type="button">View task telemetry</button><p id="trace" role="status"></p>""",
         StringComparison.Ordinal);
 
+    internal static string Page(bool taskTelemetry, bool operations)
+    {
+        var html = taskTelemetry ? WithTelemetry : Html;
+        return operations ? html.Replace("</main>", """
+            <section aria-labelledby="runtime-title"><h2 id="runtime-title">Runtime health</h2>
+            <button type="button" id="runtime-load">Load operational measurements</button>
+            <p id="runtime-status" role="status"></p><div id="runtime"></div></section></main>
+            """, StringComparison.Ordinal) : html;
+    }
+
     internal const string Style = """
         :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
         body { margin: 0; background: Canvas; color: CanvasText; }
@@ -45,6 +55,9 @@ internal static class Dashboard
         input { box-sizing: border-box; width: 100%; margin-top: .25rem; }
         input, button { padding: .65rem; font: inherit; }
         .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+        section + section { margin-top: 1rem; }
+        table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: 1rem 0; }
+        th, td { vertical-align: top; text-align: left; padding: .4rem; overflow-wrap: anywhere; }
         #result { overflow-wrap: anywhere; min-height: 1.5em; }
         """;
 
@@ -140,6 +153,67 @@ internal static class Dashboard
             trace.textContent = "Task telemetry unavailable.";
           } finally {
             button.disabled = false;
+          }
+        });
+        const runtime = element("runtime");
+        let runtimeGeneration = 0;
+        tokenField.addEventListener("input", () => {
+          runtimeGeneration++;
+          if (runtime) { runtime.replaceChildren(); element("runtime-status").textContent = ""; }
+        });
+        element("runtime-load")?.addEventListener("click", async () => {
+          const generation = ++runtimeGeneration;
+          runtime.replaceChildren();
+          element("runtime-status").textContent = "Loading operational measurements…";
+          try {
+            const response = await request("/api/v1/observability/operations", {
+              headers: { Authorization: "Bearer " + tokenField.value.trim() }
+            });
+            if (!response.ok) throw new Error();
+            const view = await response.json();
+            if (generation !== runtimeGeneration) return;
+            if (!view.latest) { element("runtime-status").textContent = "Waiting for the first sample."; return; }
+            const table = document.createElement("table");
+            const caption = table.createCaption(); caption.textContent = "Latest measured values";
+            for (const [key, value] of Object.entries({managementReady:view.ready,sampleFreshness:view.freshness,activeOperationsAlerts:view.activeAlerts,...view.latest})) {
+              if (key === "providers" || key === "scheduler") continue;
+              const row = table.insertRow(), header = document.createElement("th");
+              header.scope = "row"; header.textContent = key.replace(/([a-z])([A-Z])/g, "$1 $2");
+              row.append(header); row.insertCell().textContent = value == null ? "Unknown" :
+                typeof value === "object" ? JSON.stringify(value) : String(value);
+            }
+            runtime.append(table);
+            function series(captionText, rows, columns) {
+              const table = document.createElement("table");
+              table.createCaption().textContent = captionText;
+              const header = table.insertRow();
+              for (const key of columns) {
+                const th = document.createElement("th"); th.scope = "col";
+                th.textContent = key.replace(/([a-z])([A-Z])/g, "$1 $2"); header.append(th);
+              }
+              for (const item of rows) {
+                const row = table.insertRow();
+                for (const key of columns) row.insertCell().textContent = item[key] ?? "Unknown";
+              }
+              runtime.append(table);
+            }
+            if(view.latest.scheduler) series("Durable scheduler and database", [view.latest.scheduler],
+              ["queued","activeLeases","running","paused","reconciliation","cancelled","retryClaims",
+                "oldestEligibleSeconds","expiredLeases","databaseBytes","databaseConnections"]);
+            else {
+              const state=document.createElement("p");state.textContent="Scheduler measurements unavailable.";runtime.append(state);
+            }
+            if(view.latest.providers.length) series("Provider qualification", view.latest.providers,
+              ["provider","qualification","verifiedAt","statusExpiresAt"]);
+            else {
+              const state=document.createElement("p");state.textContent="No provider qualification has been observed.";runtime.append(state);
+            }
+            series("Recent process measurements", view.history.slice(-12),
+              ["observedAt","processCpuCores","residentBytes","databaseReadMilliseconds","exportFailures"]);
+            series("Retained operation durations (ms)", view.timings, ["operation","samples","p50Ms","p95Ms","p99Ms","smallSample"]);
+            element("runtime-status").textContent = view.source + " · " + view.history.length + " recent samples available.";
+          } catch {
+            if (generation === runtimeGeneration) element("runtime-status").textContent = "Operational measurements unavailable or access denied.";
           }
         });
         void refreshHealth();

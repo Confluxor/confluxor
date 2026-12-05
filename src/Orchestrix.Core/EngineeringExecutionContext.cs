@@ -19,6 +19,9 @@ public sealed record ExecutionContextReceipt(int Version, string RepositoryRevis
     string Model, string Recipient, string Stage, ExecutionContextBudget Budget,
     ImmutableArray<ContextSourceReceipt> Sources, string PromptSha256)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelRevision { get; init; }
+
     public string? QualifiedRuntimeVersion { get; init; }
     public string? ComparableAuthorInputSha256 { get; init; }
 }

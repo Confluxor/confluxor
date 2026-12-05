@@ -25,6 +25,8 @@ tests.AddRange(MigrationCatalogTests.Cases.Select(test => (test.Name, Run: (Func
 tests.AddRange(MigrationRunnerTests.Cases);
 tests.AddRange(MigratorCliTests.Cases);
 tests.AddRange(PostgreSqlRepositoryTests.Cases);
+tests.Add((nameof(OperationalEventTests.ProjectScopedParallelChanges), OperationalEventTests.ProjectScopedParallelChanges));
+tests.Add((nameof(OperationalEventTests.ProjectReservationUnknownsAndCorrections), OperationalEventTests.ProjectReservationUnknownsAndCorrections));
 
 var passed = 0;
 foreach (var (name, run) in tests)

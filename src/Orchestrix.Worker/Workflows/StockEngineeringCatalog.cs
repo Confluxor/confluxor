@@ -60,6 +60,22 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     };
 
     // Report only public static capabilities. No connection, account inspection or model discovery.
+    internal Management.ProviderObservation ObserveQualification(string provider)
+    {
+        var route = gateways?.FindService(provider);
+        if (route is null) return new(provider, "unknown", null, null);
+        var now = clock.GetUtcNow();
+        return new(provider, route.Current && now < route.StatusExpiresAt ? "qualified" : "stale",
+            route.VerifiedAt, route.StatusExpiresAt)
+        {
+            RouteCapacity = gateways!.Capacity(provider).RouteLimit,
+            EntitlementUsedPercent = route.Evidence.Entitlement?.UsedPercent,
+            EntitlementWindowMinutes = route.Evidence.Entitlement?.DurationMinutes,
+            EntitlementResetsAt = route.Evidence.Entitlement?.ResetsAt,
+            IncludedUsageAllowed = route.Current && now < route.StatusExpiresAt ? route.Evidence.Entitlement?.OrdinaryUsageAllowed : null
+        };
+    }
+
     public ImmutableArray<string> UnavailableReasons
     {
         get
@@ -389,7 +405,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             var qualified = granted.Plan(plan, work, prompt, settings.Workspace, clock.GetUtcNow());
             return qualified with { Execution = qualified.Execution with
                 { Execution = qualified.Execution.Execution with { ContextBudget = budgetLimit, ContextReceipt = assembled.Receipt with
-                    { QualifiedRuntimeVersion = granted.Service.ReviewedRuntimeVersion } } } };
+                    { ModelRevision = granted.Service.Evidence.ModelRevision, QualifiedRuntimeVersion = granted.Service.ReviewedRuntimeVersion } } } };
         }
         var route = new RouteIdentity(ProviderId, OfflineEngineeringProvider.Model);
         var now = clock.GetUtcNow();

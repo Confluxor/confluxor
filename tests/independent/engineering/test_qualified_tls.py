@@ -58,10 +58,14 @@ class QualifiedHttpsProfiles(unittest.TestCase):
                 endpoints = [json.loads(base64.b64decode(json.loads(Path(path).read_text())["payload"]))["endpoint"]
                              for path in json.loads(catalog.read_text())["gateways"]["evidenceFiles"]]
                 self.assertEqual(len(endpoints), len(set(endpoints)))
-                result = subprocess.run([tools["dotnet"], str(binary), "--qualified-https", str(catalog),
+                probe = os.environ.get("ORCHESTRIX_TEST_TELEMETRY_PROBE")
+                arguments = ["--qualified-telemetry", probe] if probe in ("on", "off") else ["--qualified-https"]
+                result = subprocess.run([tools["dotnet"], str(binary), *arguments, str(catalog),
                     env["ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"], ",".join(endpoints)], env={**isolated, **env},
                     cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=80)
                 self.assertEqual(0, result.returncode, result.stderr)
+                if probe in ("on", "off"):
+                    print("v04-profile " + json.dumps(json.loads(result.stderr)))
                 return json.loads(result.stdout)
             def check_peer(key, anchor, evidence, endpoint):
                 wrong_cert = self.root/"unrelated.pem"

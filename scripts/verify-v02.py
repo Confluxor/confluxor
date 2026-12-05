@@ -20,7 +20,7 @@ import browser_tools
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
-            "Providers.Codex Routing WorkSources Workflows").split()
+            "Providers.Codex Routing RuntimeTelemetry WorkSources Workflows").split()
 PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepInput MilestoneB "
             "MilestoneBDatabase MilestoneBDispatch MilestoneC MilestoneG MilestoneP2 T01Identity "
             "T01Membership T05BuildReview T05DraftPublisher T05ExactApproval").split()
@@ -88,11 +88,11 @@ def inventory():
         "database scripts": "PostgreSQL script tests: " + CASES}, tools=("dotnet","bash","awk","git"))
     for name, summary in {
         "Management": r"PASS failed persistence denies admission and readiness",
-        "Observability": CASES,
+        "Observability": CASES, "RuntimeTelemetry": CASES,
         **{name: f"PASS {name} scenarios completed" for name in ("MemberCredits","WorkSources","Workflows")}
     }.items():
         yield Suite("sdk-"+name, ["dotnet","run","--project",projects[name],"-p:NuGetAudit=true","-p:NuGetAuditMode=all"],
-                    {name:summary}, tools=("dotnet",), unit="cases" if name=="Observability" else "executable scenarios")
+                    {name:summary}, tools=("dotnet",), unit="cases" if name in ("Observability","RuntimeTelemetry") else "executable scenarios")
     yield Suite("portable-P", PYTHON+["scripts/check-portable.py","tests"],
                 {"P":"Milestone P independent .NET tests: "+CASES}, tools=("dotnet",))
     for name in PORTABLE:
@@ -129,6 +129,12 @@ def inventory():
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
                     "local integration",("node",),"browser checks")
+    yield Suite("v04-qualified-runtime-probe", PYTHON+["benchmarks/observability_profile_probe.py"],
+                {"profiles": r"Four paired qualified workflow profiles passed\."}, "local integration",
+                ("dotnet","git","openssl"), unit="paired synthetic profiles")
+    yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py"],
+                {"targets": r"Paired observability targets passed\."}, "local integration",
+                ("dotnet","git","openssl","ps","psql","initdb","pg_ctl","pg_dump","pg_restore"), unit="paired workload")
     apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
                        and int(platform.mac_ver()[0].split(".")[0]) >= 27)
     yield Suite("native-apple-foundation-models", PYTHON+["scripts/verify_apple_model.py"],
@@ -152,7 +158,7 @@ def inventory():
         "production-database":"Requires separate production authority",
         "target-platform-matrix":"Requires each target environment",
         "docker-containment":"Requires explicit isolated daemon, image, config and socket",
-        "operational-benchmark":"Requires target-specific paired workload and agreed thresholds",
+        "operational-benchmark":"Independent target deployment capacity acceptance after local paired runtime benchmark",
     }.items():
         yield Suite(name,[],{}, "platform-specific" if name in ("target-platform-matrix","docker-containment","operational-benchmark") else "live",prerequisite=reason)
 

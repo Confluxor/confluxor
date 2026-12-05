@@ -41,7 +41,12 @@ public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cance
 
 /// <summary>Append-only question history. Opened and FollowUp records are notification outbox entries.</summary>
 public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, ClarificationEventKind Kind,
-    DateTimeOffset RecordedAt, Guid? Actor, ScheduledStepInputs Inputs, ImmutableArray<StepInputGap> Gaps, string? ReplacementRevision = null);
+    DateTimeOffset RecordedAt, Guid? Actor, ScheduledStepInputs Inputs, ImmutableArray<StepInputGap> Gaps, string? ReplacementRevision = null)
+{
+    // Captured only by the engine at registered admission. Historical entries deserialize with no trace link.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdmissionTraceParent { get; init; }
+}
 
 public sealed partial class SchedulingTransaction
 {
@@ -332,5 +337,10 @@ public sealed partial class SchedulingTransaction
 
     private void Record(ScheduledJob job, ClarificationEventKind kind, Guid? actor,
         ScheduledStepInputs inputs, ImmutableArray<StepInputGap> gaps) =>
-        clarifications.Add(new(Guid.NewGuid(), job.Work.Id, job.Version, kind, now, actor, inputs, gaps));
+        clarifications.Add(new(Guid.NewGuid(), job.Work.Id, job.Version, kind, now, actor, inputs, gaps)
+        {
+            AdmissionTraceParent = kind == ClarificationEventKind.Registered && System.Diagnostics.Activity.Current is
+                { Source.Name: Observability.EngineTrace.SourceName, IdFormat: System.Diagnostics.ActivityIdFormat.W3C } span
+                ? span.Id : null
+        });
 }

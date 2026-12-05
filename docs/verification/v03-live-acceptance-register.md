@@ -16,3 +16,7 @@ The operator moved real-provider and deployment acceptance behind integrated loc
 | Distribution and publication | Separate authority for hosted draft creation, release-governance restoration, independent enforcement verification at V09 and public release. | Open. Private integration confers no release authority. |
 
 V03 used no live provider, entitlement, hosted publication, production database or cloud resource. A missing implementation or a missing preventive mechanism stays open in the [requirements matrix](../audit/v1-requirements-matrix.csv) independently of this register.
+
+## V04 observability acceptance extension
+
+V08.1 must demonstrate the exact Mac build with authorized ChatGPT subscription and Bedrock receipts, current and stale qualification, real model revision coverage, unknown-use handling and paired overhead. V08.2 must independently verify remote CLI and portal authorization, process-to-process correlation, durable progress, incident delivery, disk pressure, restore, reconciliation and scale on the actual EC2 deployment. Both gates require independent reconciliation to the ledger. Live access, spending and external delivery each require explicit authority. V08.3 records defects and repeats regression before V09. No historical V02/V03 gap closes by becoming observable.

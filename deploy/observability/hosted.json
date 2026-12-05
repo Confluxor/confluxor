@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sampleSeconds": 15,
+  "historySamples": 240,
+  "traceCapacity": 2048,
+  "retentionDays": 30,
+  "batchSize": 256,
+  "deployment": "8168b270-ef97-42f3-9d64-465db6be7f78",
+  "export": null
+}

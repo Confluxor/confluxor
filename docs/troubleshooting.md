@@ -408,3 +408,7 @@ A native PostgreSQL shared-memory denial or Chromium Mach-port denial during loc
 For a T05 fixed-vector failure, retain the historical binding method and compare exact serialized bytes. New version-specific fields in durable JSON need explicit omission behavior for legacy inputs. Validate both old vectors and populated V03 checkpoints using the strict PostgreSQL serializer. [Compatibility evidence](verification/v03-runtime-acceptance.md)
 
 For a funded Build graph, inspect the role’s job and dispatch identifiers alongside `plannedFunding` and `funding`. An unused revision retains its grant but has no reservation or settlement. A completed metered child must have attributable workspace and member evidence. The installed fixture now checks the SQL ledger independently of the graph. [Corrective receipt](verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)
+
+## V04 telemetry and performance
+
+On the managed macOS sandbox, PostgreSQL 17 may fail during shared-memory bootstrap and Chromium may fail before page creation with Mach registration denied. Keep these tests mandatory. Run the exact candidate and pinned dependency command in the [runtime receipt](verification/v04-runtime-acceptance.md). For stalled export, check the durable cursor, scoped destination, pending quarantine receipt and retention loss. [Operator procedures](../deploy/observability/README.md)

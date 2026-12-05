@@ -75,6 +75,7 @@ public sealed class ManagedToolSession
 
     public ManagedToolResult Invoke(ManagedToolRequest request, CancellationToken cancellationToken = default)
     {
+        using var span = Orchestrix.Core.Observability.EngineTrace.Start(Orchestrix.Core.Observability.EngineOperation.ManagedTool);
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 

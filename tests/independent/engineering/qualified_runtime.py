@@ -38,7 +38,7 @@ def p1363(signature):
 def exercise(case):
     revision = case.command("dotnet", str(case.seed), "routes", *case.seed_args, case.source_task,
                             data=case.password+"\n").stdout.strip()
-    exercise_profiles(case, revision, installed_run, verify_feedback=installed_author_feedback)
+    exercise_profiles(case, revision, installed_run, verify_feedback=installed_author_feedback, verify_uncertain=True)
 
 
 def start_recipient(case, kind, revision, seen, errors):
@@ -92,6 +92,8 @@ def start_recipient(case, kind, revision, seen, errors):
                                cacheWriteInputTokens=None, reasoningOutputTokens=None)
                 if call["funding"] == "subscription":
                     receipt["additionalUsageCredits"] = 0
+                if getattr(case, "omit_charge_receipt", False):
+                    receipt.pop("actualUsd")
                 wire = json.dumps(receipt).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -114,7 +116,7 @@ def start_recipient(case, kind, revision, seen, errors):
     return endpoint, der
 
 
-def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedback=None):
+def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedback=None, verify_uncertain=False):
     key = case.root / "qualifier.pem"
     anchor = case.root / "qualifier.der"
     case.openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(key))
@@ -125,8 +127,10 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
                   for kind in ("subscription", "metered", "local")}
     catalog = case.root / "engineering.json"
     case.addCleanup(catalog.write_bytes, catalog.read_bytes())
-    for author, reviewer in [("subscription","subscription"), ("metered","metered"),
-                             ("subscription","metered"), ("local","local")]:
+    profiles = [("subscription","subscription"), ("metered","metered"), ("subscription","metered"), ("local","local")]
+    if verify_uncertain:
+        profiles.append(("metered", "metered"))
+    for index, (author, reviewer) in enumerate(profiles):
         with case.subTest(author=author, reviewer=reviewer):
             seen.clear()
             errors.clear()
@@ -176,6 +180,15 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
                         funding={"local":"Local","subscription":"Subscription","metered":"MeteredMonetary"}[kind], role=role,
                         maximumRunUsd=2*int(author == "metered")+2*int(reviewer == "metered"), expiresAt=stamp(590)))
             catalog.write_text(json.dumps(cfg))
+            if verify_uncertain and index == 4:
+                case.omit_charge_receipt = True
+                try:
+                    uncertain_charge(case, env, run)
+                    case.assertFalse(errors)
+                    case.assertEqual([("fixture-metered", "author-v2")], [row[:2] for row in seen])
+                finally:
+                    case.omit_charge_receipt = False
+                continue
             stages = run_profile(case, catalog, env, run)
             case.assertFalse(errors)
             case.assertEqual([("fixture-"+author,"author-v2",stages["author"]["dispatch"]),
@@ -191,6 +204,8 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
 
 
 def installed_run(case, catalog, env, run):
+    env = {**env, "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE":str(
+        fixture_profile(case))}
     case.start_worker(engineering_env=env)
     try:
         root = f"/api/v1/workspaces/{case.workspace}"
@@ -202,6 +217,11 @@ def installed_run(case, catalog, env, run):
             case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
             case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
         opening = installed_balances(case)
+        day = datetime.now(timezone.utc).date()
+        financial = f"{root}/observability/financial?from={day-timedelta(days=1)}&until={day+timedelta(days=1)}"
+        status, prior = case.api("GET", financial, subject="admin")
+        case.assertEqual(200, status)
+        prior_usd = prior["data"]["knownSettledUsd"]
         case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
         q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
         case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
@@ -218,6 +238,13 @@ def installed_run(case, catalog, env, run):
         stages = {s["role"]: s for s in graph["stages"]}
         grants = {g["role"]: g for g in json.loads(catalog.read_text())["gateways"]["runs"] if g["run"] == run}
         charged = verify_installed_ledger(case, run, grants, stages)
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location("v04_incident_journey", Path(__file__).with_name("incident_journey.py"))
+        incidents = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(incidents)
+        incidents.check_review(case, run, stages)
+        verify_operational_views(case, root, run, financial, prior_usd, charged, stages)
         closing = [opening[0] + charged, opening[1] + charged, 0, 0]
         case.assertEqual(closing, installed_balances(case))
         for stage in stages.values():
@@ -227,15 +254,114 @@ def installed_run(case, catalog, env, run):
         case.assertEqual(["author"], stages["review"]["prerequisites"])
         case.assertIn("dispatches=2", case.state(run))
         if grants["author"]["funding"] == "Subscription" and grants["review"]["funding"] == "MeteredMonetary":
+            policy = incidents.open_incident(case, root, run)
             case.stop()
+            bounded = case.command("dotnet", str(case.seed), "query-budget", *case.seed_args, data=case.password+"\n")
+            case.assertIn("Row and decoded-byte budgets rejected oversized queries; workspace grants matched.", bounded.stdout)
+            probe = case.command("dotnet", str(case.seed), "incident-delivery", *case.seed_args, data=case.password+"\n")
+            case.assertIn("2 delivery attempts, 1 stable notification identity, retry acknowledged", probe.stdout)
             case.start_worker(engineering_env=env)
+            incidents.after_restart(case, root, policy)
             case.assertEqual(graph, case.cli("run", "graph", case.source_task, run))
             case.assertEqual(graph, case.api("GET", path + "/graph")[1])
             case.assertEqual(charged, verify_installed_ledger(case, run, grants, stages))
+            verify_operational_views(case, root, run, financial, prior_usd, charged, stages)
             case.assertEqual(closing, installed_balances(case))
         return stages
     finally:
         case.stop()
+
+
+def uncertain_charge(case, env, run):
+    """A dispatched paid author returns a receipt with no authoritative USD amount."""
+    env = {**env, "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(fixture_profile(case))}
+    root = f"/api/v1/workspaces/{case.workspace}"
+    path = f"{root}/backlog/{case.source_task}/runs/{run}"
+    day = datetime.now(timezone.utc).date()
+    financial = f"{root}/observability/financial?from={day-timedelta(days=1)}&until={day+timedelta(days=1)}"
+    case.start_worker(engineering_env=env)
+    try:
+        status, opening = case.api("GET", financial, subject="admin")
+        case.assertEqual(200, status)
+        case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
+        q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
+        case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
+            dict(version=q["version"], scope=q["scope"], values=dict(acceptance="regression")))[0])
+        sql = f"""SELECT r.held_amount FROM orchestration.scheduled_jobs j
+            JOIN accounting.resource_reservations r USING(job_id)
+            JOIN accounting.capacity_accounts a USING(account_id)
+            WHERE j.state=4 AND j.work_reference LIKE 'v02-stage:{uuid.UUID(run).hex}:%'
+            AND a.scope=2 AND a.resource_kind=0 AND a.currency='USD'"""
+        for _ in range(100):
+            result = case.sql("orchestrix_test", sql).stdout.strip()
+            if result:
+                break
+            time.sleep(.1)
+        case.assertEqual(1, float(result), "paid effect must retain the workspace hold")
+        for restart in (False, True):
+            if restart:
+                case.stop()
+                case.start_worker(engineering_env=env)
+            status, response = case.api("GET", financial, subject="admin")
+            case.assertEqual(200, status)
+            data = response["data"]
+            case.assertEqual(opening["data"]["knownSettledUsd"], data["knownSettledUsd"])
+            case.assertEqual(opening["data"]["unknownCharges"] + 1, data["unknownCharges"])
+            case.assertEqual(opening["data"]["unknownExposureUsd"] + 1, data["unknownExposureUsd"])
+    finally:
+        case.stop()
+
+
+def fixture_profile(case):
+    from pathlib import Path
+    profile = json.loads((Path(__file__).resolve().parents[3] / "deploy/observability/lightweight.json").read_text())
+    profile["sampleSeconds"] = 1
+    path = case.root / "observability.json"
+    path.write_text(json.dumps(profile))
+    return path
+
+
+def verify_operational_views(case, root, run, financial, opening, independent_charge, stages):
+    status, result = case.api("GET", financial, subject="admin")
+    case.assertEqual(200, status)
+    case.assertEqual("USD", result["data"]["currency"])
+    case.assertEqual(independent_charge, result["data"]["knownSettledUsd"] - opening)
+    case.assertIn(case.api("GET", financial, subject="outsider")[0], (401, 404))
+    detail = f"{root}/observability/tasks/{case.source_task}/runs/{run}"
+    case.assertEqual(404, case.api("GET", detail, subject="outsider")[0])
+    after, events = 0, []
+    while after is not None:
+        status, page = case.api("GET", detail + "?after=" + str(after))
+        case.assertEqual(200, status)
+        events.extend(page["events"])
+        after = page["nextAfter"]
+    case.assertTrue(events)
+    sequences = [e["sequence"] for e in events]
+    case.assertEqual(sorted(set(sequences)), sequences)
+    case.assertTrue(all(e["workspace"] == case.workspace and e["run"] == run for e in events))
+    case.assertTrue(any(e["kind"] == "job" and e["traceId"] for e in events))
+    # Derive parent residence independently from the received ordered PostgreSQL event timestamps.
+    # Optional stages with no job cannot accrue a duration, tokens or a charge.
+    from datetime import datetime
+    parse_time = lambda instant: datetime.fromisoformat(instant.replace("Z", "+00:00"))
+    admitted = [e for e in events if e["job"] == run and e["kind"] == "clarification" and e["state"] == 5]
+    terminal = [e for e in events if e["job"] == run and e["kind"] == "job" and e["state"] == 5]
+    case.assertEqual(1, len(admitted))
+    case.assertTrue(terminal)
+    elapsed = (parse_time(terminal[0]["persistedAt"]) - parse_time(admitted[0]["persistedAt"])).total_seconds() * 1000
+    case.assertAlmostEqual(elapsed, page["elapsedMs"], places=3)
+    materialized = {s["job"] for s in stages.values() if s["job"]}
+    case.assertEqual(materialized, {t["job"] for t in page["timings"]})
+    case.assertTrue(all(t["elapsedMs"] is not None and t["elapsedMs"] >= 0 for t in page["timings"]))
+    case.assertTrue(all(effect["job"] in materialized and effect["run"] == run for effect in page["effects"]))
+    case.assertEqual(independent_charge, sum(effect["actualUsd"] for effect in page["effects"]
+                                             if effect["metered"] and effect["actualUsd"] is not None))
+    cli = case.cli("observe", "run", case.source_task, run)
+    case.assertEqual(page["elapsedMs"], cli["elapsedMs"])
+    case.assertEqual(page["timings"], cli["timings"])
+    expected = {s["settlement"] for s in stages.values() if s["settlement"]}
+    case.assertEqual(expected, {e["sourceId"] for e in events if e["kind"] == "settlement"})
+    case.assertFalse(any(e["job"] not in {s["job"] for s in stages.values()} for e in events if e["job"]))
 
 
 def installed_balances(case):

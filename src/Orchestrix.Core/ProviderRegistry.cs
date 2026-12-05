@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 namespace Orchestrix.Core;
 
 /// <summary>Static registration metadata. Runtime health belongs to the provider's health check.</summary>
@@ -78,6 +79,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
     public async Task<IProviderCapabilitySource> AcquireAsync(
         string providerId, CancellationToken cancellationToken = default)
     {
+        using var acquisitionSpan = EngineTrace.Start(EngineOperation.ProviderAcquisition);
         Entry entry;
         TaskCompletionSource<IProviderCapabilitySource> attempt;
         bool start;

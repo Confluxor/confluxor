@@ -124,10 +124,12 @@ Check(legacyMigrations[6] is { Id: 7, Name: "member_credits" } &&
     portableMigrations[6] is { Id: 1007, Name: "member_credits" },
     "Both lineages preserve the member-credit migration in its original position.");
 Check(legacyMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
-        (8, "draft_publication"), (9, "draft_publication_events"), (10, "reporting_events")]) &&
+        (8, "draft_publication"), (9, "draft_publication_events"), (10, "reporting_events"),
+        (11, "operational_events"), (12, "operational_incidents")]) &&
     portableMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
-        (1008, "draft_publication"), (1009, "draft_publication_events"), (1010, "reporting_events")]),
-    "Only the exact approved draft, claim and reporting migrations follow member credits.");
+        (1008, "draft_publication"), (1009, "draft_publication_events"), (1010, "reporting_events"),
+        (1011, "operational_events"), (1012, "operational_incidents")]),
+    "Only the exact approved draft, claim, reporting and operational migrations follow member credits.");
 Console.WriteLine("PASS T01MembershipChecks scenario");
 return 0;
 

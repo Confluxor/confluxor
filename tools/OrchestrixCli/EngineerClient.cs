@@ -83,6 +83,24 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
+                case ["observe", var view, var start, var end] when view is "execution" or "financial" or "self-financial" or "quality" or "providers" &&
+                    Day(start, out var from) && Day(end, out var until) && until.DayNumber - from.DayNumber is > 0 and <= 31:
+                    path = root + $"/observability/{view}?from={start}&until={end}"; break;
+                case ["observe", "run", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = root + $"/observability/tasks/{task}/runs/{run}"; break;
+                case ["observe", "run", var task, var run, var cursor] when Id(task, out _) && Id(run, out _) &&
+                    long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence):
+                    path = root + $"/observability/tasks/{task}/runs/{run}?after={sequence}"; break;
+                case ["observe", var kind] when kind is "incidents" or "policies":
+                    path = root + $"/observability/{kind}"; break;
+                case ["observe", "policy", var rule, var version] when Id(rule, out _) &&
+                    int.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var afterVersion) && afterVersion <= 1024:
+                    path = root + $"/observability/policies/{rule}/versions?after={afterVersion}"; break;
+                case ["observe", "incident", var rule] when Id(rule, out _):
+                    path = root + $"/observability/incidents/{rule}/history"; break;
+                case ["observe", "ack", var rule, var version] when Id(rule, out _) &&
+                    long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var revision):
+                    method = HttpMethod.Post; path = root + $"/observability/incidents/{rule}/ack?revision={revision}"; break;
                 case ["task", "list"]: path = root + "/backlog"; break;
                 case ["task", "show", var task] when Id(task, out _): path = root + $"/backlog/{task}"; break;
                 case ["run", "history", var task] when Id(task, out _): path = root + $"/backlog/{task}/runs"; break;
@@ -121,6 +139,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     if (!string.Equals(answer, disposition, StringComparison.Ordinal)) return Emit("approval-cancelled", 409, null, json);
                     path = root + $"/reports/tasks/{task}/outcomes"; method = HttpMethod.Post; break;
                 }
+                case ["report", "self-financial", var week] when Week(week):
+                    path = root + $"/reports/self/financial?week={week}"; break;
                 case ["report", "self", var week] when Week(week):
                     path = root + "/reports/self?week=" + week; break;
                 case ["report", "aggregate", var week] when Week(week):
@@ -337,6 +357,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
     private static bool Digest(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
     private static bool Week(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
         DateTimeStyles.None, out var date) && date.DayOfWeek == DayOfWeek.Monday;
+    private static bool Day(string value, out DateOnly day) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
     private static bool Date(string text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Offset == TimeSpan.Zero;
     private static string Run(string root, string task, string run) => root + $"/backlog/{task}/runs/{run}";
     private sealed record Response(string Status, int Code, JsonElement? Data);

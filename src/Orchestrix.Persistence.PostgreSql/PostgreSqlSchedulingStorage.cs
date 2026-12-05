@@ -41,6 +41,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             // Revalidate the complete ledger before publishing any transition.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now));
             await SaveSchedulingAsync(db, before, after, token);
+            await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, new DateTimeOffset(now)), token);
             if (await db.ExecuteAsync("""
                 UPDATE orchestration.scheduler_state SET version = version + 1, last_transition_at = $1
                 WHERE singleton AND format_version = 1

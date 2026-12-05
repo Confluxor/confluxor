@@ -111,3 +111,7 @@ Reproduce and fix the defects from both reference environments. Verify both the 
 **Scope** The 4 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
 V02 implementation was subsequently authorised on the V01 integrated revision. Follow its [implementation and acceptance ledger](../implementation/milestone-v02.md).
+
+## V04 implementation checkpoint
+
+The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. Private integration requires a clean native run of all applicable suites. V08.1, V08.2 and V08.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)

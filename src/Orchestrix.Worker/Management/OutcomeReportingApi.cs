@@ -27,6 +27,15 @@ public static class OutcomeReportingApi
             finally { context.HttpContext.RequestAborted=original; }
         });
         routes.MapGet("/self",(HttpContext c,Guid workspace)=>Read(c,workspace,"self",null));
+        routes.MapGet("/self/financial",async (HttpContext c,Guid workspace) =>
+        {
+            if(Actor(c) is not {} actor) return Results.Unauthorized();
+            if(!Week(c,out var week)) return Results.BadRequest();
+            SelfOutcomeCost? result;
+            try { result=await service.ReadSelfCostAsync(workspace,actor.PrincipalId,week,c.RequestAborted); }
+            catch(Orchestrix.Core.Observability.OperationalQueryCapacityException) {return Results.StatusCode(429);}
+            return result is null ? Results.NotFound() : Results.Json(result,SelfCostJson.Default.SelfOutcomeCost);
+        });
         routes.MapGet("/aggregate",(HttpContext c,Guid workspace)=>Read(c,workspace,"aggregate",null));
         routes.MapGet("/members/{principal:guid}",(HttpContext c,Guid workspace,Guid principal)=>Read(c,workspace,"member",principal));
         routes.MapGet("/tasks/{task:guid}",async(HttpContext c,Guid workspace,Guid task)=>

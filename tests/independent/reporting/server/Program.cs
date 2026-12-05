@@ -83,6 +83,11 @@ Check(interrupted.ExpectedAttempts==1 && interrupted.KnownAttempts==0 && interru
  "interrupted explicit-zero receipt retains uncertain attempt and incomplete ratio");
 receipts.Records.Add(new ExecutionRecord(Guid.NewGuid(),task.Id.ToString("D"),workspace.ToString("D"),"fixture",ExecutionMode.PureInference,store.Now)
  .Start(1,Guid.NewGuid(),store.Now).Finish(2,store.Now,ExecutionCompletion.Interrupted()));
+var selfSpend=await service.ReadSelfCostAsync(workspace,engineer,new DateOnly(2026,11,30),default);
+Check(selfSpend is {State:"incomplete",CompleteCohortUsd:null,UsdPerAcceptedTask:null},
+ "uncorrelated attempted effects keep explicit human acceptance cost unknown");
+Check(await service.ReadSelfCostAsync(otherWorkspace,engineer,new DateOnly(2026,11,30),default) is null,
+ "self financial outcome report enforces original reporting workspace grant");
 var defaultInterrupted=(await service.ReadAsync(workspace,engineer,"self",null,new DateOnly(2026,11,30),default))!.Report!.Metering;
 Check(defaultInterrupted.ExpectedAttempts==2 && defaultInterrupted.KnownAttempts==0 && defaultInterrupted.State=="incomplete" && defaultInterrupted.TokensPerAcceptedTask is null,
  "default interrupted receipt retains unknown attempt");

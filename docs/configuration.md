@@ -443,3 +443,7 @@ Use `ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE` with workspace management and the e
 ### V03 engineering routes
 
 The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `ORCHESTRIX_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)
+
+## V04 management observability
+
+Set `ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)

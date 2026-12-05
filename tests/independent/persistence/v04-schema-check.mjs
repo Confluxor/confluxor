@@ -1,0 +1,172 @@
+// Optional SQL-only check on a disposable in-memory WebAssembly PostgreSQL 17 engine.
+// Invoke from the repository root. The native, multi-process Npgsql suites are separate gates.
+import assert from 'node:assert/strict';
+import { checkOperationalQuerySql } from './v04-query-sql.mjs';
+import { checkIncidentSql } from './v04-incident-sql.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+if (process.argv.length !== 3) throw new Error('Provide the local PGlite ESM entry path');
+const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
+const directory = 'src/Orchestrix.Persistence.PostgreSql/Migrations';
+const history = readFileSync(directory + '/MigrationHistorySql.cs', 'utf8');
+const boundary = readFileSync(directory + '/PortableBoundarySql.cs', 'utf8');
+
+function rawLiteral(source, declaration) {
+    const start = source.indexOf(declaration);
+    assert(start >= 0, 'Missing SQL declaration');
+    const literal = source.slice(start).match(/""".*?\n([\s\S]*?)\n\s*""";/);
+    assert(literal, 'Missing SQL literal');
+    return literal[1].trim();
+}
+
+const schemaMarker = 'orchestrix:portable-v1:migration-metadata';
+const tableMarker = 'orchestrix:portable-v1:schema-migrations';
+const bootstrap = rawLiteral(history, 'string BootstrapSchema =') + schemaMarker +
+    rawLiteral(history, 'string BootstrapTable =') + tableMarker + "';";
+const inspect = rawLiteral(boundary, 'internal static string Schema')
+    .replaceAll('{{MigrationHistorySql.PortableMarker}}', schemaMarker)
+    .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', tableMarker);
+// Prepare the SQL exercised by the production adapter, including its positional parameter types.
+const adapter = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalEvents.cs', 'utf8');
+const statements = [...adapter.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim());
+function statement(prefix) {
+    const matches = statements.filter(sql => sql.startsWith(prefix));
+    assert.equal(matches.length, 1, 'Ambiguous or missing adapter statement ' + prefix);
+    return matches[0];
+}
+
+async function deliverySql(db) {
+    const workspace = 'db418f84-5459-4fd3-b4d0-e0d2886fa371';
+    const destination = 'df4400cf-01dd-42b4-9e49-5d6ef9d8b588';
+    const cases = [
+        ['allocate', 'uuid,bigint', 'INSERT INTO observability.operational_streams'],
+        ['append', 'uuid,bigint,text,uuid,uuid,uuid,bigint,uuid,uuid,bigint,int,int,timestamptz,text,text,numeric,numeric,numeric',
+            'INSERT INTO observability.operational_events'],
+        ['register_consumer', 'uuid,uuid', 'INSERT INTO observability.operational_consumers'],
+        ['lock_consumer', 'uuid,uuid', 'SELECT cursor_value, expired'],
+        ['page', 'uuid,bigint,uuid,uuid,timestamptz,int', 'SELECT sequence,schema_version'],
+        ['offer', 'uuid,uuid,bigint', 'UPDATE observability.operational_consumers SET offered_through='],
+        ['acknowledge', 'uuid,uuid,bigint,bigint', 'UPDATE observability.operational_consumers SET cursor_value='],
+        ['prune', 'timestamptz,int', 'WITH candidate AS']
+    ];
+    for (const [name, types, prefix] of cases) await db.exec('PREPARE ' + name + '(' + types + ') AS ' + statement(prefix));
+    const scope = "'" + workspace + "'";
+    const key = scope + ",'" + destination + "'";
+    const exec = async (name, values) => (await db.exec('EXECUTE ' + name + '(' + values + ')'))[0];
+    assert.equal((await exec('allocate', scope + ',2')).rows[0].last_sequence, 2);
+    for (const id of [1,2]) {
+        await exec('append', scope + ',' + id + ",'job',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,now(),NULL,NULL,NULL,NULL,NULL");
+    }
+    await exec('register_consumer', key);
+    assert.equal((await exec('lock_consumer', key)).rows[0].cursor_value, 0);
+    assert.deepEqual((await exec('page',scope + ',0,NULL,NULL,NULL,1')).rows.map(r => r.sequence), [1]);
+    await exec('offer', key + ',1');
+    assert.equal((await exec('acknowledge', key + ',0,2')).affectedRows, 0);
+    assert.equal((await exec('acknowledge', key + ',0,1')).affectedRows, 1);
+    assert.equal((await exec('acknowledge', key + ',0,1')).affectedRows, 0);
+    assert.deepEqual((await exec('page',scope + ',1,NULL,NULL,NULL,1')).rows.map(r => r.sequence), [2]);
+    // Artificially age only this fixture's projection as the fixture owner.
+    await db.exec('RESET ROLE; UPDATE observability.operational_events SET persisted_at=now()-interval \'3 days\'; SET ROLE fixture_runtime');
+    assert.equal((await exec('prune', "now()-interval '1 day',1")).rows[0].count, 1);
+    assert.equal((await exec('prune', "now()-interval '1 day',1")).rows[0].count, 1);
+    const progress = (await exec('lock_consumer', key)).rows[0];
+    assert.deepEqual(progress, {cursor_value: 1, expired: 1});
+    assert.equal((await exec('allocate',scope + ',1')).rows[0].last_sequence, 3);
+}
+async function healthAndReviewSql(db) {
+    const health = rawLiteral(readFileSync('src/Orchestrix.Persistence.PostgreSql/RuntimeHealthReader.cs','utf8'),
+        'const string query');
+    const snapshot = async () => (await db.query(health,[],{rowMode:'array'})).rows[0];
+    const empty = await snapshot();
+    assert.deepEqual(empty.slice(0,9), [0,0,0,0,0,0,0,null,0]);
+    assert(empty[9] > 0 && Number.isInteger(empty[10]) && empty[10] >= 0);
+    const scope = '5bd0efcb-bad7-4102-8cec-e62136773b41';
+    const task = '68868107-4819-4613-93c7-e33ccbf1a17a';
+    const run = '4375463b-6e53-4ae0-a74c-e7002bbc19e0';
+    const job = '91ffe18b-2a45-4b07-bc62-93c611b9de89';
+    const dispatch = '3a812920-51e8-4d25-b8f8-1e91cb99319c';
+    const q = v => "'" + v + "'"; // Only constants defined by this fixture.
+    await db.query("INSERT INTO orchestration.tasks(task_key,task_id,registered_at) VALUES($1,$2,now())",[task,task]);
+    await db.query(`INSERT INTO orchestration.scheduled_jobs(job_id,task_key,provider_id,work_reference,work_version,
+        format_version,funding,resource_bounds,requested_eligible_at,priority,maximum_claims,enqueued_at,eligible_at,state,
+        claims,version,terminal_confirmed,reason) VALUES($1,$2,'fixture','fixture','v1',1,4,'[]',
+        now()-interval '2 minutes',0,3,now()-interval '2 minutes',now()-interval '1 minute',0,0,1,false,0)`,[run,task]);
+    const queued = await snapshot();
+    assert.equal(queued[0], 1);
+    assert(queued[7] >= 59 && queued[7] < 65);
+    const reference = 'v02-stage:' + run.replaceAll('-','') + ':' + job.replaceAll('-','') + ':review:' + 'b'.repeat(64);
+    await db.query(`INSERT INTO orchestration.scheduled_jobs(job_id,task_key,provider_id,work_reference,work_version,
+        format_version,funding,resource_bounds,requested_eligible_at,priority,maximum_claims,enqueued_at,
+        state,claims,version,lease_owner,lease_token,lease_epoch,lease_expires_at,dispatch_id,terminal_confirmed,reason)
+        VALUES($1,$2,'fixture',$3,'v1',1,4,'[]',now(),0,3,now(),5,2,5,'fixture',$1,2,now()-interval '5 seconds',$4,true,0)`,
+        [job,task,reference,dispatch]);
+    assert.equal((await snapshot())[6], 1);
+    const checkpoint = {Inputs:{Authority:{Scope:{Workspace:scope, Task:task}}}};
+    await db.query('INSERT INTO orchestration.clarification_events VALUES($1,$2,3,7,$3::jsonb)',
+        [dispatch,job,JSON.stringify(checkpoint)]);
+    const file = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalReviewStore.cs','utf8');
+    const expressions = [...file.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m=>m[1].trim());
+    const signatures = ['uuid,uuid,uuid,uuid', 'uuid,uuid,uuid,uuid,text,text,smallint,smallint,smallint',
+        'uuid,uuid,uuid,uuid,text,text,smallint,smallint,smallint', 'uuid,uuid[]'];
+    assert.equal(expressions.length, signatures.length);
+    for (const [i,expression] of expressions.entries())
+        await db.exec('PREPARE review' + i + '(' + signatures[i] + ') AS ' + expression);
+    const runQuery = async (index, values) => (await db.exec('EXECUTE review' + index + '(' + values + ')'))[0];
+    const binding = [dispatch,run,scope,task].map(q).join(',');
+    const firstValue = result => Object.values(result.rows[0])[0];
+    assert.equal(firstValue(await runQuery(0,binding)), false);
+    await db.query(`INSERT INTO accounting.settlement_events VALUES($1,$2,1,true,'[]',$3,now())`,
+        [run,job,'execution:'+dispatch.replaceAll('-','')]);
+    assert.equal(firstValue(await runQuery(0,binding)), true);
+    assert.equal(firstValue(await runQuery(0,[dispatch,run,job,task].map(q).join(','))), false);
+    const outcome = [scope,task,run,dispatch,'a'.repeat(64),'revise'].map(q).join(',') + ',0,1,0';
+    assert.equal((await runQuery(1,outcome)).affectedRows, 1);
+    assert.equal((await runQuery(1,outcome)).affectedRows, 0);
+    assert.equal(firstValue(await runQuery(2,outcome)), true);
+    assert.equal(firstValue(await runQuery(2,outcome.replace("'revise'", "'reject'"))), false);
+    assert.equal((await runQuery(3, q(scope) + ',ARRAY[' + q(run) + ']::uuid[]')).rows[0].warnings, 1);
+    assert.equal((await runQuery(3, q(job) + ',ARRAY[' + q(run) + ']::uuid[]')).rows.length, 0);
+}
+
+const stages = readdirSync(directory + '/Sql').filter(f => f.startsWith('portable.')).sort();
+assert.equal(stages.length, 12);
+const db = new PGlite();
+try {
+    const version = (await db.query('SHOW server_version')).rows[0].server_version;
+    assert.match(version, /^17\./);
+    await db.exec("CREATE ROLE fixture_runtime; SET orchestrix.runtime_role='fixture_runtime'; REVOKE ALL ON SCHEMA public FROM PUBLIC;");
+    await db.exec(bootstrap);
+    async function inspectStage(migrations) {
+        const parameters = ['postgres','fixture_runtime',true,...stages.map((_, index) => index < migrations)];
+        return Object.values((await db.query(inspect, parameters)).rows[0])[0];
+    }
+    const historicalAccount = 'fefaffd2-e55d-4bc5-916e-f272aa1dccdb';
+    for (let i = 0; i <= stages.length; i++) {
+        if (i > 0) await db.exec(readFileSync(directory + '/Sql/' + stages[i - 1], 'utf8'));
+        assert.equal(await inspectStage(i), true, 'Portable boundary rejected stage ' + i);
+        if (i === 10) {
+            // Insert at the exact V03 schema version to exercise a populated additive upgrade.
+            await db.query(`INSERT INTO accounting.capacity_accounts
+                (account_id,scope,resource_kind,currency,capacity,initial_consumed,consumed,reserved)
+                VALUES($1,0,0,'USD',20,0,7.25,1.50)`, [historicalAccount]);
+        }
+    }
+    const historical = (await db.query('SELECT consumed,reserved FROM accounting.capacity_accounts WHERE account_id=$1',
+        [historicalAccount])).rows[0];
+    assert.equal(Number(historical.consumed), 7.25);
+    assert.equal(Number(historical.reserved), 1.50);
+    assert.equal((await db.query('SELECT count(*) FROM observability.operational_events')).rows[0].count, 0);
+    await db.exec('GRANT UPDATE ON observability.operational_events TO fixture_runtime');
+    assert.equal(await inspectStage(12), false, 'Unauthorised update grant accepted');
+    await db.exec('REVOKE UPDATE ON observability.operational_events FROM fixture_runtime; SET ROLE fixture_runtime;');
+    await db.exec(readFileSync('tests/independent/persistence/v04_operational_schema.sql','utf8'));
+    await deliverySql(db);
+    await checkIncidentSql(db);
+    await healthAndReviewSql(db);
+    await checkOperationalQuerySql(db);
+    console.log('SQL-only PostgreSQL ' + version + ' passed 13 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
+} finally {
+    await db.close();
+}

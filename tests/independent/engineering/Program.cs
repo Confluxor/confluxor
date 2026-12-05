@@ -24,10 +24,33 @@ if (args[0] == "initial")
     await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    if (result.Error != MigrationError.None || result.Committed.Length != 10) throw new Exception("Migration failed");
+    if (result.Error != MigrationError.None || result.Committed.Length != 12) throw new Exception("Migration failed");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
+if (args[0] == "query-budget")
+{
+    foreach (var (rows, bytes) in new[] { (1, 16_777_216), (100_000, 1) })
+    {
+        try
+        {
+            await store.ReadOperationalSnapshotAsync(rows, bytes, default);
+            throw new Exception("Over-budget snapshot returned data.");
+        }
+        catch (Orchestrix.Core.Observability.OperationalQueryCapacityException) { }
+    }
+    if (!await store.HasOperationalGrantAsync(workspace, admin, true, default) ||
+        await store.HasOperationalGrantAsync(workspace, owner, true, default) ||
+        !await store.HasOperationalGrantAsync(workspace, owner, false, default))
+        throw new Exception("Operational membership projection differs from seeded roles.");
+    Console.WriteLine("Row and decoded-byte budgets rejected oversized queries; workspace grants matched.");
+    return;
+}
+if (args[0] == "incident-delivery")
+{
+    await IncidentDeliveryChecks.RunAsync(store);
+    return;
+}
 if (args[0] == "initial")
 {
     var tasks = await store.TransactAsync(tx =>

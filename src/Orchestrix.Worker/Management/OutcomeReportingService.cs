@@ -10,7 +10,7 @@ using Orchestrix.Core.Workflows;
 namespace Orchestrix.Worker.Management;
 
 /// <summary>Optional reporting boundary. No authority is inferred from an administrator role.</summary>
-public sealed class OutcomeReportingService
+public sealed partial class OutcomeReportingService
 {
     private readonly IAtomicSchedulingStorage scheduling;
     private readonly IReportingEvidenceStore store;

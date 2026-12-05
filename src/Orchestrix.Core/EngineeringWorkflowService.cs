@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
@@ -52,6 +53,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
         var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
         if (authority is null) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        using var admissionSpan = EngineTrace.Start(EngineOperation.Admission, run, workspace, task);
         var proposal = await plans.PrepareAsync(authority, mode, run, token);
         if (proposal is null || proposal.Action.Mode != mode || proposal.Work.Id != run ||
             (mode == WorkflowMode.Build && build is null && !(plans is IGeneratedEngineeringCatalog &&
@@ -77,6 +79,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return (new(SchedulingStatus.NotFound), null);
+        using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
+            admissionTraceParent: snapshot.Clarifications.FirstOrDefault(c => c.JobId == run &&
+                c.Kind == ClarificationEventKind.Registered)?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
         if (!Controls.MayDispatch(job.Work.ProviderId)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred), null);
         if (definition.Mode == WorkflowMode.Build)
@@ -106,11 +111,18 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
         storage.TransactAsync(tx => tx.CancelEngineering(workspace, task, principal, run), token);
 
+    public Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        CancellationToken token) => ReadCandidateAsync(workspace, task, principal, run, token, null, null);
+
     public async Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        CancellationToken token)
+        CancellationToken token, int? maximumRows, int? maximumBytes)
     {
         if (build is null && generatedCandidates is null) return null;
-        var snapshot = await storage.TransactAsync(tx =>
+        var snapshot = maximumRows.HasValue && maximumBytes.HasValue && storage is IOperationalSnapshotReader bounded
+            ? Authorized(new SchedulingTransaction(await bounded.ReadOperationalSnapshotAsync(maximumRows.Value, maximumBytes.Value, token), clock.GetUtcNow()))
+            : await storage.TransactAsync(Authorized, token);
+
+        SchedulingSnapshot? Authorized(SchedulingTransaction tx)
         {
             var current = tx.Snapshot;
             var checkpoint = current.Clarifications.LastOrDefault(entry => entry.JobId == run);
@@ -118,7 +130,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return authority is not null && checkpoint?.Inputs is
                 { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs &&
                 inputs.Authority.Scope == authority.Scope && inputs.Authority.Requester == principal ? current : null;
-        }, token);
+        }
         if (snapshot is null) return null;
         return generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
             ? await generatedCandidates.ReadAcceptedAsync(snapshot, run, token)
@@ -156,6 +168,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks) ||
             !plan.Action.Repositories.SetEquals(review.Candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
+        using var publicationSpan = EngineTrace.Start(EngineOperation.PublicationPreparation, run, workspace, task);
         var git = await gitReviews.VerifyAsync(workspace, principal, review, token);
         if (git is null) return null;
         var report = DraftReviewManifest.Report(review.Candidate);
@@ -212,6 +225,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         public async Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
             CancellationToken cancellationToken)
         {
+            using var routingSpan = EngineTrace.Start(EngineOperation.Routing, work.Id);
             var proposal = parentRun is { } parent && plans is IEngineeringStagePlans stages
                 ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
                 : await plans.ResolveAsync(work, inputs, cancellationToken);

@@ -15,7 +15,7 @@ class CliTests(unittest.TestCase):
         result = subprocess.run(["dotnet", "run", "--project", str(ROOT / "tests/independent/clients/CliChecks.csproj")],
                                 cwd=ROOT, text=True, capture_output=True, timeout=180)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("CLI checks: 36 passed; 0 failed.", result.stdout)
+        self.assertIn("CLI checks: 45 passed; 0 failed.", result.stdout)
 
     def test_clean_tool_install(self):
         with tempfile.TemporaryDirectory(prefix="orchestrix-cli-") as directory:

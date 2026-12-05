@@ -185,6 +185,28 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
         self.assertEqual(self.hashes, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in MIGRATIONS.glob('*.sql')})
 
 
+    def test_07_operational_outbox_cursor_rollback_and_retention(self):
+        scope = "64ad9109-f34e-4fb6-a4cb-d108ee9bfa31"
+        for lineage, database, owner in (
+            ("legacy", "engineering_orchestrator_test", "orchestrator_test_owner"),
+            ("portable", "t05_portable_test", "t05_portable_owner")):
+            runtime = "orchestrator_test" if lineage == "legacy" else "t05_portable_runtime"
+            self.sql(database, Path(__file__).with_name("v04_operational_schema.sql").read_text(), runtime)
+            self.probe(lineage, "outbox-write")
+            self.probe(lineage, "outbox-reopen")
+            # Inject a mandatory evidence-write failure solely on this disposable workspace.
+            self.sql(database, f"SET ROLE {owner}; ALTER TABLE observability.operational_events "
+                               f"ADD CONSTRAINT fixture_outage CHECK (workspace_id <> '{scope}'::uuid) NOT VALID;")
+            try:
+                self.probe(lineage, "outbox-rollback")
+            finally:
+                self.sql(database, f"SET ROLE {owner}; ALTER TABLE observability.operational_events DROP CONSTRAINT fixture_outage;")
+            # Advance just the projection's expiry clock. Ledger receipts keep their original timestamps.
+            self.sql(database, f"SET ROLE {owner}; UPDATE observability.operational_events "
+                               f"SET persisted_at=clock_timestamp()-interval '30 days' WHERE workspace_id='{scope}'::uuid;")
+            self.probe(lineage, "outbox-retention")
+
+
 SOURCE = r'''
 using System.Reflection;
 using System.Text.Json;
@@ -226,16 +248,84 @@ if (action == "apply")
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-    Check(applied.Error == MigrationError.None && applied.Committed.Length == 10, "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
+    Check(applied.Error == MigrationError.None && applied.Committed.Length == 12, "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
     var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty, "Migration replay failed");
     var check = await runner.RunAsync(migrationSource, new(MigrationAction.Validate));
-    Check(check.Error == MigrationError.None && check.Plan?.Applied.Length == 10, "Migration checksum validation failed");
-    Console.WriteLine($"PASS {args[0]} 10 migrations applied; replay and checksum validation");
+    Check(check.Error == MigrationError.None && check.Plan?.Applied.Length == 12, "Migration checksum validation failed");
+    Console.WriteLine($"PASS {args[0]} 12 migrations applied; replay and checksum validation");
     return;
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
+if (action.StartsWith("outbox-", StringComparison.Ordinal))
+{
+    var workspace = Guid.Parse("64ad9109-f34e-4fb6-a4cb-d108ee9bfa31");
+    var admin = Guid.Parse("038f46cd-6b9c-4f15-b282-391c268e56ae");
+    var member = Guid.Parse("7a5891b7-77b1-4c16-b773-92de07b89427");
+    var destination = Guid.Parse("134fe816-f2bc-42b5-a57d-3ef5b0e90b05");
+    if (action == "outbox-write")
+    {
+        // Each concurrent application has its own physical connection and transaction.
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, admin))));
+        Check(results.Count(r => r == SchedulingStatus.Applied) == 1 &&
+            results.Count(r => r == SchedulingStatus.AlreadyApplied) == 3, "Concurrent bootstrap replay");
+        Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, member, 0, MembershipChange.Invite))
+            == SchedulingStatus.Applied, "Invite");
+        var batch = await store.ReadDeliveryAsync(workspace, destination, 1, default);
+        Check(batch.Cursor == 0 && batch.Expired == 0 && batch.Events.Length == 1 &&
+            batch.Events[0] is { Sequence: 1, SchemaVersion: 1, Kind: "membership" } &&
+            batch.Events[0].SourceId == admin, "Ordered durable outbox");
+        var again = await store.ReadDeliveryAsync(workspace, destination, 1, default);
+        Check(again.Events.SequenceEqual(batch.Events), "Unacknowledged destination must replay the same event");
+        Check(!await store.AcknowledgeDeliveryAsync(workspace, destination, 0, 2, default),
+            "A destination cannot acknowledge a sequence beyond its offered batch");
+        var won = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+            store.AcknowledgeDeliveryAsync(workspace, destination, 0, 1, default)));
+        Check(won.Count(x => x) == 1, "Concurrent acknowledgement CAS");
+    }
+    else if (action == "outbox-reopen")
+    {
+        var remaining = await store.ReadDeliveryAsync(workspace, destination, 1, default);
+        Check(remaining.Cursor == 1 && remaining.Events.Length == 1 && remaining.Events[0].Sequence == 2 &&
+            remaining.Events[0].SourceId == member, "Different process resumed at the acknowledged sequence");
+        Check((await store.ReadEventsAsync(Guid.NewGuid(), null, 0, 512, DateTimeOffset.UnixEpoch, default)).IsEmpty,
+            "Workspace filter");
+        Check((await store.ReadEventsAsync(workspace, Guid.NewGuid(), 0, 512, DateTimeOffset.UnixEpoch, default)).IsEmpty,
+            "Strict task filter");
+        var local = await store.ReadEventsAsync(workspace, null, 0, 512, DateTimeOffset.UnixEpoch, default);
+        Check(local.Select(e => e.Sequence).SequenceEqual(new long[] {1,2}), "One event per committed effect");
+    }
+    else if (action == "outbox-rollback")
+    {
+        var refused = false;
+        try { await store.TransactAsync(tx => tx.ChangeMembership(workspace, member, member, 1, MembershipChange.Accept)); }
+        catch (PostgreSqlPersistenceException) { refused = true; }
+        Check(refused, "Mandatory evidence fault surfaced");
+        Check(!(await store.ReadAsync()).MembershipEvents.Any(e => e.Membership.Workspace == workspace &&
+            e.Membership.Principal == member && e.Membership.Status == MembershipStatus.Active),
+            "Business state must roll back with the failed event write");
+    }
+    else if (action == "outbox-retention")
+    {
+        var removed = await store.PruneEventsAsync(DateTimeOffset.UtcNow.AddDays(-1), 1, default);
+        Check(removed == 1, "Bounded expiry batch");
+        Check(await store.PruneEventsAsync(DateTimeOffset.UtcNow.AddDays(-1), 1, default) == 1, "Second expiry batch");
+        var remaining = await store.ReadDeliveryAsync(workspace, destination, 1, default);
+        Check(remaining.Cursor == 1 && remaining.Expired == 1 && remaining.Events.IsEmpty,
+            "Only the expired unacknowledged item counts as lost to this destination");
+        Check((await store.ReadAsync()).MembershipEvents.Count(e => e.Membership.Workspace == workspace) == 2,
+            "Expiry leaves authority history intact");
+        Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace,member,member,1,MembershipChange.Accept))
+            == SchedulingStatus.Applied, "Failed transition can be retried");
+        Check((await store.ReadDeliveryAsync(workspace, destination, 1, default)).Events.Single().Sequence == 3,
+            "The persisted sequence survives deletion and rolls back on failure");
+    }
+    else throw new Exception("Unknown outbox check");
+    Console.WriteLine($"PASS {args[0]} {action}");
+    return;
+}
 if (action == "reject-extra")
 {
     var rejected = false;

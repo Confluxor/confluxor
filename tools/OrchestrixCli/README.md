@@ -102,3 +102,11 @@ The interactive client requires an explicit confirmation; machine mode cannot su
 human outcome evidence. [Policy and API contract](../../deploy/reporting/README.md).
 
 For a disposable IPv4 loopback server with its own private development trust root, machine mode accepts `--loopback-ca /absolute/path/to/public-ca.pem` before `--origin`. It validates the TLS chain and server name using that root only for the explicit 127.0.0.1 API connection. The client does not install the certificate, trust a remote origin with this option or use the root for identity-provider traffic.
+
+## Operational observations
+
+After selecting a workspace, administrators can read `observe execution FROM UNTIL`, `observe financial FROM UNTIL`, `observe quality FROM UNTIL` and `observe providers FROM UNTIL`. Active members can inspect their own charges with `observe self-financial FROM UNTIL`. Use UTC calendar dates and an exclusive end date, up to 31 days. The response identifies the cohort, window and source. Reviewed human outcomes and adoption retain their weekly `report` commands. `report self-financial WEEK` uses the T08 eligible task population and explicitly accepted denominator.
+
+Use `observe incidents`, `observe policies` and `observe incident RULE` for durable alerts, baselines and delivery history. `observe ack RULE REVISION` acknowledges the incident at the displayed revision. An unresolved condition remains visible after acknowledgement.
+
+An engineer investigating an authorized run uses `observe run TASK RUN`. To retrieve the next chronological event page, pass the returned cursor as the final argument. The API applies current workspace, source task, requester and revision authorization at read time. The portal uses the same routes. `--json` emits the response envelope.

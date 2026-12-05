@@ -121,7 +121,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 Result(ExecutionStatus.Succeeded, text, usage);
         }
         catch (OperationCanceledException) { return Result(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException) { return Result(ExecutionStatus.UnknownProviderOutcome); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException) { Orchestrix.Core.Observability.EngineTrace.TransportFailed(); return Result(ExecutionStatus.UnknownProviderOutcome); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException)
         { return Result(ExecutionStatus.InvalidOutput); }
     }

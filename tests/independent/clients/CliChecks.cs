@@ -30,6 +30,21 @@ handler.Reply = _ => (200, "{}");
 Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString(), "--poll", "21"], true, true) == 2, "poll limit");
 Check(await client.ExecuteAsync(["run", "graph", t.ToString(), r.ToString()], true, true) == 0 &&
     handler.Paths.Last() == $"/api/v1/workspaces/{w}/backlog/{t}/runs/{r}/graph", "workspace-scoped graph");
+foreach (var view in new[] { "execution", "financial", "self-financial", "quality", "providers" })
+    Check(await client.ExecuteAsync(["observe", view, "2026-11-28", "2026-12-05"], true, true) == 0 &&
+        handler.Paths.Last() == $"/api/v1/workspaces/{w}/observability/{view}" &&
+        handler.LastQuery == "?from=2026-11-28&until=2026-12-05", "observable dashboard window " + view);
+before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["observe", "financial", "2025-01-01", "2026-12-05"], true, true) == 2 &&
+    handler.Paths.Count == before, "overlarge observability window rejected locally");
+Check(await client.ExecuteAsync(["observe", "run", t.ToString(), r.ToString(), "50"], true, true) == 0 &&
+    handler.Paths.Last() == $"/api/v1/workspaces/{w}/observability/tasks/{t}/runs/{r}" &&
+    handler.LastQuery == "?after=50", "exact run event cursor forwarded");
+Check(await client.ExecuteAsync(["observe", "incident", t.ToString()], true, true) == 0 &&
+    handler.Paths.Last().EndsWith($"/incidents/{t}/history"), "incident history route");
+before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["observe", "ack", t.ToString(), "1", "--poll", "2"], true, true) == 2 &&
+    handler.Paths.Count == before, "ack cannot poll");
 var digest = new string('A',64);
 var reportDigest = new string('B',64);
 var diffDigest = new string('C',64);

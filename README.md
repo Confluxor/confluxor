@@ -99,6 +99,8 @@ its shared API, portal and engineer CLI are planned. Local onboarding above
 still uses the subscription-first macOS reference profile.
 
 <!-- orchestrix-team:operating-rules -->
+**Operational observability.** The V04 candidate adds durable workspace event history, scoped financial and quality dashboards, drift investigation and alert delivery to the management worker. The lightweight profile uses the existing PostgreSQL database. [Configure the worker](deploy/observability/README.md) · [Verification status](docs/verification/v04-runtime-acceptance.md)
+
 ## Rules everyone can rely on
 
 These rules describe the intended system. A capability is ready only when its milestone has evidence.
