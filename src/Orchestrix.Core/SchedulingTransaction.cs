@@ -459,10 +459,15 @@ public sealed partial class SchedulingTransaction
                 item.Id == Guid.Empty || item.Version < 1 || item.Version > job.Version ||
                 !Enum.IsDefined(item.Kind) || !MatchesScope(job.Work, item.Inputs)))
             throw new InvalidOperationException("Invalid durable clarification history.");
+        // Build transaction-local indexes once. Validation must still
+        // inspect every reservation, account and job.
+        var reservationsByAccount = reservations.Values.ToLookup(r => r.AccountId);
+        var reservationsByJob = reservations.Values.ToLookup(r => r.JobId);
+
         foreach (var account in accounts.Values)
         {
             Validate(account.Definition);
-            var rows = reservations.Values.Where(r => r.AccountId == account.Definition.Id).ToArray();
+            var rows = reservationsByAccount[account.Definition.Id].ToArray();
             if (account.Reserved < 0 || account.Consumed < 0 || rows.Sum(r => r.Held) != account.Reserved ||
                 account.Definition.InitialConsumed + rows.Sum(r => r.Actual ?? 0) != account.Consumed)
                 throw new InvalidOperationException("Inconsistent durable resource accounting.");
@@ -488,7 +493,7 @@ public sealed partial class SchedulingTransaction
                 (job.State is ScheduledState.Queued or ScheduledState.Deferred or ScheduledState.Cancelled or ScheduledState.Rejected or ScheduledState.AwaitingClarification && job.Lease is not null) ||
                 (job.State == ScheduledState.Completed && !job.TerminalConfirmed))
                 throw new InvalidOperationException("Invalid durable scheduling state.");
-            var rows = reservations.Values.Where(r => r.JobId == job.Work.Id).ToArray();
+            var rows = reservationsByJob[job.Work.Id].ToArray();
             if (rows.Any(r => (r.Epoch < job.Claims || job.State is ScheduledState.Cancelled or ScheduledState.Deferred or ScheduledState.Queued or ScheduledState.Rejected or ScheduledState.AwaitingClarification)
                     && (r.Held != 0 || r.Actual != 0)) ||
                 (job.State == ScheduledState.Completed && rows.Any(r => r.Held != 0 || r.Actual is null)) ||

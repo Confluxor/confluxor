@@ -240,3 +240,67 @@ performance-distribution qualification remain required in V08.
 
 No performance exception or threshold relaxation is granted.
 The revised registered regression must pass before integration.
+
+## Scheduling validation scalability correction
+
+The registered 100-workflow performance regression at
+`a2e231a95802c75bf7765aea59add28a7765da41`
+remained incomplete. Receipt:
+
+`diagnostics/v02/verification-_oudvl98/summary.json`
+
+Both idle CPU measurements passed. Throughput loss was
+26.203067% in one execution order and 6.104936% in the other.
+
+A subsequent component-isolation experiment completed 1000
+workflows across ten configurations. Full observability was
+faster than baseline in both diagnostic rounds, while export
+without tracing was slower than sampling alone.
+
+These results did not establish a single telemetry component
+as the cause of the throughput failures.
+
+Diagnostic directory:
+`diagnostics/v04/components.rkijAU`.
+
+Baseline database statistics exposed approximately 14,404
+transactions and 32 million tuples returned per 100 workflows.
+These PostgreSQL counters include internal database activity
+and do not imply equivalent network row transmission.
+
+Source inspection identified:
+
+- Full scheduling snapshot loading on reads and mutations.
+- Global singleton serialization of scheduling mutations.
+- Repeated full-ledger validation.
+- Reservation validation scans proportional to accounts
+  multiplied by reservations and jobs multiplied by reservations.
+- Full-snapshot authority revalidation.
+
+An attempted pg_stat_statements diagnostic loaded the extension
+successfully but the installed worker failed before readiness.
+No profiling workloads executed. The exact startup exception
+was not preserved.
+
+The database security restrictions remain unchanged.
+Future diagnostic infrastructure should retain sanitized
+worker and PostgreSQL startup failure evidence.
+
+The immediate correction builds transaction-local reservation
+indexes by account and job before snapshot validation.
+
+All original validation predicates, accounting rules,
+transaction boundaries, lease semantics and authority checks
+remain unchanged.
+
+Offline compilation and targeted scheduling, accounting,
+dispatch, membership and approval regression checks passed.
+
+No tests or performance thresholds were modified.
+
+Installed-runtime verification and registered performance
+acceptance remain required.
+
+The broader persistence scalability concerns remain unresolved
+and require an explicit architectural workstream before
+production release.
