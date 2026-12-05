@@ -25,3 +25,24 @@ cd /private/tmp/orchestrix-v04 && test "$(git branch --show-current)" = mileston
 ```
 
 Retain the full summary, both benchmark arms, and the exact commit. A failed assertion needs diagnosis against that candidate. Proceed to private integration and branch retirement only after the mandatory suite, budget and integrity gates pass. Separately authorized real inference and deployment remain on the [V08 register](v03-live-acceptance-register.md). The repository remains private with its three verification workflows disabled.
+
+## Final implementation receipt
+
+The complete registered runner tested clean implementation revision `402e790313271e1e26858ee162f358eab4ce0a7a`. Its before/after input digest was `20971865394cef847dfc5a0d2605b043158e347f054835db9600f4b5ada187d7`. The command under Native verification ran with the existing pinned browser cache and exited 1. Of 58 applicable suites, **50 passed and eight failed at native setup**. Six categories remained separately gated. Zero mandatory suites were classified unavailable and no unexpected skip was accepted. Local diagnostics are in `diagnostics/v02/verification-ou6pm5va`. The subsequent receipt and matrix update changes only documentation.
+
+| Failed mandatory suite | Exit | Failure before acceptance assertions |
+|---|---:|---|
+| `tests-independent-engineering-test_installed_runtime` | 1 | PostgreSQL shared memory: No space left on device |
+| `tests-independent-persistence-test_b_postgresql` | 1 | PostgreSQL shared memory: No space left on device |
+| `tests-independent-persistence-test_t05_postgresql` | 1 | PostgreSQL shared memory: No space left on device |
+| `tests-independent-pilot-test_t07_postgresql` | 1 | PostgreSQL shared memory: No space left on device |
+| `tests-independent-reporting-postgres-test_reporting_postgresql` | 1 | PostgreSQL shared memory: No space left on device |
+| `browser-PortalBrowserChecks` | 1 | Chromium Mach registration denied (1100) |
+| `browser-ReportingPortalBrowserChecks` | 1 | Chromium Mach registration denied (1100) |
+| `v04-paired-runtime` | 1 | PostgreSQL shared memory: No space left on device |
+
+The solution build exited 0 with 15 projects, four warnings and zero compiler errors. The build reported NU1510 for the existing hosting package and CA1416 at the existing Unix file-mode calls. The solution verification counted 231 application, 89 persistence, six context, eight managed-tool, ten routing and 74 database-script checks. Separate suites passed nine financial/quality/incident checks and 19 runtime telemetry checks. Scoped server coverage included 64 T06 assertions and 67 T08 assertions. The qualified synthetic provider fixture passed all four funding combinations. The loopback OTLP transport rejected a wrong root without delivery and delivered both signals with the authorized root. The [performance receipt](v04-performance.md) lists resource measurements and separate SQL-only latency evidence.
+
+The Core dependency check and historical-migration verification passed. All 20 SQL migration blobs present in the trusted V03 baseline matched byte for byte. The private governance check against the supplied full baseline exited 0 with zero immutable violations. Git whitespace validation passed. Review of changed paths found no raw logs, keys, certificates, database dumps or generated benchmark receipts in the tracked change. For the exact changed-file manifest use `git diff --name-status b1bb6b977c01d270406943bcc572e4f2e56e7531 HEAD` in the candidate checkout.
+
+The candidate is retained for native verification. Main stays at the V03 baseline and milestone retirement remains pending. The six separate gates cover live Codex, hosted draft publication, production database, target platforms, Docker containment and target deployment capacity. They require their own evidence or authority.

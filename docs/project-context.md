@@ -930,3 +930,5 @@ main without rewriting history. Feature/main push and remote verification exited
 all three verification workflows remained disabled. No inference, external spending,
 production action or public release occurred. Consolidated V1 readiness is complete;
 stop at this boundary with the listed release/deployment gates still open.
+
+V04 implementation `402e790313271e1e26858ee162f358eab4ce0a7a` remains a private candidate. The exact-revision run passed 50 of 58 applicable suites. Six PostgreSQL and two browser suites stopped at native setup. The [candidate receipt](verification/v04-runtime-acceptance.md) and [29 updated requirement records](audit/v1-requirements-matrix.csv) govern handoff.

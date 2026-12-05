@@ -40,3 +40,23 @@ The measured invocation exited 0 from the task checkout.
 ```sh
 node tests/independent/persistence/v04-schema-check.mjs /private/tmp/v04-sqlcheck/node_modules/@electric-sql/pglite/dist/index.js
 ```
+
+
+## Fixed implementation measurements
+
+At `402e790313271e1e26858ee162f358eab4ce0a7a`, the registered qualified workflow probe passed eight actual synthetic workflows, with two loopback dispatches per workflow. The table gives arithmetic means of four processes per arm, in off-then-on order. Each process was sampled during a 1.5-second initialization interval and a subsequent five-second idle interval. Load covers one complete qualified workflow. Per-process peak RSS is the highest 100 ms sample. These short runs include JIT, host scheduling and fixture variability. Eight workflows do not support a stable p95 or an estimate of production capacity.
+
+| Probe measurement | Optional signals off | Optional signals on |
+|---|---:|---:|
+| Startup CPU (cores) | 0.0032 | 0.0621 |
+| Idle CPU (cores) | 0.0015 | 0.0469 |
+| Idle RSS (MiB) | 47.9648 | 64.3008 |
+| Load CPU (cores) | 0.6135 | 0.7193 |
+| Highest sampled load RSS per process (MiB) | 99.9883 | 106.8203 |
+| Wall time per workflow (s) | 1.6669 | 2.1024 |
+| Operational history file size per process (bytes) | 0.0000 | 18856.0000 |
+| Serial workflows/s over measured load intervals | 0.5999 | 0.4756 |
+
+On this one-second short probe, idle CPU increased by 4.54 percentage points of one core, above the provisional 2-point budget. The memory deltas were below their provisional budgets. Observed throughput loss on this probe was 20.71%, above the provisional 15% budget (a negative value indicates a faster measured enabled arm). The operational file footprint excludes candidates, shared dependencies, database storage and WAL. The enabled arm retained 108 spans across the four processes. Each enabled workflow verified a linked worker span and two actual inference spans.
+
+A second execution of the PostgreSQL 17.5 WASM fixture against this commit found 64/64 effects, no loss and 32,768 bytes of growth. Standalone outbox work took 0.181/0.252 ms p50/p95, complete business-plus-outbox transactions took 0.374/0.463 ms, scoped reads after commit took 0.095/0.124 ms, and begin through visible read took 0.470/0.589 ms. These are one-process, in-memory database times. The native installed benchmark failed before its first arm during `initdb`. Its CPU, RSS, throughput, export, storage, end-to-end visibility and query budgets remain unverified. The provisional thresholds above retain their original values.
