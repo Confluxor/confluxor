@@ -8,6 +8,22 @@ using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Inference;
 using Orchestrix.Worker.Workflows;
 
+if (args is ["--reject-https-peer", var evidenceFile, var rootKey, var address])
+{
+    await QualifiedTlsJourney.RejectPeerAsync(evidenceFile, rootKey, address);
+    return;
+}
+if (args is ["--qualified-https", var catalog, var authority, var endpoint])
+{
+    await QualifiedTlsJourney.RunAsync(catalog, authority, endpoint);
+    return;
+}
+if (args is ["--native-provider-contracts"])
+{
+    await QualifiedGatewayChecks.RunAsync();
+    await NativeProviderChecks.RunAsync();
+    return;
+}
 if (args is ["--docker-containment", var executable, var socket, var config, var image])
 {
     await DockerContainment.RunAsync(executable, socket, config, image);
@@ -17,8 +33,11 @@ Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 GeneratedBuildChecks.Run();
 await AppleFoundationModelsChecks.RunAsync();
 await QualifiedGatewayChecks.RunAsync();
+await NativeProviderChecks.RunAsync();
 await SourceProposalChecks.RunAsync();
 await MonetaryInvocationChecks.RunAsync();
+await EngineeringCapacityChecks.RunAsync();
+await WorkspaceFundingChecks.RunAsync();
 await StockCatalogChecks.RunAsync();
 await AdmissionAndRecovery();
 await Converse();
@@ -348,17 +367,24 @@ sealed class FixtureEstimate : IEngineeringWorkflowEstimate
 
 sealed class FixtureStore : IAtomicSchedulingStorage
 {
+    private readonly object transactionGate = new();
     public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     public SchedulingSnapshot Snapshot { get; set; } = SchedulingSnapshot.Empty;
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        var transaction = new SchedulingTransaction(Snapshot, Now);
-        var result = transition(transaction);
-        Snapshot = transaction.Snapshot;
-        return Task.FromResult(result);
+        lock (transactionGate)
+        {
+            var transaction = new SchedulingTransaction(Snapshot, Now);
+            var result = transition(transaction);
+            Snapshot = transaction.Snapshot;
+            return Task.FromResult(result);
+        }
     }
-    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(Snapshot);
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default)
+    {
+        lock (transactionGate) return Task.FromResult(Snapshot);
+    }
 }
 
 sealed class FixtureTransport(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

@@ -28,7 +28,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         var run = new Run(clock);
         if (cancellationToken.IsCancellationRequested)
             return run.Stop(CoordinatedExecutionOutcome.Cancelled, CallerCancelled);
-        if (!Valid(request) || (persistence is null
+        if (!Valid(request) || request.Execution.ContextBudget is { } context &&
+            (!context.Fits(request.Execution.Prompt) || Context.ContextDisclosure.ContainsCredential(request.Execution.Prompt)) || (persistence is null
             ? request.PersistenceExecutionId is not null
             : request.PersistenceExecutionId is null || request.PersistenceExecutionId == Guid.Empty))
             return run.Stop(CoordinatedExecutionOutcome.InvalidRequest, CoordinationReason.InvalidRequest);
@@ -127,7 +128,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             {
                 ProjectId = request.ProjectId, TaskId = request.TaskId, Tier = request.Tier,
                 PrepaidBalance = request.PrepaidBalance, LocalComputeSlotsAvailable = request.LocalComputeSlotsAvailable,
-                AttemptsAlreadyUsed = request.AttemptsAlreadyUsed
+                IsFallback = request.IsFallback, AttemptsAlreadyUsed = request.AttemptsAlreadyUsed
             };
             var initial = BudgetPolicyEngine.Evaluate(budget);
             run.Initial = initial;

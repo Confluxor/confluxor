@@ -9,7 +9,7 @@ using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Inference;
 using Orchestrix.Worker.Workflows;
 
-internal static class QualifiedCatalogJourney
+internal static partial class QualifiedCatalogJourney
 {
     private sealed record Route(string Evidence, string Key, string Credential, QualifiedGateway Service, EngineeringRunGrant Grant);
 
@@ -24,7 +24,7 @@ internal static class QualifiedCatalogJourney
         foreach (var kind in new[] { "local", "prepaid", "metered" })
         {
             var fixture = QualifiedGatewayFixture.Write(Path.Combine(Path.GetDirectoryName(path)!, kind), store.Now,
-                kind, provider: "qualified-" + kind, model: "source-model-v1", signer: signer);
+                kind, provider: "qualified-" + kind, model: "source-model-v1", change: payload => payload["modelRevision"] = "source-revision-1", signer: signer);
             var service = QualifiedGateway.Load(fixture.Evidence, fixture.PublicKey, clock);
             var grant = new EngineeringRunGrant(Guid.NewGuid(), owner, task, authority.Scope.Revision, "Build",
                 service.Route.ProviderId, service.Route.Model, service.Funding.ToString(), service.Recipient,
@@ -42,13 +42,16 @@ internal static class QualifiedCatalogJourney
             return config;
         }
 
+        var history = new FixtureExecutionPersistence();
         StockEngineeringCatalog Load(JsonObject config, FixtureStore? selectedStore = null)
         {
             File.WriteAllText(path, config.ToJsonString());
-            return StockEngineeringCatalog.Load(path, selectedStore ?? store, clock, routes[0].Key);
+            return StockEngineeringCatalog.Load(path, selectedStore ?? store, clock, routes[0].Key, history);
         }
 
         var config = Config(routes);
+        await QualifiedRoutingChecks.RunAsync(config, authority, c => Load(c));
+        await EngineeringFallbackChecks.RunAsync(config, (c, isolated) => Load(c, isolated), store, workspace, task, owner);
         foreach (var (field, value) in new[] { ("recipient", "another/recipient"), ("provider", "other"), ("funding", "Subscription"),
                                                ("model", "other-model"), ("qualificationSha256", new string('0', 64)) })
         {
@@ -81,6 +84,10 @@ internal static class QualifiedCatalogJourney
         var unavailableGrant = routes[0].Grant with { Run = unavailableRun, Mode = "Analyze" };
         config["gateways"]!["runs"]!.AsArray().Add(JsonSerializer.SerializeToNode(unavailableGrant,
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        var head = File.ReadAllText(Path.Combine(settings["bareRepository"]!.GetValue<string>(), "HEAD")).Trim();
+        Check(head.StartsWith("ref: refs/heads/", StringComparison.Ordinal), "disposable Git default branch");
+        config["draftTarget"] = new JsonObject { ["repositoryId"] = "42", ["repository"] = "fixture/repo",
+            ["targetBranch"] = head["ref: refs/heads/".Length..], ["reviewers"] = new JsonArray(owner.ToString()) };
         var catalog = Load(config);
         await using var installed = new ProviderRegistry();
         catalog.Register(installed);
@@ -116,6 +123,9 @@ internal static class QualifiedCatalogJourney
         {
             var limits = new[] { new ResourceKey(ResourceKind.ConcurrentExecutions), new(ResourceKind.OutputTokens),
                 new(ResourceKind.LocalComputeSlots), new(ResourceKind.PrepaidDebit, "USD"), new(ResourceKind.MonetarySpend, "USD") };
+            foreach (var resource in limits.Where(k => k.Kind is ResourceKind.PrepaidDebit or ResourceKind.MonetarySpend))
+                Check(tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace, resource, 100000)).Status ==
+                    SchedulingStatus.Applied, "workspace allowance");
             foreach (var r in routes)
             foreach (var resource in limits)
                 Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, r.Grant.Provider, resource, 100000)).Status
@@ -125,8 +135,9 @@ internal static class QualifiedCatalogJourney
                       == SchedulingStatus.Applied, "global capacity");
             return true;
         });
-        var engine = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, catalog, catalog,
-            clock, backend: catalog.Verifier, outputs: artifacts, generatedCandidates: artifacts);
+        var drafts = new StockDraftArtifacts(catalog, artifacts);
+        var engine = new EngineeringWorkflowService(store, history, registry, catalog, catalog,
+            clock, backend: catalog.Verifier, gitReviews: drafts, outputs: artifacts, generatedCandidates: drafts);
         var missing = Guid.NewGuid();
         var denied = await engine.SubmitAsync(workspace, task, owner, missing, WorkflowMode.Build, default);
         Check(denied.Status == SchedulingStatus.Denied && !store.Snapshot.Jobs.Any(j => j.Work.Id == missing) &&
@@ -147,6 +158,9 @@ internal static class QualifiedCatalogJourney
             await Build(singleEngine, isolated, route);
         }
         foreach (var route in routes) await Build(engine, store, route);
+        await ReviewedAuthorRoutingChecks(config, routes, authority, engine, store, history, workspace, task, owner, signer, c => Load(c));
+        await NativeFinancialJourney(settings, path, store, workspace, task, owner, artifacts);
+        await ParallelAuthors(settings, path, store, workspace, task, owner, routes, artifacts);
 
         foreach (var r in routes)
         {
@@ -209,7 +223,7 @@ internal static class QualifiedCatalogJourney
                     ExecutionFunding.PrepaidMonetaryCredit => ResourceKind.PrepaidDebit, _ => ResourceKind.MonetarySpend };
                 var reservations = db.Snapshot.Reservations.Where(h => h.JobId == child.Work.Id &&
                     db.Snapshot.Accounts.Single(a => a.Definition.Id == h.AccountId).Definition.Resource.Kind == resource).ToArray();
-                Check(reservations.Length == 2 && reservations.All(h => h.Held == 0 && h.Actual == debit && h.Reserved == (debit > 0 ? calls[0].Request.MaximumUsd : 1)),
+                Check(reservations.Length == (resource == ResourceKind.LocalComputeSlots ? 2 : 3) && reservations.All(h => h.Held == 0 && h.Actual == debit && h.Reserved == (debit > 0 ? calls[0].Request.MaximumUsd : 1)),
                     "actual charge by funding " + resource);
                 var tokenHolds = db.Snapshot.Reservations.Where(h => h.JobId == child.Work.Id &&
                     db.Snapshot.Accounts.Single(a => a.Definition.Id == h.AccountId).Definition.Resource.Kind == ResourceKind.OutputTokens).ToArray();
@@ -226,7 +240,7 @@ internal static class QualifiedCatalogJourney
     }
 
     private sealed class FixtureGateway(Route route,
-        List<(GatewayInferenceProvider.Invocation Request, string Stage, decimal Debit)> receipts, Guid unavailableRun) : HttpMessageHandler
+        List<(GatewayInferenceProvider.Invocation Request, string Stage, decimal Debit)> receipts, Guid unavailableRun, Func<JsonElement, Task<string>>? stageResponse = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -244,7 +258,8 @@ internal static class QualifiedCatalogJourney
             if (doc.RootElement.TryGetProperty("stage", out var stageValue))
             {
                 stage = stageValue.GetString()!;
-                Check(GeneratedRehearsalResponses.TryRespond(call.Input, out response), "fixture source response");
+                if (stageResponse is not null) response = await stageResponse(doc.RootElement);
+                else Check(GeneratedRehearsalResponses.TryRespond(call.Input, out response), "fixture source response");
             }
             else
             {
@@ -257,7 +272,7 @@ internal static class QualifiedCatalogJourney
                     automationVersusAssistance = "Review the candidate" });
             }
             var debit = call.MaximumUsd == 0 ? 0 : 0.25m;
-            receipts.Add((call, stage, debit));
+            lock (receipts) receipts.Add((call, stage, debit));
             var receipt = new GatewayInferenceProvider.Receipt(1, call.Scope.Dispatch, Convert.ToHexString(SHA256.HashData(wire)),
                 call.Model, call.Funding, call.PriceVersion, "USD", debit, response, 23, 0, null, 11, null);
             return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(receipt, QualifiedGateway.Json),

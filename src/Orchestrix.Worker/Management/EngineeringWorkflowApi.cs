@@ -30,6 +30,14 @@ internal static class EngineeringWorkflowApi
             return Reply(result, output);
         });
 
+        app.MapGet(route + "/graph", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            var graph = await workflows.ReadGraphAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted);
+            return graph is null ? Results.NotFound() : Results.Json(graph, EngineeringOutputJson.Default.EngineeringRunGraph);
+        });
+
         app.MapGet(route + "/output", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
@@ -134,6 +142,7 @@ internal static class EngineeringWorkflowApi
 }
 
 
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringRunGraph))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Analysis))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Assistance))]
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]

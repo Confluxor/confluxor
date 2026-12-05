@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Orchestrix.Core/Orchestrix.Core.csproj" />
+    <InternalsVisibleTo Include="Orchestrix.Worker" />
     <InternalsVisibleTo Include="MilestoneCChecks" />
   </ItemGroup>
 </Project>

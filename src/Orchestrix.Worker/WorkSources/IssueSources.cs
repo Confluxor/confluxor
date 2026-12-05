@@ -92,7 +92,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             if (output.Length + read > maximumBytes) throw new SourceUnavailable(null, false);
             output.Write(buffer, 0, read);
         }
-        using var json = JsonDocument.Parse(output.GetBuffer().AsMemory(0, (int)output.Length));
+        using var json = JsonDocument.Parse(output.GetBuffer().AsMemory(0, (int)output.Length), new() { AllowDuplicateProperties = false });
         var next = response.Headers.TryGetValues("Link", out var links) &&
             links.SelectMany(value => value.Split(',')).Any(link => link.TrimEnd().EndsWith("; rel=\"next\"", StringComparison.Ordinal));
         return (json.RootElement.Clone(), next);

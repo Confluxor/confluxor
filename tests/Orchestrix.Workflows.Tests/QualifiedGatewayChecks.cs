@@ -30,6 +30,17 @@ internal static class QualifiedGatewayFixture
             ["verifiedAt"] = now, ["statusExpiresAt"] = now.AddMinutes(5), ["expiresAt"] = now.AddHours(1), ["observations"] = new JsonArray(
                 Observation("range-boundary"), Observation("source-review"))
         };
+        if (funding == "subscription")
+        {
+            payload["version"] = 2;
+            payload["contract"] = "orchestrix-entitlement-v2";
+            payload["enforcement"] = "entitlement-only-v2";
+            payload["maximumUsd"] = 0;
+            payload["statusExpiresAt"] = now.AddMinutes(1);
+            payload["entitlement"] = new JsonObject { ["id"] = "fixture-window", ["durationMinutes"] = 60,
+                ["resetsAt"] = now.AddMinutes(50), ["usedPercent"] = 20, ["ordinaryUsageAllowed"] = true,
+                ["spendControlReached"] = false };
+        }
         change?.Invoke(payload);
         var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString());
         using var temporarySigner = signer is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
@@ -80,7 +91,7 @@ internal static class QualifiedGatewayChecks
                 || GatewayInferenceProvider.ValidPeer(cert, SslPolicyErrors.None, new string('0', 64)))
                 throw new Exception("Gateway TLS peer check did not require both chain and exact leaf.");
 
-            foreach (string mode in new[] { "metered", "prepaid", "local" })
+            foreach (string mode in new[] { "metered", "prepaid", "local", "subscription" })
                 await Verify(mode, now, clock, dir.FullName);
         }
         finally { Directory.Delete(dir.FullName, true); }
@@ -96,12 +107,13 @@ internal static class QualifiedGatewayChecks
     private static async Task Verify(string mode, DateTimeOffset now, FixtureClock clock, string directory)
     {
         var f = QualifiedGatewayFixture.Write(Path.Combine(directory, mode), now, mode);
+        bool paid = mode is "metered" or "prepaid";
         var gateway = QualifiedGateway.Load(f.Evidence, f.PublicKey, clock);
         await using var registry = new ProviderRegistry();
         gateway.Register(registry);
         var registration = registry.ListEnabled().Single();
         if (registration.Capabilities.Funding != gateway.Funding ||
-            (registration.MonetaryEvidence != null) != (mode != "local") || gateway.Comparison.FixtureIds.Length != 2
+            (registration.MonetaryEvidence != null) != paid || gateway.Comparison.FixtureIds.Length != 2
             || (gateway.PrepaidBalance != null) != (mode == "prepaid")) throw new Exception("Incorrect qualified route registration.");
         var scope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "work", "rev");
         var request = ExecutionRequest.ForPureInference("Bounded input", gateway.Route.Model, TimeSpan.FromSeconds(3));
@@ -123,7 +135,7 @@ internal static class QualifiedGatewayChecks
                 using var doc = JsonDocument.Parse(bytes);
                 var input = doc.RootElement;
                 if (input.GetProperty("scope").GetProperty("workId").GetGuid() != scope.WorkId ||
-                    input.GetProperty("maximumUsd").GetDecimal() != (mode == "local" ? 0m : 0.5m) ||
+                    input.GetProperty("maximumUsd").GetDecimal() != (paid ? 0.5m : 0m) ||
                     input.TryGetProperty("tools", out _) || input.GetProperty("maximumOutputTokens").GetInt32() != gateway.OutputTokens)
                     throw new Exception("Gateway sent incorrect authority.");
                 if (current == "lost") throw new HttpRequestException("Synthetic lost acknowledgment");
@@ -136,13 +148,14 @@ internal static class QualifiedGatewayChecks
                 if (current == "oversize")
                     return new(HttpStatusCode.OK) { Content = new StringContent(new string('x', 65536), Encoding.UTF8, "application/json") };
                 if (current == "redirect") return new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
-                var receipt = new JsonObject { ["version"] = 1, ["dispatch"] = current == "wrong-dispatch" ? Guid.NewGuid() : scope.Dispatch,
+                var receipt = new JsonObject { ["version"] = gateway.Evidence.Version, ["dispatch"] = current == "wrong-dispatch" ? Guid.NewGuid() : scope.Dispatch,
                     ["requestSha256"] = current == "wrong-hash" ? "wrong" : Convert.ToHexString(SHA256.HashData(bytes)),
                     ["model"] = current == "wrong-model" ? "other" : gateway.Route.Model, ["funding"] = current == "wrong-funding" ? "other" : mode,
                     ["priceVersion"] = current == "wrong-price" ? "other" : gateway.PriceVersion, ["currency"] = current == "wrong-currency" ? "EUR" : "USD",
-                    ["actualUsd"] = current == "overrun" ? 2m : mode == "local" ? 0m : 0.25m, ["text"] = "result",
+                    ["actualUsd"] = current == "overrun" ? 2m : paid ? 0.25m : 0m, ["text"] = "result",
                     ["inputTokens"] = 5, ["cachedInputTokens"] = 1, ["cacheWriteInputTokens"] = null,
                     ["outputTokens"] = 7, ["reasoningOutputTokens"] = 2 };
+                if (mode == "subscription") receipt["additionalUsageCredits"] = 0;
                 if (current == "extra-field") receipt["tool"] = "unauthorised";
                 return new(HttpStatusCode.OK) { Content = new StringContent(receipt.ToJsonString(), Encoding.UTF8, "application/json") };
             }), () => secret);
@@ -154,7 +167,7 @@ internal static class QualifiedGatewayChecks
         var grant = new MonetaryRouteAuthorisation(scope.Workspace, scope.Member, scope.WorkId, scope.Task, scope.Revision,
             gateway.Route, gateway.Funding, gateway.PriceVersion, new(0.5m, "USD"), now, now.AddMinutes(1));
         var limit = new MonetaryInvocationLimit(scope.Dispatch, grant, gateway.EvidenceDigest);
-        Task<ExecutionResult> Execute() => mode == "local" ? provider.ExecuteAsync(request, cancellation.Token)
+        Task<ExecutionResult> Execute() => !paid ? provider.ExecuteAsync(request, cancellation.Token)
             : provider.ExecuteWithMonetaryLimitAsync(request, new(ExecutionMode.PureInference), null, limit, cancellation.Token);
         if ((await Execute()).Status != ExecutionStatus.PolicyUnavailable || calls != 0) throw new Exception("Missing scheduler scope passed.");
         // Adapter contract fixture only. The end-to-end scheduler owns this internal init accessor.
@@ -165,7 +178,7 @@ internal static class QualifiedGatewayChecks
         secret = secret.Replace("fixture.invalid", "different.invalid", StringComparison.Ordinal);
         if ((await Execute()).Status != ExecutionStatus.AuthenticationUnavailable || calls != 0) throw new Exception("Credential target mismatch.");
         secret = f.Credential;
-        if (mode != "local")
+        if (paid)
         {
             if ((await provider.ExecuteAsync(request)).Status != ExecutionStatus.PolicyUnavailable) throw new Exception("Unbounded paid effect.");
             var stale = limit with { Authorisation = grant with { Revision = "other" } };
@@ -180,14 +193,14 @@ internal static class QualifiedGatewayChecks
             if (current == "ok")
             {
                 if (result.Status != ExecutionStatus.Succeeded || result.Usage?.OutputTokens != 7
-                    || mode != "local" && result.ChargeReceipt?.Actual.Amount != 0.25m)
+                    || paid && result.ChargeReceipt?.Actual.Amount != 0.25m)
                     throw new Exception("Invalid scoped receipt.");
             }
             else if (current == "cancelled" && result.Status != ExecutionStatus.Cancelled)
                 throw new Exception("Cancellation did not preserve uncertain outcome.");
             else if (result.Status == ExecutionStatus.Succeeded || result.FinalResponse != null ||
                 (current != "overrun" && result.ChargeReceipt != null) ||
-                (current == "overrun" && mode != "local" && result.ChargeReceipt?.Actual.Amount != 2m))
+                (current == "overrun" && paid && result.ChargeReceipt?.Actual.Amount != 2m))
                 throw new Exception("Invalid gateway receipt trusted or overrun evidence lost.");
         }
     }

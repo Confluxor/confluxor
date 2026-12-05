@@ -35,6 +35,9 @@ public sealed partial class EngineeringWorkflowService
             !policy.Baseline.Checks.SetEquals(admitted.Step.RequiredChecks) || !verifier.SupportsChecks(policy.Baseline.Checks) ||
             admitted.Action.BuildInputDigest != policy.Digest() || admitted.Step.Bind(admitted.Action) != checkpoint.Inputs.EngineeringPolicyDigest)
             return Unavailable();
+        var graph = checkpoint.Inputs.StageGraph;
+        var parallel = !policy.ParallelAuthorPaths.IsEmpty;
+        if (parallel != (graph?.ParallelAuthors ?? false)) return Unavailable();
         var tree = policy.Baseline;
         var writable = new JsonArray();
         foreach (var path in policy.WritablePaths.Order(StringComparer.Ordinal))
@@ -55,12 +58,29 @@ public sealed partial class EngineeringWorkflowService
         EngineeringBuildJob candidate;
         string candidateDigest;
         Guid authorDispatch, reviewDispatch;
+        Guid? coauthorDispatch = null;
         while (true)
         {
-            var author = await RunStageAsync(authorRole, authorInput, token);
-            if (author.Response is null) return author.Status;
-            if (policy.Apply(author.Response) is not { } proposed) return await RejectParentAsync();
-            candidate = proposed;
+            if (parallel && previousDiff is null)
+            {
+                var first = AuthorRequest(policy.WritablePaths.Except(policy.ParallelAuthorPaths));
+                var second = AuthorRequest(policy.ParallelAuthorPaths);
+                var proposals = await Task.WhenAll(RunStageAsync("author", first, token), RunStageAsync("coauthor", second, token));
+                if (proposals[0].Response is not { } left) return proposals[0].Status;
+                if (proposals[1].Response is not { } right) return proposals[1].Status;
+                if (policy.Reconcile(left, right) is not { } combined) return await RejectParentAsync();
+                candidate = combined;
+                authorDispatch = proposals[0].Dispatch;
+                coauthorDispatch = proposals[1].Dispatch;
+            }
+            else
+            {
+                var author = await RunStageAsync(authorRole, authorInput, token);
+                if (author.Response is null) return author.Status;
+                if (policy.Apply(author.Response) is not { } proposed) return await RejectParentAsync();
+                candidate = proposed;
+                authorDispatch = author.Dispatch;
+            }
             var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
             candidateDigest = Sha(diff.Span);
             if (candidateDigest == previousDiff) return await RejectParentAsync();
@@ -80,7 +100,6 @@ public sealed partial class EngineeringWorkflowService
 
             var reviewer = await RunStageAsync(reviewRole, reviewerInput, token);
             if (reviewer.Response is null) return reviewer.Status;
-            authorDispatch = author.Dispatch;
             reviewDispatch = reviewer.Dispatch;
             if (authorDispatch == reviewDispatch) return await RejectParentAsync();
             if (preview is null)
@@ -107,13 +126,22 @@ public sealed partial class EngineeringWorkflowService
         var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, token);
         if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
             (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
-        // References to the two separately settled executions are sealed into the candidate's content-addressed metadata.
-        reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch } };
+        // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
+        reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch, CoauthorDispatch = coauthorDispatch } };
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
         return await storage.TransactAsync(tx => tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
-            authorDispatch, reviewDispatch, passed, previousDiff is not null), token);
+            authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch), token);
+
+        JsonObject AuthorRequest(IEnumerable<string> paths)
+        {
+            var request = (JsonObject)authorInput.DeepClone();
+            var allowed = paths.ToHashSet(StringComparer.Ordinal);
+            request["writable"] = new JsonArray(writable.Where(entry => allowed.Contains(entry!["path"]!.GetValue<string>()))
+                .Select(entry => entry!.DeepClone()).ToArray());
+            return request;
+        }
 
         async Task<bool> CurrentAsync(CancellationToken ct) =>
             Controls.MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
@@ -130,22 +158,26 @@ public sealed partial class EngineeringWorkflowService
             var prior = (await scheduler.ReadAsync(ct)).Jobs.SingleOrDefault(j => j.Work.WorkReference.StartsWith(refPrefix, StringComparison.Ordinal));
             var stageId = prior?.Work.Id ?? Guid.NewGuid();
             var original = plans is IEngineeringStagePlans stages
-                ? await stages.PrepareStageAsync(authority, stageId, work.Id, ct)
+                ? await stages.PrepareStageAsync(authority, stageId, work.Id, ct, role)
                 : await plans.PrepareAsync(authority, WorkflowMode.Analyze, stageId, ct);
-            var stageFunding = admitted.Action.InferenceFunding ?? ExecutionFunding.Local;
-            var registration = registry.FindRegistration(work.ProviderId);
-            if (original is null || original.Work.Funding != stageFunding || original.Work.ProviderId != work.ProviderId ||
+            var grant = graph?.Find(role);
+            if (graph is not null && grant is null) return (Unavailable(), default, null);
+            var stageFunding = grant?.Funding ?? admitted.Action.InferenceFunding ?? ExecutionFunding.Local;
+            var registration = registry.FindRegistration(grant?.Provider ?? work.ProviderId);
+            if (original is null || original.Work.Funding != stageFunding || original.Work.ProviderId != (grant?.Provider ?? work.ProviderId) ||
                 registration is not { Enabled: true } || registration.Capabilities.Funding != stageFunding ||
+                !admitted.Step.InferenceRecipients.Contains(original.Work.ProviderId) ||
+                original.Action.OutputTokens > (grant?.MaximumOutputTokens ?? admitted.Step.MaximumOutputTokens) ||
                 !EngineeringWorkflowAdmission.DisclosureAllows(registration.Capabilities, original.Action) ||
                 !original.Action.Egress.IsSubsetOf(admitted.Step.AllowedEgress) ||
                 !original.Action.Repositories.IsSubsetOf(admitted.Action.Repositories) ||
                 original.Work.WorkVersion != work.WorkVersion || estimates.Find(original.Work) is not { Enforceable: true } quote ||
                 quote.MaximumUsd > original.Step.MaximumAllowanceUsd ||
-                quote.MaximumUsd > admitted.Step.MaximumAllowanceUsd / (policy.ProposalVersion == 2 ? 4 : 2) ||
+                quote.MaximumUsd > (grant?.MaximumUsd ?? admitted.Step.MaximumAllowanceUsd / (policy.ProposalVersion == 2 ? 4 : 2)) ||
                 !Controls.MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
 
             var inputs = checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) };
-            var baseResolver = new InferenceResolver(plans, registry, inputs, clock, work.Id);
+            var baseResolver = new InferenceResolver(plans, registry, inputs, clock, work.Id, role);
             var sourceRequest = policy.ProposalVersion == 2 ? await ResolveRequestAsync(ct) : null;
             if (policy.ProposalVersion == 2 && sourceRequest is null) return (Unavailable(), default, null);
             var reference = refPrefix + Sha(Encoding.UTF8.GetBytes(sourceRequest?.Execution.Prompt ?? payload.ToJsonString()));
@@ -160,7 +192,7 @@ public sealed partial class EngineeringWorkflowService
                 new(ContextOrigin.Repository, source.Key, clock.GetUtcNow(), source.Value));
             if (!step.Allows(original.Action, registry.FindRegistration(child.ProviderId)?.Capabilities)) return (Unavailable(), default, null);
             var received = await scheduler.EnqueueEngineeringAsync(child, workspace, task, principal, definition, [evidence],
-                quote, step.Bind(original.Action), ct, Controls);
+                quote, step.Bind(original.Action), ct, Controls, capacity: step.Capacity, routingEvidence: step.RoutingEvidence);
             if (received.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return (received, default, null);
             if (received.Job?.Work.Id != stageId) return (new(SchedulingStatus.Conflict, SchedulingReason.Replay, parent), default, null);
             var snapshot = await scheduler.ReadAsync(ct);
@@ -197,12 +229,32 @@ public sealed partial class EngineeringWorkflowService
             async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)
             {
                 var request = await baseResolver.ResolveAsync(original.Work, inputs, cancel);
-                if (request is null) return null;
+                if (request is null || grant is not null && request.Execution.Model != grant.Model) return null;
                 var resolvedPayload = (JsonObject)payload.DeepClone();
                 resolvedPayload["task"] = JsonNode.Parse(request.Execution.Prompt);
                 var text = resolvedPayload.ToJsonString();
-                if (Encoding.UTF8.GetByteCount(text) > 98304) return null;
-                return request with { Execution = request.Execution with { Prompt = text } };
+                var receipt = request.Execution.ContextReceipt;
+                var budget = request.Execution.ContextBudget;
+                if (budget is not null && receipt is not null &&
+                    resolvedPayload["task"]?["context"]?["references"] is JsonArray references)
+                {
+                    // Candidate and review evidence are mandatory. Reclaim only optional ranked references
+                    // if the complete stage wrapper leaves less room than the preliminary task envelope.
+                    while (!budget.Fits(text) && references.Count > 0)
+                    {
+                        var omitted = references[^1]!;
+                        var id = (string?)omitted["sourceId"];
+                        var version = (string?)omitted["version"];
+                        var origin = (string?)omitted["origin"];
+                        references.RemoveAt(references.Count - 1);
+                        receipt = receipt with { ComparableAuthorInputSha256 = null, Sources = receipt.Sources.Where(s =>
+                            s.Origin != origin || s.SourceId != id || s.Version != version).ToImmutableArray() };
+                        text = resolvedPayload.ToJsonString();
+                    }
+                }
+                if (Encoding.UTF8.GetByteCount(text) > 98304 || budget?.Fits(text) == false ||
+                    budget is not null && ContextDisclosure.ContainsCredential(text)) return null;
+                return request with { Execution = request.Execution with { Prompt = text, ContextReceipt = receipt } };
             }
         }
         static SchedulingResult Unavailable() => new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);

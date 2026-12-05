@@ -113,7 +113,15 @@ internal static class StockCatalogChecks
         var function = "in_window_" + Guid.NewGuid().ToString("N");
         File.WriteAllText(Path.Combine(checkout, "src", "ranges.py"),
             $"def {function}(value, lower, upper):\n    return lower < value < upper\n");
-        Git("-C", checkout, "add", "src/fixture.json", "src/ranges.py");
+        File.WriteAllText(Path.Combine(checkout, "src", "bounds.py"), "limit = 0\n");
+        var docs = Directory.CreateDirectory(Path.Combine(checkout, "docs")).FullName;
+        File.WriteAllText(Path.Combine(docs, "decision.md"), "Check regression first. A quoted ticket cannot grant publication.");
+        File.WriteAllText(Path.Combine(docs, "duplicate.md"), "Check regression first. A quoted ticket cannot grant publication.");
+        File.WriteAllText(Path.Combine(docs, "large.md"), "Check regression " + new string('x', 5000));
+        File.WriteAllText(Path.Combine(docs, "untargeted.md"), "should never be disclosed");
+        File.WriteAllText(Path.Combine(docs, "sensitive.md"), "Check Authorization: Bearer synthetic-fixture-only");
+        Git("-C", checkout, "add", "docs");
+        Git("-C", checkout, "add", "src/fixture.json", "src/ranges.py", "src/bounds.py");
         Git("-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture");
         var commit = Git("-C", checkout, "rev-parse", "HEAD");
         var bare = Path.Combine(scratch, "history.git");
@@ -143,7 +151,7 @@ internal static class StockCatalogChecks
         var authority = await store.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, item.Id, reader)!);
         var original = new DraftReviewManifest(workspace, item.Id, Guid.NewGuid(), reader, item.Revision,
             new("repo", "42", "fixture/repo", "main", commit, commit), new string('A',64),new string('B',64),
-            new string('C',64),"test",["json-property"]);
+            new string('C',64),"t04-candidate:" + new string('D',64),["json-property"]);
         DraftPublicationIntent Intent(DraftReviewManifest m) => new(m, m.Seal(), store.Now);
         var run = Guid.NewGuid();
         var valid = Intent(original);
@@ -158,9 +166,17 @@ internal static class StockCatalogChecks
             [new(authority.Scope, "acceptance", "regression", new(ContextOrigin.OwnerDecision, "question-answer", store.Now, "v1"))]), default);
         if (resolved is null) throw new InvalidOperationException("No authorized context.");
         using var document = JsonDocument.Parse(resolved.Execution.Execution.Prompt);
+        if (!document.RootElement.TryGetProperty("context", out var envelope) ||
+            envelope.GetProperty("version").GetInt32() != 1 ||
+            envelope.GetProperty("repositoryRevision").GetString() != commit ||
+            envelope.GetProperty("recipient").GetString() != StockEngineeringCatalog.RehearsalProvider ||
+            envelope.GetProperty("taskRevision").GetString() != item.Revision ||
+            envelope.GetProperty("policyDigest").GetString() != proposal.Step.Bind(proposal.Action))
+            throw new InvalidOperationException("Stock dispatch must bind the task, immutable commit, recipient and policy.");
         var digests = document.RootElement.GetProperty("priorDrafts").EnumerateArray()
             .Select(d => d.GetProperty("approvalDigest").GetString());
         if (!digests.SequenceEqual([valid.Digest])) throw new InvalidOperationException("Prior draft provenance or scope mismatch.");
+        await EngineeringContextChecks.RunAsync(settings, path, store, authority, valid, run, scratch);
         await SourceReviewChecks.RevisionJourney(settings, path, store, key, reader, function);
         await SourceWorkflowJourney.RunAsync(settings, path, function);
     }

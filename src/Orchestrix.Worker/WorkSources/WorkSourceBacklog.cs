@@ -82,8 +82,20 @@ internal static class WorkSourceConfiguration
     {
         var entries = JsonSerializer.Deserialize<Connection[]>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
-            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowDuplicateProperties = false
         }) ?? throw new InvalidOperationException("Missing work source configuration.");
+        // Resolve all credential bindings before reading a single secret. One reference can
+        // serve multiple containers on the same workspace connection and upstream tenant.
+        var bindings = new Dictionary<string, (Guid Workspace, Guid Connection, string Kind, Guid? Cloud, string? Owner)>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (entry is null) throw new InvalidOperationException("Missing work source configuration.");
+            if (entry.Credential is not { } name) continue;
+            var binding = (entry.Workspace, entry.ConnectionId, entry.Kind, entry.Cloud, entry.Owner?.ToUpperInvariant());
+            if (!bindings.TryAdd(name, binding) && bindings[name] != binding)
+                throw new InvalidOperationException("A work source credential must be isolated to its workspace connection.");
+        }
         foreach (var entry in entries)
         {
             if (string.IsNullOrWhiteSpace(entry.Container) || entry.Container.Length > 128 ||

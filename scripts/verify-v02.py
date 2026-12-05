@@ -30,6 +30,7 @@ tests/independent/clients/test_t06_journey.py
 tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
 tests/independent/engineering/test_installed_runtime.py
+tests/independent/engineering/test_qualified_tls.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
@@ -117,12 +118,12 @@ def inventory():
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
-        if "engineering/test_installed" in file: tools += ("openssl",)
+        if "independent/engineering/" in file: tools += ("openssl",)
         if database: tools += ("psql","initdb","pg_ctl","pg_dump","pg_restore")
         yield Suite(file.removesuffix(".py").replace("/", "-"),
                     PYTHON+["-m","unittest","discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],
                     {"unittest":r"Ran ([1-9][0-9]*) tests? in [0-9.]+s","result":"OK"},
-                    "local integration" if database or "clients" in file or "server" in file else "offline",
+                    "local integration" if database or "engineering/test_qualified_tls" in file or "clients" in file or "server" in file else "offline",
                     tools,"unittest cases (includes wrappers)")
     for i,file in enumerate(BROWSERS):
         yield Suite("browser-"+Path(file).stem, ["node",file],

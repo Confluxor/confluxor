@@ -23,6 +23,11 @@ public interface IEngineeringStagePlans
 {
     Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent, CancellationToken token);
     Task<EngineeringInferencePlan?> ResolveStageAsync(ScheduledWork child, ScheduledStepInputs inputs, Guid parent, CancellationToken token);
+
+    Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent, CancellationToken token,
+        string? role) => PrepareStageAsync(authority, child, parent, token);
+    Task<EngineeringInferencePlan?> ResolveStageAsync(ScheduledWork child, ScheduledStepInputs inputs, Guid parent, CancellationToken token,
+        string? role) => ResolveStageAsync(child, inputs, parent, token);
 }
 
 /// <summary>Composes T01/T02 authority, CORE questions, B/T03 admission, F routing, and the coordinator.</summary>
@@ -193,7 +198,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
-        ScheduledStepInputs registered, TimeProvider clock, Guid? parentRun = null) : IGovernedScheduledExecutionResolver
+        ScheduledStepInputs registered, TimeProvider clock, Guid? parentRun = null, string? role = null) : IGovernedScheduledExecutionResolver
     {
         public Task<ScheduledStepInputs> ResolveInputsAsync(ScheduledWork work, ClarificationEvent? checkpoint,
             CancellationToken cancellationToken) => Task.FromResult(registered);
@@ -205,7 +210,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             CancellationToken cancellationToken)
         {
             var proposal = parentRun is { } parent && plans is IEngineeringStagePlans stages
-                ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken)
+                ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
                 : await plans.ResolveAsync(work, inputs, cancellationToken);
             if (proposal is null || inputs.Definition is not { } definition ||
                 definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||

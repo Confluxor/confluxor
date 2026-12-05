@@ -8,9 +8,20 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepInputAuthority Authority,
     string Checkpoint, ImmutableArray<StepInputEvidence> Evidence)
 {
+    public ExecutionContextReceipt? ContextReceipt { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireWorkspaceFundingAllowance { get; init; }
+
     public MemberUsageQuote? UsageQuote { get; init; }
 
     public long? MembershipRevision { get; init; }
+
+    public RoutingDecision? RoutingEvidence { get; init; }
+    public Guid? FallbackFrom { get; init; }
+    public EngineeringConcurrency? Capacity { get; init; }
+
+    public EngineeringStageGraph? StageGraph { get; init; }
 
     public string? EngineeringPolicyDigest { get; init; }
 
@@ -32,7 +43,11 @@ public sealed partial class SchedulingTransaction
 
     internal void RegisterPrerequisites(ScheduledJob job, ScheduledStepInputs inputs) =>
         Record(job, ClarificationEventKind.Registered, inputs.Authority.Requester,
-            inputs with { Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision).ToImmutableArray() }, []);
+            inputs with
+            {
+                RequireWorkspaceFundingAllowance = inputs.MembershipRevision.HasValue && ProviderCostKind(job.Work.Funding).HasValue,
+                Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision).ToImmutableArray()
+            }, []);
 
     internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs)
     {
@@ -262,7 +277,7 @@ public sealed partial class SchedulingTransaction
     internal bool MatchesEngineeringCheckpoint(Guid jobId, ScheduledStepInputs inputs) =>
         !jobs.ContainsKey(jobId) ||
         clarifications.LastOrDefault(item => item.JobId == jobId) is { Inputs: var existing } &&
-        existing.Checkpoint == inputs.Checkpoint && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
+        existing.Checkpoint == inputs.Checkpoint && existing.FallbackFrom == inputs.FallbackFrom && existing.Capacity == inputs.Capacity && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
         SameDefinition(existing.Definition, inputs.Definition);
 
     private static bool SameDefinition(StepInputDefinition? left, StepInputDefinition? right)
@@ -288,8 +303,13 @@ public sealed partial class SchedulingTransaction
         {
             Authority = checkpoint.Inputs.Authority,
             MembershipRevision = checkpoint.Inputs.MembershipRevision,
+            RequireWorkspaceFundingAllowance = checkpoint.Inputs.RequireWorkspaceFundingAllowance,
             UsageQuote = checkpoint.Inputs.UsageQuote,
             EngineeringPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest,
+            StageGraph = checkpoint.Inputs.StageGraph,
+            Capacity = checkpoint.Inputs.Capacity,
+            FallbackFrom = checkpoint.Inputs.FallbackFrom,
+            RoutingEvidence = checkpoint.Inputs.RoutingEvidence,
             Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision)
                 .Concat(checkpoint.Inputs.Evidence.Where(item => item.Provenance.Origin == ContextOrigin.OwnerDecision)).ToImmutableArray()
         };

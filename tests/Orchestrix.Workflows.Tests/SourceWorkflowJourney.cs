@@ -42,6 +42,8 @@ internal static class SourceWorkflowJourney
         foreach (var k in new[] { "jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected", "draftTarget", "includePriorDraftEvidence" })
             settings.Remove(k);
         settings["version"] = 2;
+        settings["context"] = new JsonObject { ["documentPaths"] = new JsonArray("docs/decision.md"),
+            ["maximumInputBytes"] = 16384, ["recipients"] = new JsonArray(StockEngineeringCatalog.RehearsalProvider) };
         settings["checks"] = new JsonArray(PythonRangeBuildVerifier.CheckName);
         settings["readPaths"] = new JsonArray(path);
         settings["writablePaths"] = new JsonArray(path);
@@ -79,6 +81,15 @@ internal static class SourceWorkflowJourney
             if (stages.Length != 2 || stages.Any(j => !j.TerminalConfirmed || j.State != ScheduledState.Completed) ||
                 stages.Select(j => j.DispatchId).Distinct().Count() != 2)
                 throw new Exception($"Unexpected source stage completion {result.Status}/{result.Reason}, {stages.Length} stages.");
+            foreach (var stage in stages)
+            {
+                var inputs = store.Snapshot.Clarifications.Last(e => e.JobId == stage.Work.Id &&
+                    e.Kind == ClarificationEventKind.Dispatched).Inputs;
+                if (inputs.ContextReceipt is not { } context || context.PromptSha256 != stage.Work.WorkReference.Split(':')[4] ||
+                    context.RepositoryRevision != settings["baseRevision"]!.GetValue<string>() ||
+                    !context.Sources.Any(s => s.SourceId == "docs/decision.md" && s.Version.Length == 40))
+                    throw new Exception("Stage dispatch did not persist exact scoped input and document provenance.");
+            }
             var reviewer = stages.Single(j => j.Work.WorkReference.Contains(":review:", StringComparison.Ordinal));
             var receipt = await ((IEngineeringOutputStore)artifacts).ReadAsync(reviewer.DispatchId!.Value, default);
             using var response = JsonDocument.Parse(receipt!);

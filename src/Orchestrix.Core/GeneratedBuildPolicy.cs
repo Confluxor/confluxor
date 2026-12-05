@@ -8,6 +8,7 @@ namespace Orchestrix.Core.Workflows;
 /// <summary>All policy fields come from the service and its exact committed tree.</summary>
 public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, ImmutableHashSet<string> WritablePaths)
 {
+    public ImmutableHashSet<string> ParallelAuthorPaths { get; init; } = [];
     public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
 
@@ -16,6 +17,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         Baseline.BaseFiles.Count == Baseline.CandidateFiles.Count &&
         Baseline.BaseFiles.All(f => Baseline.CandidateFiles.TryGetValue(f.Key, out var bytes) &&
             f.Value.AsSpan().SequenceEqual(bytes.AsSpan())) &&
+        (ParallelAuthorPaths.IsEmpty || ProposalVersion == 2 && ParallelAuthorPaths.IsProperSubsetOf(WritablePaths)) &&
         WritablePaths.Count is > 0 and <= 32 &&
         WritablePaths.All(path => Baseline.BaseFiles.Keys.Contains(path, StringComparer.Ordinal));
 
@@ -28,6 +30,11 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             w.Write(VerificationPolicyDigest);
             w.Write(EngineeringBuild.InputDigest(Baseline));
             foreach (var p in WritablePaths.Order(StringComparer.Ordinal)) w.Write(p);
+            if (!ParallelAuthorPaths.IsEmpty)
+            {
+                w.Write("parallel-author-partition-v1");
+                foreach (var p in ParallelAuthorPaths.Order(StringComparer.Ordinal)) w.Write(p);
+            }
         }
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
@@ -72,6 +79,26 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             return EngineeringBuild.Valid(result) ? result : null;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException) { return null; }
+    }
+
+    // Reconcile isolated full-tree proposals only against their own immutable path grants.
+    // The combined tree still requires independent review and all mandatory deterministic checks.
+    public EngineeringBuildJob? Reconcile(string authorResponse, string coauthorResponse)
+    {
+        if (ParallelAuthorPaths.IsEmpty || Apply(authorResponse) is not { } author ||
+            Apply(coauthorResponse) is not { } coauthor) return null;
+        var result = Baseline.BaseFiles.ToBuilder();
+        foreach (var path in WritablePaths)
+        {
+            var before = Baseline.BaseFiles[path];
+            var left = author.CandidateFiles[path];
+            var right = coauthor.CandidateFiles[path];
+            var assignedToCoauthor = ParallelAuthorPaths.Contains(path);
+            if (!(assignedToCoauthor ? left : right).AsSpan().SequenceEqual(before.AsSpan())) return null;
+            result[path] = assignedToCoauthor ? right : left;
+        }
+        var combined = Baseline with { CandidateFiles = result.ToImmutable() };
+        return EngineeringBuild.Valid(combined) ? combined : null;
     }
 
     // A v2 catalog grants individual ordinary source files. Reject common sensitive,

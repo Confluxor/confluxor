@@ -25,8 +25,17 @@ internal static class GeneratedBuildChecks
             var step = template with { Inputs = template.Inputs with { Step = "author", Requirements = [rule] } };
             var fact = new StepInputEvidence(parent.Inputs.Authority.Scope, "base", "v1",
                 new(ContextOrigin.Repository, "repo", store.Now, "v1"));
-            var result = await new EngineeringWorkflowAdmission(scheduler, registry, estimates)
-                .EnqueueAsync(workspace, task, requester, work, step, action, [fact]);
+            var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates);
+            foreach (var deniedRole in new[] { "review", "coauthor", "author-revision" })
+            {
+                var premature = work with { Id = Guid.NewGuid(),
+                    WorkReference = work.WorkReference.Replace(":author:", ":" + deniedRole + ":", StringComparison.Ordinal) };
+                var prematureStep = step with { Inputs = step.Inputs with { Step = deniedRole } };
+                var deniedStage = await admission.EnqueueAsync(workspace, task, requester, premature, prematureStep, action, [fact]);
+                if (deniedStage.Status != SchedulingStatus.Denied || store.Snapshot.Jobs.Any(j => j.Work.Id == premature.Id))
+                    throw new Exception("Independent stage admission accepted a missing prerequisite or unconfigured coauthor.");
+            }
+            var result = await admission.EnqueueAsync(workspace, task, requester, work, step, action, [fact]);
             if (result.Status != SchedulingStatus.Applied) throw new Exception("Child admission failed.");
             var child = store.Snapshot.Clarifications.Last(e => e.JobId == id).Inputs;
             var competing = work with { Id = Guid.NewGuid() };

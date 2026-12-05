@@ -21,8 +21,13 @@ public sealed record ReviewedRouteObservation(RouteIdentity Route, string Fixtur
 public sealed record RouteComparison(string Version, string TaskClass, ExecutionMode Mode,
     ImmutableArray<string> FixtureIds, ImmutableArray<ReviewedRouteObservation> Observations);
 
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<RoutePriority>))]
+public enum RoutePriority { Weighted, Quality, Latency, MaximumCost, Privacy, Local, Provider }
+
 public sealed record RoutingPreferences(string Version)
 {
+    public RoutePriority Priority { get; init; }
+    public string? PreferredProvider { get; init; }
     public bool SubscriptionFirst { get; init; }
     public int QualityWeight { get; init; } = 8;
     public int LatencyWeight { get; init; } = 1;
@@ -71,6 +76,11 @@ public sealed record RouteAssessment(RouteIdentity Route, string SnapshotVersion
     public BudgetOutcome? BudgetOutcome { get; init; }
     public DateTimeOffset? EarliestReconsideration { get; init; }
     public ExecutionFunding? Funding { get; init; }
+    public InferenceLocation Location { get; init; }
+    public decimal? MaximumUsd { get; init; }
+    public decimal? ReviewedPassRate { get; init; }
+    public decimal? AverageLatencyTicks { get; init; }
+    public decimal? AverageTotalTokens { get; init; }
     public RouteEvidenceCoverage Coverage { get; init; }
     public decimal? Score { get; init; }
     public ImmutableArray<string> ReviewVersions { get; init; } = [];
@@ -79,7 +89,7 @@ public sealed record RouteAssessment(RouteIdentity Route, string SnapshotVersion
 
 public enum RoutingRationale
 {
-    NoEligibleRoute, InsufficientComparableEvidence, SubscriptionPreference, OnlyComparableRoute, HigherScore, OrdinalTieBreak
+    NoEligibleRoute, InsufficientComparableEvidence, SubscriptionPreference, OnlyComparableRoute, HigherScore, OrdinalTieBreak, ConfiguredPriority
 }
 
 public sealed record RoutingDecision(string TaskId, string AlgorithmVersion, string PreferencesVersion,
@@ -107,19 +117,69 @@ public static class EvidenceRouter
                 return gate.Gate == RouteGate.Eligible ? Score(gate, observations[candidate.Route], request) : gate;
             }).ToImmutableArray();
 
+        return Rank(request, assessments);
+    }
+
+    /// <summary>Compare separately authorized single-route requests. Each monetary grant stays bound to its exact recipient.</summary>
+    public static RoutingDecision EvaluateGranted(ProviderRegistry registry, ImmutableArray<RoutingRequest> requests)
+    {
+        if (requests.IsDefaultOrEmpty) throw new ArgumentException("Expected at least one granted route.");
+        var first = requests[0];
+        if (requests.Any(r => r.Candidates.Length != 1 || r.TaskId != first.TaskId || r.TaskClass != first.TaskClass ||
+            r.Requirements != first.Requirements || r.FundingScope != first.FundingScope ||
+            r.EvaluationTime != first.EvaluationTime || r.Preferences != first.Preferences) ||
+            requests.Select(r => r.Candidates[0].Route).Distinct().Count() != requests.Length)
+            throw new ArgumentException("Route comparisons must share one evaluation scope.");
+        var fixtures = requests.SelectMany(r => r.Comparison.FixtureIds).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).ToImmutableArray();
+        var assessed = requests.Select(r => Evaluate(registry, r with { Comparison = r.Comparison with { FixtureIds = fixtures } })
+            .Assessments.Single()).OrderBy(a => a.Route.ProviderId, StringComparer.Ordinal)
+            .ThenBy(a => a.Route.Model, StringComparer.Ordinal).ToImmutableArray();
+        // Bind every route's benchmark version. Sorting and length prefixes make this independent of grant order.
+        using var evidence = new MemoryStream();
+        using (var writer = new BinaryWriter(evidence, System.Text.Encoding.UTF8, true))
+        {
+            foreach (var request in requests.OrderBy(r => r.Candidates[0].Route.ProviderId, StringComparer.Ordinal)
+                         .ThenBy(r => r.Candidates[0].Route.Model, StringComparer.Ordinal)
+                         .ThenBy(r => r.Candidates[0].Route.ReasoningEffort, StringComparer.Ordinal))
+            {
+                writer.Write(request.Candidates[0].Route.ProviderId);
+                writer.Write(request.Candidates[0].Route.Model);
+                writer.Write(request.Candidates[0].Route.ReasoningEffort ?? "");
+                writer.Write(request.Comparison.Version);
+            }
+        }
+        return Rank(first, assessed) with { AlgorithmVersion = "granted-routing-v2",
+            ComparisonVersion = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(evidence.ToArray())) };
+    }
+
+    private static RoutingDecision Rank(RoutingRequest request, ImmutableArray<RouteAssessment> assessments)
+    {
         var comparable = assessments.Where(x => x.Score.HasValue).ToArray();
         var subscriptionPreferred = request.Preferences.SubscriptionFirst &&
             comparable.Any(x => x.Funding == ExecutionFunding.Subscription) &&
             comparable.Any(x => x.Funding != ExecutionFunding.Subscription);
-        var ranked = comparable.Where(x => !subscriptionPreferred || x.Funding == ExecutionFunding.Subscription)
-            .OrderByDescending(x => x.Score).ToArray();
+        var p = request.Preferences;
+        var pool = comparable.Where(x => !subscriptionPreferred || x.Funding == ExecutionFunding.Subscription);
+        // All primary keys are comparable within this decision. An unknown cost or location never wins on that dimension.
+        var ranked = pool.OrderByDescending(x => p.Priority switch
+        {
+            RoutePriority.Quality => x.ReviewedPassRate,
+            RoutePriority.Latency => -x.AverageLatencyTicks,
+            RoutePriority.MaximumCost => -x.MaximumUsd,
+            RoutePriority.Privacy => x.Location == InferenceLocation.InsideDeployment ? 1m : 0m,
+            RoutePriority.Local => x.Funding == ExecutionFunding.Local && x.Location == InferenceLocation.InsideDeployment ? 1m : 0m,
+            RoutePriority.Provider => x.Route.ProviderId == p.PreferredProvider ? 1m : 0m,
+            _ => 0m
+        }).ThenByDescending(x => x.Score).ToArray();
         var first = ranked.FirstOrDefault();
-        decimal? margin = ranked.Length > 1 ? first!.Score - ranked[1].Score : null;
+        decimal? margin = ranked.Length > 1 && p.Priority == RoutePriority.Weighted ? first!.Score - ranked[1].Score : null;
         var rationale = first is null
             ? assessments.Any(x => x.Gate == RouteGate.Eligible)
                 ? RoutingRationale.InsufficientComparableEvidence : RoutingRationale.NoEligibleRoute
             : subscriptionPreferred ? RoutingRationale.SubscriptionPreference
             : ranked.Length == 1 ? RoutingRationale.OnlyComparableRoute
+            : p.Priority != RoutePriority.Weighted ? RoutingRationale.ConfiguredPriority
             : margin == 0 ? RoutingRationale.OrdinalTieBreak : RoutingRationale.HigherScore;
         return new(request.TaskId, "routing-v1", request.Preferences.Version, request.Comparison.Version,
             request.EvaluationTime, rationale, first?.Route, margin, assessments);
@@ -129,7 +189,15 @@ public static class EvidenceRouter
     {
         RouteAssessment Result(RouteGate gate) => new(candidate.Route, candidate.Version, gate)
         {
-            Funding = provider?.Capabilities.Funding
+            Funding = provider?.Capabilities.Funding, Location = provider?.Capabilities.InferenceLocation ?? InferenceLocation.Unspecified,
+            MaximumUsd = provider?.Capabilities.Funding switch
+            {
+                ExecutionFunding.Local => 0m,
+                ExecutionFunding.Subscription when !request.AllowAuthorisedSubscriptionCredits => 0m,
+                ExecutionFunding.MeteredMonetary when candidate.Estimate.MeteredSpend is { CurrencyCode: "USD" } amount => amount.Amount,
+                ExecutionFunding.PrepaidMonetaryCredit when candidate.Estimate.PrepaidCreditDebit is { CurrencyCode: "USD" } debit => debit.Amount,
+                _ => null
+            }
         };
 
         if (provider is not { Enabled: true })
@@ -217,6 +285,9 @@ public static class EvidenceRouter
             : null;
         return assessment with
         {
+            ReviewedPassRate = score.HasValue ? comparable.Average(x => x.VerifiedPass ? 1m : 0m) : null,
+            AverageLatencyTicks = score.HasValue ? comparable.Average(x => (decimal)x.Latency.Ticks) : null,
+            AverageTotalTokens = score.HasValue ? comparable.Average(x => (decimal)x.TotalTokens) : null,
             Coverage = coverage, Score = score, ReviewedFixtures = comparable.Length,
             ReviewVersions = comparable.Select(x => x.ReviewVersion).Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal).ToImmutableArray()
@@ -235,7 +306,8 @@ public static class EvidenceRouter
             c.TaskClass != request.TaskClass || c.Mode != request.Requirements.Mode ||
             p.MinimumReviewedFixtures <= 0 || p.MaximumReviewAge <= TimeSpan.Zero ||
             p.MaximumSnapshotAge <= TimeSpan.Zero || p.LatencyTarget <= TimeSpan.Zero || p.TokenTarget <= 0 ||
-            p.QualityWeight <= 0 || p.LatencyWeight < 0 || p.TokenWeight < 0 ||
+            !Enum.IsDefined(p.Priority) || p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
+            p.QualityWeight < 0 || p.QualityWeight == 0 && p.LatencyWeight == 0 && p.TokenWeight == 0 || p.LatencyWeight < 0 || p.TokenWeight < 0 ||
             request.Candidates.IsDefault || c.FixtureIds.IsDefaultOrEmpty || c.Observations.IsDefault)
             throw new ArgumentException("Invalid routing configuration or comparison.", nameof(request));
 

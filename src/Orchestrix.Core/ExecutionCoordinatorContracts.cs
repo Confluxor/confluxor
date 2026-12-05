@@ -25,6 +25,7 @@ public sealed record CoordinatedExecutionRequest(
     internal MonetaryInvocationLimit? ReservedMonetaryInvocation { get; init; }
     public ServiceTier? Tier { get; init; }
     /// <summary>Prior attempts supplied by the caller for the applicable budget.</summary>
+    public bool IsFallback { get; init; }
     public int? AttemptsAlreadyUsed { get; init; } = 0;
     public MonetaryApiCreditBalance? PrepaidBalance { get; init; }
     public int? LocalComputeSlotsAvailable { get; init; }

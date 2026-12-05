@@ -31,6 +31,7 @@ Commands inside the session:
 | --- | --- |
 | `task list` / `task show TASK` | Scoped assigned/delegated backlog |
 | `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
+| `run graph TASK RUN` | Inspect authorized stage dependencies, dispatches and reservations |
 | `run output TASK RUN` | Read the durable Analyze or Assist result when the engineering profile is enabled |
 | `run show TASK RUN` / `run history TASK` | Current run / task run list |
 | `questions list` | Current scoped questions |

@@ -25,7 +25,7 @@ class WorkspaceClientContracts(unittest.TestCase):
                                     cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
             print(result.stdout, end="")
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertIn("T06 server checks: 44 passed, 0 failed, 0 skipped.", result.stdout)
+            self.assertIn("T06 server checks: 50 passed, 0 failed, 0 skipped.", result.stdout)
 
 
 if __name__ == "__main__":

@@ -88,6 +88,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["run", "history", var task] when Id(task, out _): path = root + $"/backlog/{task}/runs"; break;
                 case ["run", "history", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run) + "/history"; break;
+                case ["run", "graph", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/graph"; break;
                 case ["run", "output", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run) + "/output"; break;
                 case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):

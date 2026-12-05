@@ -63,7 +63,7 @@ internal sealed class FixtureInference(ProviderCapabilities capabilities)
 
 internal sealed class FixtureExecutionPersistence : IOrchestrationPersistence
 {
-    private readonly Dictionary<Guid, ExecutionRecord> records = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ExecutionRecord> records = new();
 
     public Task<PersistenceWriteResult> CreateExecutionAsync(ExecutionRecord execution, CancellationToken token) =>
         Task.FromResult(records.TryAdd(execution.ExecutionId, execution)
@@ -86,7 +86,7 @@ internal sealed class FixtureExecutionPersistence : IOrchestrationPersistence
     public Task<PersistenceWriteResult> RegisterProjectAsync(ProjectMetadata project, CancellationToken token) => throw new NotSupportedException();
     public Task<PersistenceWriteResult> RegisterTaskAsync(TaskMetadata task, CancellationToken token) => throw new NotSupportedException();
     public Task<PersistenceWriteResult> AppendQuotaObservationAsync(ProviderQuotaObservation observation, CancellationToken token) => throw new NotSupportedException();
-    public Task<ExecutionRecord?> GetExecutionAsync(Guid id, CancellationToken token) => throw new NotSupportedException();
+    public Task<ExecutionRecord?> GetExecutionAsync(Guid id, CancellationToken token) => Task.FromResult(records.GetValueOrDefault(id));
     public Task<HistoryPage<ExecutionRecord, HistoryCursor>> ReadExecutionHistoryAsync(string taskId, string? projectId,
         HistoryQuery query, CancellationToken token) => throw new NotSupportedException();
     public Task<HistoryPage<PersistedStageEvidence, StageHistoryQuery>> ReadStageHistoryAsync(Guid id,

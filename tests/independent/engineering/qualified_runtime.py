@@ -1,0 +1,255 @@
+"""Exercise real TLS and the published worker using disposable synthetic inference services."""
+import base64
+from datetime import datetime, timedelta, timezone
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import ssl
+import threading
+import time
+import uuid
+
+
+def encode(value):
+    return base64.b64encode(value).decode("ascii")
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest().upper()
+
+
+def p1363(signature):
+    # OpenSSL emits DER SEQUENCE(INTEGER r, INTEGER s) for P-256.
+    if signature[0] != 48 or signature[1] != len(signature) - 2:
+        raise ValueError("Malformed ECDSA signature")
+    cursor = 2
+    values = []
+    for _ in range(2):
+        if signature[cursor] != 2:
+            raise ValueError("Malformed signature integer")
+        count = signature[cursor + 1]
+        values.append(int.from_bytes(signature[cursor + 2:cursor + 2 + count], "big").to_bytes(32, "big"))
+        cursor += count + 2
+    if cursor != len(signature):
+        raise ValueError("Trailing signature bytes")
+    return b"".join(values)
+
+
+def exercise(case):
+    revision = case.command("dotnet", str(case.seed), "routes", *case.seed_args, case.source_task,
+                            data=case.password+"\n").stdout.strip()
+    exercise_profiles(case, revision, installed_run, verify_feedback=installed_author_feedback)
+
+
+def start_recipient(case, kind, revision, seen, errors):
+    cert = case.root / (kind + "-peer.pem")
+    key = case.root / (kind + "-peer.key")
+    case.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                 "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert))
+    der = case.openssl("x509", "-in", str(cert), "-outform", "DER")
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            try:
+                case.assertEqual("/v1/dispatch", self.path)
+                length = int(self.headers["Content-Length"])
+                case.assertTrue(0 < length <= 512 * 1024)
+                body = self.rfile.read(length)
+                call = json.loads(body)
+                case.assertEqual("fixture-" + kind, call["provider"])
+                case.assertEqual(kind, call["funding"])
+                case.assertEqual("Bearer token-fixture-" + kind, self.headers["Authorization"])
+                case.assertEqual(case.workspace, call["scope"]["workspace"])
+                case.assertEqual(case.source_task, call["scope"]["task"])
+                case.assertEqual(revision, call["scope"]["revision"])
+                case.assertEqual(case.owner, call["scope"]["member"])
+                case.assertEqual(call["provider"], call["recipient"])
+                case.assertEqual("fixture-model-v1", call["model"])
+                case.assertEqual(1 if call["funding"] == "metered" else 0, call["maximumUsd"])
+                case.assertEqual(2 if call["funding"] == "subscription" else 1, call["version"])
+                prompt = json.loads(call["input"])
+                stage = prompt["stage"]
+                if stage == "author-v2":
+                    grant, = prompt["writable"]
+                    case.assertEqual(case.source_path, grant["path"])
+                    output = dict(version=2, baseRevision=case.base, policy=prompt["policy"],
+                                  edits=[dict(grant, utf8=case.after)])
+                else:
+                    case.assertEqual("review-v2", stage)
+                    case.assertEqual(case.after, prompt["edits"][0]["utf8"])
+                    case.assertTrue(all(check["outcome"] == "Passed" for check in prompt["checks"]))
+                    output = {k: prompt[k] for k in ("policy", "report", "diff")}
+                    output.update(version=2, disposition="accept", findings=[])
+                dispatch = call["scope"]["dispatch"]
+                case.assertNotIn(dispatch, [row[2] for row in seen])
+                seen.append((call["provider"], stage, dispatch))
+                receipt = dict(dispatch=dispatch, version=call["version"], model=call["model"],
+                               requestSha256=digest(body), funding=call["funding"], priceVersion=call["priceVersion"],
+                               currency="USD", actualUsd=0.25 if call["funding"] == "metered" else 0,
+                               text=json.dumps(output), inputTokens=23, outputTokens=11, cachedInputTokens=0,
+                               cacheWriteInputTokens=None, reasoningOutputTokens=None)
+                if call["funding"] == "subscription":
+                    receipt["additionalUsageCredits"] = 0
+                wire = json.dumps(receipt).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(wire)))
+                self.end_headers()
+                self.wfile.write(wire)
+            except Exception as error:
+                errors.append(type(error).__name__)
+                self.send_error(400)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    case.addCleanup(server.server_close)
+    case.addCleanup(server.shutdown)
+    endpoint = f"https://127.0.0.1:{server.server_port}/v1/dispatch"
+    return endpoint, der
+
+
+def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedback=None):
+    key = case.root / "qualifier.pem"
+    anchor = case.root / "qualifier.der"
+    case.openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(key))
+    anchor.write_bytes(case.openssl("pkey", "-in", str(key), "-pubout", "-outform", "DER"))
+    seen = []
+    errors = []
+    recipients = {kind: start_recipient(case, kind, revision, seen, errors)
+                  for kind in ("subscription", "metered", "local")}
+    catalog = case.root / "engineering.json"
+    case.addCleanup(catalog.write_bytes, catalog.read_bytes())
+    for author, reviewer in [("subscription","subscription"), ("metered","metered"),
+                             ("subscription","metered"), ("local","local")]:
+        with case.subTest(author=author, reviewer=reviewer):
+            seen.clear()
+            errors.clear()
+            run = str(uuid.uuid4())
+            cfg = dict(case.base_catalog, profile="qualified-inference", version=2, readPaths=[case.source_path],
+                       writablePaths=[case.source_path], checks=["python-range-cases"],
+                       pythonRangeCheck=dict(path=case.source_path, function=case.function,
+                         cases=[dict(value=n, lower=-2, upper=4, expected=-2 <= n < 4) for n in (-3,-2,0,3,4,5)]))
+            for field in ("jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected"):
+                cfg.pop(field)
+            cfg["gateways"] = dict(evidenceFiles=[], runs=[])
+            env = {"ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor)}
+            now = datetime.now(timezone.utc)
+            stamp = lambda seconds: (now + timedelta(seconds=seconds)).isoformat()
+            for kind in sorted({author, reviewer}):
+                endpoint, der = recipients[kind]
+                cert_pin = digest(der)
+                sub = kind == "subscription"
+                local = kind == "local"
+                paid = kind == "metered"
+                provider = "fixture-" + kind
+                observations = [dict(fixture=f, reviewVersion="fixture-v1", reviewedAt=stamp(-2), latencyMs=15,
+                                     totalTokens=34, passed=True) for f in ("boundary","review")]
+                payload = dict(version=2 if sub else 1, contract="orchestrix-entitlement-v2" if sub else "orchestrix-inference-v1",
+                    provider=provider, model="fixture-model-v1", modelRevision="synthetic-immutable-revision-v1", funding=kind, endpoint=endpoint, certificateSha256=cert_pin,
+                    tlsRootDer=encode(der), recipient=provider, location="inside" if local else "outside",
+                    enforcement="entitlement-only-v2" if sub else "contained-offline-v1" if local else "bounded-charge-v1",
+                    healthy=True, modelReady=True, assessmentSha256=digest(b"synthetic"), localMemoryMiB=2048 if local else None,
+                    maximumConcurrent=1, priceVersion="fixture-v1", currency="USD", maximumUsd=int(paid),
+                    prepaidBalanceUsd=None, inputBytes=65536, inputTokens=32000, outputTokens=4096, outputBytes=16000,
+                    verifiedAt=stamp(-1), statusExpiresAt=stamp(58 if sub else 240), expiresAt=stamp(600), observations=observations)
+                if sub:
+                    payload["entitlement"] = dict(id="included", usedPercent=5, durationMinutes=60, resetsAt=stamp(1200),
+                                                  ordinaryUsageAllowed=True, spendControlReached=False)
+                wire = json.dumps(payload).encode()
+                sig = p1363(case.openssl("dgst", "-sha256", "-sign", str(key), data=wire))
+                evidence = case.root / (provider+".json")
+                evidence.write_text(json.dumps(dict(version=1, algorithm="ES256", payload=encode(wire), signature=encode(sig))))
+                cfg["gateways"]["evidenceFiles"].append(str(evidence))
+                env["ORCHESTRIX_GATEWAY_TOKEN_"+digest((provider+"\n"+endpoint+"\n"+cert_pin).encode())] = json.dumps(
+                    dict(provider=provider, endpoint=endpoint, certificateSha256=cert_pin, token="token-"+provider))
+                roles = ([None, "author", "author-revision"] if kind == author else []) + (
+                    ["review", "review-revision"] if kind == reviewer else [])
+                for role in roles:
+                    cfg["gateways"]["runs"].append(dict(run=run, member=case.owner, task=case.source_task, revision=revision,
+                        mode="Build", provider=provider, model=payload["model"], recipient=provider, qualificationSha256=digest(wire),
+                        funding={"local":"Local","subscription":"Subscription","metered":"MeteredMonetary"}[kind], role=role,
+                        maximumRunUsd=2*int(author == "metered")+2*int(reviewer == "metered"), expiresAt=stamp(590)))
+            catalog.write_text(json.dumps(cfg))
+            stages = run_profile(case, catalog, env, run)
+            case.assertFalse(errors)
+            case.assertEqual([("fixture-"+author,"author-v2",stages["author"]["dispatch"]),
+                              ("fixture-"+reviewer,"review-v2",stages["review"]["dispatch"])], seen)
+            if check_peer and author == reviewer == "local":
+                check_peer(key, anchor, evidence, endpoint)
+            if verify_feedback and author == reviewer == "local":
+                seen.clear()
+                later = verify_feedback(case, catalog, env, run)
+                case.assertFalse(errors)
+                case.assertEqual([("fixture-local", "author-v2", later["author"]["dispatch"]),
+                                  ("fixture-local", "review-v2", later["review"]["dispatch"])], seen)
+
+
+def installed_run(case, catalog, env, run):
+    case.start_worker(engineering_env=env)
+    try:
+        root = f"/api/v1/workspaces/{case.workspace}"
+        path = f"{root}/backlog/{case.source_task}/runs/{run}"
+        if any(grant["funding"] == "MeteredMonetary" for grant in json.loads(catalog.read_text())["gateways"]["runs"]):
+            operation = uuid.uuid5(uuid.UUID(case.workspace), "synthetic-metered-allowance")
+            provision = f"{root}/funding-allowances/{operation}?funding=MeteredMonetary&limitUsd=10&openingConsumedUsd=0"
+            case.assertIn(case.api("PUT", provision)[0], (401, 404))
+            case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
+            case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
+        case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
+        q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
+        case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
+            dict(version=q["version"], scope=q["scope"], values=dict(acceptance="regression")))[0])
+        for _ in range(100):
+            status, job = case.api("GET", path)
+            case.assertEqual(200, status)
+            if job["state"] in ("Completed","Failed","Interrupted","Cancelled"): break
+            time.sleep(.1)
+        case.assertEqual("Completed", job["state"], job["reason"])
+        graph = case.cli("run","graph",case.source_task,run)
+        case.assertEqual(graph, case.api("GET", path+"/graph")[1])
+        case.assertEqual(404, case.api("GET", path+"/graph", subject="outsider")[0])
+        stages = {s["role"]: s for s in graph["stages"]}
+        for stage in stages.values():
+            if stage["funding"] == "MeteredMonetary":
+                ceiling, = (r for r in stage["resources"] if r["scope"] == "Workspace" and r["kind"] == "MonetarySpend")
+                case.assertEqual((1, 0, 0.25), (ceiling["reserved"], ceiling["held"], ceiling["actual"]))
+        case.assertEqual(["author"], stages["review"]["prerequisites"])
+        case.assertIn("dispatches=2", case.state(run))
+        return stages
+    finally:
+        case.stop()
+
+
+def installed_author_feedback(case, catalog, env, source_run):
+    # Use the actual approved candidate and persisted measurements from the completed local profile.
+    publication = f"/api/v1/workspaces/{case.workspace}/backlog/{case.source_task}/runs/{source_run}/candidate/publication"
+    case.start_worker(engineering_env=env)
+    try:
+        code, prepared = case.api("GET", publication)
+        case.assertEqual(200, code)
+        seal = prepared["digest"]
+        case.assertEqual(202, case.api("POST", publication + "/" + seal + "/approve")[0])
+    finally:
+        case.stop()
+    cfg = json.loads(catalog.read_text())
+    gateway = cfg["gateways"]
+    target_run = str(uuid.uuid4())
+    for grant in gateway["runs"]:
+        grant["run"] = target_run
+    gateway["routing"] = dict(version="reviewed-author-v1", priority="Latency", minimumReviewedFixtures=1)
+    gateway["reviewedAuthorFixtures"] = [dict(sourceTask=case.source_task, sourceRevision=prepared["manifest"]["taskRevision"],
+                                             approvals={"fixture-local": seal})]
+    catalog.write_text(json.dumps(cfg))
+    stages = installed_run(case, catalog, env, target_run)
+    assessment, = stages["author"]["routingEvidence"]["assessments"]
+    case.assertEqual([seal], assessment["reviewVersions"])
+    case.assertEqual(1, assessment["reviewedFixtures"])
+    case.assertGreater(assessment["averageLatencyTicks"], 0)
+    case.assertEqual(34, assessment["averageTotalTokens"])
+    return stages

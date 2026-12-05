@@ -93,6 +93,15 @@ Check((await Get($"/members?after={firstMember:D}&limit=100", "admin")).Json.Get
 Check((await Get("/members", "stranger")).Status == 404, "administrator of another workspace denied");
 Check((await Get("/balance", "engineer")).Json.GetProperty("balance").ValueKind == JsonValueKind.Null,
     "ungranted balance is unknown rather than fake credit");
+var allowance = $"/funding-allowances/{Guid.NewGuid():D}?funding=MeteredMonetary&limitUsd=10&openingConsumedUsd=0";
+Check((await Send(allowance, "engineer", null, method: HttpMethod.Put)).Status == 404, "workspace funding requires current administrator");
+Check((await Send(allowance, "stranger", null, method: HttpMethod.Put)).Status == 404, "separate workspace administrator denied");
+Check((await Send(allowance, "admin", null, method: HttpMethod.Put)).Status == 204, "workspace allowance provisioning");
+Check((await Send(allowance, "admin", null, method: HttpMethod.Put)).Status == 204, "workspace allowance replay");
+Check((await Send(allowance.Replace("limitUsd=10", "limitUsd=99"), "admin", null, method: HttpMethod.Put)).Status == 409,
+    "changed operation cannot raise allowance");
+Check((await Send(allowance + "&limitUsd=1", "admin", null, method: HttpMethod.Put)).Status == 400,
+    "ambiguous workspace allowance rejected");
 var operation = Guid.NewGuid();
 string Adjustment(long version, Guid id, int change = 0, int usd = 50) =>
     $$"""{"version":{{version}},"operation":"{{id:D}}","change":{{change}},"usd":{{usd}},"reason":"Synthetic fixture"}""";
@@ -204,9 +213,9 @@ void Check(bool passed, string name)
     checks++;
 }
 Task<(int Status, JsonElement Json)> Get(string path, string actor, bool absolute = false) => Send(path, actor, null, absolute);
-async Task<(int Status, JsonElement Json)> Send(string path, string actor, string? data, bool absolute = false)
+async Task<(int Status, JsonElement Json)> Send(string path, string actor, string? data, bool absolute = false, HttpMethod? method = null)
 {
-    using var request = new HttpRequestMessage(data is null ? HttpMethod.Get : HttpMethod.Post, absolute ? path : root + path);
+    using var request = new HttpRequestMessage(method ?? (data is null ? HttpMethod.Get : HttpMethod.Post), absolute ? path : root + path);
     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", actor);
     if (data is not null) request.Content = new StringContent(data, Encoding.UTF8, "application/json");
     using var response = await http.SendAsync(request);

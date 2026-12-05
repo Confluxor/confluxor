@@ -64,6 +64,8 @@ internal static class MonetaryInvocationChecks
             tx.BootstrapWorkspace(workspace, admin);
             tx.ChangeMembership(workspace, admin, member, 0, MembershipChange.Invite);
             tx.ChangeMembership(workspace, member, member, 1, MembershipChange.Accept);
+            if (!usesCredits)
+                tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace, money, 10));
             foreach (var level in new[] { CapacityScope.Global, CapacityScope.Provider })
             foreach (var resource in new[] { money, new ResourceKey(ResourceKind.ConcurrentExecutions) })
                 tx.Configure(new(Guid.NewGuid(), level, level == CapacityScope.Global ? null : route.ProviderId, resource, 10));
@@ -126,7 +128,7 @@ internal static class MonetaryInvocationChecks
             if (allowance.Held != 0 || allowance.Actual != 0) throw new Exception("Subscription credit units charged to a monetary account.");
             holds = holds.Where(r => r != allowance).ToArray();
         }
-        if (holds.Length != (usesCredits ? 2 : 3)) throw new Exception("Missing global, provider or requesting member hold.");
+        if (holds.Length != (usesCredits ? 2 : 4)) throw new Exception("Missing global, provider, workspace or requesting member hold.");
         if (scenario is "valid" or "invalid-output-billed")
         {
             if (result.Execution?.Outcome != (scenario == "valid" ? CoordinatedExecutionOutcome.Succeeded : CoordinatedExecutionOutcome.ResultValidationFailed) || state.State != ScheduledState.Completed ||

@@ -20,7 +20,7 @@ internal sealed class OfflineEngineeringProvider : IProviderCapabilitySource, IE
         ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
         ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty.Add(ToolIsolationGuarantee.BlocksAllToolExecution, Yes)
             .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, Yes).Add(ToolIsolationGuarantee.BlocksExternalSideEffects, Yes))
-        { Funding = ExecutionFunding.Local, PreventsAdditionalUsageCredits = Yes, PolicyBoundExecution = No };
+        { Funding = ExecutionFunding.Local, InferenceLocation = InferenceLocation.InsideDeployment, PreventsAdditionalUsageCredits = Yes, PolicyBoundExecution = No };
 
     internal static void Register(ProviderRegistry registry)
     {

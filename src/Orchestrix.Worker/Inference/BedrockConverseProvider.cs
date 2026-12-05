@@ -20,11 +20,20 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
     private readonly int outputTokens;
     private readonly int inputBytes;
     private readonly TimeSpan timeout;
+    private readonly NativeOutputSchema? schema;
 
     public ProviderCapabilities Capabilities { get; }
 
+    internal BedrockConverseProvider(NativeInferenceRoute route)
+        : this(route.Region!, route.Model, route.InputBytes, route.OutputTokens, TimeSpan.FromSeconds(route.TimeoutSeconds),
+            new BedrockSignedTransport(route, TimeProvider.System, Environment.GetEnvironmentVariable, NativeInferenceRoute.Transport), route.Id, route.OutputSchema)
+    {
+        route.Validate();
+        Capabilities = route.Descriptor;
+    }
+
     public BedrockConverseProvider(string region, string model, int inputBytes, int outputTokens,
-        TimeSpan timeout, HttpMessageHandler transport, string providerId = "bedrock-converse")
+        TimeSpan timeout, HttpMessageHandler transport, string providerId = "bedrock-converse", NativeOutputSchema? schema = null)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
@@ -45,8 +54,10 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
             ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty
                 .Add(ToolIsolationGuarantee.BlocksAllToolExecution, CapabilitySupport.Supported))
             { Funding = ExecutionFunding.MeteredMonetary };
+        if (schema != null && (!schema.Valid() || schema.BudgetBytes >= inputBytes)) throw new ArgumentException("Invalid Converse schema.");
+        this.schema = schema;
         this.model = model;
-        this.inputBytes = inputBytes;
+        this.inputBytes = inputBytes - (schema?.BudgetBytes ?? 0);
         this.outputTokens = outputTokens;
         this.timeout = timeout;
         endpoint = new Uri($"https://bedrock-runtime.{region}.amazonaws.com/model/{Uri.EscapeDataString(model)}/converse");
@@ -72,21 +83,26 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
+            var messages = new[] { new { role = "user", content = new[] { new { text = request.Prompt } } } };
+            var inferenceConfig = new { maxTokens = outputTokens };
             using var message = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
-                Content = JsonContent.Create(new
-                {
-                    messages = new[] { new { role = "user", content = new[] { new { text = request.Prompt } } } },
-                    inferenceConfig = new { maxTokens = outputTokens }
-                })
+                Content = schema == null ? JsonContent.Create(new { messages, inferenceConfig }) :
+                    JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat = new {
+                        type = "json_schema", structure = new { jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() } } } } })
             };
             using var response = await client.SendAsync(message, deadline.Token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
-                return Result(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                    ? ExecutionStatus.AuthenticationUnavailable : ExecutionStatus.AgentFailed);
+                return Result(response.Headers.TryGetValues("x-amzn-errortype", out var codes) ?
+                    codes.FirstOrDefault()?.Split(':')[0] switch {
+                        "ThrottlingException" => ExecutionStatus.RateLimited,
+                        "ModelNotReadyException" or "ServiceUnavailableException" => ExecutionStatus.ProviderUnavailable,
+                        "ModelTimeoutException" => ExecutionStatus.TimedOut,
+                        "ResourceNotFoundException" => ExecutionStatus.UnsupportedModel,
+                        _ => NativeInferenceRoute.Map(response.StatusCode) } : NativeInferenceRoute.Map(response.StatusCode));
 
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, new() { AllowDuplicateProperties = false, MaxDepth = 16 }, deadline.Token).ConfigureAwait(false);
             var root = document.RootElement;
             var usage = root.GetProperty("usage");
             var input = usage.GetProperty("inputTokens").GetInt32();
@@ -101,8 +117,9 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
                 return Result(ExecutionStatus.InvalidOutput);
 
             var observed = new TokenUsage(input, 0, write, output, null);
-            if (root.GetProperty("stopReason").GetString() != "end_turn")
-                return Result(ExecutionStatus.InvalidOutput, usage: observed);
+            var stopReason = root.GetProperty("stopReason").GetString();
+            if (stopReason != "end_turn")
+                return Result(stopReason == "max_tokens" ? ExecutionStatus.PartialOutput : ExecutionStatus.InvalidOutput, usage: observed);
 
             var reply = root.GetProperty("output").GetProperty("message");
             var content = reply.GetProperty("content");
@@ -111,7 +128,7 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
             var block = content[0];
             var text = block.GetProperty("text").GetString();
             deadline.Token.ThrowIfCancellationRequested();
-            return block.EnumerateObject().Count() == 1 && !string.IsNullOrWhiteSpace(text)
+            return block.EnumerateObject().Count() == 1 && !string.IsNullOrWhiteSpace(text) && schema?.Accepts(text) != false
                 ? Result(ExecutionStatus.Succeeded, text, observed)
                 : Result(ExecutionStatus.InvalidOutput, usage: observed);
         }
@@ -125,7 +142,7 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
-            return Result(ExecutionStatus.AgentFailed);
+            return Result(ExecutionStatus.UnknownProviderOutcome);
         }
     }
 

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Orchestrix.Core;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Observability;
@@ -49,6 +50,35 @@ internal static class WorkspaceApi
         app.MapPut(route + "/members/{principal:guid}/role",
             (HttpContext context, Guid workspace, Guid principal, long revision, WorkspaceRole role) =>
                 Change(context, workspace, principal, revision, MembershipChange.ChangeRole, role, "workspace:admin"));
+
+        app.MapPut(route + "/funding-allowances/{operation:guid}", async (HttpContext context, Guid workspace,
+            Guid operation, string funding, decimal limitUsd, decimal openingConsumedUsd) =>
+        {
+            var actor = Actor(context, "workspace:admin");
+            if (actor is null) return Results.Unauthorized();
+            var kind = funding switch
+            {
+                nameof(ExecutionFunding.MeteredMonetary) => ResourceKind.MonetarySpend,
+                nameof(ExecutionFunding.PrepaidMonetaryCredit) => ResourceKind.PrepaidDebit,
+                _ => (ResourceKind?)null
+            };
+            if (!kind.HasValue || operation == Guid.Empty || limitUsd is < 0 or > 1_000_000_000_000m ||
+                decimal.Round(limitUsd, 6) != limitUsd || openingConsumedUsd < 0 || openingConsumedUsd > limitUsd ||
+                decimal.Round(openingConsumedUsd, 6) != openingConsumedUsd || context.Request.ContentLength is > 0 ||
+                context.Request.Headers.ContainsKey("Transfer-Encoding") ||
+                context.Request.Query.Any(p => p.Value.Count != 1))
+                return Results.BadRequest();
+            var result = await storage.TransactAsync(tx => tx.FindMembership(workspace, actor.PrincipalId) is
+                { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }
+                ? tx.Configure(CapacityDefinition.WorkspaceFunding(operation, workspace, new(kind.Value, "USD"), limitUsd, openingConsumedUsd))
+                : new SchedulingResult(SchedulingStatus.NotFound), context.RequestAborted);
+            return result.Status switch
+            {
+                SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
+                SchedulingStatus.NotFound => Results.NotFound(),
+                _ => Results.Conflict()
+            };
+        });
 
         var reports = new MemberActivityReports(storage, storage as IOrchestrationPersistence);
         app.MapPost(route + "/members/{principal:guid}/credit",

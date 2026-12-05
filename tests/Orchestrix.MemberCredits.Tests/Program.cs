@@ -150,6 +150,7 @@ sealed class Fixture
                 tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, resource, 500));
                 tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, "fixture", resource, 500));
             }
+            tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), f.Workspace, Money, 500));
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, Attempts, 500));
             return tx.ChangeMemberCredit(f.Workspace, f.Admin, f.Member,
                 new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, null, "Pilot enrolment"));

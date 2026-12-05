@@ -23,7 +23,15 @@ public enum ExecutionStatus
     AgentFailed,
     InvalidOutput,
     PolicyUnavailable,
-    UnsupportedExecutionMode
+    UnsupportedExecutionMode,
+    RateLimited,
+    InvalidProviderRequest,
+    ProviderUnavailable,
+    UnsupportedModel,
+    ContextOverflow,
+    PartialOutput,
+    UnknownProviderOutcome,
+    FundingUnavailable
 }
 
 public sealed record ScheduledProviderScope(Guid Dispatch, Guid Workspace, Guid Member, Guid WorkId, string Task, string Revision);
@@ -41,6 +49,10 @@ public sealed record ExecutionRequest(
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? AuthorityExpiresAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Context.ExecutionContextBudget? ContextBudget { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Context.ExecutionContextReceipt? ContextReceipt { get; init; }
     public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
 
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>

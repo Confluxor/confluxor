@@ -173,20 +173,9 @@ public sealed class LoopbackChatProvider : IProviderCapabilitySource, IExecution
             using var document = await JsonDocument.ParseAsync(stream, new() { AllowDuplicateProperties = false },
                 deadline.Token).ConfigureAwait(false);
 
-            var root = document.RootElement;
-            var usage = ReadUsage(root);
-            var choices = Property(root, "choices");
-            if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
-                return Result(ExecutionStatus.InvalidOutput, usage: usage);
-            var choice = choices[0];
-            var reply = Property(choice, "message");
-            var output = ReadString(reply, "content");
             deadline.Token.ThrowIfCancellationRequested();
-            if (ReadString(choice, "finish_reason") != "stop" || ReadString(reply, "role") != "assistant" ||
-                HasValue(reply, "tool_calls") || HasValue(reply, "function_call") || HasValue(reply, "refusal") ||
-                string.IsNullOrWhiteSpace(output))
-                return Result(ExecutionStatus.InvalidOutput, usage: usage);
-            return Result(ExecutionStatus.Succeeded, output, usage);
+            var (text, usage) = ReadCompletion(document.RootElement);
+            return Result(text is null ? ExecutionStatus.InvalidOutput : ExecutionStatus.Succeeded, text, usage);
         }
         catch (OperationCanceledException)
         {
@@ -200,6 +189,20 @@ public sealed class LoopbackChatProvider : IProviderCapabilitySource, IExecution
         {
             return Result(ExecutionStatus.ProcessFailed);
         }
+    }
+
+    internal static (string? Text, TokenUsage? Usage) ReadCompletion(JsonElement root)
+    {
+        var usage = ReadUsage(root);
+        var choices = Property(root, "choices");
+        if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return (null, usage);
+        var choice = choices[0];
+        var reply = Property(choice, "message");
+        var output = ReadString(reply, "content");
+        if (ReadString(choice, "finish_reason") != "stop" || ReadString(reply, "role") != "assistant" ||
+            HasValue(reply, "tool_calls") || HasValue(reply, "function_call") || HasValue(reply, "refusal") ||
+            string.IsNullOrWhiteSpace(output)) return (null, usage);
+        return (output, usage);
     }
 
     private static TokenUsage? ReadUsage(JsonElement root)

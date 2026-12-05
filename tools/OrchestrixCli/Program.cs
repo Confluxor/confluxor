@@ -12,7 +12,7 @@ static async Task<int> MainAsync(string[] args)
     if (args is ["help"] or [])
     {
         Console.WriteLine(usage);
-        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; candidate show|manifest|approve TASK RUN; candidate publish TASK RUN DIGEST; report self|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
+        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run graph TASK RUN; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; candidate show|manifest|approve TASK RUN; candidate publish TASK RUN DIGEST; report self|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
         return 0;
     }
     try

@@ -18,13 +18,19 @@ public sealed record StockEngineeringSettings(int Version, string Profile, Guid 
     string Container, string Repository, string BareRepository, string GitExecutable, string BaseRevision,
     string[] ReadPaths, string[] WritablePaths, string[] Checks, string OutputDirectory,
     string? JsonCheckPath = null, string? JsonCheckProperty = null, string? JsonCheckExpected = null, StockDraftTarget? DraftTarget = null, bool IncludePriorDraftEvidence = false,
-    Dictionary<string, string>? ExpectedSourceSha256 = null, PythonRangeCheck? PythonRangeCheck = null, EngineeringGatewaySettings? Gateways = null);
+    Dictionary<string, string>? ExpectedSourceSha256 = null, PythonRangeCheck? PythonRangeCheck = null, EngineeringGatewaySettings? Gateways = null)
+{
+    public string[]? ParallelAuthorPaths { get; init; }
+    public NativeInferenceRoute[]? NativeRoutes { get; init; }
+    public EngineeringContextSettings? Context { get; init; }
+}
 
 internal sealed record EngineeringSourceText(string Path, string Revision, string Text);
 internal sealed record PriorDraftEvidence(string ApprovalDigest, string DiffDigest, string ReportDigest, DateTimeOffset ApprovedAt);
 internal sealed record EngineeringPrompt(string Mode, string Title, string Description, string Revision,
     string Decision, ImmutableArray<EngineeringSourceText> Files, PriorDraftEvidence[]? PriorDrafts = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResponseContract = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResponseContract = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringExecutionContext? Context = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
@@ -32,11 +38,13 @@ internal sealed record EngineeringPrompt(string Mode, string Title, string Descr
 [JsonSerializable(typeof(EngineeringPrompt))]
 internal partial class StockEngineeringJson : JsonSerializerContext;
 
-public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngineeringWorkflowEstimate, IGeneratedEngineeringCatalog, IEngineeringStagePlans
+public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngineeringWorkflowEstimate, IGeneratedEngineeringCatalog, IEngineeringStagePlans
 {
     private readonly StockEngineeringSettings settings;
+    public EngineeringOperationalControls Controls { get; } = new();
     private readonly IAtomicSchedulingStorage storage;
     private readonly TimeProvider clock;
+    private Orchestrix.Core.Persistence.IOrchestrationPersistence? executionHistory;
     private readonly string revision;
     private readonly EngineeringGatewayRoutes? gateways;
     public const string QualifiedProfile = "qualified-inference";
@@ -104,7 +112,8 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             };
     }
 
-    public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null)
+    public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
+        Orchestrix.Core.Persistence.IOrchestrationPersistence? executionHistory = null)
     {
         if (!Path.IsPathFullyQualified(path) || !TrustedParents(path) ||
             !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null })
@@ -127,8 +136,15 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             settings.WritablePaths is null || !Paths(settings.WritablePaths) ||
             settings.WritablePaths.Except(settings.ReadPaths, StringComparer.Ordinal).Any() ||
             settings.Checks is null || settings.Checks.Length > 16 || !settings.Checks.All(Segment) ||
-            !ValidChecks(settings))
+            !ValidChecks(settings) || !ValidContextSettings(settings))
             throw new InvalidDataException("Invalid engineering catalog configuration.");
+        if (settings.NativeRoutes is { } native)
+        {
+            if (native.Length > 32 || native.Any(route => route is null) ||
+                native.Select(route => route.Id).Distinct(StringComparer.Ordinal).Count() != native.Length)
+                throw new InvalidDataException("Native inference registrations must be bounded and distinct.");
+            foreach (var route in native) route.Validate();
+        }
         if (settings.IncludePriorDraftEvidence && settings.DraftTarget is null)
             throw new InvalidDataException("History retrieval requires a scoped draft target.");
         if (settings.DraftTarget is { } target &&
@@ -138,9 +154,15 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             target.Reviewers is not { Length: > 0 and <= 64 } || target.Reviewers.Contains(Guid.Empty) ||
             target.Reviewers.Distinct().Count() != target.Reviewers.Length))
             throw new InvalidDataException("Invalid engineering draft preparation target.");
+        if (settings.ParallelAuthorPaths is { } partition &&
+            (settings.Version != 2 || partition.Length == 0 || !Paths(partition) ||
+             !partition.ToHashSet(StringComparer.Ordinal).IsProperSubsetOf(settings.WritablePaths)))
+            throw new InvalidDataException("Parallel author paths must be a nonempty proper subset of approved v2 writable paths.");
         var gateways = settings.Gateways is null ? null : new EngineeringGatewayRoutes(settings.Gateways,
-            gatewayTrustKey ?? throw new InvalidDataException("An independently provisioned gateway trust key is required."), clock);
-        return new(settings, Convert.ToHexString(SHA256.HashData(bytes)), storage, clock, gateways);
+            gatewayTrustKey ?? throw new InvalidDataException("An independently provisioned gateway trust key is required."), clock, settings.ParallelAuthorPaths is not null);
+        ValidateReviewedAuthorFixtures(settings, gateways);
+        return new(settings, Convert.ToHexString(SHA256.HashData(bytes)), storage, clock, gateways)
+            { executionHistory = executionHistory ?? storage as Orchestrix.Core.Persistence.IOrchestrationPersistence };
 
         static bool FullPath(string? path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) &&
             !path.Any(char.IsControl) && Path.GetFullPath(path) == path;
@@ -192,6 +214,7 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
 
     public void Register(ProviderRegistry registry)
     {
+        foreach (var route in settings.NativeRoutes ?? []) route.Register(registry);
         if (gateways is not null) gateways.Register(registry);
         else if (IsOfflineRehearsal) OfflineEngineeringProvider.Register(registry);
         else if (ProviderId == AppleFoundationModelsProvider.ProviderId) AppleFoundationModelsProvider.RegisterDisabled(registry);
@@ -210,17 +233,50 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
     public Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent,
         CancellationToken token) => PrepareAsync(authority, WorkflowMode.Analyze, child, parent, token);
 
+    public Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent,
+        CancellationToken token, string? role) => PrepareAsync(authority, WorkflowMode.Analyze, child, parent, token, role);
+
     private async Task<EngineeringSubmissionPlan?> PrepareAsync(StepInputAuthority requester, WorkflowMode mode,
-        Guid run, Guid? parent, CancellationToken token)
+        Guid run, Guid? parent, CancellationToken token, string? role = null)
     {
-        var granted = gateways?.Resolve(requester, mode, run, parent, clock.GetUtcNow());
+        var item = await CurrentItemAsync(requester, token);
+        if (item?.Issue is not { } issue || !Enum.IsDefined(mode) || run == Guid.Empty) return null;
+        int mandatoryBytes = 0;
+        IReadOnlySet<string>? available = null;
+        IReadOnlySet<string>? freeSlots = null;
+        EngineeringStageGraph? existingGraph = null;
+        if (gateways?.RanksAlternatives == true)
+        {
+            var files = await ReadSourcesAsync(token);
+            if (files.IsDefaultOrEmpty) return null;
+            // Necessary lower bound before selection. Dispatch checks the entire serialized envelope, including stage handoffs.
+            var checkpoint = await storage.TransactAsync(tx =>
+            {
+                var state = tx.Snapshot;
+                var bound = state.Clarifications.LastOrDefault(e => e.JobId == (parent ?? run))?.Inputs;
+                var selected = parent.HasValue && role is not null ? bound?.StageGraph?.Find(role)?.Provider
+                    : state.Jobs.FirstOrDefault(j => j.Work.Id == run)?.Work.ProviderId;
+                return (selected, slots: gateways.Available(tx, requester, Controls), graph: bound?.StageGraph);
+            }, token);
+            freeSlots = checkpoint.slots;
+            existingGraph = checkpoint.graph;
+            available = checkpoint.selected is null ? freeSlots : new HashSet<string>([checkpoint.selected], StringComparer.Ordinal);
+            mandatoryBytes = JsonEncodedText.Encode(issue.Title).EncodedUtf8Bytes.Length +
+                JsonEncodedText.Encode(issue.Description ?? "").EncodedUtf8Bytes.Length +
+                files.Sum(f => JsonEncodedText.Encode(f.Text).EncodedUtf8Bytes.Length + Encoding.UTF8.GetByteCount(f.Path));
+        }
+        RouteComparison? reviewedAuthors = null;
+        if (settings.Gateways?.ReviewedAuthorFixtures is { } cohort && (mode == WorkflowMode.Build || role == "author"))
+        {
+            reviewedAuthors = await ReadAuthorComparisonAsync(requester, cohort, token);
+            if (reviewedAuthors is null) return null;
+        }
+        var granted = gateways?.Resolve(requester, mode, run, parent, clock.GetUtcNow(), role, mandatoryBytes, available, Controls, role == "author" ? reviewedAuthors : null);
         if (!IsOfflineRehearsal && granted is null) return null;
         var provider = granted?.Service.Route.ProviderId ?? ProviderId;
         var funding = granted?.Service.Funding ?? ExecutionFunding.Local;
         var tokens = granted?.Service.OutputTokens ?? OutputLimit;
         ImmutableHashSet<string> egress = granted?.Service.Location == InferenceLocation.OutsideDeployment ? [provider] : [];
-        var item = await CurrentItemAsync(requester, token);
-        if (item?.Issue is not { } issue || !Enum.IsDefined(mode) || run == Guid.Empty) return null;
         var scope = requester.Scope;
         var question = mode == WorkflowMode.Assist ? "engineer-direction" : "acceptance";
         var rule = new StepInputRequirement(question,
@@ -236,7 +292,7 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             [provider], [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
                 ToolIsolationGuarantee.BlocksExternalSideEffects], tokens,
             granted is null ? 0 : mode == WorkflowMode.Build ? granted.Grant.MaximumRunUsd : granted.Service.MaximumUsd, checks)
-            { AllowedEgress = egress };
+            { AllowedEgress = egress, RoutingEvidence = granted?.Decision, FallbackFrom = parent is null ? granted?.Grant.FallbackFrom : null, Capacity = granted is null || mode == WorkflowMode.Build ? null : gateways!.Capacity(provider) };
         var action = new EngineeringWorkflowAction(mode, provider, ExecutionMode.PureInference,
             repositories, [], checks, tokens, mode == WorkflowMode.Build, false) { Egress = egress,
                 InferenceFunding = granted?.Service.Funding };
@@ -244,6 +300,28 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
         {
             var policy = await ResolveBuildPolicyAsync(requester, run, token);
             if (policy is null) return null;
+            if (reviewedAuthors is not null || settings.ParallelAuthorPaths is not null || gateways?.HasStageGrants(run) == true)
+            {
+                var parallel = settings.ParallelAuthorPaths is not null;
+                var grants = ImmutableArray.CreateBuilder<EngineeringStageGrant>();
+                foreach (var stageRole in EngineeringStageGraph.Roles(parallel))
+                {
+                    var previous = existingGraph?.Find(stageRole);
+                    var roleSlots = previous is null ? freeSlots : new HashSet<string>([previous.Provider], StringComparer.Ordinal);
+                    var selected = gateways?.Resolve(requester, WorkflowMode.Analyze, run, run, clock.GetUtcNow(), stageRole, mandatoryBytes, roleSlots, Controls, stageRole == "author" ? reviewedAuthors : null);
+                    if (selected is null && !IsOfflineRehearsal) return null;
+                    grants.Add(new(stageRole, selected?.Service.Route.ProviderId ?? provider,
+                        selected?.Service.Route.Model ?? OfflineEngineeringProvider.Model,
+                        selected?.Service.Funding ?? ExecutionFunding.Local, selected?.Service.MaximumUsd ?? 0,
+                        selected?.Service.OutputTokens ?? OutputLimit));
+                }
+                var graph = new EngineeringStageGraph(1, parallel, grants.ToImmutable());
+                if (!graph.Within(step.MaximumAllowanceUsd)) return null;
+                step = step with { StageGraph = graph,
+                    MaximumOutputTokens = Math.Max(step.MaximumOutputTokens, graph.Grants.Max(g => g.MaximumOutputTokens)),
+                    InferenceRecipients = graph.Grants.Select(g => g.Provider).Append(provider).ToImmutableHashSet(StringComparer.Ordinal),
+                    AllowedEgress = gateways?.AllowedEgress(requester, mode, run, clock.GetUtcNow()) ?? egress };
+            }
             action = action with { BuildInputDigest = policy.Digest() };
         }
         var at = issue.UpdatedAt.ToUniversalTime();
@@ -275,16 +353,19 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
     public Task<EngineeringInferencePlan?> ResolveStageAsync(ScheduledWork child, ScheduledStepInputs inputs,
         Guid parent, CancellationToken token) => ResolveAsync(child, inputs, parent, token);
 
-    private async Task<EngineeringInferencePlan?> ResolveAsync(ScheduledWork work, ScheduledStepInputs current, Guid? parent, CancellationToken token)
+    public Task<EngineeringInferencePlan?> ResolveStageAsync(ScheduledWork child, ScheduledStepInputs inputs,
+        Guid parent, CancellationToken token, string? role) => ResolveAsync(child, inputs, parent, token, role);
+
+    private async Task<EngineeringInferencePlan?> ResolveAsync(ScheduledWork work, ScheduledStepInputs current, Guid? parent, CancellationToken token, string? role = null)
     {
         if (current.Definition?.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist)) return null;
         var mode = current.Definition.Mode;
-        var granted = gateways?.Resolve(current.Authority, mode, work.Id, parent, clock.GetUtcNow());
-        if (!IsOfflineRehearsal && granted is null) return null;
-        var plan = await PrepareAsync(current.Authority, mode, work.Id, parent, token);
+        var plan = await PrepareAsync(current.Authority, mode, work.Id, parent, token, role);
         if (plan is null || work.WorkReference != plan.Work.WorkReference || work.WorkVersion != plan.Work.WorkVersion ||
             work.TaskId != plan.Work.TaskId || work.ProviderId != plan.Work.ProviderId || work.Funding != plan.Work.Funding ||
             work.ProjectId is not null || !work.Resources.SequenceEqual(plan.Work.Resources)) return null;
+        var granted = gateways?.Bound(current.Authority, mode, work.Id, parent, role, work.ProviderId, clock.GetUtcNow());
+        if (!IsOfflineRehearsal && granted is null) return null;
         var files = await ReadSourcesAsync(token);
         if (files.IsDefaultOrEmpty) return null;
         var evaluation = StepInputGate.Evaluate(plan.Step.Inputs, current.Authority,
@@ -295,12 +376,21 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
         var responseContract = granted is null || parent is not null ? null : mode == WorkflowMode.Analyze
             ? "Return only JSON with arrays of strings findings, breakdown, reproduction, acceptance, risks, and a string automationVersusAssistance."
             : "Return only JSON with a nextAction string and a risks array of strings.";
-        var prompt = JsonSerializer.Serialize(new EngineeringPrompt(mode.ToString(), issue.Title, issue.Description ?? "",
-            work.WorkVersion, evaluation.Citations.First().Value, files, priorDrafts, responseContract), StockEngineeringJson.Default.EngineeringPrompt);
-        if (Encoding.UTF8.GetByteCount(prompt) > PromptLimit) return null;
+        var budgetLimit = new ExecutionContextBudget(Math.Min(granted?.Service.InputBytes ?? PromptLimit,
+            settings.Context?.MaximumInputBytes ?? PromptLimit), granted?.Service.InputTokens ?? PromptLimit,
+            granted?.Service.OutputTokens ?? OutputLimit, granted is null ? 0 : 256);
+        var assembled = await AssembleContextAsync(plan, current.Authority, issue, evaluation, files, priorDrafts,
+            responseContract, granted?.Service.Route.Model ?? OfflineEngineeringProvider.Model,
+            granted?.Service.Recipient ?? ProviderId, role ?? mode.ToString(), budgetLimit, token);
+        if (assembled is null) return null;
+        var prompt = assembled.Prompt;
         if (granted is not null)
-            return Encoding.UTF8.GetByteCount(prompt) <= granted.Service.InputBytes
-                ? granted.Plan(plan, work, prompt, settings.Workspace, clock.GetUtcNow()) : null;
+        {
+            var qualified = granted.Plan(plan, work, prompt, settings.Workspace, clock.GetUtcNow());
+            return qualified with { Execution = qualified.Execution with
+                { Execution = qualified.Execution.Execution with { ContextBudget = budgetLimit, ContextReceipt = assembled.Receipt with
+                    { QualifiedRuntimeVersion = granted.Service.ReviewedRuntimeVersion } } } };
+        }
         var route = new RouteIdentity(ProviderId, OfflineEngineeringProvider.Model);
         var now = clock.GetUtcNow();
         var requirements = new TaskExecutionRequirements(ExecutionMode.PureInference);
@@ -312,7 +402,7 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             spending, new("offline-v1"), [new(route, revision, now, true, true, true, true, estimate) { LocalComputeSlotsAvailable = 1 }],
             OfflineEngineeringProvider.ObserveComparison(route, now));
         var request = new CoordinatedExecutionRequest(ProviderId, work.TaskId,
-            ExecutionRequest.ForPureInference(prompt, route.Model, Duration), requirements, authorization, budget,
+            ExecutionRequest.ForPureInference(prompt, route.Model, Duration) with { ContextBudget = budgetLimit, ContextReceipt = assembled.Receipt }, requirements, authorization, budget,
             spending, estimate, Duration) { LocalComputeSlotsAvailable = 1, Acceptance = new() { RequireTokenUsage = true } };
         return new(plan.Step, plan.Action, routing, request);
     }
@@ -353,12 +443,13 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
             ImmutableDictionary<string,string>.Empty.Add(settings.Repository, settings.BaseRevision),
             files, files, settings.Checks.ToImmutableHashSet(StringComparer.Ordinal), Duration);
         return new GeneratedBuildPolicy(job, settings.WritablePaths.ToImmutableHashSet(StringComparer.Ordinal))
-            { VerificationPolicyDigest = Verifier.PolicyDigest, ProposalVersion = settings.Version };
+            { VerificationPolicyDigest = Verifier.PolicyDigest, ProposalVersion = settings.Version,
+                ParallelAuthorPaths = (settings.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal) };
     }
 
     // Read committed regular blobs only. A working tree, symbolic link, gitlink, or local repository config
     // never participates in selecting the bytes. The configured bare object store must be engine-owned.
-    private async Task<ImmutableArray<EngineeringSourceText>> ReadSourcesAsync(CancellationToken token)
+    private async Task<ImmutableArray<EngineeringSourceText>> ReadSourcesAsync(CancellationToken token, string[]? paths = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(Duration);
@@ -375,7 +466,7 @@ public sealed class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngine
                 return [];
             var result = ImmutableArray.CreateBuilder<EngineeringSourceText>();
             var total = 0;
-            foreach (var path in settings.ReadPaths.Order(StringComparer.Ordinal))
+            foreach (var path in (paths ?? settings.ReadPaths).Order(StringComparer.Ordinal))
             {
                 var entry = await git.RunAsync(ct, "ls-tree", "-z", settings.BaseRevision, "--", path);
                 var prefix = "100644 blob ";

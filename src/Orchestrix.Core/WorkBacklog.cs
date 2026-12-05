@@ -15,7 +15,10 @@ public sealed record SourceIssue(string Id, string Key, string Url, DateTimeOffs
     ImmutableArray<string> Assignees, IssueAvailability Availability = IssueAvailability.Visible);
 
 public sealed record ImportedTask(Guid Id, WorkSourceKey Source, SourceIssue Issue, long Version, long Seen,
-    LocalTaskAssignment? Assignment = null);
+    LocalTaskAssignment? Assignment = null)
+{
+    public bool ConflictingRevision { get; init; }
+}
 public sealed record LocalTaskAssignment(Guid Owner, Guid? Delegate, string IssueRevision, long MappingVersion);
 public sealed record SourceAccountMapping(string Account, Guid Principal);
 public sealed record BacklogChange(Guid Actor, DateTimeOffset At, string? Account, Guid? Task,
@@ -118,11 +121,26 @@ public sealed partial class SchedulingTransaction
                 importedTaskSources.Add(task.Id, key);
                 RecordObservation(task);
             }
-            else if (issue.UpdatedAt >= task.Issue.UpdatedAt || issue.Availability != IssueAvailability.Visible)
+            else if (issue.UpdatedAt >= task.Issue.UpdatedAt)
             {
-                var unchanged = SameIssue(task.Issue, issue);
+                var sameTime = issue.UpdatedAt == task.Issue.UpdatedAt;
+                // A duplicate visible delivery cannot undo an explicit tombstone at the same instant.
+                if (sameTime && task.Issue.Availability == IssueAvailability.Deleted && issue.Availability == IssueAvailability.Visible)
+                    continue;
+                // Neither delivery order nor lexical revision hashes prove which of two equal-time
+                // contents is current. Persist the conflict across pages and process restarts.
+                if (sameTime && issue.Availability == IssueAvailability.Visible &&
+                    (task.ConflictingRevision || !SameIssue(task.Issue with { Availability = issue.Availability }, issue)))
+                {
+                    tasks[issue.Id] = task with { ConflictingRevision = true, Seen = cycle,
+                        Version = task.ConflictingRevision ? task.Version : checked(task.Version + 1) };
+                    if (!task.ConflictingRevision)
+                        history.Add(new(actor, now, null, task.Id, null, null, issue.Revision, issue.Assignees, IssueAvailability.Inaccessible));
+                    continue;
+                }
+                var unchanged = !task.ConflictingRevision && SameIssue(task.Issue, issue);
                 var updated = unchanged ? task with { Seen = cycle }
-                    : task with { Issue = issue, Seen = cycle, Version = checked(task.Version + 1) };
+                    : task with { Issue = issue, Seen = cycle, Version = checked(task.Version + 1), ConflictingRevision = false };
                 tasks[issue.Id] = updated;
                 if (!unchanged) RecordObservation(updated);
             }
@@ -264,6 +282,9 @@ public sealed partial class SchedulingTransaction
             return new(task.Id, task.Source, availability, TaskOwnerState.SourceUnavailable, null, null, revision, null);
         if (checkpoint.Cursor is not null || checkpoint.FreshUntil is not { } until || until <= now)
             return new(task.Id, task.Source, availability, TaskOwnerState.Stale, null, null, revision, null);
+
+        if (task.ConflictingRevision)
+            return new(task.Id, task.Source, IssueAvailability.Inaccessible, TaskOwnerState.Conflict, null, null, revision, null);
 
         var accounts = task.Issue.Assignees.Distinct(StringComparer.Ordinal).ToArray();
         var mapped = accounts.Length == 1

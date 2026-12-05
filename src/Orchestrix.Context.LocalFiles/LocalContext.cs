@@ -15,7 +15,7 @@ public sealed class LocalContext : ILocalContextRetriever
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     private readonly ContextScope scope;
-    private readonly RepositorySnapshot repository;
+    private readonly Func<string, CancellationToken, ValueTask<(string Text, DateTimeOffset ObservedAt, string Version)?>> readFile;
     private readonly IKnowledgeReviewAuthority? reviewAuthority;
     private readonly TimeProvider clock;
     private readonly Dictionary<Guid, Source> history = new();
@@ -24,6 +24,12 @@ public sealed class LocalContext : ILocalContextRetriever
 
     public LocalContext(ContextScope scope, string snapshotRoot, IEnumerable<string> allowedPaths,
         IKnowledgeReviewAuthority? reviewAuthority = null, TimeProvider? clock = null)
+        : this(scope, new RepositorySnapshot(snapshotRoot, allowedPaths).ReadAsync, reviewAuthority, clock) { }
+
+    /// <summary>The composer verifies immutable regular Git blobs and supplies only authorised paths.</summary>
+    public LocalContext(ContextScope scope,
+        Func<string, CancellationToken, ValueTask<(string Text, DateTimeOffset ObservedAt, string Version)?>> readAuthorizedBlob,
+        IKnowledgeReviewAuthority? reviewAuthority = null, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (!ValidReference(scope.ProjectId) || !ValidReference(scope.RepositoryId) ||
@@ -31,7 +37,7 @@ public sealed class LocalContext : ILocalContextRetriever
             throw new ArgumentException("A complete, bounded context scope is required.", nameof(scope));
 
         this.scope = scope;
-        repository = new(snapshotRoot, allowedPaths);
+        readFile = readAuthorizedBlob ?? throw new ArgumentNullException(nameof(readAuthorizedBlob));
         this.reviewAuthority = reviewAuthority;
         this.clock = clock ?? TimeProvider.System;
     }
@@ -106,7 +112,7 @@ public sealed class LocalContext : ILocalContextRetriever
         foreach (var path in query.RepositoryPaths.Distinct(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await repository.ReadAsync(path, cancellationToken).ConfigureAwait(false) is { } file)
+            if (await readFile(path, cancellationToken).ConfigureAwait(false) is { } file)
                 sources.Add(new(new(ContextOrigin.Repository, path, file.ObservedAt, file.Version), file.Text));
             else
                 denied++;
@@ -123,7 +129,7 @@ public sealed class LocalContext : ILocalContextRetriever
                 continue;
             }
 
-            var score = terms.Count(term => source.Text.Contains(term, StringComparison.OrdinalIgnoreCase));
+            var score = ContextRelevance.Score(source.Text, terms);
             if (score > 0)
                 ranked.Add((source, score));
         }

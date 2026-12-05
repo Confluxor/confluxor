@@ -81,7 +81,7 @@ public static class TeamPortal
         <section aria-labelledby="work-title"><h2 id="work-title">My work</h2><div class="actions"><button id="tasks">Assigned work</button><button id="runs">Run history</button><button id="questions">Outstanding questions</button><button id="balance">Remaining credit</button></div>
         <label for="task">Task ID</label><input id="task" maxlength="36"><label for="run">Run ID</label><input id="run" maxlength="36">
         <label for="mode">Mode</label><select id="mode"><option>Analyze</option><option>Assist</option><option>Build</option></select>
-        <div class="actions"><button id="task-show">Task details</button><button id="run-start">Start run</button><button id="run-show">Run status</button><button id="run-output">Analysis or assistance output</button><button id="history">Run events</button><button id="continue">Continue run</button><button id="review">Review candidate and publication manifest</button></div>
+        <div class="actions"><button id="task-show">Task details</button><button id="run-start">Start run</button><button id="run-show">Run status</button><button id="run-graph">Stage graph</button><button id="run-output">Analysis or assistance output</button><button id="history">Run events</button><button id="continue">Continue run</button><button id="review">Review candidate and publication manifest</button></div>
         <div id="question-fields"></div><button id="answer" disabled>Submit answers for this revision</button>
         <h3>Candidate approval</h3><p>Read the changes and exact manifest below before approving. Approval and publication are separate actions.</p>
         <label for="digest">Reviewed manifest digest</label><input id="digest" maxlength="64" readonly>
@@ -164,6 +164,20 @@ public static class TeamPortal
         safeOn("task-show",async()=>render(await api(base()+"/backlog/"+id("task")),"Task source, revision and owner"));
         safeOn("run-start",async()=>{if(!el("run").value)el("run").value=crypto.randomUUID();render(await api(runPath()+"?mode="+encodeURIComponent(el("mode").value),"POST"),"Run submission");});
         safeOn("run-show",async()=>render(await api(runPath()),"Run status"));
+        safeOn("run-graph",async()=>{
+          const graph=await api(runPath()+"/graph");
+          render(graph.stages.map(stage=>({role:stage.role,prerequisites:stage.prerequisites.join(", "),state:stage.state,
+            provider:stage.provider,model:stage.model,funding:stage.funding,reason:stage.reason})),"Execution stages");
+          for(const stage of graph.stages){
+            const section=document.createElement("details"),summary=document.createElement("summary");
+            summary.textContent=stage.role+" evidence";
+            section.append(summary,detail({job:stage.job,dispatch:stage.dispatch,claims:stage.claims,
+              maximumUsd:stage.maximumUsd,resources:stage.resources,settlement:stage.settlement,settledAt:stage.settledAt,
+              terminalConfirmed:stage.terminalConfirmed,inputDigest:stage.inputDigest,context:stage.context,
+              routingEvidence:stage.routingEvidence,fallbackFrom:stage.fallbackFrom},"Stage evidence"));
+            el("results").append(section);
+          }
+        });
         safeOn("run-output",async()=>render(await api(runPath()+"/output"),"Engineering output"));
         safeOn("history",async()=>render(await api(runPath()+"/history"),"Run history"));
         safeOn("continue",async()=>render(await api(runPath()+"/continue","POST"),"Run continuation"));

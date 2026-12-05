@@ -69,6 +69,8 @@ try {
       if(url.pathname.endsWith('/balance'))return reply({version,balance:{availableUsd:credit,reservedUsd:0,settledUsd:0}});
       if(url.pathname.includes('/activity'))return reply({currency:'USD',providerSettledUsd:2,modes:[{mode:0,distinctRequested:3,distinctCompleted:2}]});
       if(url.pathname.endsWith('/members'))return reply([],403);
+      if(url.pathname.endsWith('/runs/'+run+'/graph'))return reply({version:1,run,stages:[
+        {role:'review',prerequisites:['author'],state:'Pending',provider:'qualified-reviewer',model:'fixture-v1',resources:[]}]});
       if(url.pathname.endsWith('/runs/'+run))return reply({id:run,state:'AwaitingClarification'},request.method()==='POST'?202:200);
     }
     return reply({},404);
@@ -82,6 +84,11 @@ try {
   await page.getByLabel('Task ID',{exact:true}).fill(task);await page.getByLabel('Run ID',{exact:true}).fill(run);
   await page.getByRole('button',{name:'Start run',exact:true}).click();await page.getByRole('status').filter({hasText:'Waiting.'}).waitFor();
   check((await page.locator('#status').textContent()).includes('no automatic answers'),'waiting state has no automatic answer');
+  await page.getByRole('button',{name:'Stage graph',exact:true}).click();
+  const stages=page.getByRole('table',{name:'Execution stages',exact:true});
+  await stages.waitFor();
+  check((await stages.textContent()).includes('qualified-reviewer') && (await stages.textContent()).includes('author'),
+    'stage graph presents recipient and prerequisite');
   await page.getByRole('button',{name:'Outstanding questions',exact:true}).click();
   const answerButton=page.getByRole('button',{name:'Answer questions for run '+run,exact:true});await answerButton.focus();await page.keyboard.press('Enter');
   await page.getByLabel('Apply the reviewed change?',{exact:true}).fill('yes');await page.getByRole('button',{name:'Submit answers for this revision',exact:true}).focus();await page.keyboard.press('Enter');

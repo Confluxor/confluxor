@@ -87,7 +87,7 @@ public static class ManagementHost
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
-                    backend: catalog.Verifier, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
+                    backend: catalog.Verifier, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
             }
             var reportingPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Orchestrix.Core.Observability.IReportingEvidenceStore evidence &&
@@ -134,7 +134,7 @@ public static class ManagementHost
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
             builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry));
             if (engineeringFile is not null && workflow is not null)
-                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval)));
+                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), ReadInteger("ENGINEERING_WORKERS", 1, 1, 32)));
             builder.WebHost.ConfigureKestrel(options =>
             {
                 // Use the explicit listener exclusively, including when hosting configuration is present.
@@ -359,12 +359,22 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval, Manage
 }
 
 
-internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval) : BackgroundService
+internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval, int workers) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var group = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync(group)));
+    }
+
+    private async Task PollAsync(CancellationTokenSource group)
+    {
         using var timer = new PeriodicTimer(interval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-            await workflow.RunNextEngineeringAsync(stoppingToken);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(group.Token))
+                await workflow.RunNextEngineeringAsync(group.Token);
+        }
+        finally { await group.CancelAsync(); }
     }
 }

@@ -10,12 +10,17 @@ public sealed record EngineeringWorkflowStep(StepInputDefinition Inputs,
     ImmutableHashSet<string> InferenceRecipients, ImmutableHashSet<ToolIsolationGuarantee> Isolation,
     int MaximumOutputTokens, decimal MaximumAllowanceUsd, ImmutableHashSet<string> RequiredChecks)
 {
+    public RoutingDecision? RoutingEvidence { get; init; }
+    public Guid? FallbackFrom { get; init; }
+    public EngineeringConcurrency? Capacity { get; init; }
+    public EngineeringStageGraph? StageGraph { get; init; }
     public ImmutableHashSet<string> AllowedEgress { get; init; } = ImmutableHashSet<string>.Empty;
 
     // Canonical v1 binding over the admitted limits and action, in addition to CORE's definition binding.
-    internal string Bind(EngineeringWorkflowAction action)
+    public string Bind(EngineeringWorkflowAction action)
     {
         var legacy = BindV1(action);
+        if (StageGraph is not null) legacy = StageGraph.Bind(legacy);
         return action.InferenceFunding is { } funding
             ? Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes($"engineering-funding-v2|{(int)funding}|{legacy}")))
             : legacy;
@@ -97,12 +102,25 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         return action.Egress.Count == 0 ? !needsRecipientGrant : action.Egress.SetEquals([capabilities.ProviderId]);
     }
 
+    private bool StageGraphAllows(EngineeringWorkflowStep step, EngineeringWorkflowAction action)
+    {
+        if (step.StageGraph is not { } graph) return true;
+        return action.Mode == WorkflowMode.Build && graph.Within(step.MaximumAllowanceUsd) &&
+            graph.Grants.All(g => g.MaximumOutputTokens <= step.MaximumOutputTokens &&
+                step.InferenceRecipients.Contains(g.Provider) && registry.FindRegistration(g.Provider) is { Enabled: true } r &&
+                r.Capabilities.Funding == g.Funding && r.Capabilities.SupportsExecutionMode(action.ExecutionMode) &&
+                step.Isolation.All(control => r.Capabilities.ToolIsolation.GetValueOrDefault(control) == CapabilitySupport.Supported) &&
+                (r.Capabilities.InferenceLocation == InferenceLocation.InsideDeployment ||
+                 r.Capabilities.InferenceLocation == InferenceLocation.OutsideDeployment && step.AllowedEgress.Contains(g.Provider)));
+    }
+
     public Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
         ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
         ImmutableArray<StepInputEvidence> evidence, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if ((action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
+        if (!StageGraphAllows(step, action) ||
+            (action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
                 !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0))) ||
             work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
@@ -124,7 +142,7 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
             return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingEstimate));
 
         return scheduling.EnqueueEngineeringAsync(work, workspace, task, authenticatedRequester,
-            step.Inputs, evidence, quote, step.Bind(action), token, controls);
+            step.Inputs, evidence, quote, step.Bind(action), token, controls, step.StageGraph, step.Capacity, step.FallbackFrom, step.RoutingEvidence);
     }
 }
 
@@ -148,6 +166,8 @@ public sealed record EngineeringCandidate(Guid Run, string TaskRevision,
     public Guid? AuthorDispatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ReviewDispatch { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? CoauthorDispatch { get; init; }
 
     /// <summary>Records evidence supplied by the trusted checkout and check executor.</summary>
     public static EngineeringCandidate Capture(Guid run, string taskRevision, ImmutableDictionary<string, string> bases,

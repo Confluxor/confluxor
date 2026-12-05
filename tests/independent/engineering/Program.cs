@@ -50,6 +50,21 @@ if (args[0] == "initial")
     });
     foreach (var item in tasks) Console.WriteLine(item.Id.ToString("D"));
 }
+else if (args[0] == "routes")
+{
+    var revision = await store.TransactAsync(tx =>
+    {
+        foreach (string provider in new[] { "fixture-subscription", "fixture-metered", "fixture-local" })
+        foreach (var kind in new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens, ResourceKind.LocalComputeSlots })
+            Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, provider, new(kind),
+                kind == ResourceKind.OutputTokens ? 1000000 : 4)).Status);
+        foreach (var scope in new[] { CapacityScope.Global, CapacityScope.Provider })
+            Applied(tx.Configure(new(Guid.NewGuid(), scope, scope == CapacityScope.Provider ? "fixture-metered" : null,
+                new(ResourceKind.MonetarySpend, "USD"), 10)).Status);
+        return tx.ResolveBacklogAuthority(workspace, Guid.Parse(args[6]), owner)!.Scope.Revision;
+    });
+    Console.WriteLine(revision);
+}
 else
 {
     var run = Guid.Parse(args[6]);

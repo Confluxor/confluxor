@@ -8,10 +8,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Orchestrix.Context.LocalFiles/Orchestrix.Context.LocalFiles.csproj" />
+    <ProjectReference Include="../Orchestrix.Providers.OpenAICompatible/Orchestrix.Providers.OpenAICompatible.csproj" />
     <ProjectReference Include="../Orchestrix.Core/Orchestrix.Core.csproj" />
     <ProjectReference Include="../Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
     <ProjectReference Include="../Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
     <InternalsVisibleTo Include="Orchestrix.Workflows.Tests" />
+    <InternalsVisibleTo Include="Orchestrix.WorkSources.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
   </ItemGroup>

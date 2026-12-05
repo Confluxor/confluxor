@@ -106,6 +106,11 @@ public sealed class ScheduledExecution(
             var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
             return new(deferred with { Reason = SchedulingReason.PolicyDeferred });
         }
+        if (inputs is not null && request.Execution.ContextReceipt is { } contextReceipt)
+        {
+            var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.Execution.Prompt));
+            inputs = inputs with { ContextReceipt = contextReceipt with { PromptSha256 = Convert.ToHexString(digest) } };
+        }
         var dispatchId = Guid.NewGuid();
         MonetaryInvocationLimit? reserved = null;
         if (request.SpendingAuthorisation.MonetaryRoute is { } grant)
@@ -163,7 +168,7 @@ public sealed class ScheduledExecution(
                 result = await coordinator.ExecuteAsync(
                     request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit },
-                    inputs?.MembershipRevision is null && controls is null ? null : CheckCurrentDispatchAsync, invocation.Token,
+                    inputs?.MembershipRevision is null && controls is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
                     controls is null ? null : () => controls.MayDispatch(job.Work.ProviderId)).ConfigureAwait(false);
 
             }
@@ -214,6 +219,18 @@ public sealed class ScheduledExecution(
             catch (OperationCanceledException) when (finished.IsCancellationRequested) { return; }
             catch (Exception) when (!finished.IsCancellationRequested) { /* Authority could not be verified. */ }
             await invocation.CancelAsync().ConfigureAwait(false);
+        }
+
+        async Task<bool> CheckDisclosureAndDispatchAsync(CancellationToken token)
+        {
+            if (!await CheckCurrentDispatchAsync(token).ConfigureAwait(false)) return false;
+            if (request.Execution.ContextReceipt is not { } receipt ||
+                !receipt.Sources.Any(s => s.Origin == nameof(Context.ContextOrigin.ReviewedExecution))) return true;
+            // Reviewed history has a separate revocable grant on the source task. Recheck on acquisition
+            // and at the last pre-invocation fence, without polling Git during an active invocation.
+            if (inputs is null || resolver is not IGovernedScheduledExecutionResolver governed) return false;
+            var fresh = await governed.ResolveAsync(job.Work, inputs, token).ConfigureAwait(false);
+            return fresh?.Execution.Prompt == request.Execution.Prompt;
         }
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)

@@ -43,6 +43,7 @@ public sealed partial class EngineeringWorkflowService
 
     private readonly object pumpSelection = new();
     private Guid lastPumpSelection;
+    private readonly HashSet<Guid> inspecting = [];
 
     public async Task RunNextEngineeringAsync(CancellationToken token)
     {
@@ -61,12 +62,19 @@ public sealed partial class EngineeringWorkflowService
         {
             // A missing dependency or unresolved child can leave a parent eligible for
             // inspection. Give subsequent eligible jobs a turn while it awaits recovery.
+            eligible = eligible.Where(item => !inspecting.Contains(item.Id)).ToArray();
+            if (eligible.Length == 0) return;
             var previous = Array.FindIndex(eligible, item => item.Id == lastPumpSelection);
             next = eligible[(previous + 1) % eligible.Length];
             lastPumpSelection = next.Id;
+            inspecting.Add(next.Id);
         }
-        if (next.Inputs is { Authority: var authority } &&
-            Guid.TryParse(authority.Scope.Workspace, out var workspace) && Guid.TryParse(authority.Scope.Task, out var task))
-            await ContinueAsync(workspace, task, authority.Requester, next.Id, token);
+        try
+        {
+            var authority = next.Inputs.Authority;
+            if (Guid.TryParse(authority.Scope.Workspace, out var workspace) && Guid.TryParse(authority.Scope.Task, out var task))
+                await ContinueAsync(workspace, task, authority.Requester, next.Id, token);
+        }
+        finally { lock (pumpSelection) inspecting.Remove(next.Id); }
     }
 }

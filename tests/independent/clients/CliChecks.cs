@@ -28,6 +28,8 @@ handler.Reply = _ => (409, "secret payload must not print");
 Check(await client.ExecuteAsync(["assist", "continue", t.ToString(), r.ToString()], true, true) == 4 && !output.ToString().Contains("secret payload"), "conflict and redaction");
 handler.Reply = _ => (200, "{}");
 Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString(), "--poll", "21"], true, true) == 2, "poll limit");
+Check(await client.ExecuteAsync(["run", "graph", t.ToString(), r.ToString()], true, true) == 0 &&
+    handler.Paths.Last() == $"/api/v1/workspaces/{w}/backlog/{t}/runs/{r}/graph", "workspace-scoped graph");
 var digest = new string('A',64);
 var reportDigest = new string('B',64);
 var diffDigest = new string('C',64);

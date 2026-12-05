@@ -25,7 +25,7 @@ public sealed partial class SchedulingTransaction
     }
 
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
-        Guid author, Guid reviewer, bool passed, bool revised = false)
+        Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null)
     {
         const string prefix = "t04-candidate:";
         if (!MayRunBuildChecks(expected) || !artifact.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -33,6 +33,8 @@ public sealed partial class SchedulingTransaction
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var checkpoint = clarifications.LastOrDefault(c => c.JobId == expected.Work.Id);
         if (checkpoint?.Id != checkpointId || author == reviewer ||
+            (checkpoint.Inputs.StageGraph?.ParallelAuthors == true) != coauthor.HasValue ||
+            (coauthor is { } second && (second == author || second == reviewer || !SettledStage("coauthor", second))) ||
             !SettledStage(revised ? "author-revision" : "author", author) ||
             !SettledStage(revised ? "review-revision" : "review", reviewer))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
@@ -51,7 +53,7 @@ public sealed partial class SchedulingTransaction
                     TerminalConfirmed: true, Governed: true } ||
                 !stage.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) ||
                 stage.Work.WorkVersion != expected.Work.WorkVersion || stage.Work.TaskId != expected.Work.TaskId ||
-                stage.Work.ProviderId != expected.Work.ProviderId) return false;
+                stage.Work.ProviderId != (checkpoint.Inputs.StageGraph?.Find(role)?.Provider ?? expected.Work.ProviderId)) return false;
             var inputs = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
             return inputs?.Authority.Scope == checkpoint.Inputs.Authority.Scope &&
                 inputs.Authority.Requester == checkpoint.Inputs.Authority.Requester &&
@@ -66,11 +68,11 @@ public sealed partial class SchedulingTransaction
         var parts = work.WorkReference.Split(':');
         if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out var parentId) ||
             !Guid.TryParseExact(parts[2], "N", out var checkpointId) || work.Id == parentId ||
-            parts[3] is not ("author" or "review" or "author-revision" or "review-revision") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
+            parts[3] is not ("author" or "coauthor" or "review" or "author-revision" or "review-revision") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
             !jobs.TryGetValue(parentId, out var parent) || parent.State != ScheduledState.Queued ||
             !parent.Governed || parent.Work.TaskId != work.TaskId || parent.Work.WorkVersion != work.WorkVersion ||
             parent.Work.Funding != ExecutionFunding.Local || work.Funding == ExecutionFunding.Unknown ||
-            parent.Work.ProjectId != work.ProjectId || parent.Work.ProviderId != work.ProviderId ||
+            parent.Work.ProjectId != work.ProjectId ||
             clarifications.LastOrDefault(c => c.JobId == parentId) is not { } bound || bound.Id != checkpointId ||
             bound.Inputs.Definition?.Mode != WorkflowMode.Build || bound.Inputs.EngineeringPolicyDigest is null ||
             bound.Inputs.Authority.Scope != inputs.Authority.Scope || bound.Inputs.Authority.Requester != inputs.Authority.Requester ||
@@ -78,9 +80,11 @@ public sealed partial class SchedulingTransaction
             !MembershipAllows(bound.Inputs) || !bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        if (parts[3] is "author-revision" or "review-revision")
+        if (!StageAuthorized(parent, bound.Inputs, parts[3], work, inputs))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        foreach (var previous in EngineeringStageGraph.Prerequisites(parts[3], bound.Inputs.StageGraph?.ParallelAuthors == true))
         {
-            var previous = parts[3] == "author-revision" ? "review" : "author-revision";
             var prefix = $"v02-stage:{parentId:N}:{checkpointId:N}:{previous}:";
             if (!jobs.Values.Any(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) &&
                 j.TerminalConfirmed && j.State == ScheduledState.Completed && j.Reason == SchedulingReason.None &&
@@ -104,11 +108,11 @@ public sealed partial class SchedulingTransaction
         var parts = child.Work.WorkReference.Split(':');
         if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out var id) ||
             !Guid.TryParseExact(parts[2], "N", out var checkpointId) || id == child.Work.Id ||
-            parts[3] is not ("author" or "review" or "author-revision" or "review-revision") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
+            parts[3] is not ("author" or "coauthor" or "review" or "author-revision" or "review-revision") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
             !child.Governed ||
             !jobs.TryGetValue(id, out var parent) || parent.State != ScheduledState.Queued || !parent.Governed ||
             parent.Work.TaskId != child.Work.TaskId || parent.Work.WorkVersion != child.Work.WorkVersion ||
-            parent.Work.ProviderId != child.Work.ProviderId || parent.Work.ProjectId != child.Work.ProjectId ||
+            parent.Work.ProjectId != child.Work.ProjectId ||
             parent.Work.Funding != ExecutionFunding.Local || child.Work.Funding == ExecutionFunding.Unknown) return false;
         var bound = clarifications.LastOrDefault(e => e.JobId == id);
         var childBound = clarifications.LastOrDefault(e => e.JobId == child.Work.Id);
@@ -116,7 +120,16 @@ public sealed partial class SchedulingTransaction
             childBound?.Inputs.Authority.Scope == bound.Inputs.Authority.Scope &&
             childBound.Inputs.Authority.Requester == bound.Inputs.Authority.Requester &&
             childBound.Inputs.Definition is { Mode: WorkflowMode.Analyze } definition && definition.Step == parts[3] &&
+            StageAuthorized(parent, bound.Inputs, parts[3], child.Work, childBound.Inputs) &&
             bound.Inputs.EngineeringPolicyDigest is not null && childBound.Inputs.EngineeringPolicyDigest is not null &&
             MembershipAllows(bound.Inputs) && bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
+    }
+
+    private static bool StageAuthorized(ScheduledJob parent, ScheduledStepInputs bound, string role, ScheduledWork work, ScheduledStepInputs inputs)
+    {
+        if (bound.StageGraph is not { } graph) return role != "coauthor" && parent.Work.ProviderId == work.ProviderId;
+        return graph.Find(role) is { } grant && grant.Provider == work.ProviderId && grant.Funding == work.Funding &&
+            work.Resources.Any(r => r.Resource.Kind == ResourceKind.OutputTokens && r.Amount > 0 && r.Amount <= grant.MaximumOutputTokens) &&
+            inputs.UsageQuote is { Enforceable: true } quote && quote.MaximumUsd <= grant.MaximumUsd;
     }
 }

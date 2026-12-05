@@ -57,6 +57,27 @@ public sealed partial class SchedulingTransaction
         if (definition.Resource == MemberAllowanceUsd) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (accounts.TryGetValue(definition.Id, out var existing))
             return new(existing.Definition == definition ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict);
+        if (definition.WorkspaceFundingOwner is { } workspace)
+        {
+            if (!workspaces.Contains(workspace)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (accounts.Values.Any(a => a.Definition.ScopeId == definition.ScopeId && a.Definition.Resource == definition.Resource))
+                return new(SchedulingStatus.Conflict);
+            // Never install a fresh balance over an unresolved legacy liability.
+            var history = jobs.Values.Where(j => ProviderCostKind(j.Work.Funding) == definition.Resource.Kind &&
+                RegisteredWorkspace(j) == workspace).ToDictionary(j => j.Work.Id);
+            if (history.Values.Any(j => j.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
+                return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch);
+            // Global/provider/project rows are views of the same effect. Count each settled attempt once.
+            var settled = reservations.Values.Where(r => history.ContainsKey(r.JobId) && r.Actual > 0 &&
+                accounts[r.AccountId].Definition.Resource == definition.Resource).GroupBy(r => (r.JobId, r.Epoch));
+            var opening = definition.InitialConsumed;
+            foreach (var attempt in settled)
+            {
+                var amount = attempt.Max(r => r.Actual!.Value);
+                if (amount > opening) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+                opening -= amount;
+            }
+        }
         accounts.Add(definition.Id, new(definition, definition.InitialConsumed, 0));
         WakeCapacityWaiters();
         return new(SchedulingStatus.Applied);
@@ -112,7 +133,16 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
                 Version = job.Version + 1 }, SchedulingStatus.Denied);
 
-        var scoped = accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd && MatchesScope(a.Definition, job.Work) &&
+        var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+        if (RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)
+            return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
+                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+        if (!EngineeringCapacityAvailable(job))
+            return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
+                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+
+        var workspace = RegisteredWorkspace(registered);
+        var scoped = accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd && MatchesScope(a.Definition, job.Work, workspace) &&
             ApplicableFunding(a.Definition.Resource.Kind, job.Work.Funding)).ToArray();
         // Expiration is not permission to discard a configured constraint. A new period must
         // be explicitly supplied; no quota reset or calendar budget is invented here.
@@ -144,9 +174,14 @@ public sealed partial class SchedulingTransaction
         if (job.Work.Funding is ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit)
         {
             var kind = job.Work.Funding == ExecutionFunding.MeteredMonetary ? ResourceKind.MonetarySpend : ResourceKind.PrepaidDebit;
-            if (!relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Global) ||
-                !relevant.Any(a => a.Definition.Resource.Kind == kind && a.Definition.Scope == CapacityScope.Provider))
-                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+            foreach (var currency in quantities.Keys.Where(k => k.Kind == kind))
+            {
+                var matching = relevant.Where(a => a.Definition.Resource == currency).ToArray();
+                if (!matching.Any(a => a.Definition.Scope == CapacityScope.Global) ||
+                    !matching.Any(a => a.Definition.Scope == CapacityScope.Provider) ||
+                    registered?.RequireWorkspaceFundingAllowance == true && !matching.Any(a => a.Definition.WorkspaceFundingOwner.HasValue))
+                    return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+            }
         }
         var credit = CreditFor(job);
         if (credit.Required)
@@ -386,10 +421,18 @@ public sealed partial class SchedulingTransaction
     }
 
     private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
-    private static bool MatchesScope(CapacityDefinition d, ScheduledWork w) => d.Scope switch
+    private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(clarifications.FirstOrDefault(
+        e => e.JobId == job.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs);
+
+    private static Guid? RegisteredWorkspace(ScheduledStepInputs? inputs) =>
+        inputs is { MembershipRevision: not null } && TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace)
+            ? workspace : null;
+
+    private static bool MatchesScope(CapacityDefinition d, ScheduledWork w, Guid? workspace) => d.Scope switch
     {
         CapacityScope.Global or CapacityScope.Daily or CapacityScope.Monthly => true,
         CapacityScope.Provider => d.ScopeId == w.ProviderId,
+        CapacityScope.Project when d.WorkspaceFundingOwner is { } owner => owner == workspace,
         CapacityScope.Project => d.ScopeId == w.ProjectId,
         CapacityScope.Task => d.ScopeId == w.TaskId && d.TaskProjectId == w.ProjectId,
         _ => false
@@ -472,7 +515,12 @@ public sealed partial class SchedulingTransaction
             (decimal.Truncate(d.Limit) != d.Limit || decimal.Truncate(d.InitialConsumed) != d.InitialConsumed))
             throw new ArgumentException("Resource capacity must be integral.");
         if (!Enum.IsDefined(d.Scope)) throw new ArgumentException("Invalid capacity scope.");
-        if (d.Scope is CapacityScope.Provider or CapacityScope.Project or CapacityScope.Task) Identifier(d.ScopeId);
+        if (d.WorkspaceFundingOwner is not null)
+        {
+            if (!Money(d.Resource.Kind) || d.StartsAt is not null || d.EndsAt is not null || d.InitialConsumed > d.Limit)
+                throw new ArgumentException("Invalid workspace funding allowance.");
+        }
+        else if (d.Scope is CapacityScope.Provider or CapacityScope.Project or CapacityScope.Task) Identifier(d.ScopeId);
         else if (d.ScopeId is not null) throw new ArgumentException("Unexpected scope identifier.");
         if (d.TaskProjectId is not null) { Identifier(d.TaskProjectId); if (d.Scope != CapacityScope.Task) throw new ArgumentException("Unexpected project scope."); }
         if ((d.StartsAt is null) != (d.EndsAt is null) || d.StartsAt >= d.EndsAt) throw new ArgumentException("Invalid capacity window.");
