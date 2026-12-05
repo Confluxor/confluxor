@@ -28,3 +28,18 @@ The V02 register has 50 rows. Its original counts are 31 scoped, 13 blocked, fiv
 No vendor-specific or OS-specific code entered Core. Worker adapters own the optional Apple framework, gateway TLS/authentication and provider protocols. The existing macOS preference is explicit. The portable and qualified profiles require no Codex login or installed Codex CLI. The current commercial member-allowance ledger uses USD. Other currencies require a separately reviewed accounting policy. External service qualification, the gateway wire contract, exact private Git storage on supported platforms and native-only test prerequisites remain deployment dependencies. No wider V03 implementation was started.
 
 **Integration held.** The complete run on 4b0aac898fb7a236902e7735cffadf869d2fdf8c exited 1 (47 passed, seven failed, six separately gated). The five PostgreSQL and two Chromium setup failures require a native verification environment. Private main remains at the trusted baseline. The subsequent documentation-only receipt records this decision. [Per-suite results](../verification/v02-8-runtime-acceptance.md#fixed-input-regression-and-integration-decision)
+
+## Native acceptance update
+
+The independent native operator regression subsequently passed
+all 54 applicable suites at `3dd8457b44e47366663a51a94e2ee7c153cd01e2`.
+
+The previous integration hold was caused by sandbox environment
+restrictions. The local regression gate is now satisfied.
+
+The verified fail-closed implementation is eligible for private
+main integration. Real-provider execution and separately gated
+acceptance requirements remain open.
+
+See the independent native operator acceptance section of
+[v02-8-runtime-acceptance.md](../verification/v02-8-runtime-acceptance.md).

@@ -109,3 +109,45 @@ The complete private receipts are `diagnostics/v02-8/verification-mnuh8b01/summa
 | `operational-benchmark` | excluded | — | Requires target-specific paired workload and agreed thresholds |
 
 The next integration gate is a clean full run with working PostgreSQL shared memory and native Chromium launch permissions. General model reasoning, real local inference, direct subscription, delegated execution, commercial/prepaid charging and hosted publication retain independent acceptance requirements. [Live acceptance envelope](v02-8-live-acceptance-plan.md)
+
+## Independent native operator acceptance
+
+On 2026-12-05 the operator independently executed the complete
+native regression on macOS ARM64 at exact revision
+`3dd8457b44e47366663a51a94e2ee7c153cd01e2`.
+
+The full native invocation completed successfully.
+
+- Applicable suites: 54.
+- Passed suites: 54.
+- Failed suites: 0.
+- Unavailable mandatory suites: 0.
+- Separately gated categories: 6.
+- Installed engineering runtime: 2 unittest cases passed.
+- Portal browser: 20 rendered checks passed.
+- Reporting browser: 14 rendered checks passed.
+- Browser dependency management: 5 cases passed.
+- Milestone branch lifecycle: 10 cases passed.
+- Native Apple Foundation Models: 3 checks passed.
+- Core dependency checks passed.
+- Immutable migration checks passed.
+- Development integrity checks passed.
+- Private governance validation reported no immutable violations.
+- Git whitespace validation passed.
+- The final working tree was clean.
+
+Browser setup automatically discovered Playwright 1.65.2
+and Chromium 159.0.8154.6, build 1255, without environment
+overrides.
+
+The five previously blocked PostgreSQL suites and both
+browser suites passed in the native operator environment.
+The earlier sandbox failure remains historical evidence.
+
+Private receipt:
+`diagnostics/v02/verification-0rg1pv0t/summary.json`.
+
+This closes the local regression integration gate.
+It does not establish live model inference, external financial
+enforcement, general candidate code execution, hosted
+publication or acceptance on other platform targets.
