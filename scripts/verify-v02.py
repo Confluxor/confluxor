@@ -215,6 +215,11 @@ def main():
         for s in suites: print(s.name,s.kind,s.prerequisite)
         return 0
     os.umask(0o077)
+    # Keep NuGet's vulnerability-data cache writable in a workspace-only environment.
+    os.environ.setdefault("NUGET_HTTP_CACHE_PATH", str(ROOT / "diagnostics/nuget-http"))
+    if sys.platform == "darwin":
+        # ASP.NET config file reload remains enabled without a macOS event service.
+        os.environ.setdefault("DOTNET_USE_POLLING_FILE_WATCHER", "1")
     destination=ROOT/"diagnostics/v02"
     destination.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(dir=destination,prefix="verification-"))
