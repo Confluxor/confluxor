@@ -2,6 +2,8 @@
 
 ## V03 private development checkpoint
 
+Independent native verification of `d13717b` ran every applicable suite and passed 54/55. The qualified-profile failure was traced to grant-only revision roles in the stage graph. Source `e03fd02533b373d73ce5af8fd0b35f5acb14ffe8` corrects the projection and adds independent SQL reconciliation to the installed journey. Native acceptance of the corrected branch is pending. [Corrective evidence](verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)
+
 The V03 implementation is at `ef1ac6cbad6ae6be97c6c55103b1613cf8304c0a`. The clean regression at `d4ffe78ba91fe6ac488f89e026610fb1f8dd3b22` passed 48 of 55 applicable suites. Five PostgreSQL and two Chromium suites failed before test execution because of sandbox permissions. The task branch remains pending native acceptance. [Exact suite ledger](verification/v03-runtime-acceptance.md)
 
 V02.8 integrated at `5ed58726ea5aa8035847f14259e37fb9186cb174` after independent native acceptance of 54 suites. V03 develops qualified stage-specific routes, durable dependencies, scoped context and shared capacity. Implementation and local evidence precede real-world execution. Native Mac mini (ChatGPT subscription plus Bedrock) and full EC2 deployment with remote CLI have separate pending acceptance gates. V08.3 consolidates fixes before V09. Earlier stops in historical receipts apply to those revisions. [Milestone and documentation coverage](implementation/milestone-v03.md) · [Acceptance register](verification/v03-live-acceptance-register.md)

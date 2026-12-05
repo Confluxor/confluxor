@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The V03 corrective branch awaits a full native regression on its revised accounting projection. [Native gate](docs/verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)
+
 V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and release readiness V09. [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
 
 V02 progresses the [V01 completion plan](docs/audit/v1-completion-plan.md). See [implementation and current evidence](docs/implementation/milestone-v02.md) for the verified scope and remaining live gate.

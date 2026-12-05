@@ -1,5 +1,7 @@
 # V03 · Provider integrations, context intelligence and multi-agent coordination
 
+**Corrective candidate.** Independent native acceptance passed 54/55 suites at `d13717b`. Two funded installed subtests exposed a graph error for authorized revision roles that never ran. The worker now distinguishes planned funding from a scheduled job’s funding. Each executed synthetic metered stage retained USD 1 reserved, USD 0 held and USD 0.25 settled. Direct PostgreSQL, API and CLI checks await the complete native rerun. [Corrective receipt](../verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)
+
 The stock engineering worker now builds versioned requests from approved task inputs and immutable Git evidence, selects among individually authorized recipients and schedules role-specific effects. A Build can split two disjoint path grants across authors, verify the combined change and dispatch an independent review. The same scheduler, authorization gates, usage ledger and publication controls govern every stage. The implementation remains a private candidate pending the [local acceptance gate](../verification/v03-runtime-acceptance.md).
 
 | Capability | Implementation and verification |

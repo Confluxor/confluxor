@@ -406,3 +406,5 @@ Inspect `run graph TASK RUN` to identify the held resource, stage prerequisite, 
 A native PostgreSQL shared-memory denial or Chromium Mach-port denial during local regression leaves the installed/browser gate open. The [V03 receipt](verification/v03-runtime-acceptance.md) identifies the tested revision, units and native verification command.
 
 For a T05 fixed-vector failure, retain the historical binding method and compare exact serialized bytes. New version-specific fields in durable JSON need explicit omission behavior for legacy inputs. Validate both old vectors and populated V03 checkpoints using the strict PostgreSQL serializer. [Compatibility evidence](verification/v03-runtime-acceptance.md)
+
+For a funded Build graph, inspect the role’s job and dispatch identifiers alongside `plannedFunding` and `funding`. An unused revision retains its grant but has no reservation or settlement. A completed metered child must have attributable workspace and member evidence. The installed fixture now checks the SQL ledger independently of the graph. [Corrective receipt](verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)

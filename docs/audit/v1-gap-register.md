@@ -300,3 +300,5 @@ Local/self-hosted, commercial API, prepaid and subscription routes are independe
 ## V03 disposition update
 
 This addendum preserves the original 36 findings above. The matrix's V03 columns record the current code, reachability, fixture result, local limits and external gate for each row. Mandatory assessment includes the decision-tier portfolio rows. A missing native adapter remains missing even where a gateway might serve the same model. [Milestone disposition](../implementation/milestone-v03.md) · [External gates](../verification/v03-live-acceptance-register.md)
+
+For G-RUN-010/011/023/024/055, native acceptance at `d13717b` identified a graph attribution error for unscheduled paid revisions. The correction preserves ledger-derived reservations and distinguishes plan funding. Historical dispositions remain in force pending a successful complete native run; the external provider gates are independent. [Corrective receipt](../verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)

@@ -145,3 +145,34 @@ PLAYWRIGHT_MODULE="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browse
 PLAYWRIGHT_BROWSERS_PATH="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browser-tools/browsers" \
 python3 -I -B scripts/verify-v02.py
 ```
+
+## Workspace funding graph correction
+
+### Independent native acceptance of the previous candidate
+
+The operator ran the complete native regression at `d13717bd26a447edbd55a5ed959bdb3be95ae8f2`. The clean, stable input SHA-256 was `7d3d6ec511474b3a83d1df96ec7860fd6eac7857d9ff0272a380a9e73838904b`. The original receipt remains at `diagnostics/v02/verification-tat1h9kx/summary.json`, with the adjacent `tests-independent-engineering-test_installed_runtime.log`. Of 55 applicable suites, 54 passed and one failed (exit 1). Six additional categories were excluded. Four installed test methods ran. Three passed. The qualified-profile method reported two subtest errors while unpacking a missing workspace resource in its graph assertion. Both workflows had completed. The subscription-only and local-only profiles reported no error. Standalone PostgreSQL suites passed, along with 21 engineer portal and 14 reporting portal browser checks.
+
+### Diagnosis and financial boundary
+
+Before the fix, an added independent graph and ledger check reproduced the error with the same four-profile stock workflow and real loopback TLS fixture. In the metered-only case the graph labeled `author`, `review`, `author-revision` and `review-revision` as metered. The last two had no scheduled job. In the mixed case the extra metered role was `review-revision`. Every executed metered job had one workspace USD reservation of 1, held 0 and actual 0.25, matched to its terminal settlement. The read-only ledger checks ran before the graph predicate. The pre-fix test exited 1 with precisely those two failures.
+
+`ReadGraphAsync` combined the optional job's funding with the fallback value from its planned grant. It returned empty resources for an unused role and labeled it with the grant's funding. This combination made a conditional plan look like chargeable work. The correction derives `funding` from the scheduled job and returns `Unknown` when it has no job. The separate `plannedFunding` field retains the role's authorized funding. The local verification node continues to use its local parent job. An acquired job retains its own funding even if an accounting row is absent. The installed client's original predicate and USD assertion are preserved verbatim.
+
+Provisioning derives the workspace account from the authenticated workspace administrator's immutable operation. Generated Build admission binds each materialized child to its own role, actor, workspace, revision, recipient, funding and maximum. Acquisition matches the exact currency against global, provider and registered workspace accounts, checks the member allowance and reserves all applicable resources atomically. PostgreSQL persists the workspace in the account scope ID and holds under the job, lease epoch and account ID. Settlement writes the immutable evidence and updates held, actual and account totals in the same transaction. Recovery reuses these records. The graph joins those exact reservations and definitions. The CLI returns the authenticated API graph. No allocator, pricing rule, SQL mapping, financial limit, credential, schema or migration changed.
+
+The failed native fixture destroyed its disposable database during teardown. Its log contains the failing assertion but no SQL row dump. Direct observation of that run's individual rows is unavailable. The corrected installed test independently reads PostgreSQL accounts, reservations, job funding, dispatch authority and settlement observations, checks each paid child, compares workspace/member balance deltas, and rereads the mixed run after worker restart. The deterministic receipt and source trace establish the projection defect. Execution of the new SQL assertions on native PostgreSQL remains an acceptance gate.
+
+### Corrected candidate verification
+
+Implementation and test revision `e03fd02533b373d73ce5af8fd0b35f5acb14ffe8`. Full regression input SHA-256 `ded1b5af90c40d168463d15d4c73fbf11d2c8d2c6fccb3ef5f5547d4b0298fbb`. The full command used PostgreSQL 17 on PATH and the existing pinned browser installation. Summary path `diagnostics/v02/verification-tqp09iii/summary.json`.
+
+| Command or check | Actual result |
+|---|---|
+| `python3 -I -B -m unittest discover -v -s tests/independent/engineering -p test_qualified_tls.py` | Exit 1 before correction with two misclassified funding profiles. Exit 0 after correction, one unittest covering all four profiles. Eight synthetic provider dispatches, plus two TLS denial checks. |
+| `dotnet build tests/Orchestrix.Workflows.Tests --no-restore -m:1 --disable-build-servers` and compiled Workflows executable | Build and executable exited 0. Three new denials covered missing, insufficient and exhausted workspace authority with zero provider acquisitions, invocations, dispatches or reservations. Existing metered/prepaid contention, independent workspaces, unknown-charge reconciliation, duplicate settlement and governed fallback fixtures passed. |
+| `dotnet run --project tests/Orchestrix.Persistence.Tests --no-restore` | Exit 0, 87/87 offline cases passed. |
+| `python3 -I -B -m unittest discover -v -s tests/independent/serialization -p test_t05_serialization.py` | Exit 0, one wrapper and 26 historical wire checks passed. |
+| `python3 -I -B scripts/verify-v02.py --only tests-independent-engineering-test_installed_runtime` | Exit 1. PostgreSQL 17 initdb child exited 1 at System V shared-memory allocation (operation not permitted). Zero installed test methods ran. |
+| `python3 -I -B scripts/verify-v02.py` | Exit 1. 48/55 applicable suites passed, 7 setup failures, 0 unavailable before launch, zero unexpected skips, 6 separately excluded. .NET build exit 0, 15 projects reported, 4 warnings, 0 errors. |
+
+Setup failures were `tests-independent-engineering-test_installed_runtime`, `tests-independent-persistence-test_b_postgresql`, `tests-independent-persistence-test_t05_postgresql`, `tests-independent-pilot-test_t07_postgresql`, `tests-independent-reporting-postgres-test_reporting_postgresql`, `browser-PortalBrowserChecks`, `browser-ReportingPortalBrowserChecks`. All five PostgreSQL suite children exited 1 on denied shared memory and both browser suites exited 1 on denied Mach service registration. The 20-file immutable migration gate, Core architecture gate and private development integrity passed. No live product inference, spending or infrastructure changes occurred. The native operator must run the complete 55-suite gate at the private branch tip before integration or branch retirement.

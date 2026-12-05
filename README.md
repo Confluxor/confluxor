@@ -60,7 +60,7 @@ installable [engineer CLI](tools/OrchestrixCli/README.md) and optional team port
 
 ## Start Here
 
-The management worker accepts source proposals, runs trusted checks and dispatches independent review. Qualified deployments can grant local, entitlement, metered or prepaid inference per engineering stage. The API, portal and CLI expose the stage graph. [V03 implementation and limitations](docs/implementation/milestone-v03.md) The native macOS profile retains its personal subscription-first preference. Real-model acceptance is outstanding. [Engineering configuration](deploy/engineering/README.md) · [V02.8 evidence](docs/implementation/milestone-v02-8.md) · [Verification setup](docs/verification/browser-dependencies.md)
+The management worker accepts source proposals, runs trusted checks and dispatches independent review. Qualified deployments can grant local, entitlement, metered or prepaid inference per engineering stage. The API, portal and CLI expose the stage graph with separate planned and scheduled funding. [V03 implementation and limitations](docs/implementation/milestone-v03.md) The native macOS profile retains its personal subscription-first preference. Real-model acceptance is outstanding. [Engineering configuration](deploy/engineering/README.md) · [V02.8 evidence](docs/implementation/milestone-v02-8.md) · [Verification setup](docs/verification/browser-dependencies.md)
 
 Start with the offline configuration check. Use Git, Python 3.9+ and a stable
 .NET SDK 10.0.300 or later in the 10.0 line. Read access to the private
