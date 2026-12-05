@@ -158,3 +158,19 @@ tools/OrchestrixCli/README.md
 ```
 
 </details>
+
+## Corrected native acceptance update
+
+The independent operator successfully executed all 55 applicable
+mandatory suites on the corrected candidate
+`ab48126e27d7691941908f7250aa56c42f073c5a`.
+
+The workspace funding graph correction passed installed-runtime
+verification, including independent persisted accounting checks.
+
+The local integration gate is satisfied. V03 is eligible for
+private main integration. Remaining implementation limitations,
+provider qualification and live acceptance requirements retain
+their separate dispositions.
+
+See [the native acceptance receipt](../verification/v03-runtime-acceptance.md#independent-corrected-native-acceptance).

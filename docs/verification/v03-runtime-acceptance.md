@@ -176,3 +176,47 @@ Implementation and test revision `e03fd02533b373d73ce5af8fd0b35f5acb14ffe8`. Ful
 | `python3 -I -B scripts/verify-v02.py` | Exit 1. 48/55 applicable suites passed, 7 setup failures, 0 unavailable before launch, zero unexpected skips, 6 separately excluded. .NET build exit 0, 15 projects reported, 4 warnings, 0 errors. |
 
 Setup failures were `tests-independent-engineering-test_installed_runtime`, `tests-independent-persistence-test_b_postgresql`, `tests-independent-persistence-test_t05_postgresql`, `tests-independent-pilot-test_t07_postgresql`, `tests-independent-reporting-postgres-test_reporting_postgresql`, `browser-PortalBrowserChecks`, `browser-ReportingPortalBrowserChecks`. All five PostgreSQL suite children exited 1 on denied shared memory and both browser suites exited 1 on denied Mach service registration. The 20-file immutable migration gate, Core architecture gate and private development integrity passed. No live product inference, spending or infrastructure changes occurred. The native operator must run the complete 55-suite gate at the private branch tip before integration or branch retirement.
+
+## Independent corrected native acceptance
+
+On 2026-12-05 the operator independently verified the corrected
+V03 candidate on native macOS ARM64 at exact revision
+`ab48126e27d7691941908f7250aa56c42f073c5a`.
+
+The focused installed-runtime suite passed all four unittest
+methods. The subsequent complete native regression also passed.
+
+- Applicable mandatory suites: 55.
+- Passed suites: 55.
+- Failed suites: 0.
+- Unavailable mandatory suites: 0.
+- Separately gated categories: 6.
+- Installed engineering runtime: 4 unittest methods passed.
+- Qualified TLS integration: 1 unittest wrapper passed.
+- Engineer portal: 21 rendered checks passed.
+- Reporting portal: 14 rendered checks passed.
+- Historical serialization compatibility passed.
+- Core dependency verification passed.
+- Historical migration integrity passed.
+- Development integrity passed.
+- Private governance validation found no immutable violations.
+- Git whitespace validation passed.
+- Final working tree was clean.
+
+All four synthetic funding profiles passed, including the
+previously failing metered-only and mixed subscription/metered
+profiles. The strengthened independent PostgreSQL accounting
+assertions passed.
+
+Focused receipt:
+`diagnostics/v02/verification-a8snwckf/summary.json`.
+
+Full native receipt:
+`diagnostics/v02/verification-_s0e250i/summary.json`.
+
+The previous failed native receipt and sandbox verification
+records remain historical evidence.
+
+The local regression integration gate is satisfied. Live provider
+qualification, live inference, hosted publication, other target
+platforms and real-world deployment acceptance remain outstanding.
