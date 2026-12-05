@@ -50,3 +50,7 @@ These are deduplication/disclosure identifiers, not encryption, authentication o
 post-quantum claim. Schema and metric versions permit future representation changes.
 Existing manifest seals, immutable migration checksums and security providers are
 unchanged. Reporting payloads contain structured metadata only.
+
+## V03 provider protocols
+
+Bedrock Signature Version 4 uses the defined SHA-256 payload hash and HMAC-SHA256 signing chain in the Bedrock adapter. Signing receives only the selected credentials and exact regional endpoint. Rotation and expiry belong to the issuing identity. Commercial Responses and ChatGPT credentials use separate purpose-bound records and TLS. The direct subscription enrollment uses OAuth PKCE S256, state and nonce. Its OIDC verifier accepts the documented issuer, audience and RS256 key from the issuer’s pinned JWKS destination, checks expiry and binds refresh to the registered subject and application. Qualified gateway protocols retain versioned ES256 envelopes. The v4 funded native path additionally verifies independently signed mandates and final charges against a distinct assessment-bound P-256 public key. Private TLS roots are scoped to one assessed endpoint, alongside hostname, chain, EKU and leaf pin checks. Expired, unknown and mismatched parameters deny use. No new post-quantum assurance has been established. [Provider verification](../verification/v03-provider-contracts.md)

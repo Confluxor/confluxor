@@ -6,6 +6,8 @@ An engineer should be able to take a real release blocker from their assigned ba
 
 This document describes the intended system and its acceptance tests. It does not certify the C-I drafts, a cloud environment, post-quantum readiness or a Builvero release. Technical names below describe contracts: reuse the symbols and routes on integrated main where they already provide the behaviour.
 
+Real-world acceptance uses one native Mac mini control plane with remote ChatGPT subscription and Bedrock, and one complete EC2 deployment with remotely accessible CLI. Both follow integrated local acceptance. [Environment and evidence requirements](../verification/v03-live-acceptance-register.md)
+
 ## Delivery map
 
 | Order | Milestone | Reviewable result |

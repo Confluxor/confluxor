@@ -6,6 +6,10 @@ Codex is the first implemented adapter and the preferred provider in the [origin
 
 `CodexProvider.Descriptor` is available before connecting. It declares model and quota discovery, token usage and retrospective tool activity reporting, and both sandbox options. Monetary cost reporting is unsupported. Shell execution remains available within the sandbox, so guarantees that block shell execution or all tool execution are unsupported. Complete external tool isolation and hard prevention of additional usage-credit consumption remain unverified. The policy-bound overload, exact per-request allowlists, structured-output enforcement and explicit service-tier selection are unsupported.
 
+## V03 engineering admission
+
+The stock worker keeps delegated Codex disabled for engineering tasks whose mandatory preventive controls remain unverified. The separate direct ChatGPT preview integration has its own operator enrollment, consent and credential store. It cannot use the Codex identity, authorize additional credits or establish an upstream output bound. The native Mac mini reference policy can express a preference for subscription and separately authorize Bedrock. [V03 provider contracts](../verification/v03-provider-contracts.md) · [Target acceptance gates](../verification/v03-live-acceptance-register.md)
+
 ## Discovery
 
 The provider starts `codex app-server --listen stdio://` and performs the `initialize` request followed by the `initialized` notification. Its asynchronous transport serialises writes, correlates concurrent pending requests by ID, handles responses and notifications in wire order, drains stderr and monitors subprocess exit. Cancellation and request timeouts remove pending requests, so late replies can be ignored. Disposal closes stdin and bounds process cleanup. Unsolicited server requests receive a method-unavailable response. The health check requests a small model page.

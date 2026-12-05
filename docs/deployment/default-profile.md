@@ -33,3 +33,7 @@ composition. The reference profile has no managed-tool registration.
 ## V02.8 routing scope
 
 Subscription-first is a personal deployment preference. The general ranking policy is funding-neutral. The portable profile starts offline; production can explicitly select local-only, metered/prepaid-only or mixed qualified services, without a Codex executable or subscription account. [Configuration](../configuration.md#execution-and-spending)
+
+## Real-world reference acceptance
+
+V08.1 runs the control plane on the 24 GB native Apple Silicon Mac mini. The operator intends to use ChatGPT subscription and Amazon Bedrock remote inference. Routing between them requires separate eligible funding and disclosure grants. Local model serving remains optional. V08.2 exercises the same control plane as a full AWS EC2 deployment with secure remote CLI access. Neither environment has V03 live acceptance. [Target evidence register](../verification/v03-live-acceptance-register.md)

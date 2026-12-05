@@ -398,3 +398,9 @@ If a disposable HTTPS API works with a test client but the CLI cannot select a w
 ## V02.8 native verification
 
 If Chromium is discovered but fails Mach service registration, preserve the child exit as a browser-suite failure. If PostgreSQL 17 initdb reports shmget permission denied, the disposable database suite did not start. Use an authorized native verification environment with these capabilities. The pinned bootstrap repairs missing packages; it cannot grant OS IPC permissions. [Browser setup](verification/browser-dependencies.md) · [Current verification ledger](verification/v02-8-runtime-acceptance.md)
+
+### V03 engineering stages
+
+Inspect `run graph TASK RUN` to identify the held resource, stage prerequisite, selected model, context digest or unsettled dispatch. Check the complete serialized prompt against the signed input allowance and output reserve. Refresh stale qualification and grants through deployment control. A client timeout, failed credentials or a closed socket alone cannot settle an external effect. Scope any replacement to the current task and inspect the previous dispatch and ledger first.
+
+A native PostgreSQL shared-memory denial or Chromium Mach-port denial during local regression leaves the installed/browser gate open. The [V03 receipt](verification/v03-runtime-acceptance.md) identifies the tested revision, units and native verification command.

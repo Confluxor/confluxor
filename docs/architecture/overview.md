@@ -6,8 +6,7 @@ Orchestrix is a general-purpose control plane for engineering tasks across provi
 
 The [canonical context](../project-context.md) reconciles decisions and evidence.
 Deterministic quality verification, review and escalation are product boundaries:
-model success alone never establishes accepted engineering work. Their integrated
-runtime workflow remains planned.
+model success alone never establishes accepted engineering work. The scoped source workflow records the graph and exact review evidence. [Current graph](diagrams.md#v03-engineering-stages)
 
 ## Default profile and deployment model
 
@@ -20,7 +19,7 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 | Component | Current responsibility | Target direction |
 | --- | --- | --- |
 | [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
-| [Local context adapter](../../src/Orchestrix.Context.LocalFiles/) | D drafts explicit snapshot retrieval and reviewed execution summaries using Core contracts. | Verify portability, representative quality and later disclosure integration. |
+| [Local context adapter](../../src/Orchestrix.Context.LocalFiles/) | The engineering worker ranks pinned Git documents and explicitly promoted summaries using Core contracts. | Native installed acceptance, live quality comparisons and optional external services have separate gates. |
 | [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution. C drafts optional loopback chat. | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
 | [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and performance acceptance |
 | [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
@@ -95,7 +94,7 @@ uncertain publication before retry. Humans retain merge and release authority.
 
 ## Context, routing and resource governance
 
-D drafts library retrieval from a scoped repository snapshot and explicitly promoted historical evidence. It filters for access, freshness and relevance and returns budgeted, attributed reference text. Disclosure and coordinator integration remain planned. AWS Context and MCP are optional and external transfer requires authorisation. [Context governance](../adr/0009-context-orchestration.md)
+The stock engineering worker uses the local context retriever on authorized, revision-bound Git blobs and explicitly promoted historical evidence. It ranks and budgets optional references within each stage and persists content-free provenance with dispatch. Current principal, source task, reviewed receipt and recipient grants constrain reuse. AWS Context and MCP remain optional external integrations. [Context implementation and boundaries](../verification/v03-context-intelligence.md)
 
 Integrated routing will apply required capabilities, provider availability, security, disclosure grants, budget, quota and operator restrictions as eligibility gates before ranking. Subscription-first remains the macOS reference preference. Operators can choose local-first, cost, quality, latency, privacy, cloud-only, offline-only, explicit selection or custom weighting. Evaluate eligible routes on reviewed outcomes and record the reason. Missing credentials confer no fallback or spending authority. [Routing](../adr/0007-evidence-based-routing.md) · [Configuration](../configuration.md)
 
@@ -202,7 +201,7 @@ flowchart LR
 | Atomic execution finalisation | **Implemented · live verified on test** | Terminal state, completion evidence and observed consumption commit together. Quota append is independent. |
 | Atomic financial reservations | **Accepted · B scope** | Atomic cross-account reservation and idempotent actual-use reconciliation. Six native hosted targets passed; qualified monetary dispatch has V02.8 synthetic coverage; live funded deployment remains open. |
 | Durable scheduling | **Accepted · B scope** | Durable eligibility, fenced leases, pre-dispatch deferral and uncertainty recovery. Local database and six native hosted targets passed. |
-| Context intelligence | **D draft** | Scoped local sources and reviewed history with provenance, relevance ranking and byte/estimated-token ceilings. |
+| Context intelligence | **V03 stock implementation** | Scoped local sources and reviewed history with durable dispatch provenance, relevance ranking and complete stage byte/estimated-token ceilings. |
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
 | Intelligent routing | **Draft · F** | Propose an eligible provider and model using reviewed comparative evidence. |
 | Multi-agent orchestration | **Draft · F** | Coordinate staged synthetic author and reviewer submissions with independent verification and a review hold. Durable integration remains planned. |

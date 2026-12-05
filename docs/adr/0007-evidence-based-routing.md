@@ -21,3 +21,7 @@ and holds for review. [Implementation](../implementation/milestone-f.md)
 ## V02.8 operator clarification
 
 The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)
+
+## V03 implementation
+
+The stock worker can compare separately granted deployments, preserve complete comparable reviewed cohorts, and bind a selected recipient to the durable stage. Atomic accounting still controls execution. [Route contract](0037-qualified-route-selection.md) · [Verification and scope](../verification/v03-routing-and-scheduling.md)

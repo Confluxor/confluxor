@@ -102,3 +102,7 @@ can evolve independently.
 
 Additional complexity includes indexing, freshness,
 access control, provenance and context evaluation.
+
+## V03 application
+
+The worker reuses this retrieval policy for named recipients, pinned Git evidence and explicit reuse of approved summaries. It reserves capacity for the complete serialized request and retains only source identities and the final request fingerprint in dispatch metadata. Live quality comparisons and external connector acceptance have separate gates. [V03 implementation and verification](../verification/v03-context-intelligence.md)

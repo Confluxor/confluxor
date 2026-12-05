@@ -120,3 +120,7 @@ Both native HTTP adapters construct an anonymous request with `JsonContent.Creat
 |Operational stops|ManagementOperationalConfiguration applies stop controls to an existing workflow instance. It cannot create a plan or executor. Queue health/liveness is available separately.|T07 local operational/recovery rehearsals. Production worker/service recovery remains deployment-specific.|
 
 [Backlog API](../../src/Orchestrix.Worker/Management/BacklogApi.cs) · [Workspace client API](../../src/Orchestrix.Worker/Management/WorkspaceClientApi.cs) · [Optional client evidence](../verification/t06-clients.md)
+
+## V03 candidate
+
+The management host composes the same workflow service for CLI and portal. A Build can persist role grants, enqueue parallel authors, verify their combined candidate, dispatch an independent reviewer, and expose a graph at the authorized run endpoint. Historical source inspection above retains its V01 meaning. [Implementation and external boundaries](../implementation/milestone-v03.md)

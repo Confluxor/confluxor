@@ -1,5 +1,9 @@
 # Orchestrix agent instructions
 
+## Implementation and real-world acceptance
+
+Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects and repeats regression before V09. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](docs/verification/v03-live-acceptance-register.md)
+
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for

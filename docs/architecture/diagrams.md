@@ -1223,3 +1223,24 @@ flowchart LR
 ```
 
 Provider authentication and funding belong to the selected registration. A qualified self-hosted or commercial recipient, a direct subscription adapter and a delegated agent have distinct enforcement and acceptance boundaries. The installed deterministic rehearsal supplies synthetic responses. [Acceptance](../verification/v02-8-runtime-acceptance.md)
+
+## V03 engineering stages
+
+```mermaid
+flowchart TD
+    API[Authorized API / CLI / portal] --> A[Task revision and granted role graph]
+    A --> Q[Durable scheduler and atomic capacity reservation]
+    Q --> AU[Author on pinned base]
+    Q --> CO[Optional coauthor on same base]
+    AU --> R[Reconcile disjoint authorized edits]
+    CO --> R
+    R --> V[Trusted static verification]
+    V --> I[Scheduled independent review]
+    I -->|At most one revision| RV[Scheduled revision and review]
+    I --> F[Leased recheck and sealed candidate]
+    RV --> F
+    F --> H[Exact human publication approval]
+    X[Scoped Git and reviewed context] --> Q
+```
+
+Each external effect has its own identity, policy, context, grant, hold and receipt. A rejected merge or unresolved effect prevents acceptance. [Graph and recovery evidence](../verification/v03-multi-agent-coordination.md)

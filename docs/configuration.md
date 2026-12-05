@@ -352,7 +352,10 @@ synthetic entry has two generated fixture pages with no upstream transport.
 For a network entry, `credential` names a purpose-bound variable beginning
 with `ORCHESTRIX_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
 through the trusted supervisor and scope it to read the authorised project or
-repository only. The server uses Atlassian OAuth access tokens and GitHub REST
+repository only. Each variable name binds to a single workspace, connection,
+source kind and tenant (Atlassian cloud or GitHub owner). A connection may reuse
+that reference for several authorized containers. Conflicting bindings fail
+before the worker reads the credential. The server uses Atlassian OAuth access tokens and GitHub REST
 read tokens. Rotation requires refreshing the injected runtime credential and
 reconciling the affected container. Apply one authoritative profile across
 management instances sharing the scheduler store. Allocate a new connection
@@ -436,3 +439,7 @@ token totals. [Complete schema/example, scopes and disclosure policy](../deploy/
 ### V02 stock engineering catalog
 
 Use `ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE` with workspace management and the existing identity and PostgreSQL settings. Pair the offline rehearsal with `ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB=portable-test-loopback`. This fixes the database and login purpose to portable TestRuntime and the host to 127.0.0.1. The subscription-first profile uses the existing verified-TLS portable profile; missing execution guarantees prevent acquisition. Configure only trusted server-side values as described in the [engineering profile](../deploy/engineering/README.md).
+
+### V03 engineering routes
+
+The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `ORCHESTRIX_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)

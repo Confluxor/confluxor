@@ -2,6 +2,12 @@
 
 V01 ends with these proposals. For every phase preserve the reference defaults and all runtime controls. Record source and artifact revisions, actual exits, pass/fail/skip counts, target and unresolved evidence. Update configuration, implementation notes, architecture diagrams, ADRs and matrix at closure. Routine engineering follows private governance; live effects, spending, credentials, host changes, deployment, public release and external integrations require separate authority. No milestone authorises automatic public release.
 
+## Implementation and real-world acceptance
+
+Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects and repeats regression before V09. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [External gates](../verification/v03-live-acceptance-register.md)
+
+Historical V02/V02.8 live criteria below transfer to the real-world gates. Independent implementation can proceed.
+
 ## V02 · Connect the first real engineering journey
 
 **Prerequisites** V01. **Delivery** Compose the trusted work catalog, bounded estimator, model acquisition, context, execution and durable worker pump in the shipped host. Produce changes from the admitted ticket and base revision. Bring preventive containment and bounded-charge safety forward before dispatch.
@@ -82,9 +88,21 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Scope** The 25 requirements and corresponding gap IDs in the V08 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
+## V08.1 · Native Mac mini acceptance
+
+Run the complete native control plane and exercise the separately authorized ChatGPT subscription and Bedrock paths. Capture protocol, identity, funding and recovery receipts at the exact candidate.
+
+## V08.2 · AWS EC2 acceptance
+
+Exercise the complete EC2 deployment chosen at V06, secure service lifecycle, recovery and engineer CLI from a separate authorized machine.
+
+## V08.3 · Real-world defect remediation and final regression
+
+Reproduce and fix the defects from both reference environments. Verify both the local regression and affected real-world scenarios on the corrected candidate.
+
 ## V09 · Restore release governance and verify exact distribution
 
-**Prerequisites** V08. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
+**Prerequisites** V08.3. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
 
 **Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Require explicit public-release decision after all gates pass.
 

@@ -1,5 +1,9 @@
 # Orchestrix project context
 
+## V03 private development checkpoint
+
+V02.8 integrated at `5ed58726ea5aa8035847f14259e37fb9186cb174` after independent native acceptance of 54 suites. V03 develops qualified stage-specific routes, durable dependencies, scoped context and shared capacity. Implementation and local evidence precede real-world execution. Native Mac mini (ChatGPT subscription plus Bedrock) and full EC2 deployment with remote CLI have separate pending acceptance gates. V08.3 consolidates fixes before V09. Earlier stops in historical receipts apply to those revisions. [Milestone and documentation coverage](implementation/milestone-v03.md) · [Acceptance register](verification/v03-live-acceptance-register.md)
+
 ## V02.8 private development checkpoint
 
 The operator clarified that subscription-first is a personal deployment preference. The general workflow accepts distinct funded and local registrations. Signed deployment evidence and exact host-owned run grants bind the qualified gateway path. Source authoring, independent review/revision and capped synthetic funding have local fixture coverage. No live model was invoked. The installed Apple model reported available with an unknown variant. Native Chromium and disposable PostgreSQL require an execution environment permitting their IPC. The trusted audit has 31 scoped and 13 blocked V02 rows, five partial and one locally verified. No external gate has been closed. [Milestone, changed coverage and verification](implementation/milestone-v02-8.md) · [Decision](adr/0036-engineering-recipients-and-funding.md)

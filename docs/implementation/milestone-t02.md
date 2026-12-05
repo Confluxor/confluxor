@@ -80,3 +80,7 @@ pagination on the configured host and skips pull request records.
 [Jira enhanced search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) ·
 [Jira updated field](https://support.atlassian.com/jira-software-cloud/docs/jql-fields/#Updated) ·
 [GitHub repository issues](https://docs.github.com/en/rest/issues/issues#list-repository-issues)
+
+## V03 follow-up
+
+The source checkpoint now preserves conflicts between equal-time source revisions and denies access until a newer source observation resolves them. An equal-time visible replay leaves an explicit deletion in force. Work-source credential references bind to one workspace connection and upstream tenant. The [V03 T02 verification ledger](../verification/v03-work-sources.md) records the added fixtures, native integration gate and external acceptance dependencies.

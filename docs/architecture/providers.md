@@ -61,3 +61,7 @@ Authentication, Jira/GitHub source reads and GitHub publication use separate
 server-side contracts and scoped credentials. Only the publisher can create
 the approved candidate branch and draft PR. Clients use the management API
 and do not receive backend credentials. [Target reuse map](../team-platform/spec.md#reuse-map-for-the-existing-milestones)
+
+## V03 route support
+
+The [current provider matrix](../verification/v03-provider-contracts.md) supersedes the historical status labels above for the V03 candidate. Registrations select a protocol and authenticated recipient under independent funding evidence. The worker can compare several exact grants and persist the selected route and evidence with its stage. [Selection and accounting](../verification/v03-routing-and-scheduling.md) · [Operator acceptance gates](../verification/v03-live-acceptance-register.md)

@@ -93,3 +93,7 @@ AWS Context and MCP adapters. Neither connector is implemented or registered.
 A future integration needs explicit connector and recipient approval, scoped
 outbound data and cost controls, and offline and separately authorised live
 acceptance. Local retrieval never invokes the seam.
+
+## V03 runtime integration
+
+The stock worker now composes the same local retriever with an immutable Git object reader and explicit, revocable, reviewed knowledge grants. The library-only implementation and acceptance statements above describe Milestone D. [V03 configuration, sources and checks](../verification/v03-context-intelligence.md)

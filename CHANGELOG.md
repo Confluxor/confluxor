@@ -1,5 +1,7 @@
 # Changelog
 
+V03 adds role-specific provider grants, concurrency controls, scoped context receipts and a durable engineering stage graph. Native vendor registration and external acceptance are tracked per route. [Implementation and evidence](docs/implementation/milestone-v03.md)
+
 V02 adds a unified regression inventory, isolated Codex child environments and an opt-in engineering rehearsal through the management worker. See [V02 verification](docs/verification/v02-runtime-acceptance.md).
 
 CORE draft adds revision-bound prerequisites, durable clarification in both
