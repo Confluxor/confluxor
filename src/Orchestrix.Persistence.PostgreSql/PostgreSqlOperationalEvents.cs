@@ -131,6 +131,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
         ValidateId(destination);
         return UseAsync(async (connection, markCommitting, ct) =>
         {
+            // One snapshot can establish that an existing consumer has no retained work.
+            // A later commit remains eligible on the next poll. Registration, offers and
+            // acknowledgements still go through the transactional path.
+            using (var idle = new Session(connection, null).Command("""
+                SELECT c.cursor_value, c.expired FROM observability.operational_consumers c
+                WHERE c.workspace_id=$1 AND c.destination_id=$2 AND NOT EXISTS (
+                    SELECT FROM observability.operational_events e
+                    WHERE e.workspace_id=c.workspace_id AND e.sequence>c.cursor_value)
+                """, Uuid(workspace), Uuid(destination)))
+            await using (var reader = await idle.ExecuteReaderAsync(ct))
+            {
+                if (await reader.ReadAsync(ct))
+                    return new OperationalDeliveryBatch(reader.GetInt64(0), reader.GetInt64(1), []);
+            }
             await using var tx = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, tx);
             await db.ExecuteAsync("""

@@ -24,6 +24,11 @@ var env = "ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN";
 var old = Environment.GetEnvironmentVariable(env);
 try
 {
+    if (args is ["--sampler-idle", "on" or "off"])
+    {
+        await SamplerIdleProbe.RunAsync(dir, args[1] == "on");
+        return;
+    }
     if (args is ["--receiver", var profilePath, var expectation])
     {
         var profile = RuntimeTelemetryConfiguration.Load(profilePath);
@@ -55,6 +60,7 @@ try
         try { RuntimeTelemetryConfiguration.Load(file); throw new Exception("profile accepted"); }
         catch (InvalidDataException) { Check(true, "unsafe profile rejected"); }
     }
+    HistoryNetworkChecks.Network(Check);
     var store = new Delivery(workspace);
     var receiver = new Receiver();
     using (var service = new RuntimeTelemetry(cfg, dir, 2, null, store, () => [], receiver))
@@ -97,6 +103,7 @@ try
         Check(service.Prometheus().Contains("orchestrix_process_cpu_cores ") && !service.Prometheus().Contains(job.ToString()),
             "Prometheus values use fixed dimensions");
         await service.StopAsync(default);
+        HistoryNetworkChecks.History(service.History(), Check);
     }
     using (var service = new RuntimeTelemetry(cfg with { Export = null }, dir, 2, null, null, () => []))
         Check(service.History().Samples.Length >= 2 && service.History().Spans.Length == 16,

@@ -4,6 +4,8 @@
 
 - Capture committed scheduler, financial and review evidence in both PostgreSQL migration lineages. Expose workspace-scoped engineering investigation and instance diagnostics through the management service.
 - Add BCL tracing, scoped OTLP export, bounded process history, financial and quality projections, versioned drift baselines and durable incident delivery. Preserve separate T08 outcome semantics.
+- Avoid repeated interface configuration discovery on macOS and repeated encoding of retained samples and spans while writing every bounded history snapshot.
+- Reduce empty outbox polls to one scoped read on the existing PostgreSQL adapter. Check native IPC headroom once before database verification, retain fixture failure evidence and gate the paired benchmark in both orders.
 - Register deterministic signal checks and a paired installed-runtime load gate. [Implementation and evidence](docs/implementation/milestone-v04.md)
 
 

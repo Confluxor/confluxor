@@ -72,3 +72,48 @@ An enabled-first repeat of the same four qualified workflows per arm exited 0. O
 ```sh
 for mode in on off; do ORCHESTRIX_TEST_TELEMETRY_PROBE="$mode" DOTNET_USE_POLLING_FILE_WATCHER=1 python3 -I -B -m unittest discover -s tests/independent/engineering -p test_qualified_tls.py || exit 1; done
 ```
+
+## Completed native pairs
+
+Both receipts identify `ee0057e9f3002deda1023c6833b6d07fb6b7f4b9`. Each ran off then on, with two engineering workers, two concurrent clients, 20 workflows per arm and a one-second sample cadence. The ten-second idle measurement begins after worker readiness and before the workflow warm-up. The CPU counter is for the published worker process. Database and receiver process CPU are outside that counter.
+
+| Native receipt under `diagnostics/v04/` | Idle cores off → on | Additional idle cores | Additional RSS idle / peak load (MiB) | Throughput loss | Visibility / query p95 (ms) |
+|---|---:|---:|---:|---:|---:|
+| `paired-u68byryv/summary.json` | 0.186648 → 0.223624 | 0.036976 | 7.44 / 7.14 | −0.71% | 62.23 / 64.99 |
+| `paired-6zrh1_yw/summary.json` | 0.174622 → 0.215770 | 0.041148 | 7.38 / 8.27 | −28.86% | 62.16 / 66.41 |
+
+Each enabled arm received all 570 measured events with zero page discrepancies, missing events, duplicate deliveries, healthy trace drops or expired undelivered events. Each recovered a backlog of 20 events after an outage and physical database and worker restart. Negative throughput loss denotes higher measured throughput in the enabled arm. Both pairs failed only the 0.02-core idle target. These measurements retain the original thresholds.
+
+### Empty durable delivery polls
+
+On the earlier path, even a caught-up, registered consumer entered a write transaction, attempted registration, locked the cursor row, read an empty page and committed. The PostgreSQL adapter now tests the existing workspace/destination cursor and absence of retained rows above it in one read-only statement. A new destination or a pending event still uses the locked transaction. A concurrent commit after the read remains eligible on the next poll. A pruned event continues to contribute to the stored expiry count.
+
+The [supplemental SQL check](v04-observability-contracts.md#supplemental-sql-verification) measured the old and new empty paths on PostgreSQL 17.5 WASM. After eight warm-ups per block, 128 polls per block averaged 0.457 → 0.081 ms CPU per poll, then 0.105 → 0.356 ms in reverse order. This is aggregate Node/WASM process CPU, including the test driver. It establishes the cost of redundant SQL in that fixture. Installed worker CPU and Npgsql/network savings require the native paired gate.
+
+### Reproducing sampler-only measurements
+
+Build the telemetry test executable once, then start a fresh process per arm. Each invocation waits 1.5 seconds for initialization and measures the next ten seconds. The optional sampler uses the shipped one-second setting, two configured worker slots, a private operational history file and no database or receiver. Read CPU in cores, process-wide managed allocated bytes, collections per generation, sample count, available network rates and sample failures from its JSON. The installed test retains its separate timing window and durable PostgreSQL evidence.
+
+```sh
+dotnet build tests/Orchestrix.RuntimeTelemetry.Tests -c Release -m:1 &&
+for mode in off on on off; do
+  dotnet tests/Orchestrix.RuntimeTelemetry.Tests/bin/Release/net10.0/Orchestrix.RuntimeTelemetry.Tests.dll --sampler-idle "$mode" || exit 1
+done
+```
+
+### CPU attribution and corrective measurements
+
+The focused macOS runs kept the one-second sample cadence. The old sampler spent 133.2 ms directly inside ten network reads. The same paced process/volume experiment spent 3.49 ms inside ten calls. The enabled sampler allocated about 5.04 MB over ten seconds and recorded zero GC collections. The portable interface API gathered IP configuration for each interface even though the metric needs only link membership and byte counters.
+
+The worker now reads Darwin's 64-bit routing counters once per sample and checks the link status of eligible interfaces. Across 35 reads per block, portable → native cost 4.272 → 0.099 ms CPU per call and native → portable cost 0.097 → 4.296 ms. Managed allocation fell from about 486 KB to 12.3 KB per call. In ten live comparisons the interface set agreed and the new byte counts fell between independent portable readings. The fallback handles other operating systems, unknown layouts and unavailable native calls.
+
+History persistence also consumed idle CPU. With the new network reader, two isolated ten-second runs with history enabled measured 0.02271 and 0.02273 cores. Omitting the write path **in the diagnostic experiment only** measured 0.00688 and 0.00907 cores. Changing only the original serializer to source-generated metadata had little effect in a separate run. The corrective worker encodes each completed observation or span once and reuses those bytes when writing the version-one snapshot. It still snapshots on every sample, enforces count, age and serialized-byte limits, atomically replaces the private file and restores older version-one files.
+
+| Ten-second production sampler probe | Off → on, incremental cores | On → off, incremental cores | Enabled allocation per window |
+|---|---:|---:|---:|
+| Original sampler | 0.03325 | 0.03243 | 5.04 / 5.04 MB |
+| Corrected sampler | 0.01643 | 0.01252 | 0.278 / 0.276 MB |
+
+Both corrected enabled processes retained 12 observations including startup, 11 calculated network rates and zero GC collections. These two orders and the isolated call measurements show improvement. The corrected deltas differ by 0.00391 cores. They do not include Npgsql, incident evaluation, two polling workers or an actual receiver. Those still run at their established cadence in the installed benchmark. Empty delivery SQL has separate evidence above. Readiness is a queue-state read under its existing lock, pruning runs once per minute and incident evaluation polls every five seconds. No representative native timing attribution is available for those operations.
+
+The checked-in Release probe reproduced the result on the corrective tree with incremental 0.016338 cores off → on and 0.016348 cores on → off. Both enabled windows had 12 retained samples, 11 network rates, zero sample failures and zero GC collections. Receipt: `diagnostics/v04/corrective-sampler-lv4zotd2/summary.json`. A separate full-history encoding probe with 120 samples and 512 spans, changing one sample per iteration, measured about 0.58 ms CPU per snapshot in the original encoder and 0.023–0.025 ms with retained payloads. That experiment used a null stream to isolate serialization from filesystem writes.

@@ -28,3 +28,5 @@ The receiver must acknowledge OTLP JSON. An explicit permanent batch rejection o
 `traceSamplePercent` selects 0–100% of trace IDs, consistently across spans of each trace (default 100). The same durable scheduling and financial evidence is recorded at every percentage. Source retention before V04 has no historical spans to replay.
 
 A private IPv4 loopback OTLP receiver may use an absolute public certificate file in `export.loopbackTrustRootPem`. The client validates the chain, server-authentication purpose and endpoint name against that explicit root. External receivers use system TLS trust. The installed benchmark creates an ephemeral certificate in the disposable fixture and discards it at teardown.
+
+At short sample intervals the Mac worker uses a bounded native network-counter read where the host supports it. The portable .NET reader remains available. Both take fresh observations on the configured cadence. The installed workload tests the supported one-second setting in both orders, with a receiver scoped to its synthetic workspace. [Measured overhead](../../docs/verification/v04-performance.md)

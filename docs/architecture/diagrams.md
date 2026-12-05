@@ -1263,7 +1263,9 @@ flowchart LR
     ledger --> rules[Versioned cohort and rule evaluator]
     rules --> incidents[(Incidents, transitions and notification delivery)]
     incidents --> api
-    stream -->|cursor after receiver acknowledgement| otlp[Authorized OTLP receiver]
+    stream -->|check scoped cursor for pending events| export[Read and offer retained batch]
+    export --> otlp[Authorized OTLP receiver]
+    otlp -->|successful acknowledgement advances cursor| stream
     sampler -->|workspace-filtered optional traces| otlp
     api --> t08[Separate T08 frozen and suppressed reporting]
 ```

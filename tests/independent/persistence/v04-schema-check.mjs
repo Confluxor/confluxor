@@ -44,6 +44,7 @@ async function deliverySql(db) {
         ['allocate', 'uuid,bigint', 'INSERT INTO observability.operational_streams'],
         ['append', 'uuid,bigint,text,uuid,uuid,uuid,bigint,uuid,uuid,bigint,int,int,timestamptz,text,text,numeric,numeric,numeric',
             'INSERT INTO observability.operational_events'],
+        ['caught_up', 'uuid,uuid', 'SELECT c.cursor_value, c.expired'],
         ['register_consumer', 'uuid,uuid', 'INSERT INTO observability.operational_consumers'],
         ['lock_consumer', 'uuid,uuid', 'SELECT cursor_value, expired'],
         ['page', 'uuid,bigint,uuid,uuid,timestamptz,int', 'SELECT sequence,schema_version'],
@@ -59,7 +60,11 @@ async function deliverySql(db) {
     for (const id of [1,2]) {
         await exec('append', scope + ',' + id + ",'job',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,now(),NULL,NULL,NULL,NULL,NULL");
     }
+    // A missing consumer requires registration even if it has no events. A consumer with
+    // unacknowledged rows must still use the transactional offer and acknowledgement path.
+    assert.deepEqual((await exec('caught_up', key)).rows, []);
     await exec('register_consumer', key);
+    assert.deepEqual((await exec('caught_up', key)).rows, []);
     assert.equal((await exec('lock_consumer', key)).rows[0].cursor_value, 0);
     assert.deepEqual((await exec('page',scope + ',0,NULL,NULL,NULL,1')).rows.map(r => r.sequence), [1]);
     await exec('offer', key + ',1');
@@ -73,7 +78,31 @@ async function deliverySql(db) {
     assert.equal((await exec('prune', "now()-interval '1 day',1")).rows[0].count, 1);
     const progress = (await exec('lock_consumer', key)).rows[0];
     assert.deepEqual(progress, {cursor_value: 1, expired: 1});
+    assert.deepEqual((await exec('caught_up', key)).rows, [progress]);
+    // Compare only the SQL for a registered, caught-up consumer. PGlite runs in-process.
+    const lockedPoll = async () => db.transaction(async tx => {
+        await tx.exec('EXECUTE register_consumer(' + key + ')');
+        const current = (await tx.exec('EXECUTE lock_consumer(' + key + ')'))[0].rows[0];
+        const page = await tx.exec('EXECUTE page(' + scope + ',' + current.cursor_value + ',NULL,NULL,NULL,64)');
+        assert.equal(page[0].rows.length, 0);
+        return current;
+    });
+    const readOnlyPoll = async () => (await exec('caught_up', key)).rows[0];
+    for (const [name, poll] of [['locked', lockedPoll], ['readOnly', readOnlyPoll],
+                                ['readOnly', readOnlyPoll], ['locked', lockedPoll]]) {
+        for (let i = 0; i < 8; i++) assert.deepEqual(await poll(), progress);
+        const start = performance.now();
+        const cpu = process.cpuUsage();
+        for (let i = 0; i < 128; i++) assert.deepEqual(await poll(), progress);
+        const used = process.cpuUsage(cpu);
+        console.log('SQL-only empty consumer poll', JSON.stringify({name, polls:128,
+            cpuMsPerPoll:(used.user + used.system)/128000, wallMsPerPoll:(performance.now() - start)/128}));
+    }
+    const foreign = scope + ",'1cb1a901-e48c-4cd6-9ffa-e4d25d555f32'";
+    assert.deepEqual((await exec('caught_up', foreign)).rows, []);
     assert.equal((await exec('allocate',scope + ',1')).rows[0].last_sequence, 3);
+    await exec('append', scope + ",3,'job',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,now(),NULL,NULL,NULL,NULL,NULL");
+    assert.deepEqual((await exec('caught_up', key)).rows, []);
 }
 // Supplemental database-only measurement. No HTTP listener, product worker, synthetic inference or exporter.
 async function measureOutboxSql(db) {

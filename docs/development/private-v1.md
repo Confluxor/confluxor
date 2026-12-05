@@ -117,3 +117,7 @@ The task is stopped at the pre-release boundary. The latest operator instruction
 explicitly defers strict-governance restoration and CI activation; no further work
 is automatically authorized by this completed task. Live deployment,
 hosted product publication, external spending and public release remain gated.
+
+## Disposable verification resources
+
+The development profile covers private disposable database clusters. The regression runner checks utility versions, Darwin IPC headroom where supported and bounded disposable initialization. A prerequisite failure leaves the native gate open. Inspect the private receipt before another attempt. Host IPC remediation, system tuning and intervention in an existing server require separate operator authority. [Verification procedure](../troubleshooting.md#disposable-postgresql-verification)

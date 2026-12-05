@@ -55,6 +55,8 @@ Trusted engineering checkpoint scope supplies workspace and task. Materialized c
 
 Read a bounded page using an exclusive `after` cursor. Filter by exact workspace and optionally exact task and run. The adapter accepts 1–512 rows. The since filter is inclusive by persistence time, so late observations can still appear. A deployment exporter binds one configured workspace and destination ID. Its durable progress includes the acknowledged sequence, highest offered sequence and cumulative count of records expired while unacknowledged. Concurrent acknowledgements use compare-and-swap. Acknowledgements beyond an offered batch fail. Reopening a store resumes from its cursor. For authorized replay of retained history use a separate destination ID or page the scoped read API. A transport failure before acknowledgement can cause redelivery. Receivers can deduplicate by deployment, workspace and sequence.
 
+A caught-up consumer reads its cursor and expiry count together with a scoped absence check. The first registration or an available page takes the normal transactional offer path. Polling a caught-up destination takes no cursor row lock.
+
 Exporter I/O occurs outside the scheduling transaction. A failure writing a required event rolls back the scheduling change. Ambiguous commit acknowledgement retains the existing runtime recovery contract. Missing/invalid database evidence never grants permission to re-execute an external effect. Read access cannot reserve, settle or publish.
 
 ## Verification

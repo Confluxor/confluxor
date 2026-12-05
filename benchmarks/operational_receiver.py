@@ -91,20 +91,22 @@ class OperationalReceiver:
                     self.send_error(400)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        case.addCleanup(self.server.server_close)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(case.tls_cert, case.tls_key)
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        case.addCleanup(self.close)
+        case.addCleanup(self.stop_thread)
         self.config = {"workspace":case.workspace, "destination":self.destination,
                        "endpoint":f"https://127.0.0.1:{self.server.server_port}/",
                        "loopbackTrustRootPem":str(case.tls_cert)}
 
-    def close(self):
+    def stop_thread(self):
         self.server.shutdown()
-        self.server.server_close()
         self.thread.join(timeout=3)
+        if self.thread.is_alive():
+            raise RuntimeError("Loopback receiver thread did not stop")
 
     def current(self):
         with self.lock:

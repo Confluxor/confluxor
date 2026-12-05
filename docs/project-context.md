@@ -4,6 +4,9 @@
 
 Trusted private main is `b1bb6b977c01d270406943bcc572e4f2e56e7531`. The final V03 native acceptance entry supersedes the earlier checkpoints below. The V04 branch owns integrated event capture, BCL instrumentation, management views, financial and quality measurement, drift policies, incident storage and reference profiles. The [V04 acceptance ledger](verification/v04-runtime-acceptance.md) records the exact candidate, verification outcomes, limitations and integration gate. [Documentation coverage](implementation/milestone-v04.md) · [Backend ADR](adr/0039-integrated-operational-observability.md)
 
+The independent native run at `ee0057e9f3002deda1023c6833b6d07fb6b7f4b9` passed 57/58 suites with zero net IPC identifier growth. Both paired receipts exceeded the original 0.02-core incremental idle target. The corrective inventory keeps all 58 suites and adds deterministic PostgreSQL lifecycle coverage. Main remains at the trusted V03 revision pending the clean corrective native gate.
+
+
 ## V03 private development checkpoint
 
 Independent native verification of `d13717b` ran every applicable suite and passed 54/55. The qualified-profile failure was traced to grant-only revision roles in the stage graph. Source `e03fd02533b373d73ce5af8fd0b35f5acb14ffe8` corrects the projection and adds independent SQL reconciliation to the installed journey. Native acceptance of the corrected branch is pending. [Corrective evidence](verification/v03-runtime-acceptance.md#workspace-funding-graph-correction)

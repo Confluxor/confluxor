@@ -306,3 +306,5 @@ For G-RUN-010/011/023/024/055, native acceptance at `d13717b` identified a graph
 ## V04 disposition update
 
 The 29 original P1 findings remain tracked. See the independent V04 status columns in the [matrix](v1-requirements-matrix.csv) and the [local acceptance ledger](../verification/v04-runtime-acceptance.md). Native infrastructure and target scale have distinct gates.
+
+At `ee0057e`, the native run closed the historical setup gaps on that revision and measured the two idle CPU overruns. The matrix preserves the revision-specific implementation receipt in `v04_actual_outcome` and the later native evidence in `v04_local_infrastructure` and `v04_native_performance`. R-OBS-026 and R-TST-007 still require a passing native corrective candidate. R-OBS-027 met its query and visibility targets in both historical pairs. [Measurements](../verification/v04-performance.md#completed-native-pairs)

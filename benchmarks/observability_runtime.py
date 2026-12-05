@@ -1,6 +1,7 @@
 """Paired offline engineering benchmark using published binaries and two disposable clusters."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import importlib.util
 import json
 import math
@@ -94,8 +95,7 @@ def replay_after_outage(case, receiver, env):
     case.stop()
     # This cluster was created inside the fixture's private TemporaryDirectory.
     # A physical restart checks replay durability before either worker resumes.
-    case.command("pg_ctl", "-D", str(case.data), "-m", "fast", "-w", "stop")
-    type(case).started = False
+    type(case).stop_database()
     type(case).start()
     case.assertEqual(required, stored_sequences(case, [run]))
     receiver.set_mode("slow")
@@ -110,10 +110,15 @@ def replay_after_outage(case, receiver, env):
 
 
 def measure_arm(enabled, count, idle_seconds):
-    case_type = fixture.InstalledEngineeringWorker
-    case_type.setUpClass()
-    case = case_type("test_installed_modes_recovery_and_authority")
-    try:
+    # This is a direct fixture invocation, outside unittest's result/error collection.
+    # Run every registered cleanup in LIFO order and propagate exceptions to the pair.
+    with ExitStack() as cleanup:
+        class BenchmarkWorker(fixture.InstalledEngineeringWorker):
+            addClassCleanup = staticmethod(cleanup.callback)
+
+        case = BenchmarkWorker("test_installed_modes_recovery_and_authority")
+        case.addCleanup = cleanup.callback
+        BenchmarkWorker.setUpClass()
         profile = json.loads((ROOT / "deploy/observability/lightweight.json").read_text())
         profile["sampleSeconds"] = 1
         path = case.root / "observability.json"
@@ -245,27 +250,34 @@ def measure_arm(enabled, count, idle_seconds):
                 "operationalHistoryGrowthBytes": file_growth, "postCommitVisibilityMs": summary(visible),
                 "databaseEventPersistenceMs": summary(ingestion), "authenticatedQueryMs": summary(query_ms),
                 "workflowWallSeconds": summary([row[1] for row in results]), "parentQueueResidenceBeforeFirstClaimMs": summary(queue_wait)}
-    finally:
-        try: case.doCleanups()
-        finally: case_type.tearDownClass()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--idle-seconds", type=int, default=10)
-    parser.add_argument("--enabled-first", action="store_true")
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--enabled-first", action="store_true")
+    order.add_argument("--both-orders", action="store_true", help="measure two independent pairs in opposite orders")
     args = parser.parse_args()
     if not 20 <= args.runs <= 100 or not 5 <= args.idle_seconds <= 120:
         parser.error("use 20–100 workflows per arm and 5–120 seconds idle")
-    required = ("ps", "initdb", "psql", "pg_ctl", "git", "openssl", "dotnet")
+    required = ("ps", "initdb", "psql", "postgres", "git", "openssl", "dotnet")
     if missing := [v for v in required if not shutil.which(v)]:
         parser.error("missing executable(s) " + ", ".join(missing))
+    orders = (False, True) if args.both_orders else (args.enabled_first,)
+    results = [measure_pair(enabled_first, args.runs, args.idle_seconds) for enabled_first in orders]
+    passed = all(results)
+    print("Paired observability targets passed." if passed else "Paired observability targets failed.")
+    return 0 if passed else 1
+
+
+def measure_pair(enabled_first, runs, idle_seconds):
     report = {"platform": platform.platform(), "architecture": platform.machine(), "cpuCount": os.cpu_count(),
               "dotnet": subprocess.check_output(["dotnet", "--version"], text=True).strip(),
               "postgresql": subprocess.check_output(["psql", "--version"], text=True).strip(),
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-              "backend": "PostgreSQL + bounded native history and scoped loopback OTLP/HTTPS under load", "idleSeconds": args.idle_seconds,
+              "backend": "PostgreSQL + bounded native history and scoped loopback OTLP/HTTPS under load", "idleSeconds": idle_seconds,
               "physicalMemoryBytes": None, "arms": []}
     if platform.system() == "Darwin":
         info = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True)
@@ -275,8 +287,8 @@ def main():
     dest.mkdir(parents=True, exist_ok=True)
     receipt = Path(tempfile.mkdtemp(prefix="paired-", dir=dest)) / "summary.json"
     try:
-        for enabled in (args.enabled_first, not args.enabled_first):
-            report["arms"].append(measure_arm(enabled, args.runs, args.idle_seconds))
+        for enabled in (enabled_first, not enabled_first):
+            report["arms"].append(measure_arm(enabled, runs, idle_seconds))
         off, on = sorted(report["arms"], key=lambda a: a["optionalTelemetry"])
         report["throughputLoss"] = 1 - on["runsPerSecond"] / off["runsPerSecond"]
         report["targets"] = {"throughput": report["throughputLoss"] <= .15,
@@ -288,9 +300,7 @@ def main():
                              "queryLatency": on["authenticatedQueryMs"]["p95"] is not None and on["authenticatedQueryMs"]["p95"] <= 500,
                              "eventDelivery": on["eventPageDiscrepancies"] == 0 and on["receiverDelivery"]["missingMeasuredEvents"] == 0,
                              "healthyOptionalDelivery": on["receiverDelivery"]["healthyTraceDrops"] == 0 and on["receiverDelivery"]["expiredEvents"] == 0}
-        passed = all(report["targets"].values())
-        print("Paired observability targets passed." if passed else "Paired observability targets failed.")
-        return 0 if passed else 1
+        return all(report["targets"].values())
     finally:
         receipt.write_text(json.dumps(report, indent=2) + "\n")
         print(receipt.relative_to(ROOT))

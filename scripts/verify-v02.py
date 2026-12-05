@@ -16,6 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import browser_tools
+import postgres_fixture
 
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
@@ -35,6 +36,7 @@ tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
 tests/independent/governance/test_milestone_branch.py
+tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
@@ -65,6 +67,7 @@ class Suite:
     tools: tuple = ()
     unit: str = "cases"
     prerequisite: str = ""
+    postgres: bool = False
 
 
 def check_registration(glob, expected):
@@ -119,12 +122,14 @@ def inventory():
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "independent/engineering/" in file: tools += ("openssl",)
-        if database: tools += ("psql","initdb","pg_ctl","pg_dump","pg_restore")
+        if file.endswith("/test_t07_postgresql.py"): tools += ("pg_dump","pg_restore")
+        if file.endswith("/test_postgres_fixture.py"): tools = ()
+        runner = ["scripts/run-postgres-tests.py"] if database else ["-m", "unittest"]
         yield Suite(file.removesuffix(".py").replace("/", "-"),
-                    PYTHON+["-m","unittest","discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],
+                    PYTHON+runner+["discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],
                     {"unittest":r"Ran ([1-9][0-9]*) tests? in [0-9.]+s","result":"OK"},
                     "local integration" if database or "engineering/test_qualified_tls" in file or "clients" in file or "server" in file else "offline",
-                    tools,"unittest cases (includes wrappers)")
+                    tools,"unittest cases (includes wrappers)", postgres=database)
     for i,file in enumerate(BROWSERS):
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
@@ -132,9 +137,9 @@ def inventory():
     yield Suite("v04-qualified-runtime-probe", PYTHON+["benchmarks/observability_profile_probe.py"],
                 {"profiles": r"Four paired qualified workflow profiles passed\."}, "local integration",
                 ("dotnet","git","openssl"), unit="paired synthetic profiles")
-    yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py"],
+    yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py", "--both-orders"],
                 {"targets": r"Paired observability targets passed\."}, "local integration",
-                ("dotnet","git","openssl","ps","psql","initdb","pg_ctl","pg_dump","pg_restore"), unit="paired workload")
+                ("dotnet","git","openssl","ps"), unit="paired workload", postgres=True)
     apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
                        and int(platform.mac_ver()[0].split(".")[0]) >= 27)
     yield Suite("native-apple-foundation-models", PYTHON+["scripts/verify_apple_model.py"],
@@ -195,7 +200,13 @@ def input_digest():
 
 
 def missing_prerequisites(suite):
-    missing = [tool for tool in suite.tools if shutil.which(tool) is None]
+    extra_pg = [tool for tool in suite.tools if tool in ("pg_dump", "pg_restore")]
+    if extra_pg:
+        try:
+            postgres_fixture.check_tools(extra_pg)
+        except postgres_fixture.PrerequisiteError as error:
+            return str(error)
+    missing = [tool for tool in suite.tools if tool not in extra_pg and shutil.which(tool) is None]
     if missing:
         return "missing executables: " + ", ".join(missing)
     if suite.name.startswith("browser-"):
@@ -203,10 +214,6 @@ def missing_prerequisites(suite):
             browser_tools.inspect(browser_tools.environment())
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             return f"{error}. Run python3 -I -B scripts/browser_tools.py --install"
-    if "pg_ctl" in suite.tools:
-        version = subprocess.run(["pg_ctl","--version"],capture_output=True,text=True)
-        if platform.system() not in ("Linux","Darwin") or not re.search(r"PostgreSQL\) 17\.",version.stdout):
-            return "requires PostgreSQL 17 and a private Unix socket"
     return ""
 
 
@@ -235,11 +242,21 @@ def main():
     dirty=bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT))
     initial_digest=input_digest()
     report={"revision":head,"input_sha256":initial_digest,"uncommitted_inputs":dirty,"platform":platform.platform(),"suites":[]}
+    postgres_blocker = ""
+    if any(s.postgres and not s.prerequisite for s in suites):
+        preflight = postgres_fixture.run_preflight()
+        receipt = out / "postgresql-preflight.json"
+        receipt.write_text(json.dumps(preflight, indent=2) + "\n")
+        report["postgresql_preflight"] = {"status": preflight["status"], "log": receipt.name}
+        if preflight["status"] != "passed":
+            postgres_blocker = f"PostgreSQL prerequisite [{preflight['status']}]. See {receipt.name}"
+        print("PostgreSQL preflight", preflight["status"], receipt.name, flush=True)
     for s in suites:
         result={"id":s.name,"class":s.kind,"command":s.command,"unit":s.unit,"exit":None}
-        missing=missing_prerequisites(s)
         if s.prerequisite: result.update(status="excluded",reason=s.prerequisite)
-        elif missing: result.update(status="unavailable",reason=missing)
+        elif s.postgres and postgres_blocker:
+            result.update(status="unavailable", reason=postgres_blocker)
+        elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
         else:
             path=out/(s.name+".log")
             with path.open("w") as log:
@@ -252,6 +269,13 @@ def main():
                 result.update(counts=corroborate(s,output),status="passed")
             except ValueError as exc:
                 result.update(status="failed",reason=str(exc))
+                # A tagged exception originates at the fixture boundary. An assertion or budget
+                # failure stays local to its suite and never disables subsequent database checks.
+                marker = re.search(r"^postgres_fixture\.\w+: PostgreSQL fixture prerequisite "
+                                   r"\[([a-z-]+)\]", output, re.M)
+                if s.postgres and marker:
+                    postgres_blocker = f"PostgreSQL prerequisite [{marker[1]}]. See {path.name}"
+                    result["reason"] = postgres_blocker
         report["suites"].append(result)
         (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
         print(s.name,result["status"],result.get("counts",result.get("reason")),flush=True)

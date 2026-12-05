@@ -5,62 +5,108 @@ loopback SCRAM authentication and synthetic credentials. No existing database,
 credential store, hosted service, migration bytes or machine configuration is used.
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import postgres_fixture as pg
+
 MIGRATIONS = ROOT / 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql'
 
 
 class DisposablePostgreSqlFixture:
     log_directory = "t05-postgresql"
 
+    extra_postgres_tools = ()
+    extra_tools = ()
+
     @classmethod
     def setUpClass(cls):
-        if os.name == 'nt':
-            raise unittest.SkipTest('Private Unix-socket fixture requires macOS or Linux')
-        cls.tools = {name: shutil.which(name) for name in ('initdb', 'pg_ctl', 'psql', 'dotnet')}
-        if not all(cls.tools.values()):
-            raise unittest.SkipTest('PostgreSQL 17 and .NET 10 executables are required')
-        if ' 17.' not in subprocess.check_output([cls.tools['psql'], '--version'], text=True):
-            raise unittest.SkipTest('This fixture verifies the PostgreSQL 17 boundary')
-        cls.tmp = tempfile.TemporaryDirectory(prefix='t05-pg-', dir='/private/tmp' if sys.platform == 'darwin' else None)
-        cls.root = Path(cls.tmp.name).resolve()
-        cls.root.chmod(0o700)
-        cls.data = cls.root / 'cluster'
-        cls.socket = cls.root / 'socket'
-        cls.socket.mkdir(mode=0o700)
-        cls.password = secrets.token_hex(32)
-        cls.env = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith(('PG', 'ORCHESTRIX_SECRET_'))}
-        cls.env.update(PGHOST=str(cls.socket), PGUSER='t05_fixture_admin', PGDATABASE='postgres',
-                       DOTNET_GENERATE_ASPNET_CERTIFICATE='false', DOTNET_CLI_TELEMETRY_OPTOUT='1')
-        cls.hashes = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in MIGRATIONS.glob('*.sql')}
-        with socket.socket() as listener:
-            listener.bind(('127.0.0.1', 0))
-            cls.port = listener.getsockname()[1]
-        cls.env['PGPORT'] = str(cls.port)
-        cls.started = False
+        if sys.platform not in ("linux", "darwin"):
+            raise pg.PrerequisiteError("unsupported-platform", "Private Unix-socket fixture requires macOS or Linux")
+        versions = pg.check_tools((*pg.COMMON_TOOLS, *cls.extra_postgres_tools))
+        cls.tools = {name: shutil.which(name) for name in (*versions, "dotnet", *cls.extra_tools)}
+        missing = [name for name, path in cls.tools.items() if not path]
+        if missing:
+            raise pg.PrerequisiteError("missing-dependency", ", ".join(missing))
+        # Register cleanup before creating sockets, opening logs or starting a child.
+        # A direct benchmark caller also gets cleanup if setup raises.
+        cls.root = Path(tempfile.mkdtemp(prefix="ox-pg-", dir="/private/tmp" if sys.platform == "darwin" else None)).resolve()
+        cls.server = None
+        cls.bootstrap_stop_failure = None
+        cls.ipc_before = None
+        cls.root_identity = cls.root.stat()
+        cls.addClassCleanup(cls.tearDownClass)
         try:
-            cls.command('initdb', '-D', str(cls.data), '-U', 't05_fixture_admin', '--auth-local=trust',
-                        '--auth-host=scram-sha-256', '--no-locale', '--encoding=UTF8')
-            with (cls.data / 'postgresql.conf').open('a') as file:
-                file.write(f"\nlisten_addresses = '127.0.0.1'\nport = {cls.port}\n")
-                file.write("unix_socket_directories = '" + str(cls.socket).replace("'", "''") + "'\n")
-                file.write("password_encryption = 'scram-sha-256'\nfsync = on\n")
-            cls.start()
+            cls.password = secrets.token_hex(32)
+            cls.env = pg.fixture_env()
+            cls.env.update(PGUSER="t05_fixture_admin", PGDATABASE="postgres",
+                           DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+            cls.hashes = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in MIGRATIONS.glob("*.sql")}
+            cls.ipc_before = pg.ipc_snapshot()
+            cls.record("IPC before fixture", json.dumps(cls.ipc_before))
+            pg.require_headroom(cls.ipc_before)
+            try:
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+                    cls.port = listener.getsockname()[1]
+            except OSError as exc:
+                detail = f"loopback bind: {exc}"
+                raise pg.PrerequisiteError(pg.classify(detail, "initialization-failure"), detail) from exc
+            cls.env["PGPORT"] = str(cls.port)
+            cls.new_cluster("source")
             cls.prepare_databases()
-        except Exception:
+        except BaseException:
             cls.tearDownClass()
             raise
+
+    @classmethod
+    def record(cls, label, output):
+        with (cls.root / "verification.log").open("a") as file:
+            file.write(f"{label}\n{output}\n")
+
+    @classmethod
+    def new_cluster(cls, name):
+        if cls.server is not None:
+            raise RuntimeError("Stop the previous fixture child before creating a cluster")
+        cls.data = cls.root / (name + "-cluster")
+        cls.socket = cls.root / (name + "-socket")
+        cls.socket.mkdir(mode=0o700)
+        cls.env["PGHOST"] = str(cls.socket)
+        before = pg.ipc_snapshot()
+        cls.record("IPC before initdb", json.dumps(before))
+        pg.require_headroom(before)
+        try:
+            output = pg.initialize([cls.tools["initdb"], "-D", str(cls.data), "-U", "t05_fixture_admin",
+                                    "--auth-local=trust", "--auth-host=scram-sha-256",
+                                    "--no-locale", "--encoding=UTF8"], cls.env)
+        except pg.PrerequisiteError as exc:
+            if isinstance(exc, pg.UnconfirmedBootstrapStop):
+                cls.bootstrap_stop_failure = exc
+            cls.record("initdb failure", exc.detail)
+            raise
+        cls.record("initdb", output)
+        after = pg.ipc_snapshot()
+        cls.record("IPC after initdb", json.dumps(after))
+        pg.check_allocation(before, after)
+        pg.require_headroom(after)
+        with (cls.data / "postgresql.conf").open("a") as file:
+            file.write(f"\nlisten_addresses = '127.0.0.1'\nport = {cls.port}\n")
+            file.write("unix_socket_directories = '" + str(cls.socket).replace("'", "''") + "'\n")
+            file.write("password_encryption = 'scram-sha-256'\nfsync = on\n")
+        cls.start()
 
     @classmethod
     def command(cls, tool, *arguments, data=None, env=None, expected=0):
@@ -83,12 +129,53 @@ class DisposablePostgreSqlFixture:
 
     @classmethod
     def start(cls):
+        if cls.server is not None:
+            raise RuntimeError("Fixture already owns a PostgreSQL child")
+        # Keep the actual child handle. A PID file, OS user or matching IPC ID
+        # cannot establish ownership of another server.
+        log = cls.root / "postgres.log"
         try:
-            cls.command('pg_ctl', '-D', str(cls.data), '-l', str(cls.root / 'postgres.log'), '-w', 'start')
-        except AssertionError as error:
-            log = (cls.root / 'postgres.log').read_text().replace(cls.password, '[redacted]')
-            raise AssertionError(str(error) + '\n' + log[-1500:]) from error
-        cls.started = True
+            with log.open("ab") as output:
+                offset = output.tell()
+                cls.server = subprocess.Popen([cls.tools["postgres"], "-D", str(cls.data)],
+                    env=cls.env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+        except OSError as exc:
+            raise pg.PrerequisiteError(pg.classify(str(exc), "initialization-failure"), str(exc)) from exc
+        deadline = time.monotonic() + 30
+        last = ""
+        while cls.server.poll() is None and time.monotonic() < deadline:
+            try:
+                probe = subprocess.run([cls.tools["psql"], "-X", "-qAt", "-c", "SELECT 1"],
+                    env={**cls.env, "PGCONNECT_TIMEOUT": "2"}, text=True, capture_output=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                last = f"Private socket readiness probe failed: {exc}\n"
+                break
+            if probe.returncode == 0 and probe.stdout.strip() == "1":
+                return
+            last = probe.stderr
+            time.sleep(0.1)
+        with log.open("rb") as source:
+            source.seek(offset)
+            detail = (last + source.read().decode(errors="replace")).replace(cls.password, "[redacted]")
+        cls.record("PostgreSQL startup failure", detail)
+        raise pg.PrerequisiteError(pg.classify(detail, "initialization-failure"), detail)
+
+    @classmethod
+    def stop_database(cls):
+        child = cls.server
+        if child is None:
+            return
+        try:
+            if child.poll() is None:
+                child.send_signal(signal.SIGINT)  # PostgreSQL fast shutdown
+                try:
+                    child.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    child.send_signal(signal.SIGQUIT)  # immediate shutdown of this disposable child
+                    child.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise pg.PrerequisiteError("cleanup-failure", f"Retained fixture at {cls.root}: {exc}") from exc
+        cls.server = None
 
     @classmethod
     def create_database(cls, database, owner, migrator, runtime):
@@ -111,15 +198,31 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
 
     @classmethod
     def tearDownClass(cls):
-        if getattr(cls, 'started', False):
-            cls.command('pg_ctl', '-D', str(cls.data), '-m', 'fast', '-w', 'stop')
-            cls.started = False
-        # Preserve sanitized detailed evidence locally; raw PostgreSQL log stays disposable.
-        diagnostics = ROOT / 'diagnostics' / cls.log_directory
-        diagnostics.mkdir(parents=True, exist_ok=True)
-        if (cls.root / 'verification.log').exists():
-            shutil.copyfile(cls.root / 'verification.log', diagnostics / 'verification.log')
-        cls.tmp.cleanup()
+        if cls.root is None:
+            return
+        if getattr(cls, "bootstrap_stop_failure", None):
+            raise cls.bootstrap_stop_failure
+        cls.stop_database()
+        root = cls.root
+        try:
+            if root.is_symlink() or not os.path.samestat(cls.root_identity, root.stat()):
+                raise pg.PrerequisiteError("cleanup-failure", f"Private directory identity changed: {root}")
+            diagnostics = ROOT / "diagnostics" / cls.log_directory
+            try:
+                after = pg.ipc_snapshot()
+                cls.record("IPC after fixture", json.dumps(after))
+                pg.check_allocation(cls.ipc_before, after)
+            finally:
+                # If archiving fails, retain the private root and its original log.
+                diagnostics.mkdir(parents=True, exist_ok=True)
+                receipt = Path(tempfile.mkdtemp(prefix="fixture-", dir=diagnostics))
+                if (root / "verification.log").is_file():
+                    shutil.copyfile(root / "verification.log", receipt / "verification.log")
+                print("Fixture diagnostics:", receipt.relative_to(ROOT), flush=True)
+                shutil.rmtree(root)
+                cls.root = None
+        except OSError as exc:
+            raise pg.PrerequisiteError("cleanup-failure", f"Inspect fixture directory {root}: {exc}") from exc
 
 
 class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
@@ -161,13 +264,11 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
         for lineage in ('legacy', 'portable'):
             self.probe(lineage, 'seed')
             self.probe(lineage, 'claim')
-        self.command('pg_ctl', '-D', str(self.data), '-m', 'fast', '-w', 'stop')
-        type(self).started = False
+        type(self).stop_database()
         type(self).start()
         for lineage in ('legacy', 'portable'):
             self.probe(lineage, 'receipt')
-        self.command('pg_ctl', '-D', str(self.data), '-m', 'fast', '-w', 'stop')
-        type(self).started = False
+        type(self).stop_database()
         type(self).start()
         for lineage in ('legacy', 'portable'):
             self.probe(lineage, 'verify')

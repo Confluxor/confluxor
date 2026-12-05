@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using System.Net.NetworkInformation;
 using System.Text.Json;
 using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
@@ -47,6 +46,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
 {
     private readonly RuntimeTelemetryConfiguration config;
     private readonly string state;
+    private readonly RuntimeHistoryCache historyCache;
     private readonly RuntimePoolObserver? pool;
     private readonly PostgreSqlConnectionSource? database;
     private readonly IOperationalEventDeliveryStore? delivery;
@@ -66,7 +66,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
     private readonly long start = Stopwatch.GetTimestamp();
     private long previousTick, authenticationDenials, authorizationDenials;
     private double? previousCpu;
-    private (long Received, long Sent, string Interfaces)? previousNetwork;
+    private HostNetworkCounters? previousNetwork;
     private long? previousVolumeUsed, previousDatabaseSize;
     private int readyWorkers, busyWorkers;
     private long sampleFailures, evictions, exportFailures, exportedEvents, expired;
@@ -78,6 +78,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
         HttpMessageHandler? exportTransport = null)
     {
         this.config = config;
+        historyCache = new(config.Deployment);
         this.state = Path.Combine(state, "operations-v1.json");
         this.database = database;
         pool = database is null ? null : new(database);
@@ -246,24 +247,8 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
         var cpu = Optional(() => p.TotalProcessorTime.TotalSeconds);
         var utilization = elapsed > 0 && cpu >= previousCpu ? (cpu - previousCpu) / elapsed : null;
         previousCpu = cpu;
-        var network = Optional(() =>
-        {
-            long received = 0, sent = 0;
-            var active = NetworkInterface.GetAllNetworkInterfaces().Where(i => i.OperationalStatus == OperationalStatus.Up &&
-                i.NetworkInterfaceType != NetworkInterfaceType.Loopback).ToArray();
-            if (active.Length == 0) throw new NetworkInformationException();
-            foreach (var item in active)
-            {
-                var traffic = item.GetIPStatistics();
-                received += traffic.BytesReceived;
-                sent += traffic.BytesSent;
-            }
-            return (Received: received, Sent: sent, Interfaces: string.Join("|", active.Select(i => i.Id).Order(StringComparer.Ordinal)));
-        });
-        double? rx = null, tx = null;
-        if (elapsed > 0 && network is {} n && previousNetwork is {} prior && prior.Interfaces == n.Interfaces &&
-            n.Received >= prior.Received && n.Sent >= prior.Sent)
-        { rx = (n.Received - prior.Received) / elapsed; tx = (n.Sent - prior.Sent) / elapsed; }
+        var network = Optional(HostNetworkCounters.Read);
+        var (rx, tx) = network?.RateSince(previousNetwork, elapsed) ?? (null, null);
         previousTick = tick;
         previousNetwork = network;
         var volume = Optional(() =>
@@ -355,9 +340,8 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         // Cap the durable operational cache by serialized bytes as well as element counts.
-        var history = History();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(history, RuntimeTelemetryConfiguration.Json);
-        while (bytes.Length > config.LocalHistoryBytes)
+        var encoded = historyCache.Encode(History());
+        while (encoded.Length > config.LocalHistoryBytes)
         {
             lock (gate)
             {
@@ -374,14 +358,14 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
                 }
                 else throw new InvalidDataException("Operational sample exceeds the storage budget.");
             }
-            bytes = JsonSerializer.SerializeToUtf8Bytes(History(), RuntimeTelemetryConfiguration.Json);
+            encoded = historyCache.Encode(History());
         }
         var tmp = state + "." + Guid.NewGuid().ToString("N");
         try
         {
             using (var file = new FileStream(tmp, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.CreateNew,
                 UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
-                file.Write(bytes);
+                encoded.WriteTo(file);
             File.Move(tmp, state, overwrite: true);
         }
         finally { File.Delete(tmp); }

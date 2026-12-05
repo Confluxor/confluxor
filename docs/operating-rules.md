@@ -61,6 +61,8 @@ This handbook also collects the rules for people and agents changing the reposit
 
 [Product and workflow rules](#1-get-the-facts-before-taking-the-next-step) · [Protected tests and failures](#testing) · [Exact approval and first-version sign-off](#protected-changes-and-merge-governance) · [Agent instructions and phase reporting](#repository-agent-instructions) · [Contributions and security](#contributions-and-security) · [Runtime and recovery controls](#runtime-and-recovery-controls) · [Public release](#public-release-gates) · [Team-platform acceptance contracts](#team-platform-acceptance-contracts)
 
+For disposable PostgreSQL verification, retain the shared preflight result, the suite dispositions and the exact Git revision. During a prerequisite failure, continue independent checks and withhold full regression acceptance. The fixture owns only its private directory and children. Operator review governs any host IPC remediation. [Verification and recovery](troubleshooting.md#disposable-postgresql-verification)
+
 ## 1. Get the facts before taking the next step
 
 Use only authorised sources. Check the required inputs, acceptance criteria, decisions, scope and constraints for the specific step. Cite where each required fact came from. A confident answer from a model is not a source. If a required fact is missing, stale, ambiguous or contradictory, do not guess. Save the run as **AwaitingClarification**, record what was checked, explain why the answer matters and ask a focused question. Do not keep a worker or spend additional credits on the blocked action.

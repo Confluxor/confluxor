@@ -101,3 +101,5 @@ The installed-worker suite adds qualified funding profiles. The registered Workf
 ## V04 candidate verification
 
 The registered inventory preserves all 55 V03 applicable suites and adds `sdk-RuntimeTelemetry`, `v04-qualified-runtime-probe` and `v04-paired-runtime`. Existing authenticated API, CLI, portal, PostgreSQL, workflow and T08 fixtures extend their assertions. Six separately gated categories retain distinct status. [Exact local results and native verification](../verification/v04-runtime-acceptance.md)
+
+The independent V04 run at `ee0057e9f3002deda1023c6833b6d07fb6b7f4b9` passed 57 of 58 applicable suites. The corrective inventory retains those suite identities, adds a deterministic PostgreSQL prerequisite/lifecycle suite and exercises both installed benchmark orders. A shared prerequisite failure is recorded against every affected mandatory suite. [Current acceptance](../verification/v04-runtime-acceptance.md)

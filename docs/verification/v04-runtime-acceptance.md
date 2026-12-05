@@ -1,6 +1,6 @@
 # V04 runtime acceptance
 
-Private main and the V03 baseline were synchronized at `b1bb6b977c01d270406943bcc572e4f2e56e7531` when the lifecycle helper created `milestone/v04` in a separate disposable checkout. The primary checkout had one local branch and one worktree. The V03 diagnostic checkout remains intact. The candidate requires all 58 applicable suites, including the 55 retained from V03, to pass before integration. All 29 findings remain release-blocking in the matrix. Implementation, deterministic checks, native infrastructure acceptance and real provider or deployment acceptance have independent dispositions.
+Private main and the V03 baseline were synchronized at `b1bb6b977c01d270406943bcc572e4f2e56e7531` when the lifecycle helper created `milestone/v04` in a separate disposable checkout. The primary checkout had one local branch and one worktree. The V03 diagnostic checkout remains intact. The initial V04 inventory contained 58 applicable suites, including the 55 retained from V03. The corrective inventory adds a mandatory PostgreSQL verification-infrastructure suite. Integration requires all 59 suites on the clean candidate. All 29 findings remain release-blocking in the matrix. Implementation, deterministic checks, native infrastructure acceptance and real provider or deployment acceptance have independent dispositions.
 
 ## Installed scenario
 
@@ -16,6 +16,14 @@ Independent checks included the four synthetic TLS funding profiles, authenticat
 
 During focused development the persistence exact-migration-list assertion detected a stale expected catalog. Its update added the new migrations while preserving historical hashes. Compile failures from incomplete concurrent changes were corrected before the fixed candidate. Trace tests caught a lost implicit parent, corrected by preserving the actual parent context. A health query denied under runtime privileges was replaced by the permitted database statistics view. A direct Kestrel test invocation timed out without the runner's macOS file-watcher settings. The registered run passed. The first RSS probe returned zero from an unsupported peak counter and now polls actual working set. The [performance receipt](v04-performance.md) distinguishes measured overhead from outstanding gates.
 
+## Independent native run on 5 December 2026
+
+The clean native run at `ee0057e9f3002deda1023c6833b6d07fb6b7f4b9` exited 1 with stable inputs. Its receipt is `diagnostics/v02/verification-hiflmdix/summary.json`. Of 58 applicable suites, **57 passed and one failed**, with zero unavailable and six separately gated exclusions. All PostgreSQL persistence suites passed. The installed engineering runtime passed four methods, the engineer and reporting portals passed 23 and 14 rendered checks, and observability and runtime telemetry passed nine and 19 checks. Historical serialization, migration integrity, Core independence and private development integrity passed.
+
+The sole failure, `v04-paired-runtime`, returned exit 1 after completing the workload. Its log points to `diagnostics/v04/paired-6zrh1_yw/summary.json`. It and `diagnostics/v04/paired-u68byryv/summary.json` exceeded the original incremental idle CPU limit. Both retained 570/570 measured events and passed the other seven targets. [Measured values and order](v04-performance.md#completed-native-pairs)
+
+In the prior failed setup, PostgreSQL reported `shmget(..., size=56, 03600)` with `No space left on device`. The operator observed 32 allocated System V shared-memory identifiers against SHMMNI 32. Under separate authority the operator removed 30 individually inspected segments, preserved the active Homebrew server and one suspect segment, and confirmed native initialization succeeded. The historical origin of each orphan remains unverified. The native run started and ended with two allocated identifiers, a net change of zero. These are operator observations alongside the regression receipt. [Host diagnosis and remediation](../troubleshooting.md#disposable-postgresql-verification)
+
 ## Native verification
 
 Run this command in a native terminal on the reference Mac with the retained candidate checkout, the installed .NET 10 and PostgreSQL 17 tools, and the existing pinned browser cache. The test runner uses disposable databases, generated local identities, local browser sessions and loopback synthetic recipients. It saves a revision-bound summary under `diagnostics/v02/verification-*/summary.json` and writes the benchmark receipt under `diagnostics/v04`.
@@ -24,9 +32,9 @@ Run this command in a native terminal on the reference Mac with the retained can
 cd /private/tmp/orchestrix-v04 && test "$(git branch --show-current)" = milestone/v04 && test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$(git rev-parse refs/remotes/origin/milestone/v04)" && PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH" PLAYWRIGHT_MODULE="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browser-tools/node_modules/playwright" PLAYWRIGHT_BROWSERS_PATH="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browser-tools/browsers" python3 -I -B scripts/verify-v02.py
 ```
 
-Retain the full summary, both benchmark arms, and the exact commit. A failed assertion needs diagnosis against that candidate. Proceed to private integration and branch retirement only after the mandatory suite, budget and integrity gates pass. Separately authorized real inference and deployment remain on the [V08 register](v03-live-acceptance-register.md). The repository remains private with its three verification workflows disabled.
+Retain the full summary, PostgreSQL preflight receipt, both ordered benchmark pairs and the exact commit. A failed assertion needs diagnosis against that candidate. Proceed to private integration and branch retirement only after the mandatory suite, budget and integrity gates pass. Separately authorized real inference and deployment remain on the [V08 register](v03-live-acceptance-register.md). The repository remains private with its three verification workflows disabled.
 
-## Final implementation receipt
+## Historical implementation receipt at 402e790
 
 The complete registered runner tested clean implementation revision `402e790313271e1e26858ee162f358eab4ce0a7a`. Its before/after input digest was `20971865394cef847dfc5a0d2605b043158e347f054835db9600f4b5ada187d7`. The command under Native verification ran with the existing pinned browser cache and exited 1. Of 58 applicable suites, **50 passed and eight failed at native setup**. Six categories remained separately gated. Zero mandatory suites were classified unavailable and no unexpected skip was accepted. Local diagnostics are in `diagnostics/v02/verification-ou6pm5va`. The subsequent receipt and matrix update changes only documentation.
 
@@ -46,3 +54,11 @@ The solution build exited 0 with 15 projects, four warnings and zero compiler er
 The Core dependency check and historical-migration verification passed. All 20 SQL migration blobs present in the trusted V03 baseline matched byte for byte. The private governance check against the supplied full baseline exited 0 with zero immutable violations. Git whitespace validation passed. Review of changed paths found no raw logs, keys, certificates, database dumps or generated benchmark receipts in the tracked change. For the exact changed-file manifest use `git diff --name-status b1bb6b977c01d270406943bcc572e4f2e56e7531 HEAD` in the candidate checkout.
 
 The candidate is retained for native verification. Main stays at the V03 baseline and milestone retirement remains pending. The six separate gates cover live Codex, hosted draft publication, production database, target platforms, Docker containment and target deployment capacity. They require their own evidence or authority.
+
+## Corrective gate
+
+The registered database unittest runner stops later methods on a fixture prerequisite error and runs registered cleanup. A failed product assertion keeps subsequent methods eligible. The original 58 applicable suite identities are retained. The additional mandatory suite exercises the verification infrastructure without creating a database. The registered paired suite runs both execution orders and records each pair independently. An empty or failed arm, failed teardown, missed target or unexecuted mandatory suite leaves integration blocked.
+
+The focused local runner wrote `diagnostics/v02/verification-dvkuld71/summary.json` on the development tree. Its single preflight identified PostgreSQL 17 and a sandbox denial of Darwin IPC inspection before `initdb`. The installed-runtime and reporting database suites were unavailable. All 14 deterministic fixture cases and seven runner cases passed. The focused runner exited 1 as required. This result tests the mandatory failure disposition. The full native gate must run on the clean committed revision.
+
+The subsequent fixture suite added three passing cases for the manual paired benchmark lifecycle, for 17/17 total. These cover partial setup, an uncertain worker shutdown that aborts the next arm, and preserving a first-pair budget failure while measuring the opposite order. The focused SDK telemetry suite passed 24/24, including the network reader and history compatibility checks. The original numerical acceptance targets are unchanged.

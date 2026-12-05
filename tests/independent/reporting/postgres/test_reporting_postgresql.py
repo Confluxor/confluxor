@@ -1,7 +1,6 @@
 """T08 real both-lineage store checks plus existing T05 acceptance after additive migrations."""
 import importlib.util
 from pathlib import Path
-import shutil
 import unittest
 from xml.sax.saxutils import escape
 
@@ -12,43 +11,28 @@ SPEC.loader.exec_module(HELPERS)
 
 
 class ReportingPostgreSqlAcceptance(HELPERS.T05PostgreSqlAcceptance):
+    log_directory = "t08-postgresql"
+
     @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        try:
-            folder=cls.root / "reporting"
-            folder.mkdir()
-            project=folder / "Reporting.csproj"
-            project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+    def prepare_databases(cls):
+        super().prepare_databases()
+        folder=cls.root / "reporting"
+        folder.mkdir()
+        project=folder / "Reporting.csproj"
+        project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 </PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj'))}"/></ItemGroup></Project>''')
-            (folder / "Program.cs").write_text(Path(__file__).with_name("ReportingPostgresChecks.cs").read_text())
-            cls.command("dotnet","build",str(project),"--disable-build-servers","-m:1")
-            cls.reporting_dll=folder / "bin/Debug/net10.0/Reporting.dll"
-        except Exception:
-            cls.tearDownClass()
-            raise
-
-    @classmethod
-    def tearDownClass(cls):
-        if getattr(cls, "started", False):
-            cls.command("pg_ctl", "-D", str(cls.data), "-m", "fast", "-w", "stop")
-            cls.started = False
-        # Keep this suite's evidence in its own directory; do not overwrite T05 logs.
-        diagnostics=ROOT / "diagnostics/t08-postgresql"
-        diagnostics.mkdir(parents=True,exist_ok=True)
-        if (cls.root / "verification.log").exists():
-            shutil.copyfile(cls.root / "verification.log",diagnostics / "verification.log")
-        cls.tmp.cleanup()
+        (folder / "Program.cs").write_text(Path(__file__).with_name("ReportingPostgresChecks.cs").read_text())
+        cls.command("dotnet","build",str(project),"--disable-build-servers","-m:1")
+        cls.reporting_dll=folder / "bin/Debug/net10.0/Reporting.dll"
 
     def test_05_reporting_durability_grants_and_revocation(self):
         for lineage in ("legacy","portable"):
             result=self.command("dotnet",str(self.reporting_dll),lineage,"write",str(self.port),data=self.password+"\n")
             print(result.stdout.strip())
             self.assertIn("13 passed, 0 failed, 0 skipped",result.stdout)
-        self.command("pg_ctl","-D",str(self.data),"-m","fast","-w","stop")
-        type(self).started=False
+        type(self).stop_database()
         type(self).start()
         for lineage in ("legacy","portable"):
             result=self.command("dotnet",str(self.reporting_dll),lineage,"restart",str(self.port),data=self.password+"\n")

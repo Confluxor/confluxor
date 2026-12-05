@@ -150,6 +150,7 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
         env = {"HOME":str(self.root),"PATH":command_path,"DOTNET_CLI_TELEMETRY_OPTOUT":"1",
                **{"ORCHESTRIX_MANAGEMENT_"+k:v for k,v in settings.items()}, **(engineering_env or {})}
         self.worker_log = (self.root/"worker.log").open("ab")
+        self.addCleanup(self.worker_log.close)
         self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"manage"],
                                        cwd=self.root,env=env,stdin=subprocess.DEVNULL,stdout=self.worker_log,
                                        stderr=subprocess.STDOUT)
@@ -204,8 +205,13 @@ END; $barrier$;
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         def release():
             if holder.poll() is None:
-                self.sql("postgres",f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='{application}';")
-                holder.wait(timeout=10)
+                try:
+                    self.sql("postgres",f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='{application}';")
+                    holder.wait(timeout=10)
+                finally:
+                    if holder.poll() is None:
+                        holder.kill()
+                        holder.wait(timeout=10)
         self.addCleanup(release)
         return key,release,query,holder
 
