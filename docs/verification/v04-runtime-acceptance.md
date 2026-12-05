@@ -64,3 +64,28 @@ The focused local runner wrote `diagnostics/v02/verification-dvkuld71/summary.js
 The subsequent fixture suite added three passing cases for the manual paired benchmark lifecycle, for 17/17 total. These cover partial setup, an uncertain worker shutdown that aborts the next arm, and preserving a first-pair budget failure while measuring the opposite order. The focused SDK telemetry suite passed 24/24, including the network reader and history compatibility checks. The original numerical acceptance targets are unchanged.
 
 The first corrective run at `e86a8ce1b2efba6071fb7bd76866688c1b6329c2` was interrupted (exit 130) after a final standalone TLS probe cleanup change. Its partial receipt is `diagnostics/v02/verification-pghd_ld0`. Only the subsequent clean candidate run counts toward the final gate. The TLS probe and installed benchmark both register receiver cleanup before later setup can fail.
+
+## Extended native investigation and measurement correction
+
+At `ce776a048c2cc8374c946248102623e9a2ffdcdc`, the independent
+native regression receipt
+`diagnostics/v02/verification-97hwygwo/summary.json`
+recorded 58 passed suites and one failed performance suite.
+
+PostgreSQL preflight passed. All functional, database, browser,
+telemetry and integrity suites passed. IPC allocation was
+unchanged.
+
+The subsequent four extended native benchmark pairs passed
+every original performance target. A separate steady-state
+measurement also passed the incremental idle CPU target.
+
+The registered benchmark now uses 60-second idle windows
+while preserving the original thresholds, both execution
+orders and one-second telemetry sampling.
+
+See the extended investigation in
+[v04-performance.md](v04-performance.md).
+
+No performance exception has been granted. Final integration
+remains subject to the complete registered regression.

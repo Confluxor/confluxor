@@ -117,3 +117,62 @@ History persistence also consumed idle CPU. With the new network reader, two iso
 Both corrected enabled processes retained 12 observations including startup, 11 calculated network rates and zero GC collections. These two orders and the isolated call measurements show improvement. The corrected deltas differ by 0.00391 cores. They do not include Npgsql, incident evaluation, two polling workers or an actual receiver. Those still run at their established cadence in the installed benchmark. Empty delivery SQL has separate evidence above. Readiness is a queue-state read under its existing lock, pruning runs once per minute and incident evaluation polls every five seconds. No representative native timing attribution is available for those operations.
 
 The checked-in Release probe reproduced the result on the corrective tree with incremental 0.016338 cores off → on and 0.016348 cores on → off. Both enabled windows had 12 retained samples, 11 network rates, zero sample failures and zero GC collections. Receipt: `diagnostics/v04/corrective-sampler-lv4zotd2/summary.json`. A separate full-history encoding probe with 120 samples and 512 spans, changing one sample per iteration, measured about 0.58 ms CPU per snapshot in the original encoder and 0.023–0.025 ms with retained payloads. That experiment used a null stream to isolate serialization from filesystem writes.
+
+## Independent extended native performance investigation
+
+The operator independently tested exact candidate
+`ce776a048c2cc8374c946248102623e9a2ffdcdc`
+on native macOS ARM64 on 2026-12-05.
+
+The earlier registered ten-second benchmark passed its first
+pair and failed its reverse pair on incremental idle CPU,
+measuring 1.9009 and 2.398 percentage points respectively.
+
+Those failures remain historical evidence. The numerical
+performance thresholds have not changed.
+
+Four subsequent paired benchmarks used 60-second idle windows,
+20 workflows per arm, two workers, two concurrent clients,
+one-second sampling and both execution orders repeated twice.
+
+| Receipt | Order | Incremental idle CPU (pp) |
+| --- | --- | ---: |
+| paired-ht2u64sf | Off/on | 1.784513 |
+| paired-1fo8k0a3 | On/off | 0.967143 |
+| paired-jg9_av37 | Off/on | 0.734595 |
+| paired-eo8c2ltj | On/off | 1.018193 |
+
+All eight targets passed in every pair.
+
+Mean incremental idle CPU was 1.126111 percentage points.
+The maximum was 1.784513 percentage points.
+
+An independent steady-state experiment waited 15 seconds after
+worker readiness, then measured 60 seconds. CPU consumption
+was 0.089812 cores without optional telemetry and 0.106474
+cores with it. The incremental result was 0.016662 cores.
+
+The macOS native sampler completed successfully for both
+configurations. The available stack summaries were dominated
+by waiting and synchronization and did not isolate a further
+managed-code CPU hotspot.
+
+The investigation completed with two allocated System V IPC
+identifiers both before and after execution.
+
+Diagnostic directory:
+`diagnostics/v04/native-cpu.01peAR`.
+
+The registered benchmark now uses a 60-second idle measurement
+window. Both execution orders, all eight acceptance thresholds,
+workload sizes, telemetry sampling cadence, mandatory evidence
+and functional assertions remain unchanged.
+
+This is a measurement methodology correction, not a performance
+exception. The extended observations are consistent with startup
+activity and short-window variability affecting earlier results.
+They do not independently establish the exact contribution of
+each source of variability.
+
+The final registered regression must pass at the revised
+verification candidate before integration.

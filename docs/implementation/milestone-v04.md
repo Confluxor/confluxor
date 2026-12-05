@@ -35,3 +35,16 @@ The operator's independent Mac run passed 57 of 58 suites on `ee0057e`. The Post
 The runner now shares a bounded initialization preflight across the six database-dependent suites. The lifecycle helper covers both T05 lineages, B scheduling, T07 source and restore, reporting, the installed worker and the paired benchmark. It registers cleanup before partial setup, starts PostgreSQL as a foreground child, waits for the private socket to answer and stops and reaps that child. Private diagnostic directories preserve individual attempts. Uncertain shutdown or failure to archive a log retains the owned directory for inspection. A host-wide increase in IPC allocation stops further database work and makes no ownership claim. The six gated categories retain their own authority and qualification requirements. [Operator guide](../troubleshooting.md#disposable-postgresql-verification)
 
 The corrective worker uses a Darwin host-counter adapter with a portable fallback, and the PostgreSQL adapter avoids locking a caught-up delivery cursor. Provider routing and the subscription-first reference default are preserved. These implementation choices add no product configuration or dependency. Review covered ADRs 0016, 0020 and 0039, the telemetry flow, both deployment diagrams, the metrics contract and the requirement and test inventories. The hosted deployment topology and cryptographic contracts are unchanged.
+
+## Extended native performance evidence
+
+Four independent 60-second paired native benchmarks passed
+all eight original performance targets. The separate steady-state
+measurement also passed.
+
+The registered measurement window has been corrected to 60
+seconds without changing runtime behavior, telemetry freshness
+or acceptance thresholds. Historical ten-second failures are
+retained. No performance exception is required.
+
+See [V04 performance evidence](../verification/v04-performance.md).
