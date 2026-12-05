@@ -172,7 +172,7 @@ public static class TeamPortal
             const section=document.createElement("details"),summary=document.createElement("summary");
             summary.textContent=stage.role+" evidence";
             section.append(summary,detail({job:stage.job,dispatch:stage.dispatch,claims:stage.claims,
-              maximumUsd:stage.maximumUsd,resources:stage.resources,settlement:stage.settlement,settledAt:stage.settledAt,
+              plannedFunding:stage.plannedFunding,maximumUsd:stage.maximumUsd,resources:stage.resources,settlement:stage.settlement,settledAt:stage.settledAt,
               terminalConfirmed:stage.terminalConfirmed,inputDigest:stage.inputDigest,context:stage.context,
               routingEvidence:stage.routingEvidence,fallbackFrom:stage.fallbackFrom},"Stage evidence"));
             el("results").append(section);

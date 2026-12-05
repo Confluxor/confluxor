@@ -11,6 +11,8 @@ public sealed record EngineeringStageStatus(string Role, string[] Prerequisites,
     string State, Guid? Job, Guid? Dispatch, string? Reason, string? InputDigest, string Funding, decimal? MaximumUsd,
     ImmutableArray<EngineeringStageResource> Resources, ExecutionContextReceipt? Context)
 {
+    // A role may be authorized in the plan without ever becoming a scheduled job.
+    public string? PlannedFunding { get; init; }
     public RoutingDecision? RoutingEvidence { get; init; }
     public Guid? FallbackFrom { get; init; }
     public int Claims { get; init; }
@@ -69,9 +71,10 @@ public sealed partial class EngineeringWorkflowService
                 var settlement = job is null ? null : snapshot.Settlements.LastOrDefault(s => s.Evidence.JobId == job.Work.Id);
                 return new(role, dependencies, job?.Work.ProviderId ?? grant?.Provider ?? parent.Work.ProviderId,
                     grant?.Model ?? checkpoint?.ContextReceipt?.Model, stageState, job?.Work.Id, job?.DispatchId,
-                    job?.Reason.ToString(), digest, (job?.Work.Funding ?? grant?.Funding)?.ToString() ?? "Unknown",
+                    job?.Reason.ToString(), digest, (job?.Work.Funding ?? ExecutionFunding.Unknown).ToString(),
                     grant?.MaximumUsd ?? checkpoint?.UsageQuote?.MaximumUsd, resources, checkpoint?.ContextReceipt)
                 {
+                    PlannedFunding = grant?.Funding.ToString(),
                     RoutingEvidence = checkpoint?.RoutingEvidence, FallbackFrom = checkpoint?.FallbackFrom,
                     Claims = job?.Claims ?? 0, TerminalConfirmed = job?.TerminalConfirmed ?? false,
                     Settlement = settlement?.Evidence.Id, SettledAt = settlement?.RecordedAt

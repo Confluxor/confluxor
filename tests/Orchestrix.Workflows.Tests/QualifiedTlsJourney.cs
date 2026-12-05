@@ -92,6 +92,47 @@ internal static class QualifiedTlsJourney
                 !s.Resources.Any(r => r.Kind == "OutputTokens" && r.Actual == 11) ||
                 (s.Funding == "MeteredMonetary" && !s.Resources.Any(r => r.Kind == "MonetarySpend" && r.Actual == 0.25m))))
             throw new Exception("TLS workflow usage did not reconcile with both scoped receipts.");
+        // Check the authoritative ledger before comparing the graph, including roles with no scheduled job.
+        var ledger = store.Snapshot;
+        foreach (var stage in effects)
+        {
+            var funding = config.Runs.Single(r => r.Role == stage.Role).Funding;
+            var job = ledger.Jobs.Single(j => j.Work.Id == stage.Job);
+            var holds = ledger.Reservations.Where(r => r.JobId == job.Work.Id)
+                .Join(ledger.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (r, a.Definition))
+                .Where(row => row.Definition.WorkspaceFundingOwner.HasValue &&
+                    row.Definition.Resource.Kind == ResourceKind.MonetarySpend).ToArray();
+            if (job.Work.Funding.ToString() != funding || stage.Funding != funding || stage.Dispatch != job.DispatchId)
+                throw new Exception("Graph, job and configured role funding disagree for " + stage.Role);
+            if (funding == nameof(ExecutionFunding.MeteredMonetary))
+            {
+                var (hold, account) = holds.Single();
+                var settlement = ledger.Settlements.Single(s => s.Evidence.JobId == job.Work.Id);
+                if (account.WorkspaceFundingOwner != workspace || account.Resource.Currency != "USD" ||
+                    hold.Reserved != 1m || hold.Held != 0m || hold.Actual != 0.25m || !settlement.Evidence.TerminalConfirmed ||
+                    settlement.Evidence.Observations.Single(o => o.Resource == account.Resource).Amount != hold.Actual)
+                    throw new Exception("Incorrect stage reservation, workspace ownership or settlement for " + stage.Role);
+                var projected = stage.Resources.Single(r => r.Scope == "Workspace" && r.Kind == "MonetarySpend");
+                if ((projected.Reserved, projected.Held, projected.Actual) != (hold.Reserved, hold.Held, hold.Actual))
+                    throw new Exception("Graph differs from workspace ledger for " + stage.Role);
+            }
+            else if (holds.Length != 0) throw new Exception("Workspace charged for " + funding);
+        }
+        foreach (var stage in graph.Stages.Where(s => s.Role.EndsWith("-revision", StringComparison.Ordinal)))
+        {
+            var planned = config.Runs.Single(r => r.Role == stage.Role);
+            if (stage.PlannedFunding != planned.Funding || stage.Funding != nameof(ExecutionFunding.Unknown) ||
+                stage.State != "NotRun" || stage.Job.HasValue || stage.Dispatch.HasValue || stage.Settlement.HasValue ||
+                stage.Claims != 0 || !stage.Resources.IsEmpty)
+                throw new Exception("Unscheduled revision has incorrect plan or execution evidence for " + stage.Role);
+        }
+        // The original installed client's funding predicate must identify exactly the metered executions.
+        var charged = graph.Stages.Where(s => s.Funding == nameof(ExecutionFunding.MeteredMonetary)).Select(s => s.Role);
+        var expected = effects.Where(s => config.Runs.Single(r => r.Role == s.Role).Funding == nameof(ExecutionFunding.MeteredMonetary))
+            .Select(s => s.Role);
+        if (!charged.SequenceEqual(expected))
+            throw new Exception("Graph reports metered roles [" + string.Join(", ", charged) +
+                "] for scheduled metered effects [" + string.Join(", ", expected) + "].");
         Console.WriteLine(JsonSerializer.Serialize(effects.ToDictionary(s => s.Role, s => new { dispatch = s.Dispatch })));
     }
 }

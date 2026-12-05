@@ -201,6 +201,7 @@ def installed_run(case, catalog, env, run):
             case.assertIn(case.api("PUT", provision)[0], (401, 404))
             case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
             case.assertEqual(204, case.api("PUT", provision, subject="admin")[0])
+        opening = installed_balances(case)
         case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
         q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
         case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
@@ -215,15 +216,107 @@ def installed_run(case, catalog, env, run):
         case.assertEqual(graph, case.api("GET", path+"/graph")[1])
         case.assertEqual(404, case.api("GET", path+"/graph", subject="outsider")[0])
         stages = {s["role"]: s for s in graph["stages"]}
+        grants = {g["role"]: g for g in json.loads(catalog.read_text())["gateways"]["runs"] if g["run"] == run}
+        charged = verify_installed_ledger(case, run, grants, stages)
+        closing = [opening[0] + charged, opening[1] + charged, 0, 0]
+        case.assertEqual(closing, installed_balances(case))
         for stage in stages.values():
             if stage["funding"] == "MeteredMonetary":
                 ceiling, = (r for r in stage["resources"] if r["scope"] == "Workspace" and r["kind"] == "MonetarySpend")
                 case.assertEqual((1, 0, 0.25), (ceiling["reserved"], ceiling["held"], ceiling["actual"]))
         case.assertEqual(["author"], stages["review"]["prerequisites"])
         case.assertIn("dispatches=2", case.state(run))
+        if grants["author"]["funding"] == "Subscription" and grants["review"]["funding"] == "MeteredMonetary":
+            case.stop()
+            case.start_worker(engineering_env=env)
+            case.assertEqual(graph, case.cli("run", "graph", case.source_task, run))
+            case.assertEqual(graph, case.api("GET", path + "/graph")[1])
+            case.assertEqual(charged, verify_installed_ledger(case, run, grants, stages))
+            case.assertEqual(closing, installed_balances(case))
         return stages
     finally:
         case.stop()
+
+
+def installed_balances(case):
+    workspace = uuid.UUID(case.workspace).hex
+    member = uuid.UUID(case.owner).hex
+    # Distinct limits on one cost. Compare the workspace and requester independently.
+    result = case.sql("orchestrix_test", f"""
+        SELECT json_build_array(
+            coalesce(sum(consumed) FILTER (WHERE resource_kind = 0), 0),
+            coalesce(sum(consumed) FILTER (WHERE resource_kind = 11), 0),
+            coalesce(sum(reserved) FILTER (WHERE resource_kind = 0), 0),
+            coalesce(sum(reserved) FILTER (WHERE resource_kind = 11), 0))
+        FROM accounting.capacity_accounts WHERE scope = 2 AND
+            ((resource_kind = 0 AND currency = 'USD' AND scope_id = '@workspace:{workspace}')
+             OR (resource_kind = 11 AND scope_id = '{workspace}:{member}'))
+        """)
+    return json.loads(result.stdout)
+
+
+def verify_installed_ledger(case, run, grants, stages):
+    # Read scheduling and financial records directly. Only the canonical run UUID enters SQL.
+    identifier = uuid.UUID(run)
+    result = case.sql("orchestrix_test", f"""
+        SELECT json_build_object(
+            'role', CASE WHEN j.job_id = '{identifier}' THEN 'verify' ELSE split_part(j.work_reference, ':', 4) END,
+            'job', j.job_id, 'dispatch', j.dispatch_id, 'provider', j.provider_id, 'funding', j.funding,
+            'authority', c.payload #> '{{Inputs,Authority}}',
+            'receipt', s.event_id, 'terminal', s.terminal_confirmed, 'reference', s.evidence_reference,
+            'charges', (SELECT json_agg(json_build_array(o #>> '{{Resource,Kind}}', o #>> '{{Resource,Currency}}', o -> 'Amount'))
+                FROM jsonb_array_elements(s.observations) AS observation(o) WHERE o #>> '{{Resource,Kind}}' IN ('0', '1')),
+            'holds', (SELECT json_agg(json_build_array(a.resource_kind, a.scope_id, a.currency,
+                    r.reserved_amount, r.held_amount, r.actual_amount))
+                FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
+                WHERE r.job_id = j.job_id AND a.scope = 2 AND a.resource_kind IN (0, 1, 11)))
+        FROM orchestration.scheduled_jobs j
+        LEFT JOIN orchestration.clarification_events c ON c.job_id = j.job_id AND c.event_kind = 7
+        LEFT JOIN accounting.settlement_events s ON s.job_id = j.job_id
+        WHERE j.job_id = '{identifier}' OR j.work_reference LIKE 'v02-stage:{identifier.hex}:%'
+        """)
+    records = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    # A duplicate dispatch or settlement also duplicates its row in this join.
+    case.assertCountEqual(["author", "review", "verify"], [row["role"] for row in records])
+    case.assertEqual(3, len({row["dispatch"] for row in records}))
+    expected_funding = {"MeteredMonetary": 3, "Local": 4, "Subscription": 1}
+    workspace = uuid.UUID(case.workspace).hex
+    member_account = workspace + ":" + uuid.UUID(case.owner).hex
+    total = 0
+    for row in records:
+        role = row["role"]
+        stage = stages[role]
+        case.assertEqual((stage["job"], stage["dispatch"], stage["settlement"], True),
+                         (row["job"], row["dispatch"], row["receipt"], row["terminal"]))
+        authority = row["authority"]
+        case.assertEqual((case.owner, case.owner, case.workspace, case.source_task, grants["author"]["revision"]),
+                         (authority["Owner"], authority["Requester"], authority["Scope"]["Workspace"],
+                          authority["Scope"]["Task"], authority["Scope"]["Revision"]))
+        if role == "verify":
+            case.assertEqual((run, 4), (row["job"], row["funding"]))
+            case.assertTrue(row["reference"].startswith("t04-candidate:"))
+            paid = False
+        else:
+            grant = grants[role]
+            case.assertEqual((grant["provider"], expected_funding[grant["funding"]]),
+                             (row["provider"], row["funding"]))
+            case.assertEqual("execution:" + uuid.UUID(row["dispatch"]).hex, row["reference"])
+            paid = grant["funding"] == "MeteredMonetary"
+        if paid:
+            case.assertEqual([["0", "USD", 0.25]], row["charges"])
+            case.assertCountEqual([[0, "@workspace:" + workspace, "USD", 1, 0, 0.25],
+                                   [11, member_account, None, 1, 0, 0.25]], row["holds"])
+            total += row["charges"][0][2]
+        else:
+            case.assertIsNone(row["charges"])
+            case.assertEqual([[11, member_account, None, 0, 0, 0]], row["holds"])
+    # The query includes all children irrespective of provider and funding. Conditional roles
+    # have neither a job in the ledger nor a receipt or a reservation in the client graph.
+    for role in ("author-revision", "review-revision"):
+        stage = stages[role]
+        case.assertEqual(("NotRun", None, None, None, []),
+                         (stage["state"], stage["job"], stage["dispatch"], stage["settlement"], stage["resources"]))
+    return total
 
 
 def installed_author_feedback(case, catalog, env, source_run):

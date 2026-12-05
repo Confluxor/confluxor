@@ -8,6 +8,8 @@ internal static class MonetaryInvocationChecks
 {
     internal static async Task RunAsync()
     {
+        foreach (var scenario in new[] { "workspace-missing", "workspace-insufficient", "workspace-exhausted" })
+            await Check(ExecutionFunding.MeteredMonetary, scenario);
         foreach (var funding in new[] { ExecutionFunding.PrepaidMonetaryCredit, ExecutionFunding.MeteredMonetary, ExecutionFunding.Subscription })
         foreach (var scenario in new[] { "valid", "unknown", "wrong-receipt", "overrun", "no-proof", "wrong-member",
             "wrong-work", "wrong-version", "expired", "no-spending", "no-balance", "wrong-currency", "late-expiry", "invalid-output-billed", "ledger-overflow" })
@@ -64,8 +66,13 @@ internal static class MonetaryInvocationChecks
             tx.BootstrapWorkspace(workspace, admin);
             tx.ChangeMembership(workspace, admin, member, 0, MembershipChange.Invite);
             tx.ChangeMembership(workspace, member, member, 1, MembershipChange.Accept);
-            if (!usesCredits)
-                tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace, money, 10));
+            if (!usesCredits && scenario != "workspace-missing")
+            {
+                var limit = scenario == "workspace-insufficient" ? 1m : 10m;
+                var consumed = scenario == "workspace-exhausted" ? limit : 0m;
+                if (tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace, money, limit, consumed)).Status != SchedulingStatus.Applied)
+                    throw new Exception("Fixture workspace allowance could not be provisioned.");
+            }
             foreach (var level in new[] { CapacityScope.Global, CapacityScope.Provider })
             foreach (var resource in new[] { money, new ResourceKey(ResourceKind.ConcurrentExecutions) })
                 tx.Configure(new(Guid.NewGuid(), level, level == CapacityScope.Global ? null : route.ProviderId, resource, 10));
@@ -117,6 +124,13 @@ internal static class MonetaryInvocationChecks
         var effectExpected = scenario is "valid" or "unknown" or "wrong-receipt" or "overrun" or "wrong-currency" or "invalid-output-billed" or "ledger-overflow";
         if (account.Invoked != (effectExpected ? 1 : 0) || acquisitions != (effectExpected || scenario == "late-expiry" ? 1 : 0))
             throw new Exception($"Wrong funded dispatch count {scenario}: {acquisitions}/{account.Invoked}, {result.Execution?.Reason}");
+        if (scenario.StartsWith("workspace-", StringComparison.Ordinal))
+        {
+            var expectedReason = scenario == "workspace-missing" ? SchedulingReason.MissingCapacity : SchedulingReason.CapacityExhausted;
+            if (result.Scheduling.Reason != expectedReason || store.Snapshot.Reservations.Any(r => r.JobId == work.Id) ||
+                store.Snapshot.Jobs.Single(j => j.Work.Id == work.Id).DispatchId.HasValue)
+                throw new Exception("Workspace financial denial must precede every reservation and external dispatch.");
+        }
         if (!effectExpected) return;
         var state = store.Snapshot.Jobs.Single(j => j.Work.Id == work.Id);
         var holds = store.Snapshot.Reservations.Where(r => r.JobId == work.Id &&
