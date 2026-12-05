@@ -171,7 +171,7 @@ internal static class StockCatalogChecks
             envelope.GetProperty("repositoryRevision").GetString() != commit ||
             envelope.GetProperty("recipient").GetString() != StockEngineeringCatalog.RehearsalProvider ||
             envelope.GetProperty("taskRevision").GetString() != item.Revision ||
-            envelope.GetProperty("policyDigest").GetString() != proposal.Step.Bind(proposal.Action))
+            envelope.GetProperty("policyDigest").GetString() != proposal.ComputePolicyDigest())
             throw new InvalidOperationException("Stock dispatch must bind the task, immutable commit, recipient and policy.");
         var digests = document.RootElement.GetProperty("priorDrafts").EnumerateArray()
             .Select(d => d.GetProperty("approvalDigest").GetString());

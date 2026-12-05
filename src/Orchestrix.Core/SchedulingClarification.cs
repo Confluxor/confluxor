@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Core.Context;
 
@@ -8,19 +9,24 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepInputAuthority Authority,
     string Checkpoint, ImmutableArray<StepInputEvidence> Evidence)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExecutionContextReceipt? ContextReceipt { get; init; }
 
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireWorkspaceFundingAllowance { get; init; }
 
     public MemberUsageQuote? UsageQuote { get; init; }
 
     public long? MembershipRevision { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RoutingDecision? RoutingEvidence { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? FallbackFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringConcurrency? Capacity { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringStageGraph? StageGraph { get; init; }
 
     public string? EngineeringPolicyDigest { get; init; }

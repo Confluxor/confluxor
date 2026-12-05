@@ -17,7 +17,7 @@ public sealed record EngineeringWorkflowStep(StepInputDefinition Inputs,
     public ImmutableHashSet<string> AllowedEgress { get; init; } = ImmutableHashSet<string>.Empty;
 
     // Canonical v1 binding over the admitted limits and action, in addition to CORE's definition binding.
-    public string Bind(EngineeringWorkflowAction action)
+    internal string Bind(EngineeringWorkflowAction action)
     {
         var legacy = BindV1(action);
         if (StageGraph is not null) legacy = StageGraph.Bind(legacy);

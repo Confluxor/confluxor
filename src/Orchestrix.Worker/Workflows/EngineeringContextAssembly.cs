@@ -65,7 +65,7 @@ public sealed partial class StockEngineeringCatalog
         var binding = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{authority.Scope.Workspace}/{authority.Scope.Task}/{authority.Requester:D}/{plan.Work.Id:D}")));
         var context = new EngineeringExecutionContext(1, stage, binding, authority.Scope.Revision, settings.BaseRevision,
-            plan.Step.Bind(plan.Action), recipient, model, plan.Action.ExecutionMode.ToString(),
+            plan.ComputePolicyDigest(), recipient, model, plan.Action.ExecutionMode.ToString(),
             citation.Provenance.SourceId, citation.Provenance.ContentVersion, budget, []);
         if (ContextDisclosure.ContainsCredential(issue.Title) || ContextDisclosure.ContainsCredential(issue.Description) || files.Any(f => ContextDisclosure.ContainsCredential(f.Text))) return null;
         var prompt = new EngineeringPrompt(plan.Action.Mode.ToString(), issue.Title, issue.Description ?? "",

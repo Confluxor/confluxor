@@ -17,6 +17,7 @@ public sealed record SourceIssue(string Id, string Key, string Url, DateTimeOffs
 public sealed record ImportedTask(Guid Id, WorkSourceKey Source, SourceIssue Issue, long Version, long Seen,
     LocalTaskAssignment? Assignment = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ConflictingRevision { get; init; }
 }
 public sealed record LocalTaskAssignment(Guid Owner, Guid? Delegate, string IssueRevision, long MappingVersion);

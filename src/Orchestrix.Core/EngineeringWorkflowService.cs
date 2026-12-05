@@ -5,7 +5,10 @@ using Orchestrix.Core.Scheduling;
 namespace Orchestrix.Core.Workflows;
 
 public sealed record EngineeringSubmissionPlan(ScheduledWork Work, EngineeringWorkflowStep Step,
-    EngineeringWorkflowAction Action, ImmutableArray<StepInputEvidence> Evidence);
+    EngineeringWorkflowAction Action, ImmutableArray<StepInputEvidence> Evidence)
+{
+    public string ComputePolicyDigest() => Step.Bind(Action);
+}
 
 public sealed record EngineeringInferencePlan(EngineeringWorkflowStep Step, EngineeringWorkflowAction Action,
     RoutingRequest Routing, CoordinatedExecutionRequest Execution);
@@ -156,7 +159,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var git = await gitReviews.VerifyAsync(workspace, principal, review, token);
         if (git is null) return null;
         var report = DraftReviewManifest.Report(review.Candidate);
-        var policy = plan.Step.Bind(plan.Action);
+        var policy = plan.ComputePolicyDigest();
         var checks = plan.Step.RequiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
         return await storage.TransactAsync(tx =>
         {

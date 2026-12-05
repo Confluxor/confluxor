@@ -10,6 +10,21 @@ using Orchestrix.Worker.Workflows;
 
 internal static partial class QualifiedCatalogJourney
 {
+    // Exercise the PostgreSQL payload contract with actual graph, routing and dispatch evidence before native integration.
+    private static void VerifyCheckpointWire(ClarificationEvent entry)
+    {
+        var context = (System.Text.Json.Serialization.JsonSerializerContext)typeof(
+            Orchestrix.Persistence.PostgreSql.PostgreSqlOrchestrationPersistence)
+            .GetField("SchedulingTypes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var type = context.GetTypeInfo(typeof(ClarificationEvent))!;
+        var wire = JsonSerializer.SerializeToUtf8Bytes(entry, type);
+        var restored = (ClarificationEvent)JsonSerializer.Deserialize(wire, type)!;
+        if (restored.Id != entry.Id || restored.Inputs.StageGraph?.Grants.Length != entry.Inputs.StageGraph?.Grants.Length ||
+            restored.Inputs.ContextReceipt?.PromptSha256 != entry.Inputs.ContextReceipt?.PromptSha256 ||
+            restored.Inputs.RoutingEvidence?.ProposedRoute != entry.Inputs.RoutingEvidence?.ProposedRoute)
+            throw new Exception("Persisted checkpoint lost stage, route or context identity.");
+    }
+
     private static async Task ParallelAuthors(JsonObject settings, string path, FixtureStore previous, Guid workspace,
         Guid task, Guid owner, List<Route> routes, FileEngineeringCandidateStore artifacts)
     {
@@ -83,6 +98,7 @@ internal static partial class QualifiedCatalogJourney
             finally { release.TrySetResult(); }
             var (done, _) = await continuation;
             var reviewed = await engine.ReadReviewAsync(workspace, task, owner, run, default);
+            foreach (var entry in store.Snapshot.Clarifications) VerifyCheckpointWire(entry);
             var final = (await engine.ReadGraphAsync(workspace, task, owner, run, default))!;
             var a = final.Stages.Single(s => s.Role == "author");
             var b = final.Stages.Single(s => s.Role == "coauthor");

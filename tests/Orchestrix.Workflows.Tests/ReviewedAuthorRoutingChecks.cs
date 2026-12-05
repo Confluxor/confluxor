@@ -53,6 +53,8 @@ internal static partial class QualifiedCatalogJourney
             a.AverageLatencyTicks == durations[a.Route.ProviderId].Ticks && a.AverageTotalTokens == 34 && a.ReviewedFixtures == 1),
             "routing evidence binds all exact independently approved source runs");
         var saved = db.Snapshot;
+        var dispatch = saved.Clarifications.Last(c => c.Inputs.ContextReceipt is not null);
+        VerifyCheckpointWire(dispatch with { Inputs = dispatch.Inputs with { RoutingEvidence = role.Step.RoutingEvidence } });
         db.Snapshot = saved with { DraftIntents = saved.DraftIntents.RemoveAt(0) };
         Check(await catalog.PrepareAsync(actor, WorkflowMode.Build, next, default) is null, "incomplete approval cohort");
         db.Snapshot = saved with { DraftIntents = [..saved.DraftIntents.Select(i => i with { ApprovedAt = db.Now.AddDays(-31) })] };
