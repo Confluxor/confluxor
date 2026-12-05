@@ -48,11 +48,6 @@ public static class BudgetPolicyEngine
             (funding != ExecutionFunding.Local && estimate.LocalComputeSlots > 0))
             return Deny(BudgetReasonCode.FundingEstimateMismatch);
 
-        if (funding is not (ExecutionFunding.Local or ExecutionFunding.Subscription) &&
-            authorisation.RequireNoUsageCreditConsumption &&
-            request.Provider.Capabilities.PreventsAdditionalUsageCredits != CapabilitySupport.Supported)
-            return Deny(BudgetReasonCode.UsageCreditPreventionUnconfirmed);
-
         return funding switch
         {
             ExecutionFunding.Subscription => SubscriptionBudget.Evaluate(request),

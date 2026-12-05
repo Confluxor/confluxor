@@ -140,7 +140,7 @@ public sealed class QualifiedGateway
                 .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, yes))
         {
             Funding = Funding, InferenceLocation = Location, PolicyBoundExecution = yes,
-            PerInvocationMonetaryLimit = monetary ? yes : no, PreventsAdditionalUsageCredits = yes
+            PerInvocationMonetaryLimit = monetary ? yes : no
         };
         registry.Register(capabilities, true, ct =>
         {

@@ -159,6 +159,9 @@ internal static class QualifiedGatewayChecks
         if ((await Execute()).Status != ExecutionStatus.PolicyUnavailable || calls != 0) throw new Exception("Missing scheduler scope passed.");
         // Adapter contract fixture only. The end-to-end scheduler owns this internal init accessor.
         typeof(ExecutionRequest).GetProperty(nameof(ExecutionRequest.ScheduledScope))!.SetValue(request, scope);
+        request = request with { AuthorityExpiresAt = now.AddSeconds(2) };
+        if ((await Execute()).Status != ExecutionStatus.PolicyUnavailable || calls != 0) throw new Exception("Grant cannot cover dispatch.");
+        request = request with { AuthorityExpiresAt = now.AddMinutes(1) };
         secret = secret.Replace("fixture.invalid", "different.invalid", StringComparison.Ordinal);
         if ((await Execute()).Status != ExecutionStatus.AuthenticationUnavailable || calls != 0) throw new Exception("Credential target mismatch.");
         secret = f.Credential;

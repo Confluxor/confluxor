@@ -35,7 +35,7 @@ internal static class MonetaryInvocationChecks
                 .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, CapabilitySupport.Supported)
                 .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, CapabilitySupport.Supported))
         { Funding = funding, PerInvocationMonetaryLimit = CapabilitySupport.Supported, PerInvocationUsageCreditLimit = CapabilitySupport.Supported,
-            PreventsAdditionalUsageCredits = usesCredits ? CapabilitySupport.Unsupported : CapabilitySupport.Supported };
+            PreventsAdditionalUsageCredits = usesCredits ? CapabilitySupport.Unsupported : CapabilitySupport.Unknown };
         var proof = new VerifiedMonetaryRoute(route, funding, "price-v1", "USD", new string('A', 64), now.AddMinutes(-2), now.AddMinutes(5));
         var quota = new QuotaSnapshot(true, new(Primary: new(10, 60, now.AddMinutes(40)), Credits: new(10, true, false),
             SpendControlReached: false), ImmutableDictionary<string, RateLimitBucket>.Empty, null) { ObservedAt = now };

@@ -1,5 +1,7 @@
 # V02 subscription acceptance gate
 
+V02 historical record. The operator subsequently defined subscription-first as a personal reference deployment. V02.8 tracks general, local, commercial, direct subscription and delegated execution acceptance independently. [Current milestones and acceptance](../implementation/milestone-v02-8.md)
+
 **Disposition: denied; there is currently no eligible live command.** Starting Codex directly, running a development-session command or switching to an API-funded provider would exercise a different authority and funding path.
 
 The proposed acceptance has one verified human, one disposable workspace, one new synthetic engineering issue, one named disposable Git repository and one pinned base commit. Send only its explicitly allowed paths, redacted issue text and separately approved context to the selected subscription account. No commercial API credentials, source-host token, SSH agent, publication credential, shared checkout or Docker socket may enter the inference process. External publication count must be zero.

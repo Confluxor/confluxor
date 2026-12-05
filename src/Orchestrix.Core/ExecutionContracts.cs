@@ -38,6 +38,9 @@ public sealed record ExecutionRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ScheduledProviderScope? ScheduledScope { get; internal init; }
+    /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTimeOffset? AuthorityExpiresAt { get; init; }
     public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
 
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>

@@ -280,7 +280,7 @@ profiles do not register it. [Composition and limits](implementation/milestone-e
 ## Advisory routing draft
 
 Trusted Core callers can set `RoutingPreferences` on each evaluation.
-Subscription-first defaults to enabled. Weights, observation ages and
+General evaluations use funding-neutral ranking. The reference deployment explicitly selects subscription-first. Weights, observation ages and
 minimum coverage are caller options. The host settings schema has no F
 entries. A route proposal requires independent admission before any future
 dispatch. [Milestone F inputs and defaults](implementation/milestone-f.md)

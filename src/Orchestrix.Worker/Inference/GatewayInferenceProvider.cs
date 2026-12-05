@@ -64,7 +64,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             || request.Mode != ExecutionMode.PureInference || request.Model != gateway.Route.Model
             || request.WorkingDirectory != null || request.Sandbox != null || request.ReasoningEffort != null
             || request.Timeout is not { } duration || duration <= TimeSpan.Zero || duration > TimeSpan.FromSeconds(30)
-            || now + duration > gateway.ExpiresAt || string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > gateway.InputBytes
+            || request.AuthorityExpiresAt is not { } grantExpiry || now + duration > grantExpiry || now + duration > gateway.ExpiresAt
+            || string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > gateway.InputBytes
             || Encoding.UTF8.GetByteCount(request.Prompt) > gateway.InputBytes || requirements.Mode != ExecutionMode.PureInference
             || requirements.RequiredAccess is not { Access: ExecutionAccess.None, WorkspaceRoot: null,
                 ReadPaths.Length: 0, WritePaths.Length: 0, McpServers.Length: 0, McpTools.Length: 0 }

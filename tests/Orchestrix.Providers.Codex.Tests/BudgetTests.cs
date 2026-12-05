@@ -242,8 +242,10 @@ internal static class BudgetTests
             BudgetPolicyEngine.Evaluate(confirmed).CreditProtection);
         Expect(confirmed with { Authorisation = confirmed.Authorisation with { AdditionalUsageCredits = true },
             Estimate = new() { AdditionalUsageCredits = 1m } }, BudgetReasonCode.FundingEstimateMismatch);
-        Expect(Metered() with { Authorisation = MonetaryGrant with { RequireNoUsageCreditConsumption = true } },
-            BudgetReasonCode.UsageCreditPreventionUnconfirmed);
+        var api = Metered() with { Authorisation = MonetaryGrant with { RequireNoUsageCreditConsumption = true } };
+        Expect(api, BudgetReasonCode.WithinBudget);
+        Expect(api with { Estimate = api.Estimate with { AdditionalUsageCredits = 1m } },
+            BudgetReasonCode.FundingEstimateMismatch);
     }
 
     private static void RejectsUnknownMonetaryCost() =>

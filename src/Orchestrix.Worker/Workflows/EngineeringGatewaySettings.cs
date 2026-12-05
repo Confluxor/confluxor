@@ -63,7 +63,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             new("explicit-qualified-route-v1") { SubscriptionFirst = false, MaximumSnapshotAge = service.StatusExpiresAt - service.VerifiedAt },
             [snapshot], service.Comparison) { FundingScope = new(workspace, Grant.Member, work.Id, work.WorkVersion) };
         var request = new CoordinatedExecutionRequest(service.Route.ProviderId, work.TaskId,
-            ExecutionRequest.ForPureInference(prompt, service.Route.Model, TimeSpan.FromSeconds(30)), requirements, authority,
+            ExecutionRequest.ForPureInference(prompt, service.Route.Model, TimeSpan.FromSeconds(30)) with { AuthorityExpiresAt = Grant.ExpiresAt }, requirements, authority,
             budget, spending, estimate, TimeSpan.FromSeconds(30)) { LocalComputeSlotsAvailable = slots,
                 PrepaidBalance = service.PrepaidBalance, Acceptance = new() { RequireTokenUsage = true } };
         return new(plan.Step, plan.Action, routing, request);

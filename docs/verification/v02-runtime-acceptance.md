@@ -1,5 +1,7 @@
 # V02 installed runtime acceptance
 
+V02 historical record. The operator subsequently defined subscription-first as a personal reference deployment. V02.8 tracks general, local, commercial, direct subscription and delegated execution acceptance independently. [Current milestones and acceptance](../implementation/milestone-v02-8.md)
+
 The reference fixture builds and publishes the shipping Worker and engineer CLI into private scratch storage and starts `dotnet <published-worker>/Orchestrix.Worker.dll manage`. PostgreSQL 17, the repository, RSA issuer, TLS trust root, workspace, funding and identities are disposable. The fixture seeds a previously unseen issue through the real backlog/storage contracts. HTTP clients submit engineering work to the stock authenticated host. The acceptance process supplies no workflow factory, candidate files, check results, provider accounting or worker scheduling callbacks.
 
 Run `python3 -I -B scripts/verify-v02.py --only tests-independent-engineering-test_installed_runtime` from the checkout. The command requires a supported Unix environment, .NET 10, Git, openssl and installed PostgreSQL 17 tools. The host uses the explicit portable-test-loopback database profile on the fixture port. The caller never supplies a production credential or modifies the machine trust store. Configuration selects the deterministic in-process offline-rehearsal provider. Publication is stopped and no hosted publisher is wired. The actions below describe this exact scope.
