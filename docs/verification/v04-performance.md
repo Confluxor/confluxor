@@ -176,3 +176,67 @@ each source of variability.
 
 The final registered regression must pass at the revised
 verification candidate before integration.
+
+## Extended sustained-throughput investigation
+
+On 2026-12-05 the operator independently evaluated candidate
+`a04aaed8ed7f41ad744091139edc172daa1fbd68`.
+
+The registered regression receipt
+`diagnostics/v02/verification-n9_svaho/summary.json`
+recorded 58 mandatory suites passed and one performance suite
+failed. Both 60-second idle CPU measurements passed.
+The reverse-order throughput loss was 23.3572%, exceeding
+the original 15% limit.
+
+This failed receipt remains historical evidence.
+
+Across six earlier 20-workflow pairs with 60-second idle
+windows, throughput loss ranged from -29.2752% to 23.3572%,
+with a standard deviation of 17.7653 percentage points.
+Five of six pairs passed the throughput criterion.
+
+The subsequent independent investigation measured 100
+workflows per arm, two workers, two concurrent sessions,
+60-second idle windows, one-second telemetry sampling
+and both execution orders repeated twice.
+
+| Receipt | Order | Throughput loss (%) | Idle CPU overhead (pp) |
+| --- | --- | ---: | ---: |
+| paired-dn8aiaz2 | Off/on | 13.836157 | 0.500958 |
+| paired-m1ybc1vc | On/off | -17.230813 | 1.017294 |
+| paired-2193hqxy | Off/on | -17.734819 | 0.950676 |
+| paired-sho6m4oe | On/off | -6.536530 | 0.834273 |
+
+All four pairs passed all eight original acceptance targets.
+
+The investigation executed 800 measured workflows.
+Telemetry-enabled arms delivered 11,400 unique measured
+events without missing events, duplicate deliveries,
+healthy trace export drops or expired undelivered events.
+
+Mean throughput loss was -6.916501%.
+Worst throughput loss was 13.836157%.
+Throughput standard deviation was 14.767512 percentage points.
+Mean additional idle CPU was 0.825801 percentage points.
+Maximum additional idle CPU was 1.017294 percentage points.
+
+System V IPC allocation remained unchanged at two identifiers.
+
+Diagnostic directory:
+`diagnostics/v04/throughput.bGnwZH`.
+
+The registered benchmark now executes 100 workflows per arm.
+Both execution orders and all numerical acceptance thresholds
+remain unchanged. No application behavior has been modified.
+
+Negative measured throughput loss does not establish a causal
+performance improvement from telemetry. Significant measurement
+variability remains. These synthetic native results do not
+establish production capacity or cross-platform performance.
+
+Target-deployment sustained-load, retention capacity and
+performance-distribution qualification remain required in V08.
+
+No performance exception or threshold relaxation is granted.
+The revised registered regression must pass before integration.

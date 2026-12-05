@@ -89,3 +89,20 @@ See the extended investigation in
 
 No performance exception has been granted. Final integration
 remains subject to the complete registered regression.
+
+## Extended sustained-throughput investigation
+
+The independent 100-workflow investigation at
+`a04aaed8ed7f41ad744091139edc172daa1fbd68`
+passed all eight original performance targets in four
+paired benchmarks covering both execution orders twice.
+
+The earlier 58/59 registered regression and its throughput
+failure remain recorded. The registered workload is increased
+to 100 workflows per arm to improve sustained-load coverage.
+
+All original performance thresholds remain unchanged.
+No performance exception is granted.
+
+See [performance evidence](v04-performance.md).
+Final registered acceptance remains mandatory.

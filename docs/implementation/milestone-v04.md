@@ -48,3 +48,18 @@ or acceptance thresholds. Historical ten-second failures are
 retained. No performance exception is required.
 
 See [V04 performance evidence](../verification/v04-performance.md).
+
+## Extended sustained-throughput investigation
+
+Four paired benchmarks covering 800 measured workflows
+passed all 32 evaluated performance gates.
+
+The registered benchmark now executes 100 workflows per arm
+with a 60-second idle measurement window and both execution
+orders. Original thresholds and application behavior remain
+unchanged.
+
+Historical failed measurements are retained. Production
+capacity and performance qualification remain part of V08.
+
+See [V04 performance evidence](../verification/v04-performance.md).

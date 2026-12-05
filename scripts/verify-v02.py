@@ -137,7 +137,7 @@ def inventory():
     yield Suite("v04-qualified-runtime-probe", PYTHON+["benchmarks/observability_profile_probe.py"],
                 {"profiles": r"Four paired qualified workflow profiles passed\."}, "local integration",
                 ("dotnet","git","openssl"), unit="paired synthetic profiles")
-    yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py", "--both-orders", "--idle-seconds", "60"],
+    yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py", "--both-orders", "--idle-seconds", "60", "--runs", "100"],
                 {"targets": r"Paired observability targets passed\."}, "local integration",
                 ("dotnet","git","openssl","ps"), unit="paired workload", postgres=True)
     apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
