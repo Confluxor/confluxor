@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Orchestrix.Core.Observability;
@@ -47,16 +49,33 @@ internal sealed partial class RuntimeTelemetry
         finally { File.Delete(temp); }
     }
 
-    private static HttpClient CreateExporter(HttpMessageHandler? transport)
+    private X509Certificate2? exportRoot;
+
+    private HttpClient CreateExporter(HttpMessageHandler? transport)
     {
         var secret = Environment.GetEnvironmentVariable("ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN");
         if (string.IsNullOrWhiteSpace(secret) || secret.Length > 4096 || secret.Any(char.IsControl))
             throw new InvalidOperationException("A scoped export credential is required.");
-        var client = new HttpClient(transport ?? new SocketsHttpHandler
+        var handler = transport ?? new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false, MaxConnectionsPerServer = 1,
             ConnectTimeout = TimeSpan.FromSeconds(2)
-        }) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 8192 };
+        };
+        if (config.Export?.LoopbackTrustRootPem is {} path)
+        {
+            if (!config.Export.Valid || handler is not SocketsHttpHandler sockets || new FileInfo(path).Length is <= 0 or > 32768)
+                throw new InvalidDataException("Invalid loopback receiver trust anchor.");
+            exportRoot = X509Certificate2.CreateFromPem(File.ReadAllText(path));
+            sockets.SslOptions.CertificateChainPolicy = new()
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                DisableCertificateDownloads = true,
+                RevocationMode = X509RevocationMode.Offline,
+                CustomTrustStore = { exportRoot },
+                ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }
+            };
+        }
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 8192 };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         return client;
     }
@@ -132,9 +151,12 @@ internal sealed partial class RuntimeTelemetry
             throw new InvalidDataException("Missing OTLP JSON acknowledgement.");
         using var ack = JsonDocument.Parse(bytes);
         if (ack.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid OTLP acknowledgement.");
-        if (ack.RootElement.TryGetProperty("partialSuccess", out var partial) &&
-            partial.TryGetProperty(rejectionField, out var rejected) && rejected.ToString() != "0")
-            throw new ReceiverRejection();
+        if (ack.RootElement.TryGetProperty("partialSuccess", out var partial))
+        {
+            if (partial.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid partial acknowledgement.");
+            if (partial.TryGetProperty(rejectionField, out var rejected) && rejected.ToString() != "0")
+                throw new ReceiverRejection();
+        }
     }
 
     private async Task ExportTracesAsync(CancellationToken token)

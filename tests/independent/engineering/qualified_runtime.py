@@ -326,6 +326,21 @@ def verify_operational_views(case, root, run, financial, opening, independent_ch
     case.assertEqual(200, status)
     case.assertEqual("USD", result["data"]["currency"])
     case.assertEqual(independent_charge, result["data"]["knownSettledUsd"] - opening)
+    estimate = result["data"]["spendingEstimate"]
+    case.assertEqual(1, estimate["version"])
+    if independent_charge:
+        case.assertGreater(estimate["eligiblePaidDispatches"], 0)
+    # No role in this fixture has three prior comparable metered settlements.
+    case.assertEqual(0, estimate["estimatedDispatches"])
+    case.assertIsNone(estimate["estimatedUsd"])
+    case.assertIsNone(estimate["actualMinusEstimatedUsd"])
+    if independent_charge:
+        for dimension in ("repository", "repository-base"):
+            status, selection = case.api("GET", financial + "&dimension=" + dimension, subject="admin")
+            case.assertEqual(200, status)
+            rows = selection["data"]["attribution"]
+            case.assertEqual({dimension}, {row["dimension"] for row in rows})
+            case.assertEqual(selection["data"]["knownSettledUsd"], sum(row["knownUsd"] for row in rows))
     case.assertIn(case.api("GET", financial, subject="outsider")[0], (401, 404))
     detail = f"{root}/observability/tasks/{case.source_task}/runs/{run}"
     case.assertEqual(404, case.api("GET", detail, subject="outsider")[0])

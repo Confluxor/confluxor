@@ -75,6 +75,82 @@ async function deliverySql(db) {
     assert.deepEqual(progress, {cursor_value: 1, expired: 1});
     assert.equal((await exec('allocate',scope + ',1')).rows[0].last_sequence, 3);
 }
+// Supplemental database-only measurement. No HTTP listener, product worker, synthetic inference or exporter.
+async function measureOutboxSql(db) {
+    const warmup = 8;
+    const measured = 64;
+    const workspace = 'd8517a20-c44e-4ffe-9606-455001195b5d';
+    const admin = '7390b84f-0831-4bc5-b714-cbdc56b4fc72';
+    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs','utf8');
+    const membershipSql = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim())
+        .find(sql => sql.startsWith('INSERT INTO orchestration.workspace_membership_events'));
+    assert(membershipSql, 'Missing scheduling membership producer SQL');
+    await db.exec('PREPARE membership(uuid,uuid,bigint,smallint,smallint,uuid,timestamptz) AS ' + membershipSql);
+    const allocationBytes = async () => Number((await db.query(`
+        SELECT pg_total_relation_size('observability.operational_events'::regclass) +
+               pg_total_relation_size('observability.operational_streams'::regclass) AS bytes`)).rows[0].bytes);
+    const metrics = {transactionMs: [], outboxSqlMs: [], postCommitReadMs: [], beginToVisibleMs: []};
+    const readEffects = new Set();
+    let startBytes;
+    // Index 0 is the workspace bootstrap. Every subsequent revision-1 event is a distinct invitation.
+    for (let index = 0; index <= warmup + measured; index++) {
+        const principal = index === 0 ? admin : '0b7b5691-ed01-431d-aed0-' + index.toString(16).padStart(12,'0');
+        const sequence = index + 1;
+        const actor = index === 0 ? 'NULL' : "'" + admin + "'";
+        const status = index === 0 ? 1 : 0;
+        const role = index === 0 ? 1 : 0;
+        const observation = "clock_timestamp()";
+        const member = `EXECUTE membership('${workspace}','${principal}',1,${role},${status},${actor},${observation})`;
+        const allocate = `EXECUTE allocate('${workspace}',1)`;
+        const append = `EXECUTE append('${workspace}',${sequence},'membership',NULL,NULL,NULL,NULL,NULL,'${principal}',1,
+            ${status},${role},${observation},NULL,NULL,NULL,NULL,NULL)`;
+        const read = `EXECUTE page('${workspace}',${index},NULL,NULL,NULL,1)`;
+        if (index === warmup + 1) startBytes = await allocationBytes();
+        const started = performance.now();
+        let insertElapsed;
+        await db.transaction(async tx => {
+            await tx.exec(member);
+            const insertStart = performance.now();
+            const allocation = await tx.exec(allocate);
+            assert.equal(allocation[0].rows[0].last_sequence, sequence);
+            await tx.exec(append);
+            insertElapsed = performance.now() - insertStart;
+        });
+        const committed = performance.now();
+        // Independent command after the transaction callback and COMMIT acknowledgement have both returned.
+        const page = (await db.exec(read))[0].rows;
+        const visible = performance.now();
+        assert.equal(page.length,1);
+        assert.equal(page[0].workspace_id,workspace);
+        assert.equal(page[0].source_id,principal);
+        assert.equal(page[0].sequence,sequence);
+        if (index > warmup) {
+            readEffects.add(page[0].source_id);
+            metrics.transactionMs.push(committed - started);
+            metrics.outboxSqlMs.push(insertElapsed);
+            metrics.postCommitReadMs.push(visible - committed);
+            metrics.beginToVisibleMs.push(visible - started);
+        }
+    }
+    assert.equal(readEffects.size,measured);
+    const durable = (await db.query(`SELECT count(*) AS matched
+        FROM observability.operational_events e
+        JOIN orchestration.workspace_membership_events m ON m.workspace_id=e.workspace_id AND m.principal_id=e.source_id
+            AND m.revision=e.source_version AND m.member_role=e.reason AND m.member_status=e.state
+        WHERE e.workspace_id=$1 AND e.sequence>$2 AND e.kind='membership'`, [workspace,warmup+1])).rows[0].matched;
+    assert.equal(durable, measured);
+    const summary = {};
+    for (const [name,values] of Object.entries(metrics)) {
+        values.sort((a,b) => a-b);
+        const rank = fraction => Number(values[Math.ceil(fraction*values.length)-1].toFixed(3));
+        summary[name] = {p50: rank(.5), p95: rank(.95), n: values.length};
+    }
+    const endBytes = await allocationBytes();
+    console.log('SQL-only outbox measurement', JSON.stringify({warmupInvitations: warmup, measuredInvitations: measured,
+        uniqueCommittedAndVisible: durable, lost: measured - durable, combinedRelationBytesBefore: startBytes,
+        combinedRelationBytesAfter: endBytes, combinedRelationGrowth: endBytes-startBytes, ...summary}));
+}
+
 async function healthAndReviewSql(db) {
     const health = rawLiteral(readFileSync('src/Orchestrix.Persistence.PostgreSql/RuntimeHealthReader.cs','utf8'),
         'const string query');
@@ -166,6 +242,7 @@ try {
     await checkIncidentSql(db);
     await healthAndReviewSql(db);
     await checkOperationalQuerySql(db);
+    await measureOutboxSql(db);
     console.log('SQL-only PostgreSQL ' + version + ' passed 13 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
 } finally {
     await db.close();

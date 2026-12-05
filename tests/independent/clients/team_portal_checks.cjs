@@ -74,6 +74,15 @@ async function main(){
   responder=async()=>response(200,financial);await run('dashboard()');
   assert.equal(elements.get('obs-results').children[1].children[1].children[1].textContent,'1.75');
   assert.equal(elements.get('obs-results').children[1].children[2].children[1].textContent,'Unknown');checks++;
+  responder=async()=>response(200,{...financial,data:{...financial.data,
+    spendingEstimate:{version:1,eligiblePaidDispatches:3,estimatedDispatches:1,estimatedUsd:null,coveredEstimatedUsd:0.25},
+    attribution:[{dimension:'repository-base',value:'unbound',knownUsd:1.75}]}});
+  await run('dashboard()');
+  const displayed = elements.get('obs-results').children;
+  assert(displayed.some(element=>element.textContent==='Spending estimate (USD)'));
+  const forecast=displayed.find(element=>element.tag==='table');
+  assert.deepEqual(forecast.children.slice(-2).map(row=>row.children[1].textContent),['Unknown','0.25']);
+  assert.equal(displayed.find(element=>element.tag==='select').children[0].textContent,'Repository and base revision');checks++;
   responder=async()=>response(200,{...financial,workspace:crypto.randomUUID()});await run('dashboard()');
   assert.equal(elements.get('obs-results').children.length,0);checks++;
   responder=()=>new Promise(resolve=>complete=resolve);const late=run('dashboard()');run('clearScope()');

@@ -62,6 +62,14 @@ export async function checkOperationalQuerySql(db) {
     assert.equal(new Date(child[3])-new Date(child[1]),4000);
     assert.equal(rows.find(row=>row[0]===missing)[1],null);
     assert.equal((await db.query(timing,[task,workspace,run,5])).rows.length,0);
+    // Inspect the paired benchmark's independent queue and identity measurements on the same clock.
+    const benchmark = readFileSync('benchmarks/observability_runtime.py', 'utf8');
+    const measurement = benchmark.match(/sql = f"""(WITH events AS [\s\S]+?)"""/)[1]
+        .replaceAll("'{uuid.UUID(case.workspace)}'", "$1").replaceAll("'{safe_run}'", "$2");
+    const result = (await db.query(measurement, [workspace, run], {rowMode:'array'})).rows[0][0];
+    assert.deepEqual(result.ids, Array.from({length:13}, (_, i) => i+1));
+    assert.equal(result.wait, 3000); // Only the parent job's pre-claim queue residence.
+    assert.equal((await db.query(measurement,[workspace,missing],{rowMode:'array'})).rows[0][0].wait,null);
     const throughput=sql('WITH terminal AS MATERIALIZED');
     // Stage completion is excluded; the registered parent elapsed covers the whole run.
     const summaries=(await db.query(throughput,[workspace,'2026-12-05','2026-12-06'],{rowMode:'array'})).rows;

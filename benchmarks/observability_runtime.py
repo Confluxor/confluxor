@@ -19,6 +19,9 @@ source = ROOT / "tests/independent/engineering/test_installed_runtime.py"
 spec = importlib.util.spec_from_file_location("v04_installed_fixture", source)
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
+receiver_spec = importlib.util.spec_from_file_location("operational_receiver", Path(__file__).with_name("operational_receiver.py"))
+receiver_module = importlib.util.module_from_spec(receiver_spec)
+receiver_spec.loader.exec_module(receiver_module)
 
 
 def cpu_rss(pid):
@@ -64,6 +67,48 @@ def workload(case, number):
     return run, duration, detail
 
 
+def wait_for(description, ready, seconds=30):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if ready():
+            return
+        time.sleep(.1)
+    raise AssertionError("Timed out waiting for " + description)
+
+
+def stored_sequences(case, runs):
+    # Only locally generated UUIDs enter this fixture SQL.
+    ids = ",".join("'" + str(uuid.UUID(run)) + "'" for run in runs)
+    return {int(row) for row in case.sql("orchestrix_test", f"""
+        SELECT sequence FROM observability.operational_events
+        WHERE workspace_id='{uuid.UUID(case.workspace)}' AND run_id IN ({ids})""").stdout.splitlines() if row.strip()}
+
+
+def replay_after_outage(case, receiver, env):
+    receiver.set_mode("outage")
+    run, _, _ = workload(case, 1)
+    required = stored_sequences(case, [run])
+    case.assertTrue(required)
+    wait_for("retryable receiver outage", lambda: receiver.failures > 0)
+    case.assertFalse(required.issubset(receiver.current()[0]))
+    case.stop()
+    # This cluster was created inside the fixture's private TemporaryDirectory.
+    # A physical restart checks replay durability before either worker resumes.
+    case.command("pg_ctl", "-D", str(case.data), "-m", "fast", "-w", "stop")
+    type(case).started = False
+    type(case).start()
+    case.assertEqual(required, stored_sequences(case, [run]))
+    receiver.set_mode("slow")
+    start = time.monotonic()
+    case.start_worker(engineering_env=env)
+    wait_for("committed receiver backlog after worker restart", lambda: required.issubset(receiver.current()[0]))
+    elapsed = time.monotonic() - start
+    case.assertGreater(receiver.delays, 0)
+    receiver.set_mode("healthy")
+    return {"backlogEvents":len(required), "disposableDatabaseRestarted":True, "recoverySecondsIncludingStartup":elapsed,
+            "retryableRequests":receiver.failures, "slowReceiverRequests":receiver.delays}
+
+
 def measure_arm(enabled, count, idle_seconds):
     case_type = fixture.InstalledEngineeringWorker
     case_type.setUpClass()
@@ -72,10 +117,14 @@ def measure_arm(enabled, count, idle_seconds):
         profile = json.loads((ROOT / "deploy/observability/lightweight.json").read_text())
         profile["sampleSeconds"] = 1
         path = case.root / "observability.json"
+        receiver = receiver_module.OperationalReceiver(case) if enabled else None
+        if receiver:
+            profile["export"] = receiver.config
         path.write_text(json.dumps(profile))
         env = {"ORCHESTRIX_MANAGEMENT_ENGINEERING_WORKERS": "2"}
         if enabled:
             env["ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE"] = str(path)
+            env["ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN"] = receiver.key
         case.start_worker(engineering_env=env)
         pid = case.worker.pid
         start = time.monotonic()
@@ -112,14 +161,28 @@ def measure_arm(enabled, count, idle_seconds):
         queue_wait = []
         for run, duration, detail in results:
             safe_run = uuid.UUID(run)
-            sql = f"""SELECT json_build_object('count',count(*), 'ms',json_agg(
-                    extract(epoch FROM persisted_at-observed_at)*1000) FILTER (WHERE kind='job'),
-                    'wait',extract(epoch FROM min(observed_at) FILTER (WHERE kind='job' AND state=2) -
-                    min(observed_at) FILTER (WHERE kind='job'))*1000)
-                    FROM observability.operational_events WHERE workspace_id='{case.workspace}' AND run_id='{safe_run}'"""
+            sql = f"""WITH events AS (
+                    SELECT sequence, job_id, kind, state, persisted_at, observed_at
+                    FROM observability.operational_events
+                    WHERE workspace_id='{uuid.UUID(case.workspace)}' AND run_id='{safe_run}'
+                ), parent AS (
+                    SELECT sequence,state,persisted_at,
+                        lead(persisted_at) OVER (ORDER BY sequence) AS next_at
+                    FROM events WHERE kind='job' AND job_id='{safe_run}'
+                ), claimed AS (
+                    SELECT min(sequence) AS first_claim FROM parent WHERE state IN (2,3)
+                )
+                SELECT json_build_object(
+                    'ids', (SELECT json_agg(sequence ORDER BY sequence) FROM events),
+                    'ms', (SELECT json_agg(extract(epoch FROM persisted_at-observed_at)*1000)
+                        FROM events WHERE kind='job'),
+                    'wait', (SELECT CASE WHEN count(*) > 0 AND bool_and(next_at >= persisted_at)
+                        THEN sum(extract(epoch FROM next_at-persisted_at)*1000) FILTER (WHERE state IN (0,1))
+                        END FROM parent,claimed WHERE sequence<first_claim))"""
             stored = json.loads(case.sql("orchestrix_test", sql).stdout)
-            case.assertGreater(stored["count"], 0)
-            events += stored["count"]
+            required = set(stored["ids"] or [])
+            case.assertTrue(required)
+            events += len(required)
             ingestion.extend(stored["ms"] or [])
             if stored["wait"] is not None:
                 queue_wait.append(stored["wait"])
@@ -136,7 +199,26 @@ def measure_arm(enabled, count, idle_seconds):
                     case.assertFalse(sequences.intersection(ids))
                     sequences.update(ids)
                     after = page["nextAfter"]
-                missing += abs(len(sequences) - stored["count"])
+                missing += len(sequences.symmetric_difference(required))
+        delivery = None
+        if receiver:
+            expected = stored_sequences(case, [row[0] for row in results])
+            case.assertEqual(events, len(expected))
+            wait_for("all measured run events at receiver", lambda: expected.issubset(receiver.current()[0]))
+            end_delivery = time.monotonic()
+            delivered, attempts, span_count = receiver.current()
+            case.assertFalse(receiver.errors)
+            case.assertGreater(span_count, 0)
+            def measured_history():
+                samples = json.loads(size_file.read_text())["samples"]
+                return samples[-1] if samples else {}
+            wait_for("final healthy sampler after load", lambda: measured_history().get("exportedEvents", 0) >= len(expected))
+            sample = measured_history()
+            delivery = {"healthyTraceDrops":sample["droppedTraceExports"], "expiredEvents":sample["expiredUndelivered"],
+                        "pendingTraceExportsAtObservation":sample["pendingTraceExports"],
+                        "recentTraceEvictions":sample["traceEvictions"], "uniqueMeasuredEvents":len(expected & delivered), "missingMeasuredEvents":len(expected - delivered),
+                        "measuredEventsPerSecondIncludingDrain":len(expected) / (end_delivery - begin),
+                        "duplicatesIncludingWarmup":attempts - len(delivered), "receivedSpansIncludingWarmup":span_count}
         db_growth = fetch_bytes(case) - before
         file_growth = (size_file.stat().st_size if size_file.is_file() else 0) - disk_start
         # Measure independent post-commit visibility in separate probes after timed throughput.
@@ -154,14 +236,15 @@ def measure_arm(enabled, count, idle_seconds):
                 case.assertTrue(any(e["kind"] == "job" and e["job"] == run for e in page["events"]))
                 visible.append((time.monotonic() - accepted)*1000)
                 case.assertIn(case.api("POST", target + "/cancel")[0], (200, 202))
-        return {"optionalTelemetry": enabled, "workers": 2, "sessions": 2, "runs": count, "sampleSeconds": 1,
+        fault = replay_after_outage(case, receiver, env) if receiver else None
+        return {"receiverDelivery":delivery, "outageAndReplay":fault, "optionalTelemetry": enabled, "workers": 2, "sessions": 2, "runs": count, "sampleSeconds": 1,
                 "retentionDays": profile["retentionDays"], "idleCpuCores": idle_cores,
                 "idleRssBytes": max(rss, next_rss), "loadCpuCores": load_cpu, "peakLoadRssBytes": max(load_rss),
                 "runsPerSecond": count / elapsed, "producedEvents": events, "eventsPerSecond": events / elapsed,
                 "eventPageDiscrepancies": missing if enabled else None, "databaseGrowthBytes": db_growth,
                 "operationalHistoryGrowthBytes": file_growth, "postCommitVisibilityMs": summary(visible),
                 "databaseEventPersistenceMs": summary(ingestion), "authenticatedQueryMs": summary(query_ms),
-                "workflowWallSeconds": summary([row[1] for row in results]), "queueToFirstLeaseMs": summary(queue_wait)}
+                "workflowWallSeconds": summary([row[1] for row in results]), "parentQueueResidenceBeforeFirstClaimMs": summary(queue_wait)}
     finally:
         try: case.doCleanups()
         finally: case_type.tearDownClass()
@@ -182,7 +265,7 @@ def main():
               "dotnet": subprocess.check_output(["dotnet", "--version"], text=True).strip(),
               "postgresql": subprocess.check_output(["psql", "--version"], text=True).strip(),
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-              "backend": "PostgreSQL + bounded native history; remote export disabled", "idleSeconds": args.idle_seconds,
+              "backend": "PostgreSQL + bounded native history and scoped loopback OTLP/HTTPS under load", "idleSeconds": args.idle_seconds,
               "physicalMemoryBytes": None, "arms": []}
     if platform.system() == "Darwin":
         info = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True)
@@ -203,7 +286,8 @@ def main():
                              "eventVisibility": on["postCommitVisibilityMs"]["p95"] is not None and
                                  on["postCommitVisibilityMs"]["p95"] <= 1000,
                              "queryLatency": on["authenticatedQueryMs"]["p95"] is not None and on["authenticatedQueryMs"]["p95"] <= 500,
-                             "eventDelivery": on["eventPageDiscrepancies"] == 0}
+                             "eventDelivery": on["eventPageDiscrepancies"] == 0 and on["receiverDelivery"]["missingMeasuredEvents"] == 0,
+                             "healthyOptionalDelivery": on["receiverDelivery"]["healthyTraceDrops"] == 0 and on["receiverDelivery"]["expiredEvents"] == 0}
         passed = all(report["targets"].values())
         print("Paired observability targets passed." if passed else "Paired observability targets failed.")
         return 0 if passed else 1

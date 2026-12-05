@@ -16,6 +16,11 @@ internal static class TelemetryProfileProbe
             var idle = Stopwatch.StartNew();
             var cpu = process.TotalProcessorTime;
             await Task.Delay(1500);
+            var startupCpu = (process.TotalProcessorTime - cpu).TotalSeconds / idle.Elapsed.TotalSeconds;
+            // Keep the initial sampling/JIT interval separately from a subsequent quiet interval.
+            idle.Restart();
+            cpu = process.TotalProcessorTime;
+            await Task.Delay(5000);
             var idleCpu = (process.TotalProcessorTime - cpu).TotalSeconds / idle.Elapsed.TotalSeconds;
             process.Refresh();
             var idleRss = process.WorkingSet64;
@@ -42,7 +47,7 @@ internal static class TelemetryProfileProbe
                     throw new InvalidOperationException("Qualified workflow lacks linked execution and two inference spans.");
                 await telemetry.StopAsync(default);
             }
-            var record = new { mode, idleCpu, idleRss, loadCpu, peakRss = Math.Max(peak, process.WorkingSet64),
+            var record = new { mode, startupCpu, idleCpu, idleRss, loadCpu, peakRss = Math.Max(peak, process.WorkingSet64),
                 seconds = elapsed.TotalSeconds, retainedSpans = history?.Spans.Length,
                 storageBytes = dir.GetFiles().Sum(f => f.Length) };
             // The harness consumes this one numeric report independently of the verified stage JSON on stdout.

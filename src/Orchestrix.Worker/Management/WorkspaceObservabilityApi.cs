@@ -108,7 +108,7 @@ public static class WorkspaceObservabilityApi
             var dimension = context.Request.Query["dimension"].ToString();
             var recipient = context.Request.Query["provider"].ToString();
             if (!Window(context.Request.Query, out var from, out var until, dashboard: view) ||
-                dimension.Length != 0 && dimension is not ("provider" or "model" or "model-revision" or "role" or "funding" or "admission-day-utc") ||
+                dimension.Length != 0 && dimension is not ("provider" or "model" or "model-revision" or "role" or "funding" or "repository" or "repository-base" or "admission-day-utc") ||
                 recipient.Length > 128) return Results.BadRequest();
             if (!await Granted(workspace, actor.PrincipalId, !personal, context.RequestAborted)) return Results.NotFound();
             var snapshot = await Snapshot(context.RequestAborted);

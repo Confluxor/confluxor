@@ -7,6 +7,7 @@ using Orchestrix.Core.Scheduling;
 
 var cases = new (string Name, Action Check)[]
 {
+    ("V04 dispatch-cutoff USD estimate, paired variance and scoped repository attribution", OperationalEstimateCases.Run),
     ("V04 financial attribution, scoped quality and incomplete coverage", OperationalIntelligenceCases.Funding),
     ("V04 durable incident state transitions and replay", OperationalIntelligenceCases.IncidentLifecycle),
     ("V04 versioned controlled quality, cost, latency and routing changes", OperationalIntelligenceCases.Drift),

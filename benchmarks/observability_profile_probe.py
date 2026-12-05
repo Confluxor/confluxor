@@ -1,14 +1,50 @@
 """Measure the independently runnable four-profile TLS engineering fixture without PostgreSQL."""
+import importlib.util
 import json
 import os
 from pathlib import Path
 import platform
-import statistics
 import subprocess
 import sys
 import tempfile
+import unittest
+import uuid
 
 root = Path(__file__).resolve().parents[1]
+# Validate the same scoped HTTPS transport, recipient and trust policy used by the installed benchmark.
+spec = importlib.util.spec_from_file_location("bench_receiver", Path(__file__).with_name("operational_receiver.py"))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with tempfile.TemporaryDirectory(prefix="orchestrix-receiver-") as directory:
+    temp = Path(directory)
+    case = unittest.TestCase()
+    case.workspace = str(uuid.uuid4())
+    case.tls_cert, case.tls_key = temp / "root.pem", temp / "fixture.key"
+    other = temp / "other.pem"
+    for cert in (case.tls_cert, other):
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout",
+            str(case.tls_key if cert == case.tls_cert else temp / "other.key"), "-out", str(cert)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    receiver = module.OperationalReceiver(case)
+    try:
+        for expectation in ("reject", "deliver"):
+            dest = dict(receiver.config)
+            if expectation == "reject":
+                dest["loopbackTrustRootPem"] = str(other)
+            profile = json.loads((root/"deploy/observability/lightweight.json").read_text())
+            profile.update(export=dest, sampleSeconds=1)
+            file = temp / "profile.json"
+            file.write_text(json.dumps(profile))
+            subprocess.run(["dotnet", "run", "--project", "tests/Orchestrix.RuntimeTelemetry.Tests",
+                "-p:BuildInParallel=false","--","--receiver",str(file),expectation], cwd=root, check=True,
+                env={**os.environ,"ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN":receiver.key})
+            if expectation == "reject":
+                case.assertEqual((set(), 0, 0), receiver.current())
+        case.assertEqual(({7}, 1, 1), receiver.current())
+        case.assertFalse(receiver.errors)
+    finally:
+        case.doCleanups()
 rows = []
 for mode in ("off", "on"):
     proc = subprocess.run([sys.executable, "-I", "-B", "-m", "unittest", "discover",

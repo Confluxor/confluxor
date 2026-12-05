@@ -24,11 +24,31 @@ var env = "ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN";
 var old = Environment.GetEnvironmentVariable(env);
 try
 {
+    if (args is ["--receiver", var profilePath, var expectation])
+    {
+        var profile = RuntimeTelemetryConfiguration.Load(profilePath);
+        var destination = profile.Export ?? throw new InvalidOperationException();
+        var evidence = new Delivery(destination.Workspace);
+        using var runtime = new RuntimeTelemetry(profile, dir, 1, null, evidence, () => []);
+        using (EngineTrace.Start(EngineOperation.Stage, job, destination.Workspace, task)) { }
+        await runtime.StartAsync(default);
+        if (expectation == "deliver")
+            await Until(() => evidence.Cursor == 7 && runtime.Read()?.ExportedSpans > 0);
+        else
+        {
+            await Until(() => runtime.Read()?.LastExportFailure == "transport");
+            Check(evidence.Cursor == 0, "untrusted receiver cannot advance progress");
+        }
+        await runtime.StopAsync(default);
+        Console.WriteLine("Loopback OTLP transport checked.");
+        return;
+    }
     Environment.SetEnvironmentVariable(env, "synthetic-test-only");
     var file = Path.Combine(dir, "profile.json");
     File.WriteAllText(file, JsonSerializer.Serialize(cfg, RuntimeTelemetryConfiguration.Json));
     Check(RuntimeTelemetryConfiguration.Load(file) == cfg, "versioned profile round-trip");
     foreach (var bad in new[] { cfg with { TraceCapacity = 1000000 }, cfg with { Version = 0 },
+        cfg with { Export = cfg.Export! with { LoopbackTrustRootPem = file } },
         cfg with { Export = cfg.Export! with { Endpoint = new Uri("http://receiver.invalid") } } })
     {
         File.WriteAllText(file, JsonSerializer.Serialize(bad, RuntimeTelemetryConfiguration.Json));

@@ -17,6 +17,9 @@ public sealed record OperationalEffect(Guid Task, Guid Run, Guid Job, Guid? Disp
 {
     public string? QualifiedRuntimeVersion { get; init; }
     public decimal? ReconciliationElapsedMs { get; init; }
+    public OperationalEstimate? Estimate { get; init; }
+    public string? RepositoryScope { get; init; }
+    public string? RepositoryBaseScope { get; init; }
 }
 public sealed record OperationalCost(string Dimension, string Value, int Effects, decimal KnownUsd, int Unknown,
     decimal ReservedUsd, decimal HeldUsd);
@@ -35,6 +38,7 @@ public sealed record OperationalFinance(string Currency, ImmutableArray<Operatio
     public decimal? RetryUsd { get; init; }
     public int UnattributableRetriedJobs { get; init; }
     public decimal? MaximumMinusActualUsd { get; init; }
+    public OperationalEstimateSummary? SpendingEstimate { get; init; }
     public int MeasuredReconciliations { get; init; }
     public decimal? ReconciliationP50Ms { get; init; }
     public decimal? ReconciliationP95Ms { get; init; }
@@ -61,7 +65,7 @@ public sealed record OperationalIntelligenceReport(int Version, DateTimeOffset W
     ImmutableArray<OperationalEffect> Effects);
 
 /// <summary>Read projection. Callers authorize the workspace and task before acquiring the snapshot.</summary>
-public static class OperationalIntelligence
+public static partial class OperationalIntelligence
 {
     private sealed record Work(Guid Task, Guid Run, Guid Requester, string Role, ScheduledJob Job, ScheduledStepInputs Inputs,
         bool Question, bool Answered, RecordedSettlement[] Receipts);
@@ -112,6 +116,8 @@ public static class OperationalIntelligence
         var scoped = work.Where(w => parents.TryGetValue(w.Run, out var parent) &&
             parent.Task == w.Task && parent.Requester == w.Requester && parent.Job.Work.WorkVersion == w.Job.Work.WorkVersion).ToArray();
         if (scoped.Length > 4096) throw new InvalidOperationException("Narrow the operational report window.");
+        var estimates = EstimateDispatches(work, scoped, checks, workspace);
+        var repositories = RepositoryScopes(snapshot, workspace, parents);
         var entries = scoped.Select(w =>
         {
             var job = w.Job;
@@ -155,7 +161,12 @@ public static class OperationalIntelligence
                 usage?.ReasoningOutputTokens, completion?.CoordinationDuration?.Ticks / (decimal)TimeSpan.TicksPerMillisecond,
                 job.Claims, completion?.ProviderStatus?.ToString(), runtime?.Mode.ToString(), completion?.Consumption.LocalComputeSlots,
                 paid, terminal?.RecordedAt)
-            { QualifiedRuntimeVersion = context?.QualifiedRuntimeVersion, ReconciliationElapsedMs = reconciliationMs });
+            {
+                QualifiedRuntimeVersion = context?.QualifiedRuntimeVersion, ReconciliationElapsedMs = reconciliationMs,
+                Estimate = estimates.GetValueOrDefault(job.Work.Id),
+                RepositoryScope = repositories.GetValueOrDefault(w.Run)?.Repository,
+                RepositoryBaseScope = repositories.GetValueOrDefault(w.Run)?.Base
+            });
         }).ToArray();
 
         var byRun = entries.ToLookup(e => e.Work.Run);
@@ -187,6 +198,8 @@ public static class OperationalIntelligence
         var attribution = new List<OperationalCost>();
         Group("provider", e => e.Provider);
         Group("model", e => e.Model ?? "unknown");
+        Group("repository", e => e.RepositoryScope ?? "unbound");
+        Group("repository-base", e => e.RepositoryBaseScope ?? "unbound");
         Group("model-revision", e => e.ModelRevision ?? "unknown");
         Group("role", e => e.Role);
         Group("funding", e => e.Funding);
@@ -225,6 +238,7 @@ public static class OperationalIntelligence
              Spend("usd-per-approved-draft",approvedRuns,"All cohort charges including unsuccessful work / runs explicitly approved for exact draft publication"),
              Spend("usd-per-provider-dispatch",invoked.Length,"All cohort charges / materialized provider dispatch intents")])
         {
+            SpendingEstimate = SummarizeEstimates(paidEffects),
             MeasuredReconciliations = reconciliationTimes.Length,
             ReconciliationP50Ms = Quantile(reconciliationTimes,.5m),
             ReconciliationP95Ms = Quantile(reconciliationTimes,.95m),

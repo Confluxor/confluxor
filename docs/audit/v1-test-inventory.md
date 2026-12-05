@@ -97,3 +97,7 @@ The clients runner also runs Node source/contract checks and PortalBrowserChecks
 ## V03 regression extension
 
 The installed-worker suite adds qualified funding profiles. The registered Workflows executable covers stage grants, scope-bound context, native protocol fixtures, capacity, replacement runs and multiple concurrent authors. Runtime and infrastructure results have independent counts. [V03 regression inventory and exact revision](../verification/v03-runtime-acceptance.md)
+
+## V04 candidate verification
+
+The registered inventory preserves all 55 V03 applicable suites and adds `sdk-RuntimeTelemetry`, `v04-qualified-runtime-probe` and `v04-paired-runtime`. Existing authenticated API, CLI, portal, PostgreSQL, workflow and T08 fixtures extend their assertions. Six separately gated categories retain distinct status. [Exact local results and native verification](../verification/v04-runtime-acceptance.md)

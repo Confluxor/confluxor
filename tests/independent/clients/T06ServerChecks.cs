@@ -98,6 +98,12 @@ Check((await Get("/observability/execution?from=2026-01-01&until=2026-03-01", "a
 var financial = await Get(observations.Replace("/execution", "/financial"), "admin");
 Check(financial.Status == 200 && financial.Json.GetProperty("data").GetProperty("currency").GetString() == "USD",
     "financial dashboard preserves currency");
+foreach (var dimension in new[] { "repository", "repository-base" })
+{
+    var filtered = await Get(observations.Replace("/execution", "/financial") + "&dimension=" + dimension, "admin");
+    Check(filtered.Status == 200 && filtered.Json.GetProperty("data").GetProperty("spendingEstimate").GetProperty("estimatedUsd").ValueKind == JsonValueKind.Null,
+        "scoped " + dimension + " filter retains unavailable estimate on an empty cohort");
+}
 var quality = await Get(observations.Replace("/execution", "/quality"), "admin");
 Check(quality.Status == 200 && quality.Json.GetProperty("data").GetProperty("suppressed").GetBoolean(),
     "small administrative quality cohort suppressed");

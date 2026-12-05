@@ -124,3 +124,7 @@ Both native HTTP adapters construct an anonymous request with `JsonContent.Creat
 ## V03 candidate
 
 The management host composes the same workflow service for CLI and portal. A Build can persist role grants, enqueue parallel authors, verify their combined candidate, dispatch an independent reviewer, and expose a graph at the authorized run endpoint. Historical source inspection above retains its V01 meaning. [Implementation and external boundaries](../implementation/milestone-v03.md)
+
+## V04 candidate routes
+
+The management worker connects scheduling commits to ordered PostgreSQL events, scoped investigation and financial, quality and provider comparisons. Operator configuration enables resource sampling, OTLP signals, durable delivery and incident evaluation. Engineers use the portal or `orchestrix observe` CLI against the authenticated workspace API. [Route and authorization inventory](../verification/v04-dashboard-queries.md) · [Installed acceptance status](../verification/v04-runtime-acceptance.md)

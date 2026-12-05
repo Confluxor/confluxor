@@ -38,8 +38,11 @@ internal sealed record RuntimeTelemetryConfiguration(int Version, int SampleSeco
 
 internal sealed record OperationalDestination(Guid Workspace, Guid Destination, Uri Endpoint)
 {
+    public string? LoopbackTrustRootPem { get; init; }
+
     [JsonIgnore]
     internal bool Valid => Workspace != Guid.Empty && Destination != Guid.Empty && Endpoint is
         { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0, Query.Length: 0, Fragment.Length: 0 }
-        && Endpoint.AbsolutePath == "/";
+        && Endpoint.AbsolutePath == "/" && (LoopbackTrustRootPem is null ||
+            Endpoint.Host == "127.0.0.1" && Path.IsPathFullyQualified(LoopbackTrustRootPem));
 }

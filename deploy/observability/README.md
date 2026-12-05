@@ -26,3 +26,5 @@ The receiver must acknowledge OTLP JSON. An explicit permanent batch rejection o
 `localHistoryBytes` caps the serialized cache from 64 KiB to 16 MiB (default 4 MiB). Snapshots are atomically replaced, so allow room for the previous file and its replacement. Set `notificationDestination` to `local-inbox` (default) or `local-log` for the supported local delivery adapters. Database backups and retention capacity must be sized for observed event volume and WAL.
 
 `traceSamplePercent` selects 0–100% of trace IDs, consistently across spans of each trace (default 100). The same durable scheduling and financial evidence is recorded at every percentage. Source retention before V04 has no historical spans to replay.
+
+A private IPv4 loopback OTLP receiver may use an absolute public certificate file in `export.loopbackTrustRootPem`. The client validates the chain, server-authentication purpose and endpoint name against that explicit root. External receivers use system TLS trust. The installed benchmark creates an ephemeral certificate in the disposable fixture and discards it at teardown.

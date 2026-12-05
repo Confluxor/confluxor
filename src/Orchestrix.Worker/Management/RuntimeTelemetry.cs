@@ -393,6 +393,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
         meter.Dispose();
         pool?.Dispose();
         exporter?.Dispose();
+        exportRoot?.Dispose();
         base.Dispose();
     }
 }
