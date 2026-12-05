@@ -24,7 +24,7 @@ Declare support only for capabilities the adapter implements. Preserve supported
 
 The current coordinator evaluates a caller-selected enabled provider. It checks static requirements and initial budget before acquisition, then checks applicable runtime health, catalogue and quota evidence, performs fresh budget and funding checks and dispatches at most once when eligible. Target routing ranks eligible routes using configured preferences, task requirements and reviewed outcomes. Preferences never confer access, disclosure or funding authority. [Coordinator decision](../adr/0013-execution-coordinator.md) · [Routing decision](../adr/0007-evidence-based-routing.md)
 
-Adapters translate reported data with explicit units and provenance. Keep quota windows, consumption tokens, additional usage credits, reset grants and monetary costs distinct. Preserve unavailable measurements as unknown. An estimate, a quota change and observed usage describe different facts. B implements atomic reservations and reconciliation in its accepted scope. Monetary invocation remains disabled. [Accounting ADR](../adr/0004-quota-and-cost-accounting.md) · [Budget policy](../adr/0012-budget-policy.md)
+Adapters translate reported data with explicit units and provenance. Keep quota windows, consumption tokens, additional usage credits, reset grants and monetary costs distinct. Preserve unavailable measurements as unknown. An estimate, a quota change and observed usage describe different facts. B implements atomic reservations and reconciliation in its accepted scope. V02.8 requires an independently qualified per-invocation monetary limit, a scoped grant and durable reservations before monetary invocation. [Accounting ADR](../adr/0004-quota-and-cost-accounting.md) · [Budget policy](../adr/0012-budget-policy.md)
 
 ## Integration scope and extension
 
@@ -34,8 +34,13 @@ Implement the relevant existing contracts outside Core. Keep provider authentica
 
 ## Provider ecosystem
 
+The operator can select commercial-only, local-only or mixed qualified recipients. Core ranks eligible registrations without an implicit funding preference. An explicit reference profile may prefer subscriptions. [Capability investigation](../verification/v02-8-provider-capabilities.md) · [Funding and enforcement](../verification/v02-8-financial-boundaries.md)
+
 | Integration | Mechanism | Availability |
 | --- | --- | --- |
+| Qualified inference gateway | Pinned HTTPS, exact run scope and independently assessed local, prepaid or metered funding contract | Transport and synthetic scheduling/settlement implemented. No external deployment accepted. |
+| Apple on-device language model | Optional macOS 27 native helper | Non-generating probe and synthetic protocol tests only. Unknown variant blocks reference deployment. |
+| Direct subscription | Sign in with ChatGPT and Responses | Documented option; no stock accepted OAuth route or verified upstream cap. |
 | Codex subscription | Delegated agent execution via Codex CLI. App-server JSON-RPC over stdio handles discovery, and a separate CLI subprocess returns execution events as JSONL. | **Implemented.** Live health, model and quota discovery and earlier direct adapter execution are recorded. Current strict coordinated dispatch is denied. |
 | OpenAI-compatible local chat | Tool-free, non-streaming chat on an explicitly selected loopback listener. | **C draft.** Protocol and live runtime acceptance pending. |
 | OpenAI API | Native, tool-free inference through an API adapter. | **Planned.** A ChatGPT subscription and API funding are independent. |

@@ -11,7 +11,7 @@ public sealed partial class SchedulingTransaction
     private readonly Dictionary<Guid, RecordedSettlement> settlements;
     private readonly DateTimeOffset now;
     public const int FormatVersion = 1;
-    private const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
+    internal const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
 
     public SchedulingTransaction(SchedulingSnapshot snapshot, DateTimeOffset transactionTime)
     {

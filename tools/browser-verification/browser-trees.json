@@ -1,0 +1,6 @@
+{
+  "darwin-arm64": {
+    "chromium-1255": "234ff6ba835663b7bf6721b0448b1a093972a00a0841c07853e46425307eced5",
+    "chromium_headless_shell-1255": "37b13f7aad5ec7bedf1d3f134090a17f064c895096d892bb3632b03a24dd421d"
+  }
+}

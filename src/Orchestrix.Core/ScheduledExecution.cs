@@ -24,7 +24,7 @@ public sealed record ScheduledExecutionResult(SchedulingResult Scheduling, Coord
 /// <summary>
 /// Executes at most one attempt after a newly acknowledged lease and dispatch intent. Replayed or
 /// unconfirmed writes never authorize invocation. The existing coordinator retains all policy gates,
-/// including its monetary-dispatch denial. Resolution must not invoke a provider or spend resources.
+/// including independently enforced monetary limits. Resolution must not invoke a provider or spend resources.
 /// </summary>
 public sealed class ScheduledExecution(
     DurableScheduling scheduling, IOrchestrationPersistence persistence, ProviderRegistry registry,
@@ -107,6 +107,41 @@ public sealed class ScheduledExecution(
             return new(deferred with { Reason = SchedulingReason.PolicyDeferred });
         }
         var dispatchId = Guid.NewGuid();
+        MonetaryInvocationLimit? reserved = null;
+        if (request.SpendingAuthorisation.MonetaryRoute is { } grant)
+        {
+            var registration = registry.FindRegistration(job.Work.ProviderId);
+            if (registration?.MonetaryEvidence is not { } proof || !memberHold ||
+                !MonetaryExecutionPolicy.HasReservedScope(grant, job.Work, inputs) ||
+                !MonetaryExecutionPolicy.Allowed(registration, request.TaskId,
+                    new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
+                    request.SpendingAuthorisation, request.Estimate, clock.GetUtcNow()))
+                return new((await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false))
+                    with { Reason = SchedulingReason.PolicyDenied });
+            // Successful Acquire reserved every global/provider currency limit and the member hold
+            // atomically. The dispatch acknowledgement and current authority check fence their use.
+            reserved = new(dispatchId, grant, proof.EvidenceDigest);
+        }
+        UsageCreditInvocationLimit? creditLimit = null;
+        if (request.SpendingAuthorisation.UsageCreditRoute is { } creditGrant)
+        {
+            var registration = registry.FindRegistration(job.Work.ProviderId);
+            var snapshot = await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var creditAccounts = snapshot.Accounts.Where(a => a.Definition.Resource == new ResourceKey(ResourceKind.UsageCredits) &&
+                (a.Definition.Scope == CapacityScope.Global || a.Definition.Scope == CapacityScope.Provider &&
+                    a.Definition.ScopeId == job.Work.ProviderId))
+                .Where(a => snapshot.Reservations.Any(r => r.JobId == jobId && r.Epoch == job.Claims &&
+                    r.AccountId == a.Definition.Id && r.Held >= creditGrant.MaximumCredits));
+            if (registration?.UsageCreditEvidence is not { } proof || !memberHold ||
+                creditAccounts.Select(a => a.Definition.Scope).Distinct().Count() != 2 ||
+                !SubscriptionCreditExecutionPolicy.HasReservedScope(creditGrant, job.Work, inputs) ||
+                !SubscriptionCreditExecutionPolicy.Allowed(registration, request.TaskId,
+                    new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
+                    request.SpendingAuthorisation, request.Budget, request.Estimate, clock.GetUtcNow()))
+                return new((await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false))
+                    with { Reason = SchedulingReason.PolicyDenied });
+            creditLimit = new(dispatchId, creditGrant, proof.EvidenceDigest);
+        }
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.DispatchGovernedAsync(job, dispatchId, inputs, cancellationToken).ConfigureAwait(false);
@@ -115,13 +150,36 @@ public sealed class ScheduledExecution(
         // The final authority check uses the dispatch identity and current storage.
         // A distinct durable execution identity per admitted attempt. The coordinator will reject
         // an existing identity rather than redispatch it. The work reference never carries grants.
-        var result = await coordinator.ExecuteAsync(
-            request with { PersistenceExecutionId = dispatchId, StepInputs = inputs ?? request.StepInputs },
-            inputs?.MembershipRevision is null && controls is null ? null : CheckCurrentDispatchAsync, cancellationToken,
-            controls is null ? null : () => controls.MayDispatch(job.Work.ProviderId)).ConfigureAwait(false);
+        ScheduledProviderScope? scope = memberHold && inputs?.MembershipRevision is not null &&
+            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace)
+            ? new(dispatchId, workspace, inputs.Authority.Requester, jobId, job.Work.TaskId, job.Work.WorkVersion) : null;
+        CoordinatedExecutionResult result;
+        using (var invocation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        using (var finished = new CancellationTokenSource())
+        {
+            var watcher = scope is null ? Task.CompletedTask : WatchAuthorityAsync(invocation, finished.Token);
+            try
+            {
+                result = await coordinator.ExecuteAsync(
+                    request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
+                        StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit },
+                    inputs?.MembershipRevision is null && controls is null ? null : CheckCurrentDispatchAsync, invocation.Token,
+                    controls is null ? null : () => controls.MayDispatch(job.Work.ProviderId)).ConfigureAwait(false);
+
+            }
+            finally
+            {
+                await finished.CancelAsync().ConfigureAwait(false);
+                await watcher.ConfigureAwait(false);
+            }
+        }
 
         var noDispatch = result.Consumption.Attempts == 0;
-        var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded;
+        // A final, attributable charge receipt can settle the billed resource even when
+        // the provider rejected its generated output. Unobserved dimensions stay held.
+        var finalCharge = reserved is not null && (result.Consumption.MeteredSpend ?? result.Consumption.PrepaidCreditDebit) is not null ||
+            creditLimit is not null && result.Consumption.AdditionalUsageCredits.HasValue;
+        var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded || finalCharge;
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not
                 (ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots))
             .Select(r => new ResourceObservation(r.Resource, noDispatch ? 0 : Observed(r.Resource, result.Consumption))).ToImmutableArray();
@@ -140,6 +198,23 @@ public sealed class ScheduledExecution(
             await stageOutput(dispatchId, result, settlement.Token).ConfigureAwait(false);
         var settled = await scheduling.ReconcileAsync(evidence, settlement.Token).ConfigureAwait(false);
         return new(settled, result);
+
+        // Cancellation/revocation can arrive on another worker after the final dispatch fence.
+        // A lost connection stops the local operation. Only attributable settlement releases a hold.
+        async Task WatchAuthorityAsync(CancellationTokenSource invocation, CancellationToken finished)
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), finished).ConfigureAwait(false);
+                    if (!await CheckCurrentDispatchAsync(finished).ConfigureAwait(false)) break;
+                }
+            }
+            catch (OperationCanceledException) when (finished.IsCancellationRequested) { return; }
+            catch (Exception) when (!finished.IsCancellationRequested) { /* Authority could not be verified. */ }
+            await invocation.CancelAsync().ConfigureAwait(false);
+        }
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
         {
@@ -184,9 +259,9 @@ public sealed class ScheduledExecution(
 
     private static decimal? Observed(ResourceKey key, ObservedExecutionResources value) => key.Kind switch
     {
-        ResourceKind.MonetarySpend => value.MeteredSpend is { } spend && spend.CurrencyCode == key.Currency ? spend.Amount : null,
-        ResourceKind.PrepaidDebit => value.PrepaidCreditDebit is { } debit && debit.CurrencyCode == key.Currency ? debit.Amount : null,
-        ResourceKind.UsageCredits => value.AdditionalUsageCredits,
+        ResourceKind.MonetarySpend => value.MeteredSpend is { Amount: <= SchedulingTransaction.MaximumQuantity } spend && spend.CurrencyCode == key.Currency ? spend.Amount : null,
+        ResourceKind.PrepaidDebit => value.PrepaidCreditDebit is { Amount: <= SchedulingTransaction.MaximumQuantity } debit && debit.CurrencyCode == key.Currency ? debit.Amount : null,
+        ResourceKind.UsageCredits => value.AdditionalUsageCredits is <= SchedulingTransaction.MaximumQuantity ? value.AdditionalUsageCredits : null,
         ResourceKind.InputTokens => value.Tokens?.InputTokens,
         ResourceKind.OutputTokens => value.Tokens?.OutputTokens,
         ResourceKind.TotalTokens => value.Tokens?.TotalTokens,

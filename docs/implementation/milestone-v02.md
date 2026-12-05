@@ -1,5 +1,7 @@
 # V02 · Engineering orchestration
 
+Historical V02 evidence follows. The operator clarified V02.8 acceptance on 5 December 2026. General engine acceptance can use any qualified real recipient. Subscription and delegated-agent acceptance are separate. [V02.8](milestone-v02-8.md)
+
 Starting revision `e3a7d89a3a8db36554942c417be9328f71cd7212`. The stock engineering composition is implemented for the local rehearsal. Full V02 acceptance remains open. Private development authority permits local engineering and verification. A real subscription invocation and hosted product publication each require separate operator authority.
 
 Run `dotnet run --project src/Orchestrix.Worker -- manage` with the [engineering profile](../../deploy/engineering/README.md). The shipped service resolves `POST /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}?mode=Analyze`, persists an unresolved prerequisite as a question and pumps authorized work after the answer. Analyze and Assist have an authorized `/output` endpoint. Build stages a local Git commit with separate provider and verification receipts. The bounded deterministic provider supports the documented JSON edit. No stock real model provider currently passes the full preventive and financial gates.

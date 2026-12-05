@@ -394,3 +394,7 @@ expired intake. [Reporting policy](../deploy/reporting/README.md).
 A 404 on submission can mean the durable workspace service has no active matching source binding or the authenticated requester no longer owns the issue. Inspect the configured workspace, connection, container, source freshness and current assignee. A persisted connector absent from the startup work-source profile can be disabled. A waiting question holds no dispatch authority; use its current revision and authorized respondent before continuing. For an interrupted author/reviewer dispatch, inspect the persisted intent, settlement and private output reference. Do not replay a provider invocation solely because the HTTP response was lost.
 
 If a disposable HTTPS API works with a test client but the CLI cannot select a workspace, verify the certificate subject alternative name and trust chain for the exact origin. The [CLI guide](../tools/OrchestrixCli/README.md) documents process-scoped loopback CA trust. Never disable certificate verification.
+
+## V02.8 native verification
+
+If Chromium is discovered but fails Mach service registration, preserve the child exit as a browser-suite failure. If PostgreSQL 17 initdb reports shmget permission denied, the disposable database suite did not start. Use an authorized native verification environment with these capabilities. The pinned bootstrap repairs missing packages; it cannot grant OS IPC permissions. [Browser setup](verification/browser-dependencies.md) · [Current verification ledger](verification/v02-8-runtime-acceptance.md)

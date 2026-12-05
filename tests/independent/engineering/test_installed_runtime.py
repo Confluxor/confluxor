@@ -47,9 +47,15 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
         cls.command("dotnet","build",str(ROOT/"tests/independent/engineering/Seed.csproj"),"--disable-build-servers","-m:1")
         cls.seed = ROOT/"tests/independent/engineering/bin/Debug/net10.0/Seed.dll"
         cls.seed_args = [str(cls.port),cls.workspace,cls.owner,cls.admin,cls.source]
-        cls.task = cls.command("dotnet",str(cls.seed),"initial",*cls.seed_args,cls.title,cls.description,
-                               data=cls.password+"\n").stdout.strip()
+        cls.function = "in_window_" + secrets.token_hex(5)
+        cls.source_path = "src/ranges.py"
+        cls.before = f"def {cls.function}(value, lower, upper):\n    return lower < value < upper\n"
+        cls.after = f"def {cls.function}(value, lower, upper):\n    return lower <= value < upper\n"
+        directive = {"operation":"include-lower-bound","path":cls.source_path,"function":cls.function}
+        cls.task, cls.source_task = cls.command("dotnet",str(cls.seed),"initial",*cls.seed_args,cls.title,cls.description,
+            "Include the lower endpoint in " + cls.function,json.dumps(directive),data=cls.password+"\n").stdout.strip().splitlines()
         uuid.UUID(cls.task)
+        uuid.UUID(cls.source_task)
         cls.command("dotnet","publish",str(ROOT/"src/Orchestrix.Worker/Orchestrix.Worker.csproj"),"-c","Release",
                     "--no-self-contained","--disable-build-servers","-m:1","-p:NuGetAudit=true","-p:NuGetAuditMode=all",
                     "-o",str(cls.root/"worker"))
@@ -66,7 +72,8 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
         cls.git("init","-q","-b","main",str(cls.working))
         (cls.working/"src").mkdir()
         (cls.working/"src/settings.json").write_text('{"mode":"old","unrelated":true}\n')
-        cls.git("-C",str(cls.working),"add","src/settings.json")
+        (cls.working/cls.source_path).write_text(cls.before)
+        cls.git("-C",str(cls.working),"add","src/settings.json",cls.source_path)
         cls.git("-C",str(cls.working),"-c","user.name=fixture","-c","user.email=fixture@example.invalid","commit","-qm","base")
         cls.git("clone","--bare","--no-local",str(cls.working),str(cls.bare))
         cls.base = cls.git("--git-dir",str(cls.bare),"rev-parse","refs/heads/main")
@@ -77,6 +84,7 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
                    gitExecutable=shutil.which("git"),baseRevision=cls.base,outputDirectory=str(cls.output),
                    jsonCheckExpected=cls.expected, includePriorDraftEvidence=True, draftTarget={"repositoryId":"42","repository":"fixture/release",
                        "targetBranch":"main","reviewers":[cls.owner]})
+        cls.base_catalog = dict(cfg)
         (cls.root/"engineering.json").write_text(json.dumps(cfg))
         cls.openssl("req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1",
                     "-addext","subjectAltName=IP:127.0.0.1","-keyout",str(cls.tls_key),"-out",str(cls.tls_cert))
@@ -365,3 +373,51 @@ END; $barrier$;
         self.assertEqual(404,self.api("GET",path)[0])
         self.assertEqual("0",self.sql("orchestrix_test",f"SELECT count(*) FROM orchestration.scheduled_jobs WHERE job_id='{denied_run}'").stdout.strip())
         self.assertFalse(sentinel.exists())
+
+    def test_source_proposal_through_installed_worker(self):
+        source_settings = dict(self.base_catalog, version=2, readPaths=[self.source_path],
+            writablePaths=[self.source_path], checks=["python-range-cases"],
+            pythonRangeCheck={"path":self.source_path, "function":self.function, "cases":[
+                {"value":v, "lower":-2, "upper":4, "expected":-2 <= v < 4} for v in (-3,-2,0,3,4,5)]})
+        for key in ("jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected"):
+            source_settings.pop(key)
+        catalog = self.root / "engineering.json"
+        saved = catalog.read_bytes()
+        self.addCleanup(catalog.write_bytes, saved)
+        catalog.write_text(json.dumps(source_settings))
+        self.start_worker()
+        run = random_id()
+        root = f"/api/v1/workspaces/{self.workspace}"
+        path = f"{root}/backlog/{self.source_task}/runs/{run}"
+        self.assertEqual(202, self.api("POST", path+"?mode=Build")[0])
+        question = next(q for q in self.api("GET", root+"/questions")[1] if q["run"] == run)
+        self.assertIn("dispatches=0", self.state(run))
+        answer = {"version":question["version"], "scope":question["scope"], "values":{"acceptance":"regression"}}
+        self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer", answer)[0])
+        for _ in range(150):
+            status, job = self.api("GET", path)
+            self.assertEqual(200, status)
+            if job["state"] in ("Completed", "Failed", "Interrupted", "Cancelled"):
+                break
+            time.sleep(.1)
+        self.assertEqual("Completed", job["state"], job["reason"])
+        self.assertIn("dispatches=2", self.state(run))
+        status, review = self.api("GET", path+"/candidate/review")
+        self.assertEqual(200, status)
+        evidence = review["evidence"]
+        self.assertEqual([self.source_path], evidence["changedFiles"])
+        self.assertEqual(self.base, evidence["baseRevisions"]["release"])
+        self.assertTrue(evidence["authorDispatch"] and evidence["reviewDispatch"])
+        self.assertNotEqual(evidence["authorDispatch"], evidence["reviewDispatch"])
+        self.assertEqual([("python-range-cases", 0)], [(c["name"], c["exitCode"]) for c in evidence["checks"]])
+        self.assertEqual([{"path":self.source_path, "before":{"encoding":"utf-8","content":self.before},
+            "after":{"encoding":"utf-8","content":self.after}}], review["changes"])
+        status, prepared = self.api("GET", path+"/candidate/publication")
+        self.assertEqual(200, status)
+        manifest = prepared["manifest"]
+        self.assertEqual(review["reportDigest"], manifest["reportDigest"])
+        self.assertEqual(evidence["diffDigest"], manifest["diffDigest"])
+        self.assertNotEqual(self.base, manifest["git"]["candidateCommit"])
+        self.assertEqual(self.base, self.git("--git-dir", str(self.bare), "rev-parse", "refs/heads/main"))
+        self.assertEqual(404, self.api("GET", path+"/candidate/review", subject="outsider")[0])
+        self.assertIn(self.api("POST", path+"/candidate/publication/"+prepared["digest"]+"/publish")[0], (409, 503))

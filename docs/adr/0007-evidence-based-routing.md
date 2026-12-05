@@ -17,3 +17,7 @@ Keep monetary routes outside F while preventive enforcement is unavailable.
 Use token efficiency as a resource measure. The companion synthetic
 coordination boundary verifies artifacts independently of participant claims
 and holds for review. [Implementation](../implementation/milestone-f.md)
+
+## V02.8 operator clarification
+
+The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)

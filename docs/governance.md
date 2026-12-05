@@ -2,6 +2,8 @@
 
 ## Active development profile: private V1 autonomous
 
+The owner also authorises [automatic milestone branch cleanup](operating-rules.md#automatic-milestone-branch-lifecycle) for a verified, fully integrated branch created for the current task. Apply the exact-reference lease only to that branch deletion. Historical refs, protected refs, unmerged work, unrelated branches and destructive worktree cleanup remain separately gated.
+
 The repository owner granted **standing authorization on 4 December 2026** for
 Orchestrix development through V1, ending immediately before public release.
 This is persistent across sessions and agents, not a per-session exception.
@@ -32,6 +34,8 @@ additional paid inference, production infrastructure/databases, irreversible los
 force-push/shared-history rewriting, deleting historical branches/worktrees, public
 visibility and public release. Never bypass execution sandboxing. Hosted product
 publication and live deployment remain outside this development authorization.
+
+Private repository-development authority does not select a runtime funding policy. Product deployments may choose local or self-hosted inference, commercial APIs, prepaid credits, subscription entitlements or an explicitly funded combination. Independent acceptance requires the controls applicable to that route. This development session authorises no live product inference, buying credits or monetary expenditure.
 
 Use `python3 -I -B governance/development.py check --base <full-trusted-commit> --worktree`
 for routine development integrity. It records protected deltas and permits them

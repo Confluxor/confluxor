@@ -128,3 +128,10 @@ No H restore or bundle was created. Resolved C–G deltas, artifact contents,
 version-specific licence/notice sets, transitive advisories and SBOMs remain
 held for private review. Historical resolved inventories remain scoped to
 their recorded targets.
+
+
+## V02.8 browser verification dependencies
+
+The project-local test bootstrap pins `playwright` and its sole npm dependency `playwright-core` to 1.65.2. Both resolved packages declare Apache-2.0 and include LICENSE, NOTICE and ThirdPartyNotices.txt. Their notices credit Microsoft Corporation and code derived from Puppeteer. The pinned Playwright installer selects Chrome for Testing, Chrome Headless Shell and FFmpeg for the host. These downloads stay outside source and product artifacts. Preserve the original notices in the installed packages. Any future redistribution requires an artifact-specific review of browser, codec and transitive licences and bundled notices. No browser distribution approval has been established. [Verification dependency details](docs/verification/browser-dependencies.md)
+
+The optional on-device inference helper uses the host's Swift compiler and Apple FoundationModels framework. The repository contains the helper source. The SDK, framework, generated helper and system model stay outside project distributions. Redistribution of a native bundle or third-party assets requires separate review of the exact artifact and applicable Apple licensing terms.

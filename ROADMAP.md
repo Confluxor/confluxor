@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+V02.8 implements the funding-independent source workflow. The milestone awaits fixed-input native regression and separate real-model acceptance. Subscription-specific verification runs independently from the general engine. [V02.8 ledger](docs/implementation/milestone-v02-8.md)
+
 V02 progresses the [V01 completion plan](docs/audit/v1-completion-plan.md). See [implementation and current evidence](docs/implementation/milestone-v02.md) for the verified scope and remaining live gate.
 
 

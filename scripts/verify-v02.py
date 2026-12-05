@@ -14,6 +14,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import browser_tools
+
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
@@ -27,8 +30,10 @@ tests/independent/clients/test_t06_journey.py
 tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
 tests/independent/engineering/test_installed_runtime.py
+tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
+tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_regression_runner.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
@@ -110,7 +115,7 @@ def inventory():
                     tools=("dotnet","git"),unit="cases" if "(" in summary else "executable scenarios")
     for file in PY_SOURCES:
         tools = ("dotnet", "git") if "independent" in file else ("git",)
-        if "clients" in file: tools += ("node",)
+        if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "engineering/test_installed" in file: tools += ("openssl",)
         if database: tools += ("psql","initdb","pg_ctl","pg_dump","pg_restore")
@@ -123,6 +128,11 @@ def inventory():
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
                     "local integration",("node",),"browser checks")
+    apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
+                       and int(platform.mac_ver()[0].split(".")[0]) >= 27)
+    yield Suite("native-apple-foundation-models", PYTHON+["scripts/verify_apple_model.py"],
+                {"native": "Apple Foundation Models offline checks: "+CASES}, "platform-specific",
+                ("xcrun", "xcode-select", "sw_vers"), prerequisite="" if apple_reference else "Requires macOS 27+ arm64")
     yield Suite("core-dependencies",PYTHON+["governance/architecture.py","src/Orchestrix.Core/Orchestrix.Core.csproj"],
                 {"architecture":r"Core architecture dependency check passed\."},unit="static gate")
     baseline = "e3a7d89a3a8db36554942c417be9328f71cd7212"
@@ -182,11 +192,10 @@ def missing_prerequisites(suite):
     if missing:
         return "missing executables: " + ", ".join(missing)
     if suite.name.startswith("browser-"):
-        script = ("const p=require(process.env.PLAYWRIGHT_MODULE||'playwright');"
-                  "if (!require('fs').existsSync(p.chromium.executablePath())) process.exit(1);")
-        probe = subprocess.run(["node","-e",script],cwd=ROOT,capture_output=True)
-        if probe.returncode:
-            return "Playwright module or Chromium unavailable"
+        try:
+            browser_tools.inspect(browser_tools.environment())
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            return f"{error}. Run python3 -I -B scripts/browser_tools.py --install"
     if "pg_ctl" in suite.tools:
         version = subprocess.run(["pg_ctl","--version"],capture_output=True,text=True)
         if platform.system() not in ("Linux","Darwin") or not re.search(r"PostgreSQL\) 17\.",version.stdout):
@@ -222,7 +231,8 @@ def main():
         else:
             path=out/(s.name+".log")
             with path.open("w") as log:
-                proc=subprocess.run(s.command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+                env = browser_tools.environment() if s.name.startswith("browser-") else None
+                proc=subprocess.run(s.command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,env=env)
             result["exit"]=proc.returncode
             output=path.read_text(errors="replace")
             try:

@@ -31,7 +31,7 @@ internal enum RoutingObjective { Subscription, Locality, Cost, Quality, Latency,
 
 internal sealed record RoutingPreferences
 {
-    public RoutingStrategy Strategy { get; init; } = RoutingStrategy.SubscriptionFirst;
+    public RoutingStrategy Strategy { get; init; } = RoutingStrategy.QualityFirst;
     public ImmutableArray<string> PreferredProviders { get; init; } = [];
     public ImmutableArray<ObjectiveWeight> Weights { get; init; } = [];
 }
@@ -203,7 +203,7 @@ internal sealed record DeploymentConfiguration(
             (reference ? defaultRoot : Path.Combine(data, "recovery")));
         var config = new DeploymentConfiguration(profile, deployment, data, recovery,
             file.Providers ?? (reference ? [new("codex", "codex", false, new(EndpointKind.LocalProcess, null, "codex"))] : []),
-            file.Routing ?? (reference ? new() { PreferredProviders = ["codex"] } : new() { Strategy = RoutingStrategy.OfflineOnly }),
+            file.Routing ?? (reference ? new() { Strategy = RoutingStrategy.SubscriptionFirst, PreferredProviders = ["codex"] } : new() { Strategy = RoutingStrategy.OfflineOnly }),
             file.Resources ?? new() { AllowSubscription = reference },
             file.Security ?? new() { AllowAgentExecution = reference },
             file.Database ?? (reference ? ReferenceDatabase() : null));

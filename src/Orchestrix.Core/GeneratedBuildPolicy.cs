@@ -8,9 +8,11 @@ namespace Orchestrix.Core.Workflows;
 /// <summary>All policy fields come from the service and its exact committed tree.</summary>
 public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, ImmutableHashSet<string> WritablePaths)
 {
+    public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
 
-    public bool Valid => VerificationPolicyDigest.Length == 64 && VerificationPolicyDigest.All(char.IsAsciiHexDigit) && EngineeringBuild.Valid(Baseline) && Baseline.BaseRevisions.Count == 1 &&
+    public bool Valid => ProposalVersion is 1 or 2 &&
+        (ProposalVersion == 1 || Baseline.BaseFiles.Keys.All(IsSourcePath)) && VerificationPolicyDigest.Length == 64 && VerificationPolicyDigest.All(char.IsAsciiHexDigit) && EngineeringBuild.Valid(Baseline) && Baseline.BaseRevisions.Count == 1 &&
         Baseline.BaseFiles.Count == Baseline.CandidateFiles.Count &&
         Baseline.BaseFiles.All(f => Baseline.CandidateFiles.TryGetValue(f.Key, out var bytes) &&
             f.Value.AsSpan().SequenceEqual(bytes.AsSpan())) &&
@@ -22,7 +24,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         using var data = new MemoryStream();
         using (var w = new BinaryWriter(data, Encoding.UTF8, true))
         {
-            w.Write("orchestrix-generated-build-policy-v1");
+            w.Write(ProposalVersion == 1 ? "orchestrix-generated-build-policy-v1" : "orchestrix-source-proposal-policy-v2");
             w.Write(VerificationPolicyDigest);
             w.Write(EngineeringBuild.InputDigest(Baseline));
             foreach (var p in WritablePaths.Order(StringComparer.Ordinal)) w.Write(p);
@@ -30,16 +32,25 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
 
-    // V1 only replaces existing regular-file bytes in the server's in-memory tree.
+    // Replace existing regular-file bytes in the service-owned in-memory tree.
     // No model-supplied path ever reaches a filesystem operation.
     public EngineeringBuildJob? Apply(string response)
     {
-        if (!Valid || response.Length is 0 or > 32768) return null;
+        if (!Valid || response.Length is 0 or > 32768 || Encoding.UTF8.GetByteCount(response) > 32768) return null;
         try
         {
-            using var parsed = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 5 });
+            using var parsed = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
             var root = parsed.RootElement;
-            if (!Exact(root, "policy", "edits") || root.GetProperty("policy").GetString() != Digest()) return null;
+            if (ProposalVersion == 1)
+            {
+                if (!Exact(root, "policy", "edits")) return null;
+            }
+            else if (!Exact(root, "version", "baseRevision", "policy", "edits") ||
+                root.GetProperty("version").ValueKind != JsonValueKind.Number ||
+                !root.GetProperty("version").TryGetInt32(out var version) || version != 2 ||
+                root.GetProperty("baseRevision").GetString() != Baseline.BaseRevisions.Single().Value)
+                return null;
+            if (root.GetProperty("policy").GetString() != Digest()) return null;
             var edits = root.GetProperty("edits");
             if (edits.GetArrayLength() is 0 or > 32) return null;
             var tree = Baseline.BaseFiles.ToBuilder();
@@ -61,6 +72,33 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             return EngineeringBuild.Valid(result) ? result : null;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException) { return null; }
+    }
+
+    // A v2 catalog grants individual ordinary source files. Reject common sensitive,
+    // executable and verifier locations even when a deployment accidentally lists them.
+    public static bool IsSourcePath(string? path)
+    {
+        if (path is not { Length: > 4 and <= 240 } || !path.StartsWith("src/", StringComparison.Ordinal))
+            return false;
+        var parts = path.Split('/');
+        if (!parts.All(part => part.Length is > 0 and <= 128 && char.IsAsciiLetterOrDigit(part[0]) &&
+            part[^1] != '.' && part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            return false;
+        foreach (var part in parts)
+        {
+            var name = part.ToLowerInvariant();
+            if (new[] { "credential", "secret", "password", "privatekey", "private_key", "id_rsa",
+                "id_ed25519", "token", "governance", "verif", "test", "spec.", "check", "fixture" }
+                .Any(name.Contains) || name is "scripts" or "tools" or "build" or "obj" or "bin" or
+                "node_modules" or "vendor" or "deploy" or "ci")
+                return false;
+            var stem = name.Split('.')[0];
+            if (stem is "con" or "prn" or "aux" or "nul" ||
+                stem.Length == 4 && (stem.StartsWith("com") || stem.StartsWith("lpt")) && char.IsAsciiDigit(stem[3]))
+                return false;
+        }
+        return Path.GetExtension(path) is ".py" or ".cs" or ".go" or ".rs" or ".java" or ".js" or ".ts" or
+            ".tsx" or ".jsx" or ".cpp" or ".c" or ".h" or ".hpp";
     }
 
     internal static bool Exact(JsonElement obj, params string[] keys) =>

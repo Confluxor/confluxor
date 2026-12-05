@@ -20,3 +20,7 @@ New migrations 3/1003 preserve earlier immutable SQL. Implementation has local
 database verification, full regression and six native hosted targets; exact
 protected-test approval is applied and the private B branch is published. Monetary dispatch remains disabled. Earlier phase statements above retain
 their historical scope. [B evidence](../verification/milestone-b.md)
+
+## V02.8 operator clarification
+
+The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)

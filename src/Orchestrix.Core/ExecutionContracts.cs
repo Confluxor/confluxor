@@ -26,6 +26,8 @@ public enum ExecutionStatus
     UnsupportedExecutionMode
 }
 
+public sealed record ScheduledProviderScope(Guid Dispatch, Guid Workspace, Guid Member, Guid WorkId, string Task, string Revision);
+
 public sealed record ExecutionRequest(
     string Prompt,
     string Model,
@@ -34,6 +36,8 @@ public sealed record ExecutionRequest(
     ExecutionSandbox? Sandbox = ExecutionSandbox.ReadOnly,
     TimeSpan? Timeout = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ScheduledProviderScope? ScheduledScope { get; internal init; }
     public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
 
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>
@@ -80,6 +84,8 @@ public sealed record ExecutionResult(
     TimeSpan Duration,
     int? ExitCode)
 {
+    public UsageCreditReceipt? UsageCreditReceipt { get; init; }
+    public MonetaryChargeReceipt? ChargeReceipt { get; init; }
     public decimal? AdditionalUsageCreditsConsumed { get; init; }
     public int? LocalComputeSlotsUsed { get; init; }
     public ToolActivity ToolActivity { get; init; } = new(ToolEventCoverage.Unavailable);

@@ -9,3 +9,7 @@ The Codex adapter discovers the catalogue dynamically and uses the CLI’s ChatG
 ## Superseding clarification
 
 [ADR 0016](0016-opinionated-defaults-and-architectural-independence.md) supersedes any requirement to use subscription-first routing, a subscription or Codex across deployments. Subscription-first remains the intended default strategy and Codex the preferred initial adapter for the original profile. Alternative strategies remain subject to capability, security and financial gates. The original decision and its adapter evidence are retained above.
+
+## V02.8 operator clarification
+
+The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)

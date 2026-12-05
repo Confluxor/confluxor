@@ -54,17 +54,18 @@ See `docs/development/private-v1.md` for the restoration checklist and current e
 Build a portable, open-source, multi-provider engineering
 orchestration platform.
 
-Prioritise subscription-backed remote inference, inexpensive
-commercial APIs and evidence-driven model routing.
-
-Local model inference is optional. The Apple Silicon Mac mini is the
-reference development environment.
+Treat commercial API execution, prepaid credit consumption, local or self-hosted
+inference and subscription execution as first-class deployment choices. An
+operator can enable one or combine eligible options. Evidence and explicit
+deployment policy govern routing. The Apple Silicon Mac mini with subscription-first
+Codex is the owner's personal reference configuration.
 
 ## Product defaults and architectural independence
 
 This section is authoritative and supersedes conflicting earlier instructions. Follow [ADR 0016](docs/adr/0016-opinionated-defaults-and-architectural-independence.md) in every implementation session.
 
-- Preserve the [original default use case](docs/deployment/default-profile.md), including subscription-first and the native macOS reference workflow. Keep defaults configurable and distinguish them from architectural requirements.
+- Preserve the [original default use case](docs/deployment/default-profile.md) as the personal subscription-first native macOS reference workflow. The deployment operator selects routing and funding policies.
+- Keep provider, authentication, hosting, execution mode and funding independent. A commercial-only or local-only deployment must work without Codex or subscription credentials. Apply quota-window and zero-credit controls only where the selected funding policy needs them. Verify prices and usage, enforce workspace/member ceilings, reserve atomically across concurrent attempts, settle actual use, and retain uncertain exposure for reconciliation.
 - Keep concrete providers outside Core and platform-specific dependencies behind adapters. Keep subscriptions, hardware choices and individual integrations optional.
 - Compose providers and platform adapters from configuration. Validate capability-based execution and preserve mandatory security, disclosure, credential and financial boundaries across deployments.
 - Audit new work for inappropriate provider and platform coupling. Correct confirmed historical coupling when encountered within the authorised scope. Preserve accepted behaviour and avoid unnecessary refactoring of legitimate adapters.
@@ -111,6 +112,8 @@ technology remains an open decision; telemetry design may start earlier.
 
 ## Milestone workflow
 
+Each authorised milestone follows the [automatic branch lifecycle](docs/operating-rules.md#automatic-milestone-branch-lifecycle). Record branch creation, integrate only verified work, and automatically retire the exact task-owned branch locally and remotely after checking synchronization, ancestry, zero unique commits, PRs, worktrees and current tips. Preserve unrelated and historical refs, prune stale tracking refs, and report the final inventory.
+
 Implement the authorised milestone end to end by default. Own the planning,
 source inspection, bounded architecture decisions, implementation, focused
 tests, full regression, internal review, corrections and documentation.
@@ -142,8 +145,8 @@ session-specific restrictions on live checks and test database changes.
 ## Security
 
 - Never bypass execution sandboxing.
-- Never automatically spend additional money.
-- Never automatically redeem quota reset credits.
+- Development work requires separate authority for live product inference, spending, purchases and credit use.
+- Product execution may consume explicitly authorised funds or credits only within verified limits and reservations. A fallback or quota-reset credit use needs its own explicit policy authority.
 - Never expose credentials, OAuth tokens or account IDs.
 - Never commit raw diagnostic logs.
 - Never provision cloud infrastructure without approval.

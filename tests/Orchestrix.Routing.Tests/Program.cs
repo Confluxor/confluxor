@@ -92,9 +92,9 @@ var tests = new (string Name, Action Run)[]
             }
         };
 
-        var preferred = EvidenceRouter.Evaluate(registry, mixed);
-        var scored = EvidenceRouter.Evaluate(registry, mixed with
-        { Preferences = new("scored-v1") { SubscriptionFirst = false } });
+        var preferred = EvidenceRouter.Evaluate(registry, mixed with
+        { Preferences = new("macos-reference") { SubscriptionFirst = true } });
+        var scored = EvidenceRouter.Evaluate(registry, mixed);
         var stale = EvidenceRouter.Evaluate(registry, mixed with
         { Candidates = [Snapshot(alpha), candidate with { SubscriptionQuota = quota with { ObservedAt = now.AddMinutes(-2) } }] });
         Expect(preferred.ProposedRoute == subscription && preferred.Rationale == RoutingRationale.SubscriptionPreference);

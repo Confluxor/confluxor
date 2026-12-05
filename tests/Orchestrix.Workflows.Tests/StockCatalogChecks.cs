@@ -110,7 +110,10 @@ internal static class StockCatalogChecks
         Git("init", "-q", "--template=", checkout);
         Directory.CreateDirectory(Path.Combine(checkout, "src"));
         File.WriteAllText(Path.Combine(checkout, "src", "fixture.json"), "{}");
-        Git("-C", checkout, "add", "src/fixture.json");
+        var function = "in_window_" + Guid.NewGuid().ToString("N");
+        File.WriteAllText(Path.Combine(checkout, "src", "ranges.py"),
+            $"def {function}(value, lower, upper):\n    return lower < value < upper\n");
+        Git("-C", checkout, "add", "src/fixture.json", "src/ranges.py");
         Git("-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture");
         var commit = Git("-C", checkout, "rev-parse", "HEAD");
         var bare = Path.Combine(scratch, "history.git");
@@ -158,5 +161,7 @@ internal static class StockCatalogChecks
         var digests = document.RootElement.GetProperty("priorDrafts").EnumerateArray()
             .Select(d => d.GetProperty("approvalDigest").GetString());
         if (!digests.SequenceEqual([valid.Digest])) throw new InvalidOperationException("Prior draft provenance or scope mismatch.");
+        await SourceReviewChecks.RevisionJourney(settings, path, store, key, reader, function);
+        await SourceWorkflowJourney.RunAsync(settings, path, function);
     }
 }

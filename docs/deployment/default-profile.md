@@ -29,3 +29,7 @@ selects none. [Planned acceptance](../../ROADMAP.md#milestone-i--observability-p
 The E managed-tool draft is available through explicit trusted library
 composition. The reference profile has no managed-tool registration.
 [Milestone E](../implementation/milestone-e.md)
+
+## V02.8 routing scope
+
+Subscription-first is a personal deployment preference. The general ranking policy is funding-neutral. The portable profile starts offline; production can explicitly select local-only, metered/prepaid-only or mixed qualified services, without a Codex executable or subscription account. [Configuration](../configuration.md#execution-and-spending)

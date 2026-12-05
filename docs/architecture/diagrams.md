@@ -1203,3 +1203,23 @@ flowchart LR
 ```
 
 The configured local rehearsal has no hosted publisher. [Stage design](../adr/0035-governed-engineering-stages.md) · [Executable reference acceptance](../verification/v02-runtime-acceptance.md)
+
+### V02.8 source Build and funding boundaries
+
+```mermaid
+flowchart LR
+    Policy["Workspace grant • task, context, recipient, funding"] --> Admit["Admission and durable holds"]
+    Proof["Independent deployment qualification"] --> Admit
+    Git["Pinned regular Git blobs"] --> Author["Reserved author dispatch"]
+    Admit --> Author
+    Author --> Edits["Validated v2 source proposal"]
+    Edits --> Verify["Trusted pure checks"]
+    Verify --> Review["Separately reserved review"]
+    Review -->|Bounded revision with findings| Author
+    Review -->|Accept| Final["Leased recheck and immutable candidate"]
+    Final --> Human["Exact human publication approval"]
+    Author --> Ledger["Settlement or unresolved exposure"]
+    Review --> Ledger
+```
+
+Provider authentication and funding belong to the selected registration. A qualified self-hosted or commercial recipient, a direct subscription adapter and a delegated agent have distinct enforcement and acceptance boundaries. The installed deterministic rehearsal supplies synthetic responses. [Acceptance](../verification/v02-8-runtime-acceptance.md)

@@ -40,32 +40,80 @@ public sealed partial class EngineeringWorkflowService
         foreach (var path in policy.WritablePaths.Order(StringComparer.Ordinal))
             writable.Add(new JsonObject { ["path"] = path, ["beforeSha256"] = Sha(tree.BaseFiles[path].AsSpan()) });
         var authorInput = new JsonObject { ["stage"] = "author-v1", ["policy"] = policy.Digest(), ["writable"] = writable };
-        var author = await RunStageAsync("author", authorInput, token);
-        if (author.Response is null) return author.Status;
-        if (policy.Apply(author.Response) is not { } candidate) return await RejectParentAsync();
-        var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
-        var candidateDigest = Sha(diff.Span);
-        var edits = new JsonArray();
-        foreach (var p in changed)
-            edits.Add(new JsonObject { ["path"] = p, ["utf8"] = Encoding.UTF8.GetString(candidate.CandidateFiles[p].AsSpan()) });
-        var reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
-            ["diff"] = candidateDigest, ["edits"] = edits };
-        var reviewer = await RunStageAsync("review", reviewerInput, token);
-        if (reviewer.Response is null) return reviewer.Status;
-        if (reviewer.Dispatch == author.Dispatch || !ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest))
-            return await RejectParentAsync();
+        if (policy.ProposalVersion == 2)
+        {
+            authorInput["stage"] = "author-v2";
+            authorInput["baseRevision"] = tree.BaseRevisions.Single().Value;
+            authorInput["responseContract"] =
+                "Return one JSON object with version (number 2), baseRevision and policy copied from this request, " +
+                "and edits (one or more unique existing writable files). Each edit has exactly path, beforeSha256 " +
+                "copied from its grant, and utf8 containing the entire replacement text. Return only JSON.";
+        }
+        string authorRole = "author", reviewRole = "review";
+        string? previousDiff = null;
+        ReviewedBuild? preview = null;
+        EngineeringBuildJob candidate;
+        string candidateDigest;
+        Guid authorDispatch, reviewDispatch;
+        while (true)
+        {
+            var author = await RunStageAsync(authorRole, authorInput, token);
+            if (author.Response is null) return author.Status;
+            if (policy.Apply(author.Response) is not { } proposed) return await RejectParentAsync();
+            candidate = proposed;
+            var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
+            candidateDigest = Sha(diff.Span);
+            if (candidateDigest == previousDiff) return await RejectParentAsync();
+            var edits = new JsonArray();
+            foreach (var path in changed)
+                edits.Add(new JsonObject { ["path"] = path, ["utf8"] = Encoding.UTF8.GetString(candidate.CandidateFiles[path].AsSpan()) });
+            JsonObject reviewerInput;
+            if (policy.ProposalVersion == 2)
+            {
+                if (verifier is not IPureSourceBuildVerifier sourceVerifier) return Unavailable();
+                preview = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, SourceCurrentAsync, token);
+                if (preview is null || preview.Candidate.DiffDigest != candidateDigest) return Unavailable();
+                reviewerInput = SourceProposalReview.Request(policy, preview, edits, sourceVerifier.DescribeChecks());
+            }
+            else reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
+                ["diff"] = candidateDigest, ["edits"] = edits };
+
+            var reviewer = await RunStageAsync(reviewRole, reviewerInput, token);
+            if (reviewer.Response is null) return reviewer.Status;
+            authorDispatch = author.Dispatch;
+            reviewDispatch = reviewer.Dispatch;
+            if (authorDispatch == reviewDispatch) return await RejectParentAsync();
+            if (preview is null)
+            {
+                if (!ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest)) return await RejectParentAsync();
+                break;
+            }
+            var decision = SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview);
+            if (decision?.Disposition == "accept") break;
+            if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();
+            previousDiff = candidateDigest;
+            authorRole = "author-revision";
+            reviewRole = "review-revision";
+            authorInput["previousEdits"] = edits.DeepClone();
+            authorInput["review"] = JsonNode.Parse(reviewer.Response);
+        }
+
+        async Task<bool> SourceCurrentAsync(CancellationToken ct) => Controls.MayDispatch(work.ProviderId) &&
+            (await scheduler.CheckPrerequisitesAsync(parent, checkpoint.Inputs, WorkflowBoundary.Dispatch, ct)).Status == SchedulingStatus.Applied &&
+            (await catalog.ResolveBuildPolicyAsync(authority, work.Id, ct))?.Digest() == policy.Digest();
 
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), tree.Timeout + TimeSpan.FromSeconds(20), token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
         var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, token);
-        if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest) return Unavailable();
+        if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
+            (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
         // References to the two separately settled executions are sealed into the candidate's content-addressed metadata.
-        reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = author.Dispatch, ReviewDispatch = reviewer.Dispatch } };
+        reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch } };
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
         return await storage.TransactAsync(tx => tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
-            author.Dispatch, reviewer.Dispatch, passed), token);
+            authorDispatch, reviewDispatch, passed, previousDiff is not null), token);
 
         async Task<bool> CurrentAsync(CancellationToken ct) =>
             Controls.MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
@@ -77,16 +125,31 @@ public sealed partial class EngineeringWorkflowService
             CancellationToken ct)
         {
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
-            var reference = refPrefix + Sha(Encoding.UTF8.GetBytes(payload.ToJsonString()));
             // An external run UUID cannot pre-claim this identity. The scheduler atomically
             // enforces one stage per parent/role and returns the recorded work on replay.
-            var prior = (await scheduler.ReadAsync(ct)).Jobs.SingleOrDefault(j => j.Work.WorkReference == reference);
+            var prior = (await scheduler.ReadAsync(ct)).Jobs.SingleOrDefault(j => j.Work.WorkReference.StartsWith(refPrefix, StringComparison.Ordinal));
             var stageId = prior?.Work.Id ?? Guid.NewGuid();
-            var original = await plans.PrepareAsync(authority, WorkflowMode.Analyze, stageId, ct);
-            if (original is null || original.Work.Funding != ExecutionFunding.Local || original.Work.ProviderId != work.ProviderId ||
+            var original = plans is IEngineeringStagePlans stages
+                ? await stages.PrepareStageAsync(authority, stageId, work.Id, ct)
+                : await plans.PrepareAsync(authority, WorkflowMode.Analyze, stageId, ct);
+            var stageFunding = admitted.Action.InferenceFunding ?? ExecutionFunding.Local;
+            var registration = registry.FindRegistration(work.ProviderId);
+            if (original is null || original.Work.Funding != stageFunding || original.Work.ProviderId != work.ProviderId ||
+                registration is not { Enabled: true } || registration.Capabilities.Funding != stageFunding ||
+                !EngineeringWorkflowAdmission.DisclosureAllows(registration.Capabilities, original.Action) ||
+                !original.Action.Egress.IsSubsetOf(admitted.Step.AllowedEgress) ||
+                !original.Action.Repositories.IsSubsetOf(admitted.Action.Repositories) ||
                 original.Work.WorkVersion != work.WorkVersion || estimates.Find(original.Work) is not { Enforceable: true } quote ||
-                quote.MaximumUsd != 0 || !Controls.MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
+                quote.MaximumUsd > original.Step.MaximumAllowanceUsd ||
+                quote.MaximumUsd > admitted.Step.MaximumAllowanceUsd / (policy.ProposalVersion == 2 ? 4 : 2) ||
+                !Controls.MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
 
+            var inputs = checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) };
+            var baseResolver = new InferenceResolver(plans, registry, inputs, clock, work.Id);
+            var sourceRequest = policy.ProposalVersion == 2 ? await ResolveRequestAsync(ct) : null;
+            if (policy.ProposalVersion == 2 && sourceRequest is null) return (Unavailable(), default, null);
+            var reference = refPrefix + Sha(Encoding.UTF8.GetBytes(sourceRequest?.Execution.Prompt ?? payload.ToJsonString()));
+            if (prior is not null && prior.Work.WorkReference != reference) return (Unavailable(), default, null);
             var child = original.Work with { WorkReference = reference };
             var source = tree.BaseRevisions.Single();
             var requirement = new StepInputRequirement("base-revision", "Pinned base revision", TimeSpan.FromDays(1),
@@ -110,17 +173,10 @@ public sealed partial class EngineeringWorkflowService
             if (stored.State != ScheduledState.Completed)
             {
                 var childInputs = snapshot.Clarifications.Last(e => e.JobId == stageId).Inputs;
-                var baseResolver = new InferenceResolver(plans, registry,
-                    checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) }, clock);
                 var resolver = new GeneratedStageResolver(childInputs, async childToken =>
                 {
-                    var inputs = checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) };
-                    var request = await baseResolver.ResolveAsync(original.Work, inputs, childToken);
-                    if (request is null) return null;
-                    payload["task"] = JsonNode.Parse(request.Execution.Prompt);
-                    var text = payload.ToJsonString();
-                    if (Encoding.UTF8.GetByteCount(text) > 98304) return null;
-                    return request with { Execution = request.Execution with { Prompt = text } };
+                    var current = await ResolveRequestAsync(childToken);
+                    return sourceRequest is null || current?.Execution.Prompt == sourceRequest.Execution.Prompt ? current : null;
                 });
                 var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
                     (id, result, cancel) => result.FinalResponse is { Length: > 0 and <= 32768 } response
@@ -137,6 +193,17 @@ public sealed partial class EngineeringWorkflowService
                 s.Evidence.EvidenceReference == $"execution:{dispatch:N}")) return (Unavailable(), default, null);
             var response = await outputs.ReadAsync(dispatch.Value, ct);
             return response is null ? (await RejectParentAsync(), default, null) : (received, dispatch.Value, response);
+
+            async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)
+            {
+                var request = await baseResolver.ResolveAsync(original.Work, inputs, cancel);
+                if (request is null) return null;
+                var resolvedPayload = (JsonObject)payload.DeepClone();
+                resolvedPayload["task"] = JsonNode.Parse(request.Execution.Prompt);
+                var text = resolvedPayload.ToJsonString();
+                if (Encoding.UTF8.GetByteCount(text) > 98304) return null;
+                return request with { Execution = request.Execution with { Prompt = text } };
+            }
         }
         static SchedulingResult Unavailable() => new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
     }

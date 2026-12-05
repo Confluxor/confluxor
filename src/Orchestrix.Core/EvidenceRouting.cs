@@ -9,6 +9,7 @@ public sealed record RouteSnapshot(RouteIdentity Route, string Version, DateTime
     bool OperatorAllowed, bool PayloadDisclosureAllowed, bool Healthy, bool ModelAvailable,
     EstimatedExecutionResources Estimate)
 {
+    public MonetaryApiCreditBalance? PrepaidBalance { get; init; }
     public SubscriptionQuotaEvidence? SubscriptionQuota { get; init; }
     public int? LocalComputeSlotsAvailable { get; init; }
 }
@@ -22,7 +23,7 @@ public sealed record RouteComparison(string Version, string TaskClass, Execution
 
 public sealed record RoutingPreferences(string Version)
 {
-    public bool SubscriptionFirst { get; init; } = true;
+    public bool SubscriptionFirst { get; init; }
     public int QualityWeight { get; init; } = 8;
     public int LatencyWeight { get; init; } = 1;
     public int TokenWeight { get; init; } = 1;
@@ -42,6 +43,9 @@ public sealed record RoutingRequest(string TaskId, string TaskClass, DateTimeOff
     public string? ProjectId { get; init; }
     public string? WorkingDirectory { get; init; }
     public int? AttemptsAlreadyUsed { get; init; } = 0;
+    public bool AllowAuthorisedSubscriptionCredits { get; init; }
+    public bool IsFallback { get; init; }
+    public FundingTaskScope? FundingScope { get; init; }
 }
 
 public enum RouteGate
@@ -152,18 +156,37 @@ public static class EvidenceRouter
              provider.Capabilities.PolicyBoundExecution != CapabilitySupport.Supported))
             return Result(RouteGate.PolicyBindingUnavailable);
 
-        if (provider.Capabilities.Funding is not (ExecutionFunding.Local or ExecutionFunding.Subscription) ||
-            (provider.Capabilities.Funding == ExecutionFunding.Subscription && !provider.Capabilities.SupportsSubscriptionQuota))
+        var funding = provider.Capabilities.Funding;
+        var monetary = MonetaryExecutionPolicy.IsMonetary(funding);
+        if (funding is not (ExecutionFunding.Local or ExecutionFunding.Subscription) &&
+            (!monetary || request.Spending.MonetaryRoute is not { } grant ||
+                request.FundingScope != new FundingTaskScope(grant.Workspace, grant.Member, grant.WorkId, grant.Revision) ||
+                !MonetaryExecutionPolicy.Allowed(provider, request.TaskId, candidate.Route, request.Spending,
+                candidate.Estimate, request.EvaluationTime)) ||
+            (funding == ExecutionFunding.Subscription && !provider.Capabilities.SupportsSubscriptionQuota))
             return Result(RouteGate.UnsupportedFunding);
 
-        var budget = BudgetPolicyEngine.Evaluate(new(provider, request.Budget, request.Spending with
+        var spending = request.Spending;
+        if (funding == ExecutionFunding.Subscription)
         {
-            RequireNoUsageCreditConsumption = true,
-            AdditionalUsageCredits = false
-        }, candidate.Estimate, request.EvaluationTime)
+            if (request.AllowAuthorisedSubscriptionCredits && spending.AdditionalUsageCredits)
+            {
+                if ((request.IsFallback || request.Candidates.Length > 1) && !spending.PaidFallback)
+                    return Result(RouteGate.BudgetPolicy) with { BudgetReason = BudgetReasonCode.PaidFallbackNotAuthorised,
+                        BudgetOutcome = BudgetOutcome.Denied };
+                if (spending.UsageCreditRoute?.Scope != request.FundingScope ||
+                    !SubscriptionCreditExecutionPolicy.Allowed(provider, request.TaskId, candidate.Route, spending,
+                        request.Budget, candidate.Estimate, request.EvaluationTime))
+                    return Result(RouteGate.UnsupportedFunding);
+            }
+            else spending = spending with { RequireNoUsageCreditConsumption = true, AdditionalUsageCredits = false };
+        }
+        var budget = BudgetPolicyEngine.Evaluate(new(provider, request.Budget, spending, candidate.Estimate, request.EvaluationTime)
         {
             ProjectId = request.ProjectId, TaskId = request.TaskId, AttemptsAlreadyUsed = request.AttemptsAlreadyUsed,
-            SubscriptionQuota = candidate.SubscriptionQuota, LocalComputeSlotsAvailable = candidate.LocalComputeSlotsAvailable
+            SubscriptionQuota = candidate.SubscriptionQuota, LocalComputeSlotsAvailable = candidate.LocalComputeSlotsAvailable,
+            PrepaidBalance = candidate.PrepaidBalance,
+            IsFallback = request.IsFallback || monetary && request.Candidates.Length > 1
         });
         return budget.Outcome == BudgetOutcome.Allowed && request.Budget.MaximumDuration != TimeSpan.Zero
             ? Result(RouteGate.Eligible)

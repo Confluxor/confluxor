@@ -21,6 +21,8 @@ public sealed record CoordinatedExecutionRequest(
     public string? ProjectId { get; init; }
     /// <summary>Stable caller-allocated invocation identity when durable storage is configured.</summary>
     public Guid? PersistenceExecutionId { get; init; }
+    internal UsageCreditInvocationLimit? ReservedCreditInvocation { get; init; }
+    internal MonetaryInvocationLimit? ReservedMonetaryInvocation { get; init; }
     public ServiceTier? Tier { get; init; }
     /// <summary>Prior attempts supplied by the caller for the applicable budget.</summary>
     public int? AttemptsAlreadyUsed { get; init; } = 0;
@@ -91,7 +93,10 @@ public enum CoordinationReason
     RequiredTokenUsageUnavailable = 31,
     PostExecutionQuotaUnavailable = 32,
     PersistenceUnavailable = 33,
-    PersistenceConflict = 34
+    PersistenceConflict = 34,
+    MonetaryReceiptUnavailable = 35,
+    UsageCreditEnforcementUnavailable = 36,
+    UsageCreditReceiptUnavailable = 37
 }
 
 public enum ExecutionPersistenceStatus

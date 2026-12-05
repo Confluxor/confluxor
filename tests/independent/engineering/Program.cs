@@ -30,7 +30,7 @@ await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
 if (args[0] == "initial")
 {
-    var item = await store.TransactAsync(tx =>
+    var tasks = await store.TransactAsync(tx =>
     {
         Applied(tx.BootstrapWorkspace(workspace, admin));
         Applied(tx.ChangeMembership(workspace, admin, owner, 0, MembershipChange.Invite));
@@ -43,11 +43,12 @@ if (args[0] == "initial")
         tx.ConfigureWorkSources([new(key, """{"Kind":"synthetic","Cloud":null,"Site":null,"Owner":null,"Repository":null}""", TimeSpan.FromHours(1), [owner])]);
         var now = DateTimeOffset.UtcNow;
         Applied(tx.ApplyWorkSourcePage(key, admin, 0, new([new("1", "V02-1", "https://fixture.invalid/1", now, now,
-            "v1", args[6], args[7], "open", ["synthetic-owner"])]), now, null));
+            "v1", args[6], args[7], "open", ["synthetic-owner"]),
+            new("2", "V028-2", "https://fixture.invalid/2", now, now, "v1", args[8], args[9], "open", ["synthetic-owner"])]), now, null));
         Applied(tx.SetSourceMapping(key, admin, "synthetic-owner", owner, tx.ReadWorkSource(key, admin)!.Version));
-        return tx.ReadBacklog(workspace, owner, Guid.Empty, 10)!.Value.Single();
+        return tx.ReadBacklog(workspace, owner, Guid.Empty, 10)!.Value.OrderBy(item => item.Issue!.Id).ToArray();
     });
-    Console.WriteLine(item.Id.ToString("D"));
+    foreach (var item in tasks) Console.WriteLine(item.Id.ToString("D"));
 }
 else
 {

@@ -42,6 +42,44 @@ Before a push, inspect remote private visibility and disabled verification workf
 state. Do not force-push, rewrite history, delete historical branches/worktrees or
 perform hosted product publication. Integrate only after local gates pass.
 
+### Product funding and development authority
+
+Private V1 development can implement and verify local, commercial, prepaid or subscription routes offline. A funded deployment must prove its selected financial ceiling, allowance, reservation and settlement policy before dispatch. Enabling local-only or commercial-only profiles does not require subscription authentication. The owner's subscription-first reference configuration retains its stricter entitlement-only limits. Live product use, credit consumption and spending are separately authorised actions.
+
+## Milestone branch commands
+
+Follow the [complete branch lifecycle](../operating-rules.md#automatic-milestone-branch-lifecycle). From the repository root, start a newly authorised milestone with its unique name and full trusted starting commit.
+
+```sh
+python3 -I -B governance/milestone_branch.py begin milestone/NAME FULL_BASE
+```
+
+The helper verifies the active private profile, origin, GitHub repository and CI state, absence of the branch on both sides, clean synchronized main and creation authority. It stores a local creation receipt in the Git common directory. A missing receipt on a later task supplies no standing deletion authority. The command reports the initial branch and worktree inventory. Record the full open PR inventory at baseline. The checks require Git and authenticated read access through `gh` to repository, branch, workflow and PR metadata. Safe local deletion requires Git with configurable reference-transaction hooks (`git hook list`).
+
+On the first remote push, use the same task name and starting commit from the clean milestone checkout.
+
+```sh
+python3 -I -B governance/milestone_branch.py publish milestone/NAME FULL_BASE
+```
+
+Publication here creates a private **development branch**. Git must acknowledge creating a new ref under an exact absence lease. An already present or concurrently created ref, even at the same commit, supplies no ownership. The creation receipt records the first published tip. Later private development updates use normal fast-forward pushes after checking visibility and workflow state. If the initial acknowledgment is lost, preserve the branch for ownership reconciliation.
+
+Record the verified milestone commit before integration. Preserve it when moving to main, integrate without rewriting history, push main after the workflow/visibility check, and run the following command from clean synchronized main.
+
+```sh
+python3 -I -B governance/milestone_branch.py finish milestone/NAME FULL_BASE INSPECTED_TIP
+```
+
+The command checks ancestry and unique commits, registered worktree occupancy, existing branch protection, PR head/base dependencies, private visibility and disabled verification workflows. It compares the two tips, deletes the remote branch using an exact deletion lease and runs `git branch -d` with an additional expected-tip check while the local ref is locked. It prunes remote-tracking heads, verifies synchronized main, and prints the resulting inventory. Supply the same inspected tip on recovery from partial deletion. Inspect any ref mismatch before proceeding. No other branch or worktree is removed. Keep ignored diagnostics in their owner-controlled location. The helper covers the private repository with no fork network. If forks appear, cross-repository PR dependency evidence is required before cleanup. GitHub has no transaction spanning PR creation and Git push, so maintain exclusive task-branch ownership during the final observation/deletion interval.
+
+The disposable acceptance command exercises real local refs, bare remote, post-inspection races and worktrees with synthetic GitHub metadata.
+
+```sh
+python3 -I -B tests/independent/governance/test_milestone_branch.py
+```
+
+V02.8 focused verification on the native macOS development host used Git 2.56.1. The command completed 10 unittest cases (exit 0, zero failures or skips). The synthetic remote advanced a ref between inspection and deletion. The bare server rejected the stale lease. A concurrent local update after preflight caused the prepared-transaction hook to reject deletion and leave the updated local ref intact. An independent run of the eight existing development-profile cases exited 0. These tests include clean, dirty, locked, detached and tracking worktrees, ignored evidence, an active bisect, unrelated branch preservation, unavailable host metadata and a same-tip competing branch creation. Actual milestone integration and cleanup require their own live Git receipts.
+
 ## Mandatory restoration before public release
 
 1. Stop autonomous milestone progression at V1 pre-release. Select `strict` in the

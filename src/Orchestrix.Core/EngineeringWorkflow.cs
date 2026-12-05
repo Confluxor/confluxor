@@ -13,7 +13,15 @@ public sealed record EngineeringWorkflowStep(StepInputDefinition Inputs,
     public ImmutableHashSet<string> AllowedEgress { get; init; } = ImmutableHashSet<string>.Empty;
 
     // Canonical v1 binding over the admitted limits and action, in addition to CORE's definition binding.
-    internal string Bind(EngineeringWorkflowAction action) =>
+    internal string Bind(EngineeringWorkflowAction action)
+    {
+        var legacy = BindV1(action);
+        return action.InferenceFunding is { } funding
+            ? Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes($"engineering-funding-v2|{(int)funding}|{legacy}")))
+            : legacy;
+    }
+
+    private string BindV1(EngineeringWorkflowAction action) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new WorkflowPolicyV1(
             1, Inputs.FormatVersion, Inputs.DefinitionRevision, Inputs.Step, Inputs.Mode,
             Repositories.Order(StringComparer.Ordinal),
@@ -43,6 +51,7 @@ public sealed record EngineeringWorkflowStep(StepInputDefinition Inputs,
             !action.Repositories.IsSubsetOf(Repositories) || !action.Tools.IsEmpty || !action.Tools.IsSubsetOf(Tools) ||
             !action.Checks.IsSubsetOf(RequiredChecks) || capabilities is null ||
             capabilities.ProviderId != action.Provider ||
+            (action.InferenceFunding is { } funding && (funding == ExecutionFunding.Unknown || funding != capabilities.Funding)) ||
             !InferenceRecipients.Contains(action.Provider) ||
             !capabilities.SupportsExecutionMode(action.ExecutionMode) ||
             !Isolation.All(control => capabilities.ToolIsolation.GetValueOrDefault(control) == CapabilitySupport.Supported))
@@ -60,6 +69,8 @@ public sealed record EngineeringWorkflowAction(WorkflowMode Mode, string Provide
     ImmutableHashSet<string> Repositories, ImmutableHashSet<ManagedToolGrant> Tools,
     ImmutableHashSet<string> Checks, int OutputTokens, bool Edits, bool Publishes)
 {
+    // For generated builds the parent performs local verification. Each provider effect has its own funding and hold.
+    public ExecutionFunding? InferenceFunding { get; init; }
     public string? BuildInputDigest { get; init; }
     public ImmutableHashSet<string> Egress { get; init; } = ImmutableHashSet<string>.Empty;
 }
@@ -74,18 +85,32 @@ public interface IEngineeringWorkflowEstimate
 public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, ProviderRegistry registry,
     IEngineeringWorkflowEstimate estimates, IEngineeringBuildBackend? build = null, EngineeringOperationalControls? controls = null)
 {
+    internal static bool DisclosureAllows(ProviderCapabilities capabilities, EngineeringWorkflowAction action)
+    {
+        // Historical registrations have no topology field. Preserve their original admission boundary.
+        bool needsRecipientGrant = capabilities.InferenceLocation switch
+        {
+            InferenceLocation.OutsideDeployment => true,
+            InferenceLocation.InsideDeployment => false,
+            _ => capabilities.Funding != ExecutionFunding.Local
+        };
+        return action.Egress.Count == 0 ? !needsRecipientGrant : action.Egress.SetEquals([capabilities.ProviderId]);
+    }
+
     public Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
         ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
         ImmutableArray<StepInputEvidence> evidence, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if ((action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
-                !build.SupportsChecks(action.Checks) || action.Egress.Count != 0)) ||
+                !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0))) ||
             work.ProviderId != action.Provider ||
-            (work.Funding != ExecutionFunding.Local &&
-                (action.Egress.Count != 1 || !action.Egress.Contains(work.ProviderId))) ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
-            registration.Capabilities.Funding != work.Funding || !step.Allows(action, registration.Capabilities) ||
+            !DisclosureAllows(registration.Capabilities, action) ||
+            (action.Mode == WorkflowMode.Build && action.InferenceFunding is not null
+                ? work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier
+                : registration.Capabilities.Funding != work.Funding) ||
+            !step.Allows(action, registration.Capabilities) ||
             work.Resources.IsDefault ||
             !work.Resources.Any(limit => limit.Resource.Kind == ResourceKind.OutputTokens && limit.Amount == action.OutputTokens) ||
             (step.Inputs.Mode == WorkflowMode.Assist &&

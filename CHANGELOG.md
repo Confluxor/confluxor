@@ -9,6 +9,8 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Add v2 source proposals, independent review with bounded revision, qualified local/commercial/prepaid inference, scoped funding contracts, reproducible browser verification and safe milestone branch retirement. Real-model acceptance and native regression remain open. [V02.8](docs/implementation/milestone-v02-8.md)
+
 - Add optional T08 reporting over existing execution/accounting receipts with a
   separate retained evidence journal (additive migrations 10/1010), explicit reviewed
   outcomes/corrections, run-bound follow-up, scoped API/CLI/portal views and three

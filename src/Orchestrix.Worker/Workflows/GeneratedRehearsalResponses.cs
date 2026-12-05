@@ -23,6 +23,16 @@ internal static class GeneratedRehearsalResponses
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("stage", out var stage))
             return false;
+        if (stage.ValueKind == JsonValueKind.String && stage.GetString() == "review-v2")
+        {
+            response = SourceCandidateReview.Rehearse(root);
+            return true;
+        }
+        if (stage.ValueKind == JsonValueKind.String && stage.GetString() == "author-v2")
+        {
+            response = RehearseSourceEdit(root);
+            return true;
+        }
         if (stage.ValueKind != JsonValueKind.String || stage.GetString() is not ("author-v1" or "review-v1") ||
             !root.TryGetProperty("policy", out var policy) || !root.TryGetProperty("task", out var task) ||
             !task.TryGetProperty("description", out var description) || description.GetString() is not { Length: > 0 and <= 2048 } ticket)
@@ -66,4 +76,35 @@ internal static class GeneratedRehearsalResponses
             return true;
         }
     }
+    // A deterministic fixture for an ordinary programming issue. No verifier assertion
+    // or expected digest is available to this transport. Real recipients use the same protocol.
+    private static string RehearseSourceEdit(JsonElement request)
+    {
+        var task = request.GetProperty("task");
+        using var ticket = JsonDocument.Parse(task.GetProperty("description").GetString()!,
+            new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 3 });
+        var directive = ticket.RootElement;
+        var path = directive.GetProperty("path").GetString();
+        var function = directive.GetProperty("function").GetString();
+        if (directive.EnumerateObject().Count() != 3 || directive.GetProperty("operation").GetString() != "include-lower-bound" ||
+            function is not { Length: > 0 and <= 64 } || !char.IsAsciiLetter(function[0]) ||
+            function.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')) throw new JsonException();
+        var file = task.GetProperty("files").EnumerateArray().Single(f => f.GetProperty("path").GetString() == path);
+        var grant = request.GetProperty("writable").EnumerateArray().Single(f => f.GetProperty("path").GetString() == path);
+        var oldFunction = $"def {function}(value, lower, upper):\n    return lower < value < upper\n";
+        var text = file.GetProperty("text").GetString();
+        if (text is null || text.IndexOf(oldFunction, StringComparison.Ordinal) < 0 ||
+            text.IndexOf(oldFunction, StringComparison.Ordinal) != text.LastIndexOf(oldFunction, StringComparison.Ordinal))
+            throw new JsonException();
+        var replacement = text.Replace(oldFunction, oldFunction.Replace("lower <", "lower <=", StringComparison.Ordinal),
+            StringComparison.Ordinal);
+        return new JsonObject
+        {
+            ["version"] = 2, ["baseRevision"] = request.GetProperty("baseRevision").GetString(),
+            ["policy"] = request.GetProperty("policy").GetString(),
+            ["edits"] = new JsonArray(new JsonObject { ["path"] = path, ["beforeSha256"] = grant.GetProperty("beforeSha256").GetString(),
+                ["utf8"] = replacement })
+        }.ToJsonString();
+    }
+
 }

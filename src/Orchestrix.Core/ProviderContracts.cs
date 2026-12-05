@@ -64,6 +64,9 @@ public enum ToolIsolationGuarantee
     BlocksExternalSideEffects
 }
 
+/// <summary>The inference recipient's position relative to the authorized deployment boundary.</summary>
+public enum InferenceLocation { Unspecified, InsideDeployment, OutsideDeployment }
+
 /// <summary>Adapter capabilities. Omitted map entries are unknown.</summary>
 public sealed record ProviderCapabilities(
     string ProviderId,
@@ -80,6 +83,7 @@ public sealed record ProviderCapabilities(
     public ImmutableDictionary<ExecutionAccess, CapabilitySupport> ExecutionAccessSupport { get; init; } =
         ImmutableDictionary<ExecutionAccess, CapabilitySupport>.Empty;
 
+    public InferenceLocation InferenceLocation { get; init; }
     public ExecutionFunding Funding { get; init; } = ExecutionFunding.Unknown;
 
     /// <summary>Preventive guarantee for the registered execution configuration.</summary>
@@ -87,6 +91,9 @@ public sealed record ProviderCapabilities(
 
     /// <summary>Applies exact per-request policy bounds and explicit service tiers through the policy-bound overload.</summary>
     public CapabilitySupport PolicyBoundExecution { get; init; } = CapabilitySupport.Unknown;
+
+    public CapabilitySupport PerInvocationUsageCreditLimit { get; init; } = CapabilitySupport.Unknown;
+    public CapabilitySupport PerInvocationMonetaryLimit { get; init; } = CapabilitySupport.Unknown;
 
     public CapabilitySupport StructuredOutput { get; init; } = CapabilitySupport.Unknown;
 

@@ -139,8 +139,27 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
             if (request.Budget.MaximumDuration == TimeSpan.Zero)
                 return run.Stop(BudgetDenied, ExecutionDurationExhausted);
-            if (capabilities.Funding is ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit)
-                return run.Stop(BudgetDenied, MonetaryEnforcementUnavailable);
+            var monetary = MonetaryExecutionPolicy.IsMonetary(capabilities.Funding);
+            var reservation = request.ReservedMonetaryInvocation;
+            bool CurrentMonetaryAuthority() => !monetary ||
+                (reservation is not null && durable is not null && checkDispatch is not null &&
+                request.Execution.Mode == ExecutionMode.PureInference && request.Tier is null &&
+                request.PersistenceExecutionId == reservation.Dispatch && reservation.Authorisation == request.SpendingAuthorisation.MonetaryRoute &&
+                reservation.EvidenceDigest == registration.MonetaryEvidence?.EvidenceDigest &&
+                MonetaryExecutionPolicy.Allowed(registration, request.TaskId,
+                    new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
+                    request.SpendingAuthorisation, request.Estimate, clock.GetUtcNow()));
+            if (!CurrentMonetaryAuthority()) return run.Stop(BudgetDenied, MonetaryEnforcementUnavailable);
+            var creditLimit = request.ReservedCreditInvocation;
+            var usesCredits = capabilities.Funding == ExecutionFunding.Subscription && request.SpendingAuthorisation.AdditionalUsageCredits;
+            bool CurrentCreditAuthority() => !usesCredits || (creditLimit is not null && durable is not null && checkDispatch is not null &&
+                request.Execution.Mode == ExecutionMode.PureInference && request.Tier is null &&
+                request.PersistenceExecutionId == creditLimit.Dispatch && creditLimit.Authorisation == request.SpendingAuthorisation.UsageCreditRoute &&
+                creditLimit.EvidenceDigest == registration.UsageCreditEvidence?.EvidenceDigest &&
+                SubscriptionCreditExecutionPolicy.Allowed(registration, request.TaskId,
+                    new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
+                    request.SpendingAuthorisation, request.Budget, request.Estimate, clock.GetUtcNow()));
+            if (!CurrentCreditAuthority()) return run.Stop(BudgetDenied, UsageCreditEnforcementUnavailable);
             if (needsQuota && !capabilities.SupportsSubscriptionQuota)
                 return run.Stop(RuntimeEvidenceUnavailable, QuotaDiscoveryUnavailable);
             if (policy.Outcome == ExecutionPolicyOutcome.ApprovalRequired)
@@ -171,6 +190,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             var actualCapabilities = await RunProviderOperationAsync(
                 _ => Task.FromResult(provider.Capabilities), token).ConfigureAwait(false);
             if (!capabilities.Matches(actualCapabilities) || provider is not IExecutionProvider executor ||
+                (monetary && provider is not IMonetaryBoundExecution) || (usesCredits && provider is not IUsageCreditBoundExecution) ||
                 (useBoundExecution && (capabilities.PolicyBoundExecution != CapabilitySupport.Supported ||
                     provider is not IPolicyBoundExecution)))
                 return run.Stop(CapabilityIncompatible, ProviderCapabilityMismatch);
@@ -230,6 +250,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             token.ThrowIfCancellationRequested();
             if (checkDispatch is not null && !await checkDispatch(token).ConfigureAwait(false))
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
+            if (!CurrentMonetaryAuthority()) return run.Stop(BudgetDenied, MonetaryEnforcementUnavailable);
+            if (!CurrentCreditAuthority()) return run.Stop(BudgetDenied, UsageCreditEnforcementUnavailable);
             var executionLimit = ExecutionLimit(request);
             executionDeadline = executionLimit is { } limit ? new(limit, clock) : null;
             using var execution = CancellationTokenSource.CreateLinkedTokenSource(
@@ -241,8 +263,16 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 executionToken.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
                 if (checkOperationalDispatch?.Invoke() == false) throw new OperationalDispatchStoppedException();
+                if (!CurrentMonetaryAuthority()) throw new FinancialAuthorityExpiredException(MonetaryEnforcementUnavailable);
+                if (!CurrentCreditAuthority()) throw new FinancialAuthorityExpiredException(UsageCreditEnforcementUnavailable);
                 if (!run.TryStartAttempt())
                     throw new OperationCanceledException(ct);
+                if (monetary)
+                    return ((IMonetaryBoundExecution)provider).ExecuteWithMonetaryLimitAsync(request.Execution, effective,
+                        request.Tier, reservation!, ct);
+                if (usesCredits)
+                    return ((IUsageCreditBoundExecution)provider).ExecuteWithCreditLimitAsync(request.Execution, effective,
+                        request.Tier, creditLimit!, ct);
                 return useBoundExecution
                     ? ((IPolicyBoundExecution)provider).ExecuteAsync(request.Execution, effective, request.Tier, ct)
                     : executor.ExecuteAsync(request.Execution, ct);
@@ -250,8 +280,19 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
             run.Next(ResultValidation);
             var observed = ExecutionResultValidation.Observed(result);
-            var overrun = ExecutionResultValidation.HasResourceOverrun(request, capabilities, observed);
+            var actual = monetary ? MonetaryExecutionPolicy.Attributed(result, reservation!) : null;
+            if (actual is not null)
+                observed = capabilities.Funding == ExecutionFunding.MeteredMonetary
+                    ? observed with { MeteredSpend = actual } : observed with { PrepaidCreditDebit = actual };
+            if (usesCredits)
+                observed = observed with { AdditionalUsageCredits = SubscriptionCreditExecutionPolicy.Attributed(result, creditLimit!) };
+            var overrun = ExecutionResultValidation.HasResourceOverrun(request, capabilities, observed) ||
+                (actual is not null && actual.Amount > reservation!.Authorisation.Maximum.Amount);
             var (outcomeAfterResult, reasonAfterResult) = ExecutionResultValidation.Validate(request, capabilities, result, overrun);
+            if (outcomeAfterResult == Succeeded && monetary && actual is null)
+                (outcomeAfterResult, reasonAfterResult) = (ResultValidationFailed, MonetaryReceiptUnavailable);
+            if (outcomeAfterResult == Succeeded && usesCredits && observed.AdditionalUsageCredits is null)
+                (outcomeAfterResult, reasonAfterResult) = (ResultValidationFailed, UsageCreditReceiptUnavailable);
             var validationPassed = outcomeAfterResult == Succeeded;
             run.Next(ResourceAccounting, validationPassed ? Passed : Rejected, validationPassed ? null : reasonAfterResult);
             run.Account(result, observed, overrun, request.Acceptance.ExpectedTrimmedResponse);
@@ -304,6 +345,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             run.CloseAttempt();
             if (Interruption(cancellationToken, deadline, executionDeadline) is { } stopped)
                 return run.Stop(stopped.Outcome, stopped.Reason);
+            if (error is FinancialAuthorityExpiredException expired) return run.Stop(BudgetDenied, expired.Reason);
             if (error is OperationalDispatchStoppedException)
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             if (error is TimeoutException)
@@ -393,6 +435,11 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         && (execution.Timeout is null || ValidTimeout(execution.Timeout.Value))
         && request.Estimate.Attempts is null or 1
         && ValidTimeout(request.CoordinationTimeout);
+
+    private sealed class FinancialAuthorityExpiredException(CoordinationReason reason) : Exception
+    {
+        public CoordinationReason Reason { get; } = reason;
+    }
 
     private static bool ValidTimeout(TimeSpan timeout) => timeout > TimeSpan.Zero && timeout <= MaximumTimeout;
 

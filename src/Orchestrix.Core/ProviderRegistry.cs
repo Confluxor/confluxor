@@ -1,7 +1,11 @@
 namespace Orchestrix.Core;
 
 /// <summary>Static registration metadata. Runtime health belongs to the provider's health check.</summary>
-public sealed record ProviderRegistration(ProviderCapabilities Capabilities, bool Enabled);
+public sealed record ProviderRegistration(ProviderCapabilities Capabilities, bool Enabled)
+{
+    public VerifiedUsageCreditRoute? UsageCreditEvidence { get; init; }
+    public VerifiedMonetaryRoute? MonetaryEvidence { get; init; }
+}
 
 /// <summary>Stores provider declarations and owns instances created by its factories.</summary>
 public sealed class ProviderRegistry : IAsyncDisposable
@@ -18,7 +22,13 @@ public sealed class ProviderRegistry : IAsyncDisposable
     /// The factory must clean up partial resources on failure or cancellation.
     /// </summary>
     public void Register(ProviderCapabilities capabilities, bool enabled,
-        Func<CancellationToken, Task<IProviderCapabilitySource>> factory)
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory) =>
+        Register(capabilities, enabled, factory, null);
+
+    /// <summary>Register deployment-verified upstream funding controls for the exact provider/model route.</summary>
+    public void Register(ProviderCapabilities capabilities, bool enabled,
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
+        VerifiedUsageCreditRoute? usageCreditEvidence = null)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
@@ -27,7 +37,9 @@ public sealed class ProviderRegistry : IAsyncDisposable
         lock (gate)
         {
             ThrowIfDisposing();
-            if (!entries.TryAdd(capabilities.ProviderId, new(new(capabilities, enabled), factory)))
+            var registration = new ProviderRegistration(capabilities, enabled)
+                { MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence };
+            if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));
         }
     }

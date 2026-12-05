@@ -11,3 +11,7 @@
 **Provider and platform.** Core owns workflow policy and scheduling. Worker owns Git, output storage, verification and provider composition. A process-internal deterministic transport supports the offline journey with no egress or token billing. Its fixed JSON-property task exercises all stages in that narrow contract. It supplies no evidence of model reasoning or of an external runtime's safety. Strict Codex eligibility remains a separate preventive gate.
 
 **Acceptance.** Use the shipped management entry point, disposable PostgreSQL, an unseen issue and private Git objects. Observe waiting without a lease, restart, current-authority checks, one resumed execution, separate stage receipts, constrained candidate changes, exact review, denied publication and settled or explicitly unresolved usage. Record deployment-specific and external limitations with each result.
+
+## V02.8 operator clarification
+
+The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)

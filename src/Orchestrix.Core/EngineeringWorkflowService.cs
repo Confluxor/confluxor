@@ -18,6 +18,13 @@ public interface IEngineeringWorkflowPlans
     Task<EngineeringInferencePlan?> ResolveAsync(ScheduledWork work, ScheduledStepInputs current, CancellationToken token);
 }
 
+/// <summary>Resolves a generated child against the immutable grant for its parent run.</summary>
+public interface IEngineeringStagePlans
+{
+    Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent, CancellationToken token);
+    Task<EngineeringInferencePlan?> ResolveStageAsync(ScheduledWork child, ScheduledStepInputs inputs, Guid parent, CancellationToken token);
+}
+
 /// <summary>Composes T01/T02 authority, CORE questions, B/T03 admission, F routing, and the coordinator.</summary>
 public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage storage, IOrchestrationPersistence persistence,
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
@@ -186,7 +193,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
-        ScheduledStepInputs registered, TimeProvider clock) : IGovernedScheduledExecutionResolver
+        ScheduledStepInputs registered, TimeProvider clock, Guid? parentRun = null) : IGovernedScheduledExecutionResolver
     {
         public Task<ScheduledStepInputs> ResolveInputsAsync(ScheduledWork work, ClarificationEvent? checkpoint,
             CancellationToken cancellationToken) => Task.FromResult(registered);
@@ -197,7 +204,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         public async Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
             CancellationToken cancellationToken)
         {
-            var proposal = await plans.ResolveAsync(work, inputs, cancellationToken);
+            var proposal = parentRun is { } parent && plans is IEngineeringStagePlans stages
+                ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken)
+                : await plans.ResolveAsync(work, inputs, cancellationToken);
             if (proposal is null || inputs.Definition is not { } definition ||
                 definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
                 proposal.Step.Bind(proposal.Action) != inputs.EngineeringPolicyDigest ||
@@ -205,7 +214,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 proposal.Step.Inputs.Step != definition.Step || proposal.Action.Mode != definition.Mode ||
                 proposal.Action.Provider != work.ProviderId || !proposal.Action.Tools.IsEmpty ||
                 registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
-                !proposal.Step.Allows(proposal.Action, registration.Capabilities))
+                !proposal.Step.Allows(proposal.Action, registration.Capabilities) ||
+                !EngineeringWorkflowAdmission.DisclosureAllows(registration.Capabilities, proposal.Action))
                 return null;
             var execution = proposal.Execution;
             if (execution.ProviderId != work.ProviderId || execution.TaskId != work.TaskId ||
@@ -234,7 +244,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 execution.Execution.ReasoningEffort?.Id);
             if (chosen != exact || proposal.Routing.Candidates.SingleOrDefault(item => item.Route == exact) is not
                 { } route || route.Estimate != execution.Estimate ||
-                route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable ||
+                route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable || route.PrepaidBalance != execution.PrepaidBalance ||
                 proposal.Routing.AttemptsAlreadyUsed != execution.AttemptsAlreadyUsed)
                 return null;
             return execution;

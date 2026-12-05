@@ -51,10 +51,12 @@ configure only host logging.
 
 ## Execution and spending
 
+The qualified-inference catalog binds an exact run and member to a signed deployment, model, recipient and funding. Distinct grants can select different services in one installation. Its durable monetary branch requires a current matching tariff, upstream hard cap and actual charge attribution. No Codex CLI, account or subscription settings participate in a commercial-only or local-only grant. [Deployment](../deploy/engineering/README.md) · [Financial enforcement](verification/v02-8-financial-boundaries.md)
+
 | Contract | Defaults and enforcement |
 | --- | --- |
 | `ExecutionAuthorisation` | No allowed modes or task access grants by default. A workspace root limits exact read and write grants. The working directory must be within the effective workspace boundary, where specified, and the runtime must be able to enforce the scope. |
-| `SpendingAuthorisation` | `SubscriptionInference`, `AdditionalUsageCredits`, `MonetaryApiSpending`, `PaidFallback`, `FastTier` and `PriorityTier` default to false. A monetary evaluation needs an explicit ceiling and known cost. The coordinator denies monetary dispatch pending atomic enforcement. |
+| `SpendingAuthorisation` | `SubscriptionInference`, `AdditionalUsageCredits`, `MonetaryApiSpending`, `PaidFallback`, `FastTier` and `PriorityTier` default to false. A monetary evaluation needs an explicit ceiling and known cost. Monetary dispatch requires matching registered enforcement evidence, upstream cap and an acknowledged scheduled hold. |
 | `BudgetPolicy` | Subscription reserve 5%, maximum quota evidence age 60 seconds, spend-control status required, secondary window optional and maximum attempts 1. Optional duration, token and credit ceilings are caller supplied. |
 | Credit controls | `RequireNoUsageCreditConsumption` requests confirmed prevention. Codex cannot establish it. Account credit use, quota-reset redemption and monetary API credits are distinct. The budget engine rejects redemption even with a grant. |
 | Execution modes | `PureInference` for native tool-free calls and `AgentExecution` for managed agents and delegated runtimes. Codex supports delegated `AgentExecution` only. |

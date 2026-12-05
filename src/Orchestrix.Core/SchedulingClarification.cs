@@ -130,7 +130,17 @@ public sealed partial class SchedulingTransaction
             inputs.Authority.Requester != principal ||
             ResolveBacklogAuthority(workspace, task, principal)?.Scope != inputs.Authority.Scope)
             return new(SchedulingStatus.NotFound);
-        return Cancel(run);
+        if (jobs.TryGetValue(run, out var requested) && requested.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal))
+            return new(SchedulingStatus.NotFound);
+        var result = Cancel(run);
+        if (result.Status == SchedulingStatus.Applied)
+        {
+            var prefix = $"v02-stage:{run:N}:";
+            foreach (var child in jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                if (child.State is ScheduledState.Queued or ScheduledState.Leased or ScheduledState.Deferred or ScheduledState.Dispatching)
+                    Cancel(child.Work.Id);
+        }
+        return result;
     }
 
     // An approval consumer must bind to the exact returned job version and input scope.

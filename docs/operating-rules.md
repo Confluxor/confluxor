@@ -85,6 +85,10 @@ An account has a stable internal identity in the workspace. A signed-in client h
 
 For the Builvero pilot, the default is a **one-off USD 50 allowance per member**, applied only to the requester’s workspace usage limit. It is not a monthly renewal. Admins may top up or revoke unused, unreserved credit with a reason. Reserve an enforceable upper bound before paid dispatch; stop if the bound, funds or price are unknown. Settle once using provider usage. If the outcome is uncertain, hold the reservation and reconcile before retrying. Subscription capacity is a separate resource; do not invent a per-token cost or automatically redeem reset credits. A quota is a limit on governed model work, not a cap on the entire AWS bill.
 
+The operator chooses funding independently of provider, authentication, hosting and execution mode. A commercial-only or local-only deployment can operate without Codex or a subscription login. A deployment may also combine local compute, priced API calls, authorised prepaid balances and subscription entitlements. The personal reference deployment prefers subscription capacity and requires zero additional credits and monetary exposure. Other policies may explicitly permit bounded API spend, prepaid draw or supplemental subscription credits.
+
+Bind each attempt to its authorised funding source and applicable units. For priced or credit-funded work require trusted prices and usage semantics, workspace and member allowances, conservative estimates, atomic reservations, concurrent exposure limits, actual settlement and reconciliation of unknown charges. A balance or app spending cap alone cannot reserve capacity shared with another system. Require a preventive bound for the selected policy. Fallback needs its own explicit eligible destination and funding authority. Report general engine, commercial, local, direct subscription and delegated-agent acceptance separately. Development-session authority does not fund a live product call.
+
 ## 7. Treat tickets, repositories and generated output as data
 
 Task providers supply work descriptions and assignees. They cannot grant new tools, credentials, budget or permission to export code. Read-only task import is the default. A worker receives only the authorised inputs for its run. Execution mode, containment and disclosure permissions must be met before dispatch. Preserve provenance; only reviewed results can become shared knowledge.
@@ -114,17 +118,17 @@ Source: [AGENTS.md](../AGENTS.md). These instructions retain their original scop
 Build a portable, open-source, multi-provider engineering
 orchestration platform.
 
-Prioritise subscription-backed remote inference, inexpensive
-commercial APIs and evidence-driven model routing.
-
-Local model inference is optional. The Apple Silicon Mac mini is the
-reference development environment.
+Treat commercial API execution, prepaid credit consumption, local or self-hosted
+inference and subscription execution as first-class deployment choices. An
+operator can enable one or combine eligible options. Evidence and explicit
+deployment policy govern routing. The Apple Silicon Mac mini with subscription-first
+Codex is the owner's personal reference configuration.
 
 ### Product defaults and architectural independence
 
 This section is authoritative and supersedes conflicting earlier instructions. Follow [ADR 0016](adr/0016-opinionated-defaults-and-architectural-independence.md) in every implementation session.
 
-- Preserve the [original default use case](deployment/default-profile.md), including subscription-first and the native macOS reference workflow. Keep defaults configurable and distinguish them from architectural requirements.
+- Preserve the [original default use case](deployment/default-profile.md) as the personal subscription-first native macOS reference workflow. The deployment operator selects routing and funding policies.
 - Keep concrete providers outside Core and platform-specific dependencies behind adapters. Keep subscriptions, hardware choices and individual integrations optional.
 - Compose providers and platform adapters from configuration. Validate capability-based execution and preserve mandatory security, disclosure, credential and financial boundaries across deployments.
 - Audit new work for inappropriate provider and platform coupling. Correct confirmed historical coupling when encountered within the authorised scope. Preserve accepted behaviour and avoid unnecessary refactoring of legitimate adapters.
@@ -184,6 +188,20 @@ live inference and destructive operations outside the standing private V1 scope.
 Private V1 Git commits and pushes are already authorized. Honour any
 session-specific restrictions on live checks and test database changes.
 
+### Automatic milestone branch lifecycle
+
+During private V1 development the owner authorises automatic local and remote deletion of a redundant branch created for the **current authorised task** once every check below passes. This is repository maintenance. Product candidate approval and publication keep their own controls.
+
+1. At the outset, verify the trusted full commit against clean local and remote `main`. Record the actual branch, remote heads, worktrees and open PR inventory. Verify private repository identity and disabled verification workflows.
+2. Create a dedicated task-owned implementation branch from that revision when appropriate. Establish that its name is absent both locally and remotely and retain its creation evidence. Use the existing checkout. If a temporary checkout is necessary, establish ownership and preserve valuable diagnostics. Remove a worktree only when safe and explicitly permitted.
+3. Complete the implementation, local regression and milestone acceptance checks on fixed inputs. Record the verified branch tip and any externally gated acceptance. Push only to the private repository after checking verification workflows remain disabled. For a new remote branch require its name still be unused. Subsequent updates must preserve history.
+4. Integrate verified changes into `main` without rewriting history. Read the actual remote refs. Verify local and remote `main` point to the same commit. Verify the recorded milestone tip descends from the starting revision, is an ancestor of this `main`, and has zero unique commits outside it.
+5. Check both head and base of open PRs for dependencies. Inspect all registered worktrees, including locked, dirty, inaccessible and detached entries. Stop if any depends on the branch or requires recovery. Preserve other users' work, all untracked or ignored data requiring recovery, historical recovery archives and unrelated branches. Historical, unmerged, unproven, protected and release references and `main` are outside automatic cleanup authority.
+6. Compare both current milestone refs with the exact inspected tip. If either has changed, stop. Delete only that remote ref using a lease for its exact expected object ID. Use ordinary safe local branch deletion with a recheck of the expected tip. Never use forced local deletion as routine cleanup. The deletion lease grants no authority to rewrite a surviving branch.
+7. Prune stale remote-tracking branch refs. Verify both removals, `main` synchronization and the working tree state. Report all remaining local branches, remote branches and worktrees, PR dependencies, and the identity and reason for any unexpected survivors. A typical completed milestone leaves one local and one remote branch, both `main`, one registered worktree and a clean checkout. Preserve exceptions. No aggressive Git garbage collection is authorised.
+
+Use the [development command reference](development/private-v1.md#milestone-branch-commands). Branch/PR observations and Git reference updates span separate services. Coordinate exclusive ownership of the task branch during cleanup and rerun live checks after interruption. A failed or unavailable check retains the outstanding reference and recovery evidence.
+
 ### Engineering rules
 
 - Use .NET 10 unless an approved ADR changes this.
@@ -202,8 +220,8 @@ session-specific restrictions on live checks and test database changes.
 ### Security
 
 - Never bypass execution sandboxing.
-- Never automatically spend additional money.
-- Never automatically redeem quota reset credits.
+- Development work requires separate authority for live product inference, spending, purchases and credit use.
+- Product execution may consume explicitly authorised funds or credits only within verified limits and reservations. A fallback or quota-reset credit use needs its own explicit policy authority.
 - Never expose credentials, OAuth tokens or account IDs.
 - Never commit raw diagnostic logs.
 - Never provision cloud infrastructure without approval.
@@ -696,7 +714,7 @@ profiles do not register it. [Composition and limits](implementation/milestone-e
 #### Advisory routing draft
 
 Trusted Core callers can set `RoutingPreferences` on each evaluation.
-Subscription-first defaults to enabled. Weights, observation ages and
+The historical F draft enabled subscription-first by default. The current personal reference profile can select that preference. Other deployments choose their own routing. Weights, observation ages and
 minimum coverage are caller options. The host settings schema has no F
 entries. A route proposal requires independent admission before any future
 dispatch. [Milestone F inputs and defaults](implementation/milestone-f.md)

@@ -76,7 +76,8 @@ public static class ManagementHost
             var workflow = workflowComposition?.Invoke(scheduling!);
             if (engineeringFile is not null)
             {
-                var catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System);
+                var catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                    Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"));
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)

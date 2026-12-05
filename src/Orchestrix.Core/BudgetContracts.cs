@@ -60,6 +60,8 @@ public sealed record SpendingAuthorisation
     public bool SubscriptionInference { get; init; }
     public bool AdditionalUsageCredits { get; init; }
     public bool RequireNoUsageCreditConsumption { get; init; }
+    public UsageCreditAuthorisation? UsageCreditRoute { get; init; }
+    public MonetaryRouteAuthorisation? MonetaryRoute { get; init; }
     public bool MonetaryApiSpending { get; init; }
     public MonetaryAmount? MonetaryCeiling { get; init; }
     public bool PaidFallback { get; init; }

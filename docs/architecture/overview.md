@@ -1,5 +1,7 @@
 # Architecture overview
 
+Engineering execution separates the inference recipient, authentication, funding contract, hosting boundary, trusted verification and human publication. A qualified deployment can operate local-only, commercial-only or mixed. Its task/run grants select eligible routes. Only the personal reference strategy prefers subscriptions. [Decision and status](../adr/0036-engineering-recipients-and-funding.md) · [Source Build diagram](diagrams.md#v028-source-build-and-funding-boundaries)
+
 Orchestrix is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 The [canonical context](../project-context.md) reconciles decisions and evidence.
@@ -198,7 +200,7 @@ flowchart LR
 | Idempotency | **Implemented · live verified on test** | Stable invocation identity, exact write replay detection and conflicting-write rejection. |
 | Optimistic concurrency | **Implemented · live verified on test** | Expected-version checks on execution transitions. |
 | Atomic execution finalisation | **Implemented · live verified on test** | Terminal state, completion evidence and observed consumption commit together. Quota append is independent. |
-| Atomic financial reservations | **Accepted · B scope** | Atomic cross-account reservation and idempotent actual-use reconciliation. Six native hosted targets passed; monetary dispatch remains blocked. |
+| Atomic financial reservations | **Accepted · B scope** | Atomic cross-account reservation and idempotent actual-use reconciliation. Six native hosted targets passed; qualified monetary dispatch has V02.8 synthetic coverage; live funded deployment remains open. |
 | Durable scheduling | **Accepted · B scope** | Durable eligibility, fenced leases, pre-dispatch deferral and uncertainty recovery. Local database and six native hosted targets passed. |
 | Context intelligence | **D draft** | Scoped local sources and reviewed history with provenance, relevance ranking and byte/estimated-token ceilings. |
 | Managed agent tools | **Planned · E** | Orchestrator-mediated tool calls with explicit authorisation. |
