@@ -72,24 +72,24 @@ static void CheckState(SchedulingSnapshot snapshot, int count, bool settled)
 }
 
 var action = args[0];
-if (args is ["export-sql-growth-seed", var output])
+if (args is ["export-sql-growth-seed", var output, var clockAnchor])
 {
     var past = new DateTimeOffset(2000,1,1,0,0,0,TimeSpan.Zero);
-    var future = new DateTimeOffset(2090,1,1,0,0,0,TimeSpan.Zero);
+    var liveAt = DateTimeOffset.ParseExact(clockAnchor,"yyyy-MM-ddTHH:mm:ssZ",
+        System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal);
     var merged = SchedulingSnapshot.Empty;
     using var file = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write));
     for (var batch = 0; batch <= 100; batch++)
     {
-        var stamp = batch == 0 ? future : past;
+        var stamp = batch == 0 ? liveAt : past;
         var registered = new SchedulingTransaction(SchedulingSnapshot.Empty, past.AddYears(-1));
         Initialize(registered);
         var tx = new SchedulingTransaction(registered.Snapshot, stamp);
         var seed = new DurableScheduling(new SeedBatch(tx));
         if (batch == 0)
         {
-            foreach (var n in new[]{-2,-1}) await Populate(seed,n,true,future.AddSeconds(-5));
-            // Create the due job in a separate valid domain clock and merge it with the two live jobs.
-            // Its admission evidence will use an identical logical version across runs.
+            foreach (var n in new[]{-2,-1}) await Populate(seed,n,true,liveAt.AddSeconds(-5));
+            await Populate(seed,-3,false,liveAt.AddSeconds(-5),queued:true);
         }
         else
         {
@@ -97,12 +97,6 @@ if (args is ["export-sql-growth-seed", var output])
                 await Populate(seed,n,false,past.AddSeconds(-5));
         }
         var delta=tx.Snapshot;
-        if (batch == 0)
-        {
-            var dueTx = new SchedulingTransaction(delta,past);
-            await Populate(new DurableScheduling(new SeedBatch(dueTx)),-3,false,past.AddSeconds(-5),queued:true);
-            delta=dueTx.Snapshot;
-        }
         // Normalize generated event IDs by job and version; the independent full-domain validator
         // below still checks checkpoint scope, versions, reservations and every settlement.
         delta = delta with { Clarifications = [..delta.Clarifications.Select(c=>c with {
@@ -114,7 +108,7 @@ if (args is ["export-sql-growth-seed", var output])
             Jobs=merged.Jobs.AddRange(delta.Jobs),Reservations=merged.Reservations.AddRange(delta.Reservations),
             Settlements=merged.Settlements.AddRange(delta.Settlements),Clarifications=merged.Clarifications.AddRange(delta.Clarifications) };
         if (batch is 0 or 1 or 10 or 100)
-            _ = new SchedulingTransaction(merged,future);
+            _ = new SchedulingTransaction(merged,liveAt);
         file.WriteLine(JsonSerializer.Serialize(delta with {Accounts=accounts,
             MembershipEvents=batch==0 ? delta.MembershipEvents : []}));
     }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -51,7 +51,7 @@ const queries = {
     reference: ref.map(q=>fields(q)),
     discovery: [fields(engineering,[],boolean(true)),fields(expired,[],boolean(false))],
     empty: [fields(engineering,[],boolean(false)),fields(expired,[],boolean(false))],
-    candidatePage: [fields(candidates,['2026-01-01T00:00:00Z',null,null,null,32],selected(key(1,-3)))],
+    candidatePage: [fields(candidates,[new Date().toISOString(),null,null,null,32],selected(key(1,-3)))],
     checkpoint: [fields(format,[],counts(1)),fields(byJob,[id],selected(id)),fields(checkpoint+last,[id],counts(1)),
         fields(checkpoint+first,[id],counts(1)),fields(holds,[id,1],counts(3))],
     authority: [fields(format,[],counts(1)),fields(byAuthorityJob,[id],selected(id)),fields(checkpoint+first,[id],counts(1)),
@@ -140,10 +140,14 @@ try {
     assert.match(report.postgres,/^17\.5/);
     const sql=adapter+'Migrations/Sql';
     await db.exec("CREATE ROLE fixture_runtime; SET orchestrix.runtime_role='fixture_runtime'; REVOKE ALL ON SCHEMA public FROM PUBLIC;");
-    for(const f of readdirSync(sql).filter(s=>s.startsWith('portable.')).sort()) await db.exec(readFileSync(join(sql,f),'utf8'));
+    const migrations=execFileSync('git',['ls-tree','-r','--name-only',target,'--',sql],{encoding:'utf8'})
+        .split('\n').filter(f=>f.includes('/portable.')).sort();
+    assert.equal(migrations.length,12);
+    for(const f of migrations) await db.exec(execFileSync('git',['show',target+':'+f],{encoding:'utf8'}));
     let batches=0,terminal=0;
     for await(const line of createInterface({input:createReadStream(seed),crlfDelay:Infinity})) {
         const delta=JSON.parse(line);await db.transaction(tx=>load(tx,delta));
+        if (batches===0) report.seedClockAnchor = delta.Jobs.find(j=>j.State===3).EnqueuedAt;
         terminal+=delta.Settlements.length;
         if([0,100,1000,10000].includes(terminal)) {
             const arm={terminal,measurements:[]};report.arms.push(arm);save();
@@ -151,6 +155,9 @@ try {
             assert.deepEqual((await db.query('SELECT consumed,reserved FROM accounting.capacity_accounts WHERE resource_kind=8')).rows.map(a=>[Number(a.consumed),Number(a.reserved)]),[[terminal,2]]);
             const order=Object.keys(queries);
             for (const round of [1,2]) for (const name of round===1?order:order.toReversed()) await measure(arm,name,round);
+            const live = (await db.query(`SELECT count(*) AS n FROM orchestration.scheduled_jobs WHERE state=3 AND
+                enqueued_at <= statement_timestamp() AND lease_expires_at > statement_timestamp()`)).rows[0].n;
+            assert.equal(live,2,'Both dispatched comparison jobs must be current throughout measurement');
             console.log('completed SQL growth size',terminal);
         }
         batches++;
