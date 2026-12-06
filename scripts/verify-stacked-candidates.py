@@ -52,6 +52,10 @@ def accepted_receipt(root, branch, revision):
         require(full == root / record["registeredReceipt"] and regression["complete"] and regression["stable_inputs"]
                 and not regression["uncommitted_inputs"] and regression["input_sha256"] == registration["input_digest"](),
                 "Registered verification inputs differ")
+        if branch == "candidate/v05":
+            faults = [p for p in paths if p.parent.parent == root / "diagnostics/v05"]
+            linked = gate["verify_fault_receipt"](root, faults, full, regression, revision)
+            require(record.get("faultEvidence") == linked, "Retained V05 fault evidence differs")
         pairs = [p for p in paths if p.parent.parent == root / "diagnostics/v04"]
         require(len(pairs) == 2 and {gate["verify_pair"](p, revision) for p in pairs} == {True, False},
                 "Missing ordered performance evidence")

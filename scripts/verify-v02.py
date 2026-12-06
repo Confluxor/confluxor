@@ -40,6 +40,7 @@ tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
 tests/independent/governance/test_scheduling_growth.py
+tests/independent/governance/test_v05_native_receipt.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
 tests/independent/persistence/test_v05_crash_postgresql.py
