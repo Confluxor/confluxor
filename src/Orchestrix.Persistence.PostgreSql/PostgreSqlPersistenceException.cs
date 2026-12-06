@@ -8,12 +8,16 @@ namespace Orchestrix.Persistence.PostgreSql;
 public sealed class PostgreSqlPersistenceException : Exception
 {
     internal PostgreSqlPersistenceException(string operation, Exception failure, bool commitMayHaveSucceeded)
+        : this(operation, Classify(failure), commitMayHaveSucceeded && failure is not PostgresException
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }) { }
+
+    private PostgreSqlPersistenceException(string operation, (string Category, string? SqlState) classification, bool commitMayHaveSucceeded)
         : base(commitMayHaveSucceeded
             ? "The PostgreSQL persistence commit was not confirmed."
             : "The PostgreSQL persistence operation failed.")
     {
         Operation = operation;
-        (Category, SqlState) = Classify(failure);
+        (Category, SqlState) = classification;
         CommitMayHaveSucceeded = commitMayHaveSucceeded;
     }
 

@@ -158,6 +158,8 @@ if (args.Length != 0)
             Check((await service.ReadAsync()).Jobs.Single(x => x.Work.Id == job.Work.Id).State == ScheduledState.ReconciliationRequired);
             await service.ReconcileAsync(new(Guid.NewGuid(), job.Work.Id, true, [new(Money(), 1)], "receipt:late"));
         });
+        await Test(prefix + "IndependentRowLocksAndConfirmedSerializationAbort", () =>
+            VerifyRuntimeLocksAndAbort(service, runtimeSource, at));
         await Test(prefix + "ScheduledExecutionUsesRealDurableCoordinator", async () =>
         {
             var total = new ResourceKey(ResourceKind.TotalTokens);
@@ -219,6 +221,95 @@ static async Task<ScheduledJob> Lease(DurableScheduling service, DateTimeOffset 
     var result = await service.AcquireAsync(work.Id, "worker", Guid.NewGuid(), duration ?? TimeSpan.FromSeconds(30));
     Check(result.Status == SchedulingStatus.Applied); return result.Job!;
 }
+static async Task VerifyRuntimeLocksAndAbort(DurableScheduling scheduler, PostgreSqlConnectionSource source, DateTimeOffset at)
+{
+    var same = await Lease(scheduler, at, TimeSpan.FromMinutes(5));
+    var distinct = await Lease(scheduler, at, TimeSpan.FromMinutes(5));
+    await using var blocker = await source.OpenConnectionAsync();
+    await using var observer = await source.OpenConnectionAsync();
+    Check(blocker.ProcessID != observer.ProcessID);
+    using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    var ct = bound.Token;
+
+    // A positive PostgreSQL wait-graph observation is the barrier. Locking a distinct row
+    // must allow the normal production renewal and its version/event commit to finish.
+    await using (var lockTx = await blocker.BeginTransactionAsync(ct))
+    {
+        Check((Guid)(await Scalar(blocker, "SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=$1 FOR UPDATE",
+            same.Work.Id))! == same.Work.Id);
+        var waiting = scheduler.RenewAsync(same.Lease!, TimeSpan.FromMinutes(4), ct);
+        try
+        {
+            while (await Scalar(observer, """
+                SELECT EXISTS(SELECT FROM pg_stat_activity
+                    WHERE datname=current_database() AND usename=current_user AND $1=ANY(pg_blocking_pids(pid)))
+                """, blocker.ProcessID) is not true)
+            {
+                if (waiting.IsCompleted) throw new InvalidOperationException("Expected a blocked same-job renewal.");
+                await Task.Delay(20, ct);
+            }
+            Check((await scheduler.RenewAsync(distinct.Lease!, TimeSpan.FromMinutes(4), ct)).Status == SchedulingStatus.Applied);
+            Check(!waiting.IsCompleted);
+        }
+        finally
+        {
+            await lockTx.RollbackAsync(CancellationToken.None);
+            Check((await waiting).Status == SchedulingStatus.Applied);
+        }
+    }
+
+    var before = await scheduler.ReadAsync();
+    var held = before.Reservations.Where(r => r.JobId == same.Work.Id).Select(r => r.AccountId).ToHashSet();
+    var money = before.Accounts.Where(a => a.Definition.Resource == Money() && held.Contains(a.Definition.Id))
+        .OrderBy(a => a.Definition.Id).ToArray();
+    Check(money.Length == 2);
+    await using (var stale = await blocker.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct))
+    {
+        // Pin an MVCC snapshot, then commit a new tuple version through the other backend.
+        Check((decimal)(await Scalar(blocker, "SELECT reserved FROM accounting.capacity_accounts WHERE account_id=$1", money[0].Definition.Id))! == money[0].Reserved);
+        await Scalar(observer, "UPDATE accounting.capacity_accounts SET reserved=reserved WHERE account_id=$1 RETURNING account_id", money[0].Definition.Id);
+        Check((decimal)(await Scalar(blocker, "UPDATE accounting.capacity_accounts SET consumed=consumed+1 WHERE account_id=$1 RETURNING consumed",
+            money[1].Definition.Id))! == money[1].Consumed + 1);
+        try
+        {
+            await Scalar(blocker, "UPDATE accounting.capacity_accounts SET reserved=reserved WHERE account_id=$1 RETURNING account_id", money[0].Definition.Id);
+            throw new InvalidOperationException("Expected PostgreSQL serialization rejection.");
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.SerializationFailure) { }
+        await stale.RollbackAsync(ct);
+    }
+    var after = await scheduler.ReadAsync();
+    Check(before.Accounts.SequenceEqual(after.Accounts) && before.Reservations.SequenceEqual(after.Reservations) &&
+        before.Settlements.Select(s => s.Evidence.Id).SequenceEqual(after.Settlements.Select(s => s.Evidence.Id)) &&
+        after.Jobs.Single(j => j.Work.Id == same.Work.Id).DispatchId is null);
+    var intent = Guid.NewGuid();
+    var effects = 0;
+    foreach (var expected in new[] { SchedulingStatus.Applied, SchedulingStatus.AlreadyApplied })
+    {
+        var result = await scheduler.DispatchAsync(same.Lease!, intent, ct);
+        Check(result.Status == expected);
+        if (result.Status == SchedulingStatus.Applied) effects++;
+    }
+    var evidence = new SettlementEvidence(Guid.NewGuid(), same.Work.Id, true, [new(Money(), 2)], "receipt:serialization-recovery");
+    Check((await scheduler.SettleAsync(same.Lease!, evidence, ct)).Status == SchedulingStatus.Applied);
+    Check((await scheduler.ReconcileAsync(evidence, ct)).Status == SchedulingStatus.AlreadyApplied && effects == 1);
+    await scheduler.CancelAsync(distinct.Work.Id, ct);
+    var settled = await scheduler.ReadAsync(ct);
+    Check(settled.Settlements.Count(s => s.Evidence.Id == evidence.Id) == 1);
+    foreach (var account in money)
+    {
+        var balance = settled.Accounts.Single(a => a.Definition.Id == account.Definition.Id);
+        Check(balance.Consumed == account.Consumed + 2 && balance.Reserved == account.Reserved - 8);
+    }
+
+    async Task<object?> Scalar(NpgsqlConnection connection, string sql, object value)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = value });
+        return await command.ExecuteScalarAsync(ct);
+    }
+}
+
 static PostgreSqlConnectionOptions Options(PostgreSqlDeploymentIdentity identity, PostgreSqlMigrationLineage lineage,
     PostgreSqlConnectionPurpose purpose, int port) => new(purpose, PostgreSqlTlsMode.DisableOnLoopback, identity, lineage)
 {

@@ -28,7 +28,9 @@ class FreshSchedulingDatabase(helpers.DisposablePostgreSqlFixture, unittest.Test
     def test_both_lineages_and_queue_effects(self):
         credentials = json.dumps({"Migrator": self.password, "Runtime": self.password})
         result = self.command("dotnet", str(self.dll), "--fresh-isolated-test", str(self.port), data=credentials + "\n")
-        self.assertIn("Milestone B database checks: 21 passed, 0 failed, 0 skipped.", result.stdout)
+        self.assertIn("Milestone B database checks: 23 passed, 0 failed, 0 skipped.", result.stdout)
         groups = [line for line in result.stdout.splitlines() if line.startswith("BDB PASS ")]
-        self.assertEqual(21, len(set(groups)))
-        print("B database groups: 18 isolated groups and 3 shared offline cases passed.")
+        self.assertEqual(23, len(set(groups)))
+        for lineage in ("Legacy", "PortableV1"):
+            self.assertIn(f"BDB PASS {lineage}/IndependentRowLocksAndConfirmedSerializationAbort", groups)
+        print("B database groups: 20 isolated groups and 3 shared offline cases passed.")
