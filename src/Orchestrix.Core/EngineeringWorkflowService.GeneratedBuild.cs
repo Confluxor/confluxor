@@ -167,8 +167,8 @@ public sealed partial class EngineeringWorkflowService
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
             // An external run UUID cannot pre-claim this identity. The scheduler atomically
             // enforces one stage per parent/role and returns the recorded work on replay.
-            var prior = (await scheduler.ReadAsync(ct)).Jobs.SingleOrDefault(j => j.Work.WorkReference.StartsWith(refPrefix, StringComparison.Ordinal));
-            var stageId = prior?.Work.Id ?? Guid.NewGuid();
+            var prior = await scheduler.ReadPriorStageAsync(refPrefix, ct);
+            var stageId = prior?.Job ?? Guid.NewGuid();
             using var stageSpan = EngineTrace.Start(role.StartsWith("review", StringComparison.Ordinal)
                 ? EngineOperation.IndependentReview : EngineOperation.Stage, stageId, workspace, task);
             var original = plans is IEngineeringStagePlans stages
@@ -195,7 +195,7 @@ public sealed partial class EngineeringWorkflowService
             var sourceRequest = policy.ProposalVersion == 2 ? await ResolveRequestAsync(ct) : null;
             if (policy.ProposalVersion == 2 && sourceRequest is null) return (Unavailable(), default, null);
             var reference = refPrefix + Sha(Encoding.UTF8.GetBytes(sourceRequest?.Execution.Prompt ?? payload.ToJsonString()));
-            if (prior is not null && prior.Work.WorkReference != reference) return (Unavailable(), default, null);
+            if (prior is not null && prior.Reference != reference) return (Unavailable(), default, null);
             var child = original.Work with { WorkReference = reference };
             var source = tree.BaseRevisions.Single();
             var requirement = new StepInputRequirement("base-revision", "Pinned base revision", TimeSpan.FromDays(1),
@@ -209,16 +209,16 @@ public sealed partial class EngineeringWorkflowService
                 quote, step.Bind(original.Action), ct, Controls, capacity: step.Capacity, routingEvidence: step.RoutingEvidence);
             if (received.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return (received, default, null);
             if (received.Job?.Work.Id != stageId) return (new(SchedulingStatus.Conflict, SchedulingReason.Replay, parent), default, null);
-            var snapshot = await scheduler.ReadAsync(ct);
-            var stored = snapshot.Jobs.Single(j => j.Work.Id == stageId);
-            if (stored.Work.WorkReference != child.WorkReference) return (Unavailable(), default, null);
+            var stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
+            var stored = stage.Job;
+            if (stored is null || stored.Work.WorkReference != child.WorkReference) return (Unavailable(), default, null);
             if (stored.State is ScheduledState.Cancelled or ScheduledState.Rejected)
                 return (await RejectParentAsync(), default, null);
             if (stored.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired)
                 return (new(SchedulingStatus.Deferred, stored.Reason, parent), default, null);
             if (stored.State != ScheduledState.Completed)
             {
-                var childInputs = snapshot.Clarifications.Last(e => e.JobId == stageId).Inputs;
+                if (stage.Current?.Inputs is not { } childInputs) return (Unavailable(), default, null);
                 var resolver = new GeneratedStageResolver(childInputs, async childToken =>
                 {
                     var current = await ResolveRequestAsync(childToken);
@@ -229,14 +229,13 @@ public sealed partial class EngineeringWorkflowService
                         ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask);
                 var done = await execution.RunAsync(stageId, Worker, TimeSpan.FromMinutes(6), ct);
                 if (done.Scheduling.Job?.State != ScheduledState.Completed) return (done.Scheduling, default, null);
-                snapshot = await scheduler.ReadAsync(ct);
+                stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
             }
-            var terminal = snapshot.Jobs.Single(j => j.Work.Id == stageId);
-            if (terminal.State != ScheduledState.Completed || terminal.Reason != SchedulingReason.None ||
+            var terminal = stage.Job;
+            if (terminal is null || terminal.State != ScheduledState.Completed || terminal.Reason != SchedulingReason.None ||
                 !terminal.TerminalConfirmed) return (await RejectParentAsync(), default, null);
             var dispatch = terminal.DispatchId;
-            if (dispatch is null || !snapshot.Settlements.Any(s => s.Evidence.JobId == stageId && s.Evidence.TerminalConfirmed &&
-                s.Evidence.EvidenceReference == $"execution:{dispatch:N}")) return (Unavailable(), default, null);
+            if (dispatch is null || !stage.HasExactReceipt || stage.HasConflictingReceipt) return (Unavailable(), default, null);
             var response = await outputs.ReadAsync(dispatch.Value, ct);
             return response is null ? (await RejectParentAsync(), default, null) : (received, dispatch.Value, response);
 

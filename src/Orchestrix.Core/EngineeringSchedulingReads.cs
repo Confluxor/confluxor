@@ -1,0 +1,62 @@
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Core.Scheduling;
+
+public sealed record PriorEngineeringStage(Guid Job, string Reference);
+public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEvent? Current,
+    bool HasExactReceipt, bool HasConflictingReceipt, string? LastTerminalReference)
+{
+    public (Guid Dispatch, WorkflowMode Mode)? AuthorizedOutput(StepInputAuthority? currentAuthority)
+    {
+        var inputs = Current?.Inputs;
+        if (currentAuthority is null || inputs?.Authority.Scope != currentAuthority.Scope ||
+            inputs.Authority.Requester != currentAuthority.Requester || inputs.EngineeringPolicyDigest is null ||
+            inputs.Definition?.Mode is not (WorkflowMode.Assist or WorkflowMode.Analyze) ||
+            Job is not { Governed: true, State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            Job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
+            HasConflictingReceipt || LastTerminalReference is not { } reference ||
+            !reference.StartsWith("execution:", StringComparison.Ordinal) ||
+            !Guid.TryParseExact(reference.AsSpan(10), "N", out var recorded) || recorded != dispatch) return null;
+        return (dispatch, inputs.Definition.Mode);
+    }
+
+    public static EngineeringRunEvidence FromSnapshot(SchedulingSnapshot snapshot, Guid run)
+    {
+        var job = snapshot.Jobs.SingleOrDefault(j => j.Work.Id == run);
+        var checkpoint = snapshot.Clarifications.LastOrDefault(c => c.JobId == run);
+        new JobCheckpoint(job, checkpoint, null, []).Validate();
+        var terminal = snapshot.Settlements.Where(s => s.Evidence.JobId == run && s.Evidence.TerminalConfirmed)
+            .OrderBy(s => s.Evidence.Id).Select(s => s.Evidence.EvidenceReference).ToArray();
+        var exact = job?.DispatchId is { } dispatch ? $"execution:{dispatch:N}" : null;
+        return new(job, checkpoint, terminal.Contains(exact), terminal.Any(r =>
+            r.StartsWith("execution:", StringComparison.Ordinal) && !string.Equals(r, exact, StringComparison.OrdinalIgnoreCase)), terminal.LastOrDefault());
+    }
+}
+
+public interface IEngineeringSchedulingReads
+{
+    Task<PriorEngineeringStage?> ReadPriorStageAsync(string referencePrefix, CancellationToken token);
+    Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token);
+    Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
+        Guid run, CancellationToken token);
+}
+
+public sealed partial class DurableScheduling
+{
+    internal async Task<PriorEngineeringStage?> ReadPriorStageAsync(string prefix, CancellationToken token)
+    {
+        if (storage is IEngineeringSchedulingReads reads) return await reads.ReadPriorStageAsync(prefix, token);
+        return (await storage.ReadAsync(token)).Jobs.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(j => new PriorEngineeringStage(j.Work.Id, j.Work.WorkReference)).SingleOrDefault();
+    }
+
+    internal async Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>
+        storage is IEngineeringSchedulingReads reads ? await reads.ReadEngineeringRunAsync(run, token) :
+            EngineeringRunEvidence.FromSnapshot(await storage.ReadAsync(token), run);
+
+    internal Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
+        Guid run, CancellationToken token) =>
+        storage is IEngineeringSchedulingReads reads ? reads.ReadAuthorizedOutputAsync(workspace, task, requester, run, token) :
+            storage.TransactAsync(tx => EngineeringRunEvidence.FromSnapshot(tx.Snapshot, run)
+                .AuthorizedOutput(tx.ResolveBacklogAuthority(workspace, task, requester)), token);
+}

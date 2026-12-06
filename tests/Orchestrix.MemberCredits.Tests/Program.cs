@@ -4,6 +4,7 @@ using Orchestrix.Core.Context;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 
+await EngineeringOutputReadChecks.RunAsync();
 await DispatchAuthorityChecks.RunAsync();
 await DispatchAuthorityChecks.CheckEligibleAsync();
 await Arithmetic();
