@@ -8,6 +8,20 @@ public sealed partial class SchedulingTransaction
 
     private readonly List<DraftPublicationEvent> draftEvents;
 
+    internal (DraftPublicationIntent Intent, PublishedDraft? Receipt)? FindClaimForReconciliation(
+        Guid workspace, Guid task, Guid reviewer, Guid run, string digest)
+    {
+        if (!draftIntents.TryGetValue(digest, out var intent) || intent.Manifest.Workspace != workspace ||
+            intent.Manifest.Task != task || intent.Manifest.Run != run || intent.Manifest.Reviewer != reviewer ||
+            ResolveBacklogAuthority(workspace, task, reviewer) is null ||
+            !draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return null;
+        var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
+        if (checkpoint?.Kind != ClarificationEventKind.Dispatched || checkpoint.Inputs.Authority.Requester != reviewer ||
+            !MembershipAllows(checkpoint.Inputs)) return null;
+        var observed = draftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
+        return (intent, observed?.Receipt);
+    }
+
     internal bool ClaimDraftCreate(string digest)
     {
         if (!draftIntents.TryGetValue(digest, out var intent) || draftEvents.Any(e => e.Digest == digest)) return false;

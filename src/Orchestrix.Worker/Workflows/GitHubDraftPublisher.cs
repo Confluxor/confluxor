@@ -11,7 +11,7 @@ namespace Orchestrix.Worker.Workflows;
 /// <summary>Trusted publisher configuration. Supply a repository-scoped service credential at use time.</summary>
 public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func<CancellationToken, Task<string?>> Credential);
 
-public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
+public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLookup, IDisposable
 {
     private readonly Dictionary<(Guid, string), GitHubPublishTarget> targets;
     private readonly HttpClient http;
@@ -33,6 +33,9 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
     }
 
     public void Dispose() => http.Dispose();
+
+    public Task<DraftPublishResult> LookupAsync(DraftPublicationIntent intent, Func<CancellationToken, Task<bool>> stillAuthorized,
+        CancellationToken token) => PublishAsync(intent, stillAuthorized, _ => Task.FromResult(false), token, reconcileOnly: true);
 
     public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate, CancellationToken token, bool reconcileOnly = false)

@@ -42,6 +42,7 @@ Commands inside the session:
 | `candidate manifest TASK RUN` | Exact publication manifest and digest |
 | `candidate approve TASK RUN` | Display current diff/evidence and manifest; require typing exact digest |
 | `candidate publish TASK RUN DIGEST` | Execute separately approved publication |
+| `candidate reconcile TASK RUN DIGEST` | Look up the exact previously claimed draft and persist its confirmed receipt |
 | `report self WEEK` / `report aggregate WEEK` | Authorized weekly outcome or adoption report |
 | `report member PRINCIPAL WEEK` / `report task TASK` | Separately granted named report / scoped evidence |
 | `report outcome TASK FILE` | Interactive reviewed outcome or correction; separate from publication |

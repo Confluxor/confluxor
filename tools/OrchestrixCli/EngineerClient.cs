@@ -180,6 +180,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     if (!string.Equals(answer, digest, StringComparison.Ordinal)) return Emit("approval-cancelled", 409, null, json);
                     path = Run(root, task, run) + $"/candidate/publication/{digest}/approve"; method = HttpMethod.Post; break;
                 }
+                case ["candidate", "reconcile", var task, var run, var digest] when Id(task, out _) && Id(run, out _) && Digest(digest):
+                    path = Run(root, task, run) + $"/candidate/publication/{digest}/reconcile"; method = HttpMethod.Post; break;
                 case ["candidate", "publish", var task, var run, var digest] when Id(task, out _) && Id(run, out _) && Digest(digest):
                     path = Run(root, task, run) + $"/candidate/publication/{digest}/publish"; method = HttpMethod.Post; break;
                 default: return Emit("invalid-command", 400, null, json);

@@ -69,6 +69,8 @@ Check(await client.ExecuteAsync(["run", "show", t.ToString(), r.ToString()], tru
 handler.Reply = _ => (200, "{}");
 foreach (var command in new[] { new[] {"run","continue",t.ToString(),r.ToString()}, new[] {"run","history",t.ToString()}, new[] {"run","history",t.ToString(),r.ToString()}, new[] {"questions","list"}, new[] {"balance"}, new[] {"usage","2026-12-01T00:00:00Z","2026-12-04T00:00:00Z"}, new[] {"candidate","show",t.ToString(),r.ToString()}, new[] {"candidate","manifest",t.ToString(),r.ToString()}, new[] {"candidate","publish",t.ToString(),r.ToString(),digest} })
     Check(await client.ExecuteAsync(command, true, true) == 0, "engineer command mapping");
+Check(await client.ExecuteAsync(["candidate", "reconcile", t.ToString(), r.ToString(), digest], true, true) == 0 &&
+    handler.Paths.Last().EndsWith(digest + "/reconcile"), "recover only the named prior claim");
 var answerFile = Path.GetTempFileName();
 try
 {

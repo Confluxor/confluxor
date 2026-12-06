@@ -81,8 +81,10 @@ reruns used authorized execution. Disposable clusters were stopped and removed.
 The claim/no-receipt/no-PR state is unresolved. Do not delete/reset/expire a claim or
 blindly repeat POST. A stale post-claim fence also retains its claim. Quiesce the exact
 manifest and inspect stable repository ID, branch SHA and all-state PR marker read-only.
-Current full authority/evidence is required even for receipt recovery; expired evidence
-or moved pins may require product-operator investigation. There is no admin bypass.
+At this historical T05 revision receipt recovery required current full approval evidence.
+The V05 candidate adds an authenticated lookup for an existing claim, including after a
+local ref has moved. Current authority, original membership revision and exact remote
+evidence are still required.
 [Runbook](../implementation/milestone-t05.md#claim-exists-but-no-matching-pull-request-is-visible).
 
 GitHub branch-based creation has no atomic expected base/head condition. Rechecks narrow

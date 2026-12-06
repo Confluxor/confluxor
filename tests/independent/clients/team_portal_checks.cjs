@@ -107,6 +107,14 @@ async function main(){
   responder=()=>new Promise(resolve=>complete=resolve);const loading=elements.get('recovery-load').listeners.click();
   run('clearScope()');complete(response(200,[unresolved]));await loading;
   assert.equal(select.children.length,0);assert.equal(elements.get('recovery-apply').disabled,true);checks++;
+  session();responder=async()=>response(200,{state:'Published'});
+  for(const id of ['task','run'])document.getElementById(id).value=workspace;
+  const savedSeal='A'.repeat(64);document.getElementById('recovery-digest').value=savedSeal;
+  const beforeLookup=requests.length;
+  await document.getElementById('draft-reconcile').listeners.click();
+  assert.equal(requests.length,beforeLookup+1);
+  assert.equal(requests.at(-1).options.method,'POST');
+  assert(requests.at(-1).url.endsWith('/candidate/publication/'+savedSeal+'/reconcile'));checks++;
   console.log(`${checks} portal contract checks passed`);
 }
 main().catch(()=>{console.error('Portal contract check failed');process.exitCode=1;});

@@ -136,14 +136,18 @@ POST or a stale post-claim fence. Never delete, expire or reset the claim, infer
 effect happened, or issue another POST. Preserve the append-only intent and claim.
 Quiesce that manifest. Inspect the stable repository ID, exact branch SHA and all-state
 PR marker read-only with an appropriately scoped publisher identity. Retain sanitized
-evidence. If a matching PR is found, the existing endpoint may reconcile it only while
-current required authority and evidence checks still pass.
-
-Expired prerequisites or changed local/remote pins can block even read-only receipt
-recovery. There is no separate administrative bypass or uncertain-claim reset API.
-Keep the record unresolved and escalate product recovery to an authorized operator;
-repository-development autonomy does not grant product publication or data-mutation
-permission. Any manual remote cleanup or new publication needs its own product authority.
+evidence. The V05 candidate adds a dedicated lookup. Use the engineer CLI
+`candidate reconcile TASK RUN DIGEST`, the team portal’s **Check for existing draft**,
+or POST an empty body to `.../candidate/publication/<digest>/reconcile`. The exact
+original reviewer needs current publication scope, task authority and the original
+membership revision. A durable create claim must already exist. A stored receipt
+can be read while publication is stopped. A pending claim requires the configured
+publisher lookup and enabled publication control. The lookup checks the trusted
+repository, remote base, PR marker, head and base identities and may persist a verified
+receipt. It can run after a local ref moves or execution prerequisites expire.
+A missing PR leaves the claim unresolved. A conflicting remote identity or changed
+base requires operator investigation. Keep the claim intact. Manual remote cleanup
+or a new publication needs separate product authority.
 
 [Current scoped acceptance](../verification/t05-acceptance.md) supersedes historical
 unverified wording only for the named checks and revisions.

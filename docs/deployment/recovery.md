@@ -88,6 +88,11 @@ supervised restart; editing a shell variable does not change an already-running 
 6. Recheck current membership and source/repository authority after restore. A backup
    cannot reinstate a revoked grant or authorize a duplicate uncertain effect. Keep
    publishing disabled until the original stable key and remote state reconcile.
+   In the V05 candidate, an authorized original reviewer can retrieve an existing
+   receipt while publication is stopped. Once the operator permits publisher access,
+   run `candidate reconcile TASK RUN DIGEST` in the engineer CLI to look up an
+   already claimed draft. A missing receipt and no matching PR require continued
+   investigation. [Claim recovery](../implementation/milestone-t05.md#claim-exists-but-no-matching-pull-request-is-visible).
 7. Roll back binaries only to a reviewed immutable artifact compatible with the
    restored schema. Do not roll back migration checksums or automatically drop new
    schema. If compatibility is unproven, hold the service and investigate.

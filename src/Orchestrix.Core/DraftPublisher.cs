@@ -7,6 +7,13 @@ public enum DraftPublishState { Published, Conflict, Retry, Unavailable }
 public sealed record PublishedDraft(long Id, int Number, string Url, string Status);
 public sealed record DraftPublishResult(DraftPublishState State, PublishedDraft? PullRequest = null);
 
+/// <summary>Find an already existing external draft. Implementations have no create or claim callback.</summary>
+public interface IDraftPublicationLookup
+{
+    Task<DraftPublishResult> LookupAsync(DraftPublicationIntent intent, Func<CancellationToken, Task<bool>> stillAuthorized,
+        CancellationToken token);
+}
+
 /// <summary>Each external mutation must recheck the recorded approval and current effect authority.</summary>
 public interface IDraftPublisher
 {

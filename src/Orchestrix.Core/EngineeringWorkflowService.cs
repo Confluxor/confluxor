@@ -215,6 +215,27 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             Controls.PublicationEnabled;
     }
 
+    public async Task<DraftPublishResult> ReconcilePublicationAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, string digest, CancellationToken token)
+    {
+        var claim = await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest), token);
+        if (claim is null) return new(DraftPublishState.Conflict);
+        if (claim.Value.Receipt is { } recorded) return new(DraftPublishState.Published, recorded);
+        if (!Controls.PublicationEnabled || publisher is not IDraftPublicationLookup lookup) return new(DraftPublishState.Unavailable);
+        var result = await lookup.LookupAsync(claim.Value.Intent, StillAuthorized, token);
+        if (result.State != DraftPublishState.Published)
+            return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
+        if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
+        var saved = await storage.TransactAsync(tx =>
+            tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue &&
+            tx.RecordDraftReceipt(digest, receipt), token);
+        return saved ? result : new(DraftPublishState.Conflict);
+
+        async Task<bool> StillAuthorized(CancellationToken ct) => Controls.PublicationEnabled &&
+            await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue, ct) &&
+            Controls.PublicationEnabled;
+    }
+
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
         ScheduledStepInputs registered, TimeProvider clock, Guid? parentRun = null, string? role = null) : IGovernedScheduledExecutionResolver
     {

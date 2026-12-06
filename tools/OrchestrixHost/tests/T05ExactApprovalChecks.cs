@@ -195,10 +195,23 @@ try
         Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && store.Snapshot.DraftEvents.IsEmpty);
     }
     publisher.Unbound = null;
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409 && publisher.Lookups == 0);
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200);
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200 && publisher.Calls == 1);
     Check(store.Snapshot.DraftEvents.Length == 2 && store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) == 1);
+    // Rebuild the interrupted acknowledged-claim state from the captured journal before delivery of the receipt.
+    var receipt = store.Snapshot.DraftEvents.Single(e => e.Receipt is not null).Receipt!;
+    store.Snapshot = store.Snapshot with { DraftEvents = [store.Snapshot.DraftEvents.Single(e => e.Receipt is null)] };
+    Check((await Request("/{digest}/reconcile", "review", seal)).Status == 401 && publisher.Lookups == 0);
+    Check((await Request("/{digest}/reconcile", "approve", seal, Guid.NewGuid())).Status == 409 && publisher.Lookups == 0);
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 503 && publisher.Lookups == 1 &&
+        store.Snapshot.DraftEvents.Length == 1 && publisher.Calls == 1);
     Git("--git-dir", mirror, "update-ref", "refs/heads/main", candidateId);
+    publisher.Observed = receipt;
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 200 && publisher.Lookups == 2 &&
+        store.Snapshot.DraftEvents.Length == 2 && publisher.Calls == 1);
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 200 && publisher.Lookups == 2);
+
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && publisher.Calls == 1);
     Git("--git-dir", mirror, "update-ref", "refs/heads/main", baseId);
     var stored = store.Snapshot.DraftIntents.Single();
@@ -208,6 +221,13 @@ try
     Check(Git("--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main");
     store.Now = store.Now.AddDays(2);
     Check((await Approve(seal)).Status == SchedulingStatus.Conflict);
+    Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, requester, 2,
+        MembershipChange.Disable) == SchedulingStatus.Applied, default));
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409);
+    Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, requester, 3,
+        MembershipChange.Invite) == SchedulingStatus.Applied && tx.ChangeMembership(workspace, requester, requester, 4,
+        MembershipChange.Accept) == SchedulingStatus.Applied, default));
+    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409 && publisher.Lookups == 2);
     Console.WriteLine("PASS exact Git binding, reviewer, stale approval, unreviewed path, concurrent replay, and expired authority.");
     Task<SchedulingResult> Approve(string value) =>
         workflow.ApproveDraftAsync(workspace, task.Id, requester, run, value, default);
@@ -295,10 +315,19 @@ sealed class ApprovalTestIdentity(Guid principal, DateTimeOffset now) : IApiIden
 [JsonSerializable(typeof(DraftPublicationIntent))]
 internal partial class ApprovalFixtureJson : JsonSerializerContext;
 
-sealed class ApprovalFixturePublisher : IDraftPublisher
+sealed class ApprovalFixturePublisher : IDraftPublisher, IDraftPublicationLookup
 {
     public int Calls;
     public DraftPublishResult? Unbound;
+    public int Lookups;
+    public PublishedDraft? Observed;
+    public async Task<DraftPublishResult> LookupAsync(DraftPublicationIntent intent, Func<CancellationToken, Task<bool>> authorized,
+        CancellationToken token)
+    {
+        if (!await authorized(token)) throw new Exception("Lookup lost workspace authority");
+        Lookups++;
+        return Observed is null ? new(DraftPublishState.Retry) : new(DraftPublishState.Published, Observed);
+    }
     public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly = false)
