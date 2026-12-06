@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Core.Scheduling;
@@ -8,6 +9,54 @@ public readonly record struct ReservationTotals(decimal Held, decimal Actual);
 public abstract record SchedulingMutation
 {
     private SchedulingMutation() { }
+
+    // Only the scheduling facade can construct a registration. Storage sees the declared read scope,
+    // while the Core transition owns every membership, workflow, fallback and replay decision.
+    public sealed record RegistrationScope(ScheduledWork Work, Guid? Workspace, Guid? EngineeringTask,
+        Guid? FallbackFrom, Guid? AllowanceMember, bool MayWakeCapacityWaiters);
+
+    public RegistrationScope? Registration => this switch
+    {
+        RegisterPlain p => new(p.Work, null, null, null, null, false),
+        RegisterGoverned g => new(g.Work, Guid.TryParse(g.Inputs.Authority.Scope.Workspace, out var workspace)
+            ? workspace : null, null, null, null, true),
+        RegisterEngineering e => new(e.Work, e.Workspace, e.Task, e.FallbackFrom, e.Requester, true),
+        _ => null
+    };
+
+    internal sealed record RegisterPlain(ScheduledWork Work) : SchedulingMutation;
+    internal sealed record RegisterGoverned(ScheduledWork Work, ScheduledStepInputs Inputs, bool RequireWorkspace) : SchedulingMutation;
+    internal sealed record RegisterEngineering(ScheduledWork Work, Guid Workspace, Guid Task, Guid Requester,
+        StepInputDefinition Definition, ImmutableArray<StepInputEvidence> Evidence, MemberUsageQuote Quote,
+        string PolicyDigest, EngineeringOperationalControls? Controls, EngineeringStageGraph? StageGraph,
+        EngineeringConcurrency? Capacity, Guid? FallbackFrom, RoutingDecision? RoutingEvidence) : SchedulingMutation
+    {
+        internal SchedulingResult Register(SchedulingTransaction tx)
+        {
+            if (Capacity is { Valid: false }) return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+            if (Controls is not null && (!Controls.AdmissionEnabled || !Controls.MayDispatch(Work.ProviderId)))
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+            var authority = tx.ResolveBacklogAuthority(Workspace, Task, Requester);
+            if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
+            // A caller can only target the current imported task revision. Owner answers enter
+            // exclusively through the scheduler's question operation.
+            var inputs = new ScheduledStepInputs(Definition, authority, Work.Id.ToString("N"),
+                Evidence.IsDefault ? [] : Evidence.Where(fact => fact.Provenance.Origin !=
+                    Context.ContextOrigin.OwnerDecision).ToImmutableArray())
+            {
+                UsageQuote = Quote, EngineeringPolicyDigest = PolicyDigest, StageGraph = StageGraph,
+                Capacity = Capacity, FallbackFrom = FallbackFrom, RoutingEvidence = RoutingEvidence
+            };
+            if (FallbackFrom is { } predecessor && !tx.MayScheduleFallback(predecessor, Work, inputs))
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (tx.CheckGeneratedStageAdmission(Work, inputs) is { } denied) return denied;
+            if (!tx.MatchesEngineeringCheckpoint(Work.Id, inputs))
+                return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
+            return DurableScheduling.Enqueue(tx, Work, inputs, true);
+        }
+    }
+
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
     public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt) : SchedulingMutation;
@@ -22,6 +71,11 @@ public abstract record SchedulingMutation
 
     public SchedulingResult Apply(SchedulingTransaction tx) => this switch
     {
+        RegisterPlain p => tx.Enqueue(p.Work),
+        RegisterGoverned g => g.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)
+            ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)
+            : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
+        RegisterEngineering e => e.Register(tx),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
         ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),

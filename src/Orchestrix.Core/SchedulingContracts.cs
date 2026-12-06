@@ -40,8 +40,10 @@ public sealed record CapacityDefinition(Guid Id, CapacityScope Scope, string? Sc
         Guid.TryParseExact(ScopeId[WorkspacePrefix.Length..], "N", out var owner) && owner != Guid.Empty &&
         ScopeId == WorkspacePrefix + owner.ToString("N") ? owner : null;
 
+    public static string WorkspaceFundingScope(Guid workspace) => WorkspacePrefix + workspace.ToString("N");
+
     public static CapacityDefinition WorkspaceFunding(Guid id, Guid workspace, ResourceKey resource, decimal limit,
-        decimal initialConsumed = 0) => new(id, CapacityScope.Project, WorkspacePrefix + workspace.ToString("N"),
+        decimal initialConsumed = 0) => new(id, CapacityScope.Project, WorkspaceFundingScope(workspace),
             resource, limit, initialConsumed);
 }
 public sealed record CapacityAccount(CapacityDefinition Definition, decimal Consumed, decimal Reserved);
@@ -112,36 +114,17 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         CancellationToken token = default) => EnqueueAsync(work, inputs, true, token);
 
     private Task<SchedulingResult> EnqueueAsync(ScheduledWork work, ScheduledStepInputs inputs,
-        bool requireWorkspace, CancellationToken token) => storage.TransactAsync(
-            tx => work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)
-                ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied) : Enqueue(tx, work, inputs, requireWorkspace), token);
+        bool requireWorkspace, CancellationToken token) =>
+        ApplyAsync(new SchedulingMutation.RegisterGoverned(work, inputs, requireWorkspace), token);
 
     internal Task<SchedulingResult> EnqueueEngineeringAsync(ScheduledWork work, Guid workspace, Guid task,
         Guid requester, Workflows.StepInputDefinition definition,
         ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token,
         Workflows.EngineeringOperationalControls? controls = null, Workflows.EngineeringStageGraph? stageGraph = null, EngineeringConcurrency? capacity = null, Guid? fallbackFrom = null, RoutingDecision? routingEvidence = null) =>
-        storage.TransactAsync(tx =>
-        {
-            if (capacity is { Valid: false }) return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-            if (controls is not null && (!controls.AdmissionEnabled || !controls.MayDispatch(work.ProviderId)))
-                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
-            var authority = tx.ResolveBacklogAuthority(workspace, task, requester);
-            if (authority is null || tx.GetMemberCredit(workspace, requester) is null)
-                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
-            // A caller can only target the current imported task revision. Owner answers enter
-            // exclusively through the scheduler's question operation.
-            var inputs = new ScheduledStepInputs(definition, authority, work.Id.ToString("N"),
-                evidence.IsDefault ? [] : evidence.Where(fact => fact.Provenance.Origin !=
-                    Context.ContextOrigin.OwnerDecision).ToImmutableArray()) { UsageQuote = quote, EngineeringPolicyDigest = policyDigest, StageGraph = stageGraph, Capacity = capacity, FallbackFrom = fallbackFrom, RoutingEvidence = routingEvidence };
-            if (fallbackFrom is { } predecessor && !tx.MayScheduleFallback(predecessor, work, inputs))
-                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            if (tx.CheckGeneratedStageAdmission(work, inputs) is { } denied) return denied;
-            if (!tx.MatchesEngineeringCheckpoint(work.Id, inputs))
-                return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
-            return Enqueue(tx, work, inputs, true);
-        }, token);
+        ApplyAsync(new SchedulingMutation.RegisterEngineering(work, workspace, task, requester, definition, evidence,
+            quote, policyDigest, controls, stageGraph, capacity, fallbackFrom, routingEvidence), token);
 
-    private static SchedulingResult Enqueue(SchedulingTransaction tx, ScheduledWork work,
+    internal static SchedulingResult Enqueue(SchedulingTransaction tx, ScheduledWork work,
         ScheduledStepInputs inputs, bool requireWorkspace)
     {
         if (inputs.Capacity is { Valid: false } || !SchedulingTransaction.MatchesScope(work, inputs) ||
@@ -176,7 +159,7 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
     public Task<SchedulingResult> ConfigureAsync(CapacityDefinition capacity, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Configure(capacity), token);
     public Task<SchedulingResult> EnqueueAsync(ScheduledWork work, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Enqueue(work), token);
+        ApplyAsync(new SchedulingMutation.RegisterPlain(work), token);
     public async Task<SchedulingResult> AcquireAsync(Guid jobId, string worker, Guid leaseToken, TimeSpan leaseDuration,
         CancellationToken token = default)
     {

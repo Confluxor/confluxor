@@ -22,23 +22,7 @@ public sealed partial class EngineeringWorkflowService
         return output is not null && await ResolveAsync() == accepted ? output : null;
 
         Task<(Guid Dispatch, WorkflowMode Mode)?> ResolveAsync() =>
-            storage.TransactAsync<(Guid, WorkflowMode)?>(tx =>
-            {
-                var snapshot = tx.Snapshot;
-                var authority = tx.ResolveBacklogAuthority(workspace, task, principal);
-                var inputs = snapshot.Clarifications.LastOrDefault(e => e.JobId == run)?.Inputs;
-                if (authority is null || inputs?.Authority.Scope != authority.Scope ||
-                    inputs.Authority.Requester != principal || inputs.EngineeringPolicyDigest is null ||
-                    inputs.Definition?.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
-                    !snapshot.Jobs.Any(j => j.Work.Id == run && j.State == ScheduledState.Completed &&
-                        !j.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)))
-                    return null;
-                var reference = snapshot.Settlements.LastOrDefault(s => s.Evidence.JobId == run &&
-                    s.Evidence.TerminalConfirmed)?.Evidence.EvidenceReference;
-                return reference is not null && reference.StartsWith("execution:", StringComparison.Ordinal) &&
-                    Guid.TryParseExact(reference.AsSpan(10), "N", out var dispatch)
-                    ? (dispatch, inputs.Definition.Mode) : null;
-            }, token);
+            scheduler.ReadAuthorizedOutputAsync(workspace, task, principal, run, token);
     }
 
     private readonly object pumpSelection = new();

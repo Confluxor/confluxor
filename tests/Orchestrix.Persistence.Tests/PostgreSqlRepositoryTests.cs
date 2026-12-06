@@ -21,6 +21,7 @@ internal static class PostgreSqlRepositoryTests
         (nameof(RepositoryValidationRequiresNoConnection), RepositoryValidationRequiresNoConnection),
         (nameof(RepositoryPreCancellationWinsBeforeValidation), RepositoryPreCancellationWinsBeforeValidation),
         (nameof(RepositoryRedactsConnectionFailure), RepositoryRedactsConnectionFailure),
+        (nameof(CommitAbortRequiresServerEvidence), CommitAbortRequiresServerEvidence),
         (nameof(LiveDiagnosticsOnlyIncludeKnownSqlStates), LiveDiagnosticsOnlyIncludeKnownSqlStates),
         (nameof(ConcurrentVerificationPreservesUncertainCommit), ConcurrentVerificationPreservesUncertainCommit),
         (nameof(CompletionCodecRoundTripsAllowlistedFields), CompletionCodecRoundTripsAllowlistedFields),
@@ -168,6 +169,23 @@ internal static class PostgreSqlRepositoryTests
             error.Operation == nameof(store.GetExecutionAsync) && error.SqlState is null, "Only safe diagnostics are returned.");
         var writeError = await ThrowsAsync<PostgreSqlPersistenceException>(() => store.RegisterProjectAsync(new("synthetic", Time), default));
         Check(writeError.Operation == nameof(store.RegisterProjectAsync), "Retain the repository entry point on write failure.");
+    }
+
+    private static Task CommitAbortRequiresServerEvidence()
+    {
+        foreach (var state in new[] { PostgresErrorCodes.SerializationFailure, PostgresErrorCodes.DeadlockDetected })
+        {
+            var aborted = new PostgreSqlPersistenceException("Commit", new PostgresException("fixture", "ERROR", "ERROR", state), true);
+            Check(!aborted.CommitMayHaveSucceeded && aborted.SqlState == state &&
+                aborted.Message == "The PostgreSQL persistence operation failed.", "A server-confirmed rollback is conclusive.");
+        }
+        foreach (var failure in new Exception[] { new NpgsqlException("fixture transport loss"),
+            new PostgresException("fixture", "ERROR", "ERROR", "08007"), new TimeoutException(), new OperationCanceledException() })
+        {
+            Check(new PostgreSqlPersistenceException("Commit", failure, true).CommitMayHaveSucceeded,
+                "An unacknowledged commit requires durable state inspection.");
+        }
+        return Task.CompletedTask;
     }
 
     private static Task LiveDiagnosticsOnlyIncludeKnownSqlStates()

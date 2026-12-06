@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Run the registered local native gates on one immutable private candidate. No integration effects."""
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -39,6 +41,17 @@ def check_revision(branch, revision):
 
 def fresh(pattern, before):
     return sorted(set(ROOT.glob(pattern)) - before)
+
+
+def registered_receipt(paths, expected, revision):
+    matches = []
+    for path in paths:
+        report = json.loads(path.read_text())
+        ids = [row["id"] for row in report["suites"]]
+        if report["revision"] == revision and ids == expected:
+            matches.append((path, report))
+    require(len(matches) == 1, "Expected one exact full inventory receipt")
+    return matches[0]
 
 
 def verify_pair(path, revision):
@@ -76,7 +89,7 @@ def main():
                 "diagnostics/v041/growth-*/summary.json"]
     before = [set(ROOT.glob(p)) for p in patterns]
     try:
-        os.environ.update(PATH=str(args.postgres_bin)+os.pathsep+os.environ["PATH"],
+        os.environ.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false", PATH=str(args.postgres_bin)+os.pathsep+os.environ["PATH"],
                           PLAYWRIGHT_MODULE=str(args.browser_tools/"node_modules/playwright"),
                           PLAYWRIGHT_BROWSERS_PATH=str(args.browser_tools/"browsers"))
         for tool in ("initdb","postgres","pg_ctl","psql","pg_dump","pg_restore"):
@@ -93,8 +106,11 @@ def main():
             record["ipcAfter"] = postgres_fixture.ipc_snapshot()
         summaries, pairs, growth = (fresh(p, prior) for p, prior in zip(patterns,before))
         record["evidence"] = [str(p.relative_to(ROOT)) for p in summaries+pairs+growth]
-        require(len(summaries)==1, "Expected one new registered regression receipt")
-        run = json.loads(summaries[0].read_text())
+        # Browser dependency self-checks deliberately create their own one-suite receipts.
+        # Only the receipt matching this revision's complete ordered registration can decide the gate.
+        inventory = runpy.run_path(str(ROOT/"scripts/verify-v02.py"))["inventory"]
+        full_path, run = registered_receipt(summaries, [suite.name for suite in inventory()], args.revision)
+        record["registeredReceipt"] = str(full_path.relative_to(ROOT))
         statuses = Counter(row["status"] for row in run["suites"])
         record["suiteCounts"] = {key:statuses[key] for key in ("passed","failed","unavailable","excluded")}
         expected_exclusions = {"strict-codex-live","hosted-draft","production-database","target-platform-matrix",
@@ -116,8 +132,16 @@ def main():
                                                   "--base",BASE,"--worktree"]).returncode
         require(record["governanceExit"] == 0,"Development integrity failed")
         check_revision(args.branch, args.revision)
+        record["evidenceSha256"] = {relative: hashlib.sha256((ROOT/relative).read_bytes()).hexdigest()
+                                    for relative in record["evidence"]}
         record["accepted"] = True
         return 0
+    except postgres_fixture.PrerequisiteError as exc:
+        record["prerequisite"] = exc.status
+        raise
+    except ValueError as exc:
+        record["failedGate"] = str(exc)
+        raise
     finally:
         receipt.write_text(json.dumps(record,indent=2)+"\n")
         print(receipt,flush=True)

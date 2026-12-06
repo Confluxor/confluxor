@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { checkOperationalQuerySql } from './v04-query-sql.mjs';
 import { checkDispatchAuthoritySql } from './v04-1-authority-sql.mjs';
+import { checkEngineeringReadSql } from './v04-1-engineering-read-sql.mjs';
 import { checkMutationDependencies } from './v04-1-mutation-sql.mjs';
 import { checkIncidentSql } from './v04-incident-sql.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -294,6 +295,7 @@ try {
     await deliverySql(db);
     await checkDispatchAuthoritySql(db);
     await checkMutationDependencies(db);
+    await checkEngineeringReadSql(db);
     await checkIncidentSql(db);
     await healthAndReviewSql(db);
     await checkOperationalQuerySql(db);

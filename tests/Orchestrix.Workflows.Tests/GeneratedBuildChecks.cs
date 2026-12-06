@@ -16,7 +16,8 @@ internal static class GeneratedBuildChecks
         foreach (bool cancelAfterLease in new[] { false, true })
         {
             var store = new FixtureStore { Snapshot = source.Snapshot, Now = source.Now };
-            var scheduler = new DurableScheduling(store);
+            var registration = new RegistrationScopeChecks(store);
+            var scheduler = new DurableScheduling(registration);
             var parent = store.Snapshot.Clarifications.Last(e => e.JobId == parentWork.Id);
             var id = Guid.NewGuid();
             var work = parentWork with { Id = id, WorkReference = $"v02-stage:{parentWork.Id:N}:{parent.Id:N}:author:" + new string('A',64) };
@@ -36,6 +37,7 @@ internal static class GeneratedBuildChecks
                     throw new Exception("Independent stage admission accepted a missing prerequisite or unconfigured coauthor.");
             }
             var result = await admission.EnqueueAsync(workspace, task, requester, work, step, action, [fact]);
+            registration.Require(work.Id, workspace, task, null, true, requester);
             if (result.Status != SchedulingStatus.Applied) throw new Exception("Child admission failed.");
             var child = store.Snapshot.Clarifications.Last(e => e.JobId == id).Inputs;
             var competing = work with { Id = Guid.NewGuid() };
@@ -45,6 +47,17 @@ internal static class GeneratedBuildChecks
                 throw new Exception("Competing worker created a second identity for the same authoring stage.");
             if ((await scheduler.EnqueueWorkspaceAsync(competing, child)).Status != SchedulingStatus.Denied)
                 throw new Exception("Reserved child reference accepted outside engineering admission.");
+            registration.Require(competing.Id, workspace, null, null, true);
+            var plain = competing with { WorkReference = "ordinary" };
+            if ((await scheduler.EnqueueAsync(plain)).Status != SchedulingStatus.Denied)
+                throw new Exception("Plain enqueue accepted the existing imported task without authority.");
+            registration.Require(plain.Id, null, null, null, false);
+            var foreign = Guid.NewGuid();
+            var foreignInputs = child with { Authority = child.Authority with
+                { Scope = child.Authority.Scope with { Workspace = foreign.ToString("D") } } };
+            if ((await scheduler.EnqueueGovernedAsync(parentWork, foreignInputs)).Status != SchedulingStatus.Denied)
+                throw new Exception("Foreign registration replay unexpectedly disclosed or accepted the existing job.");
+            registration.Require(parentWork.Id, foreign, null, null, true);
             // Simulate a crash after the actual governed dispatch fence. No provider call is
             // made in this test; external effects would be unknowable to the recovering process.
             var crash = new FixtureStore { Snapshot = store.Snapshot, Now = store.Now };
