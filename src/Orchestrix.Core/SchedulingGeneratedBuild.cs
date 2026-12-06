@@ -102,7 +102,11 @@ public sealed partial class SchedulingTransaction
         return new(SchedulingStatus.Conflict, SchedulingReason.Replay, old);
     }
 
-    private bool GeneratedParentAllows(ScheduledJob child)
+    private bool GeneratedParentAllows(ScheduledJob child) => GeneratedParentAllows(child,
+        id => jobs.GetValueOrDefault(id), id => clarifications.LastOrDefault(e => e.JobId == id), MembershipAllows, now);
+
+    private static bool GeneratedParentAllows(ScheduledJob child, Func<Guid, ScheduledJob?> findJob,
+        Func<Guid, ClarificationEvent?> checkpoint, Func<ScheduledStepInputs, bool> membershipAllows, DateTimeOffset now)
     {
         if (!child.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
         var parts = child.Work.WorkReference.Split(':');
@@ -110,19 +114,19 @@ public sealed partial class SchedulingTransaction
             !Guid.TryParseExact(parts[2], "N", out var checkpointId) || id == child.Work.Id ||
             parts[3] is not ("author" or "coauthor" or "review" or "author-revision" or "review-revision") || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
             !child.Governed ||
-            !jobs.TryGetValue(id, out var parent) || parent.State != ScheduledState.Queued || !parent.Governed ||
+            findJob(id) is not { } parent || parent.State != ScheduledState.Queued || !parent.Governed ||
             parent.Work.TaskId != child.Work.TaskId || parent.Work.WorkVersion != child.Work.WorkVersion ||
             parent.Work.ProjectId != child.Work.ProjectId ||
             parent.Work.Funding != ExecutionFunding.Local || child.Work.Funding == ExecutionFunding.Unknown) return false;
-        var bound = clarifications.LastOrDefault(e => e.JobId == id);
-        var childBound = clarifications.LastOrDefault(e => e.JobId == child.Work.Id);
+        var bound = checkpoint(id);
+        var childBound = checkpoint(child.Work.Id);
         return bound?.Id == checkpointId && bound.Inputs.Definition?.Mode == WorkflowMode.Build &&
             childBound?.Inputs.Authority.Scope == bound.Inputs.Authority.Scope &&
             childBound.Inputs.Authority.Requester == bound.Inputs.Authority.Requester &&
             childBound.Inputs.Definition is { Mode: WorkflowMode.Analyze } definition && definition.Step == parts[3] &&
             StageAuthorized(parent, bound.Inputs, parts[3], child.Work, childBound.Inputs) &&
             bound.Inputs.EngineeringPolicyDigest is not null && childBound.Inputs.EngineeringPolicyDigest is not null &&
-            MembershipAllows(bound.Inputs) && bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
+            membershipAllows(bound.Inputs) && bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
     }
 
     private static bool StageAuthorized(ScheduledJob parent, ScheduledStepInputs bound, string role, ScheduledWork work, ScheduledStepInputs inputs)

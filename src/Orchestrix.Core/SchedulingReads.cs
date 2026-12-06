@@ -1,0 +1,52 @@
+using System.Collections.Immutable;
+
+namespace Orchestrix.Core.Scheduling;
+
+/// <summary>Fenced single-job updates that change neither balances nor authority.</summary>
+public interface IJobSchedulingTransitions
+{
+    Task<SchedulingResult> RenewAsync(LeaseIdentity lease, TimeSpan duration, CancellationToken token);
+    Task<SchedulingResult> WakeAsync(Guid id, DateTimeOffset eligibleAt, CancellationToken token);
+}
+
+public enum SchedulingProbe { Eligible, Engineering, Expired }
+
+/// <summary>A read at one consistent instant. A positive discovery hint confers no authority.</summary>
+public interface ISchedulingReads
+{
+    Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token);
+    Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token);
+}
+
+public sealed record ReservedResource(CapacityScope Scope, string? ScopeId, ResourceKey Resource, decimal Held);
+public sealed record JobCheckpoint(ScheduledJob? Job, ClarificationEvent? Current,
+    ClarificationEvent? Registration, ImmutableArray<ReservedResource> Reservations)
+{
+    public void Validate()
+    {
+        foreach (var entry in new[] { Current, Registration })
+            if (entry is not null && (Job is not { Governed: true } ||
+                entry.JobId != Job.Work.Id || entry.Version < 1 || entry.Version > Job.Version ||
+                !SchedulingTransaction.MatchesScope(Job.Work, entry.Inputs)))
+                throw new InvalidOperationException("Inconsistent scheduling checkpoint.");
+    }
+}
+
+public sealed partial class DurableScheduling
+{
+    internal Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token) =>
+        storage is ISchedulingReads reader ? reader.MayHaveWorkAsync(probe, token) : Task.FromResult(true);
+
+    internal async Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token)
+    {
+        if (storage is ISchedulingReads reader) return await reader.ReadCheckpointAsync(id, epoch, token);
+        var snapshot = await storage.ReadAsync(token);
+        var checkpoints = snapshot.Clarifications.Where(c => c.JobId == id);
+        var reservations = from r in snapshot.Reservations
+                           where r.JobId == id && r.Epoch == epoch
+                           join a in snapshot.Accounts on r.AccountId equals a.Definition.Id
+                           select new ReservedResource(a.Definition.Scope, a.Definition.ScopeId, a.Definition.Resource, r.Held);
+        return new(snapshot.Jobs.SingleOrDefault(j => j.Work.Id == id), checkpoints.LastOrDefault(),
+            checkpoints.FirstOrDefault(c => c.Kind == ClarificationEventKind.Registered), reservations.ToImmutableArray());
+    }
+}

@@ -119,7 +119,9 @@ public sealed partial class SchedulingTransaction
         return (true, grant is null ? null : accounts[grant.Command.Operation], input.UsageQuote, history);
     }
 
-    private bool CurrentQuote(ScheduledJob job, MemberUsageQuote? quote)
+    private bool CurrentQuote(ScheduledJob job, MemberUsageQuote? quote) => CurrentQuote(job, quote, now);
+
+    private static bool CurrentQuote(ScheduledJob job, MemberUsageQuote? quote, DateTimeOffset now)
     {
         if (quote is not { Enforceable: true } || quote.ValidFrom.Offset != TimeSpan.Zero ||
             quote.ExpiresAt.Offset != TimeSpan.Zero || quote.ValidFrom > now || quote.ExpiresAt <= now ||
@@ -145,6 +147,11 @@ public sealed partial class SchedulingTransaction
             reservations.ContainsKey((job.Work.Id, job.Lease!.Epoch, account.Definition.Id));
     }
 
+    private static bool MatchesEnrollment(CapacityDefinition definition, MemberCreditEvent enrollment) =>
+        definition.Resource == MemberAllowanceUsd && definition.Scope == CapacityScope.Project &&
+        definition.ScopeId == MemberScope(enrollment.Workspace, enrollment.Member) &&
+        definition.InitialConsumed == 0 && definition.Limit == enrollment.Command.Usd;
+
     private void ValidateMemberCredits()
     {
         var grants = memberCreditEvents.Where(e => e.Command.Change == MemberCreditChange.EnrolPilot).ToArray();
@@ -155,9 +162,7 @@ public sealed partial class SchedulingTransaction
                 !ValidCreditAmount(e.Command.Change, e.Command.Usd) ||
                 !grants.Any(g => g.Workspace == e.Workspace && g.Member == e.Member)) ||
             grants.Any(e => !accounts.TryGetValue(e.Command.Operation, out var a) ||
-                a.Definition.Resource != MemberAllowanceUsd || a.Definition.Scope != CapacityScope.Project ||
-                a.Definition.ScopeId != MemberScope(e.Workspace, e.Member) ||
-                a.Definition.InitialConsumed != 0 || a.Definition.Limit != e.Command.Usd) ||
+                !MatchesEnrollment(a.Definition, e)) ||
             accounts.Values.Count(a => a.Definition.Resource == MemberAllowanceUsd) != grants.Length)
             throw new InvalidOperationException("Invalid member allowance history.");
         foreach (var row in reservations.Values.Where(r => accounts[r.AccountId].Definition.Resource == MemberAllowanceUsd))

@@ -44,10 +44,10 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             (operationControls?.MayDispatch(work.ProviderId) ?? true);
         token.ThrowIfCancellationRequested();
         if (!MayDispatch()) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
-        var snapshot = await scheduler.ReadAsync(token);
-        var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == work.Id);
+        var context = await scheduler.ReadCheckpointAsync(work.Id, 0, token);
+        var checkpoint = context.Current;
         if (backend?.ContainmentApproved != true || work.Funding != ExecutionFunding.Local ||
-            snapshot.Jobs.SingleOrDefault(job => job.Work.Id == work.Id)?.Work is not { } stored ||
+            context.Job?.Work is not { } stored ||
             stored.WorkReference != work.WorkReference || stored.WorkVersion != work.WorkVersion ||
             checkpoint?.Inputs.Definition?.Mode != WorkflowMode.Build || checkpoint.Inputs.EngineeringPolicyDigest is null)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);

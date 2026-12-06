@@ -100,7 +100,7 @@ public interface IAtomicSchedulingStorage
 }
 
 /// <summary>Durable admission and recovery facade; the storage adapter supplies the transaction clock.</summary>
-public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
+public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
 {
     private readonly IAtomicSchedulingStorage storage = storage ?? throw new ArgumentNullException(nameof(storage));
 
@@ -184,7 +184,8 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
         return await storage.TransactAsync(tx => tx.Acquire(jobId, worker, leaseToken, leaseDuration), token).ConfigureAwait(false);
     }
     public Task<SchedulingResult> RenewAsync(LeaseIdentity lease, TimeSpan duration, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Renew(lease, duration), token);
+        storage is IJobSchedulingTransitions jobs ? jobs.RenewAsync(lease, duration, token) :
+            storage.TransactAsync(tx => tx.Renew(lease, duration), token);
     public Task<SchedulingResult> DispatchAsync(LeaseIdentity lease, Guid dispatchId, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Dispatch(lease, dispatchId), token);
     public Task<SchedulingResult> DispatchGovernedAsync(ScheduledJob job, Guid dispatchId, ScheduledStepInputs inputs,
@@ -192,9 +193,15 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
     public Task<SchedulingResult> DeferAsync(LeaseIdentity lease, DateTimeOffset? until, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Defer(lease, until), token);
     public Task<SchedulingResult> WakeAsync(Guid jobId, DateTimeOffset eligibleAt, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Wake(jobId, eligibleAt), token);
-    public Task<ImmutableArray<ScheduledJob>> EligibleAsync(int limit = 100, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Eligible(limit), token);
+        storage is IJobSchedulingTransitions jobs ? jobs.WakeAsync(jobId, eligibleAt, token) :
+            storage.TransactAsync(tx => tx.Wake(jobId, eligibleAt), token);
+    public async Task<ImmutableArray<ScheduledJob>> EligibleAsync(int limit = 100, CancellationToken token = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
+        if (!await MayHaveWorkAsync(SchedulingProbe.Eligible, token)) return [];
+        return await storage.TransactAsync(tx => tx.Eligible(limit), token);
+    }
     public Task<SchedulingResult> CancelAsync(Guid jobId, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Cancel(jobId), token);
     public async Task<SchedulingResult> SettleAsync(LeaseIdentity lease, SettlementEvidence evidence,
@@ -212,6 +219,7 @@ public sealed class DurableScheduling(IAtomicSchedulingStorage storage)
     public async Task<int> RecoverAsync(CancellationToken token = default)
     {
         using var span = EngineTrace.Start(EngineOperation.Recovery);
+        if (!await MayHaveWorkAsync(SchedulingProbe.Expired, token)) return 0;
         return await storage.TransactAsync(tx => tx.Recover(), token).ConfigureAwait(false);
     }
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => storage.ReadAsync(token);

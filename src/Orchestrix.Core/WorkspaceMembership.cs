@@ -101,10 +101,12 @@ public sealed partial class SchedulingTransaction
         if (!BacklogAllows(inputs.Authority)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return inputs.MembershipRevision is null;
-        return inputs.MembershipRevision is { } revision &&
-            FindMembership(workspace, inputs.Authority.Requester) is { Status: MembershipStatus.Active } member &&
-            member.Revision == revision;
+        return CurrentMembershipAllows(inputs, FindMembership(workspace, inputs.Authority.Requester));
     }
+
+    private static bool CurrentMembershipAllows(ScheduledStepInputs inputs, WorkspaceMembership? member) =>
+        inputs.MembershipRevision is { } revision && member is { Status: MembershipStatus.Active } &&
+        member.Revision == revision;
 
     internal bool MayReplayGovernedWork(Guid workId, ScheduledStepInputs inputs)
     {

@@ -7,7 +7,8 @@ namespace Orchestrix.Persistence.PostgreSql;
 /// <summary>Closed field projection over the exact before/after states protected by the scheduler lock.</summary>
 internal static class SchedulingEventProjection
 {
-    internal static IEnumerable<OperationalEvent> Changes(SchedulingSnapshot before, SchedulingSnapshot after, DateTimeOffset now)
+    internal static IEnumerable<OperationalEvent> Changes(SchedulingSnapshot before, SchedulingSnapshot after, DateTimeOffset now,
+        Guid? verifiedParent = null)
     {
         var jobs = after.Jobs.ToDictionary(j => j.Work.Id);
         var inputs = after.Clarifications.ToLookup(c => c.JobId);
@@ -30,7 +31,7 @@ internal static class SchedulingEventProjection
             var run = jobId;
             if (job?.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) == true &&
                 job.Work.WorkReference.Split(':') is [_, var parent, _, _, _] &&
-                Guid.TryParseExact(parent, "N", out var parentId) && jobs.ContainsKey(parentId))
+                Guid.TryParseExact(parent, "N", out var parentId) && (jobs.ContainsKey(parentId) || verifiedParent == parentId))
                 run = parentId;
             return new(0, 1, kind, workspace, task, run, jobId, epoch ?? job?.Lease?.Epoch, job?.DispatchId,
                 sourceId, version, state, reason, observed ?? now, default,

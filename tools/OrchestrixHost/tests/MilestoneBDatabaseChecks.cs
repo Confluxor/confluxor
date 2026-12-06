@@ -68,9 +68,24 @@ if (args.Length != 0)
                 Check((await service.ConfigureAsync(new(Guid.NewGuid(), scope, scopedId, new(ResourceKind.ConcurrentExecutions), 2))).Status == SchedulingStatus.Applied);
                 Check((await service.ConfigureAsync(new(Guid.NewGuid(), scope, scopedId, Money(), 100))).Status == SchedulingStatus.Applied);
             }
+            async Task<long> Version()
+            {
+                await using var connection = await runtimeSource.OpenConnectionAsync();
+                await using var command = new NpgsqlCommand("SELECT version FROM orchestration.scheduler_state WHERE singleton", connection);
+                return (long)(await command.ExecuteScalarAsync())!;
+            }
+            var emptyVersion = await Version();
+            Check((await service.EligibleAsync()).IsEmpty && await service.RecoverAsync() == 0);
+            Check(!await store.MayHaveWorkAsync(SchedulingProbe.Engineering, default));
+            Check(await Version() == emptyVersion);
             var work = Work(at); Check((await service.EnqueueAsync(work)).Status == SchedulingStatus.Applied);
+            var queuedVersion = await Version();
+            Check(queuedVersion == emptyVersion + 1);
+            Check(await store.MayHaveWorkAsync(SchedulingProbe.Eligible, default));
+            Check((await store.ReadCheckpointAsync(work.Id, 0, default)).Job?.Work.Id == work.Id);
             Check((await service.EnqueueAsync(work)).Status == SchedulingStatus.AlreadyApplied);
             Check((await service.EnqueueAsync(work with { WorkVersion = "changed" })).Status == SchedulingStatus.Conflict);
+            Check(await Version() == queuedVersion);
         });
         await Test(prefix + "TwoPoolsCompeteWithoutOversubscription", async () =>
         {
@@ -123,6 +138,12 @@ if (args.Length != 0)
             var renewed = await restarted.AcquireAsync(job.Work.Id, "new-worker", Guid.NewGuid(), TimeSpan.FromSeconds(20));
             Check(renewed.Status == SchedulingStatus.Applied && renewed.Job!.Lease!.Epoch == 2);
             Check((await restarted.DispatchAsync(job.Lease!, Guid.NewGuid())).Reason == SchedulingReason.StaleLease);
+            Check((await restarted.RenewAsync(job.Lease!, TimeSpan.FromSeconds(30))).Reason == SchedulingReason.StaleLease);
+            var extended = await restarted.RenewAsync(renewed.Job!.Lease!, TimeSpan.FromSeconds(50));
+            Check(extended.Status == SchedulingStatus.Applied && extended.Job!.Version == renewed.Job.Version + 1 &&
+                extended.Job.LeaseExpiresAt > renewed.Job.LeaseExpiresAt);
+            var stamped = await restarted.ReadAsync();
+            Check(stamped.Jobs.Single(j => j.Work.Id == job.Work.Id).LeaseExpiresAt == extended.Job.LeaseExpiresAt);
             await restarted.CancelAsync(job.Work.Id);
         });
         await Test(prefix + "LostAcknowledgementRetainsRealCommittedIntent", async () =>

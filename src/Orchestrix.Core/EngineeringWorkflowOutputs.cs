@@ -49,6 +49,7 @@ public sealed partial class EngineeringWorkflowService
     {
         if (!Controls.DispatchEnabled) return;
         await scheduler.RecoverAsync(token);
+        if (!await scheduler.MayHaveWorkAsync(SchedulingProbe.Engineering, token)) return;
         var eligible = await storage.TransactAsync(tx =>
         {
             var snapshot = tx.Snapshot;

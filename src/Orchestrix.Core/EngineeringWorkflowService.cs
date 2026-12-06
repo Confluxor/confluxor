@@ -72,16 +72,15 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
         if (authority is null) return (new(SchedulingStatus.NotFound), null);
-        var snapshot = await scheduler.ReadAsync(token);
-        var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == run);
-        if (snapshot.Jobs.SingleOrDefault(job => job.Work.Id == run) is not { Governed: true } job ||
+        var context = await scheduler.ReadCheckpointAsync(run, 0, token);
+        var checkpoint = context.Current;
+        if (context.Job is not { Governed: true } job ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return (new(SchedulingStatus.NotFound), null);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
-            admissionTraceParent: snapshot.Clarifications.FirstOrDefault(c => c.JobId == run &&
-                c.Kind == ClarificationEventKind.Registered)?.AdmissionTraceParent);
+            admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
         if (!Controls.MayDispatch(job.Work.ProviderId)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred), null);
         if (definition.Mode == WorkflowMode.Build)

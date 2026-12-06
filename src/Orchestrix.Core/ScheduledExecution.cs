@@ -53,7 +53,7 @@ public sealed class ScheduledExecution(
     {
         if (controls is not null)
         {
-            var pending = (await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false)).Jobs.SingleOrDefault(j => j.Work.Id == jobId);
+            var pending = (await scheduling.ReadCheckpointAsync(jobId, 0, cancellationToken).ConfigureAwait(false)).Job;
             if (!controls.DispatchEnabled || pending is not null && !controls.MayDispatch(pending.Work.ProviderId))
                 return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred));
         }
@@ -67,11 +67,9 @@ public sealed class ScheduledExecution(
         {
             if (resolver is not IGovernedScheduledExecutionResolver governed)
                 return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
-            var snapshot = await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false);
-            var memberAccounts = snapshot.Accounts.Where(a => a.Definition.Resource == SchedulingTransaction.MemberAllowanceUsd)
-                .Select(a => a.Definition.Id).ToHashSet();
-            memberHold = snapshot.Reservations.Any(r => r.JobId == jobId && r.Epoch == job.Claims && memberAccounts.Contains(r.AccountId));
-            var checkpoint = snapshot.Clarifications.LastOrDefault(item => item.JobId == jobId);
+            var context = await scheduling.ReadCheckpointAsync(jobId, job.Claims, cancellationToken).ConfigureAwait(false);
+            memberHold = context.Reservations.Any(r => r.Resource == SchedulingTransaction.MemberAllowanceUsd);
+            var checkpoint = context.Current;
             if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: Workflows.WorkflowMode.Build })
                 return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
@@ -131,14 +129,12 @@ public sealed class ScheduledExecution(
         if (request.SpendingAuthorisation.UsageCreditRoute is { } creditGrant)
         {
             var registration = registry.FindRegistration(job.Work.ProviderId);
-            var snapshot = await scheduling.ReadAsync(cancellationToken).ConfigureAwait(false);
-            var creditAccounts = snapshot.Accounts.Where(a => a.Definition.Resource == new ResourceKey(ResourceKind.UsageCredits) &&
-                (a.Definition.Scope == CapacityScope.Global || a.Definition.Scope == CapacityScope.Provider &&
-                    a.Definition.ScopeId == job.Work.ProviderId))
-                .Where(a => snapshot.Reservations.Any(r => r.JobId == jobId && r.Epoch == job.Claims &&
-                    r.AccountId == a.Definition.Id && r.Held >= creditGrant.MaximumCredits));
+            var context = await scheduling.ReadCheckpointAsync(jobId, job.Claims, cancellationToken).ConfigureAwait(false);
+            var creditAccounts = context.Reservations.Where(r => r.Resource == new ResourceKey(ResourceKind.UsageCredits) &&
+                (r.Scope == CapacityScope.Global || r.Scope == CapacityScope.Provider && r.ScopeId == job.Work.ProviderId) &&
+                r.Held >= creditGrant.MaximumCredits);
             if (registration?.UsageCreditEvidence is not { } proof || !memberHold ||
-                creditAccounts.Select(a => a.Definition.Scope).Distinct().Count() != 2 ||
+                creditAccounts.Select(a => a.Scope).Distinct().Count() != 2 ||
                 !SubscriptionCreditExecutionPolicy.HasReservedScope(creditGrant, job.Work, inputs) ||
                 !SubscriptionCreditExecutionPolicy.Allowed(registration, request.TaskId,
                     new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
@@ -237,10 +233,7 @@ public sealed class ScheduledExecution(
         {
             if (controls?.MayDispatch(job.Work.ProviderId) == false) return false;
             if (inputs?.MembershipRevision is null) return true;
-            var snapshot = await scheduling.ReadAsync(token).ConfigureAwait(false);
-            var utc = clock.GetUtcNow();
-            var timestamp = utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond));
-            return new SchedulingTransaction(snapshot, timestamp).MayInvokeDispatched(jobId, dispatchId) &&
+            return await scheduling.MayInvokeTeamDispatchAsync(job.Lease!, dispatchId, clock, token).ConfigureAwait(false) &&
                 (controls?.MayDispatch(job.Work.ProviderId) ?? true);
         }
     }

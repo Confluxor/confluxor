@@ -23,6 +23,7 @@ tests.AddRange(MigrationCatalogTests.Cases.Select(test => (test.Name, Run: (Func
     return Task.CompletedTask;
 }))));
 tests.AddRange(MigrationRunnerTests.Cases);
+tests.Add((nameof(SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger), SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger));
 tests.AddRange(MigratorCliTests.Cases);
 tests.AddRange(PostgreSqlRepositoryTests.Cases);
 tests.Add((nameof(OperationalEventTests.ProjectScopedParallelChanges), OperationalEventTests.ProjectScopedParallelChanges));

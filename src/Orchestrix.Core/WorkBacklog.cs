@@ -272,7 +272,10 @@ public sealed partial class SchedulingTransaction
         IsBacklogAdmin(item.Source.Workspace, actor) ||
         (item.Issue is not null && (item.Owner == actor || item.Delegate == actor) && IsSourceReader(source, actor));
 
-    private BacklogItem Project(WorkSourceState source, ImportedTask task)
+    private BacklogItem Project(WorkSourceState source, ImportedTask task) =>
+        Project(source, task, now, id => IsSourceReader(source, id));
+
+    private static BacklogItem Project(WorkSourceState source, ImportedTask task, DateTimeOffset now, Func<Guid, bool> isReader)
     {
         var checkpoint = source.Checkpoint;
         var availability = !source.Enabled ? IssueAvailability.Inaccessible :
@@ -290,7 +293,7 @@ public sealed partial class SchedulingTransaction
         var accounts = task.Issue.Assignees.Distinct(StringComparer.Ordinal).ToArray();
         var mapped = accounts.Length == 1
             ? source.Mappings.SingleOrDefault(mapping => mapping.Account == accounts[0])?.Principal : null;
-        var owner = mapped is { } candidate && IsSourceReader(source, candidate) ? mapped : null;
+        var owner = mapped is { } candidate && isReader(candidate) ? mapped : null;
         TaskOwnerState state = owner.HasValue ? TaskOwnerState.Verified : accounts.Length switch
         {
             0 => TaskOwnerState.Unassigned,
@@ -301,8 +304,8 @@ public sealed partial class SchedulingTransaction
         if (task.Assignment is { } local)
         {
             if (local.IssueRevision != task.Issue.Revision || local.MappingVersion != source.MappingVersion ||
-                (owner.HasValue && owner != local.Owner) || !IsSourceReader(source, local.Owner) ||
-                (local.Delegate is { } delegated && !IsSourceReader(source, delegated)))
+                (owner.HasValue && owner != local.Owner) || !isReader(local.Owner) ||
+                (local.Delegate is { } delegated && !isReader(delegated)))
             {
                 owner = null;
                 state = TaskOwnerState.Conflict;
@@ -331,8 +334,11 @@ public sealed partial class SchedulingTransaction
         if (!Guid.TryParse(authority.Scope.Task, out var taskId)) return true;
         if (!importedTaskSources.ContainsKey(taskId)) return true;
         return TryWorkspace(authority.Scope.Workspace, out var workspace) &&
-            ResolveBacklogAuthority(workspace, taskId, authority.Requester) is { } canonical &&
-            canonical.Scope.Revision == authority.Scope.Revision && canonical.Owner == authority.Owner &&
-            !authority.Delegates.IsDefault && canonical.Delegates.SequenceEqual(authority.Delegates);
+            ReadBacklogItem(workspace, authority.Requester, taskId) is { } item && MatchesImportedAuthority(authority, item);
     }
+
+    private static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item) =>
+        item.Owner is { } owner && (authority.Requester == owner || authority.Requester == item.Delegate) &&
+        item.Revision == authority.Scope.Revision && owner == authority.Owner && !authority.Delegates.IsDefault &&
+        (item.Delegate is { } delegated ? authority.Delegates is [var only] && only == delegated : authority.Delegates.IsEmpty);
 }
