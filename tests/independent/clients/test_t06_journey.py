@@ -24,6 +24,8 @@ class JourneyChecks(unittest.TestCase):
                                     cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
             print(result.stdout, end="")
             self.assertEqual(0, result.returncode, result.stdout)
+            self.assertIn("PASS interrupted publication claim", result.stdout)
+            self.assertIn("PASS direct publication recovery before and after receipt commit.", result.stdout)
             self.assertIn("PASS receipt recovery API and CLI", result.stdout)
             self.assertIn("T06 journey checks: 37 passed, 0 failed, 0 skipped.", result.stdout)
 

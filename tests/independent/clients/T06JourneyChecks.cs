@@ -188,6 +188,33 @@ try
     var approval = await cli.ExecuteAsync(["candidate", "approve", task.Id.ToString(), run.ToString()], false, true,
         _ => { Check(text.ToString().Contains("example.txt", StringComparison.Ordinal) && text.ToString().Contains(seal, StringComparison.Ordinal)); return Task.FromResult<string?>(seal); });
     Check(approval == 3 && store.Snapshot.DraftIntents.Single().Digest == seal);
+    // A separate restored fixture loses the acknowledgement of its create claim before the remote POST.
+    var abandonedClaim = new FixtureStore { Snapshot = store.Snapshot, Now = store.Now, Fault = PublicationFault.AfterClaimCommit };
+    var uncalled = new ApprovalFixturePublisher();
+    var resumed = new EngineeringWorkflowService(abandonedClaim, new FixtureExecutionPersistence(), registry, estimate,
+        workflowPlans, new FixtureClock(store.Now), execution, backend, bindings, uncalled);
+    try
+    {
+        await resumed.PublishApprovedAsync(workspace, task.Id, requester, run, seal, default);
+        throw new InvalidOperationException("Synthetic create-claim interruption did not fire.");
+    }
+    catch (IOException) { }
+    if (abandonedClaim.Snapshot.DraftEvents is not [{ Receipt: null }] || uncalled.Calls != 0 ||
+        (await resumed.PublishApprovedAsync(workspace, task.Id, requester, run, seal, default)).State != DraftPublishState.Retry ||
+        uncalled.Calls != 0 || uncalled.Lookups != 1)
+        throw new InvalidOperationException("A claim without acknowledgement cannot authorize another create.");
+    Console.WriteLine("PASS interrupted publication claim retained without a new external attempt.");
+    // Remote create succeeded. First lose local receipt persistence, then lose its commit acknowledgement on reconciliation.
+    var publishPath = runPath + $"/candidate/publication/{seal}/publish";
+    store.Fault = PublicationFault.BeforeReceiptCommit;
+    if ((await portal.PostAsync(publishPath, null)).StatusCode != HttpStatusCode.InternalServerError ||
+        store.Snapshot.DraftEvents is not [{ Receipt: null }] || publisher.Calls != 1)
+        throw new InvalidOperationException("Uncommitted receipt must retain its durable claim.");
+    store.Fault = PublicationFault.AfterReceiptCommit;
+    if ((await portal.PostAsync(publishPath, null)).StatusCode != HttpStatusCode.InternalServerError ||
+        store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) != 1 || publisher.Calls != 1 || publisher.Lookups != 1)
+        throw new InvalidOperationException("Unacknowledged receipt must commit once after lookup-only recovery.");
+    Console.WriteLine("PASS direct publication recovery before and after receipt commit.");
     Check(await cli.ExecuteAsync(["candidate", "publish", task.Id.ToString(), run.ToString(), seal], true, true) == 0);
     Check((await portal.PostAsync(runPath + $"/candidate/publication/{seal}/publish", null)).StatusCode == HttpStatusCode.OK);
     Check(publisher.Calls == 1 && store.Snapshot.DraftEvents.Length == 2 && store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) == 1);
@@ -232,9 +259,12 @@ sealed class FixtureEstimate : IEngineeringWorkflowEstimate
     public MemberUsageQuote? Find(ScheduledWork work) => Quote;
 }
 
+enum PublicationFault { None, AfterClaimCommit, BeforeReceiptCommit, AfterReceiptCommit }
+
 sealed class FixtureStore : IAtomicSchedulingStorage
 {
     public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public PublicationFault Fault { get; set; }
     public SchedulingSnapshot Snapshot { get; set; } = SchedulingSnapshot.Empty;
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
     {
@@ -243,7 +273,16 @@ sealed class FixtureStore : IAtomicSchedulingStorage
         {
             var transaction = new SchedulingTransaction(Snapshot, Now);
             var result = transition(transaction);
-            Snapshot = transaction.Snapshot;
+            var next = transaction.Snapshot;
+            if (Fault != PublicationFault.None && next.DraftEvents.Length > Snapshot.DraftEvents.Length &&
+                (next.DraftEvents[^1].Receipt is null) == (Fault == PublicationFault.AfterClaimCommit))
+            {
+                var fault = Fault;
+                Fault = PublicationFault.None;
+                if (fault != PublicationFault.BeforeReceiptCommit) Snapshot = next;
+                throw new IOException("Synthetic publication commit interruption.");
+            }
+            Snapshot = next;
             return Task.FromResult(result);
         }
     }
@@ -276,14 +315,23 @@ sealed class FixtureBuildPlans(EngineeringBuildPlan plan) : IEngineeringBuildPla
 sealed class ApprovalFixturePublisher : IDraftPublisher
 {
     public int Calls;
+    public int Lookups;
+    private PublishedDraft? remote;
     public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly = false)
     {
+        if (!await stillApproved(token)) throw new InvalidOperationException("Missing publication authority.");
+        if (reconcileOnly)
+        {
+            Lookups++;
+            return remote is null ? new(DraftPublishState.Retry) : new(DraftPublishState.Published, remote);
+        }
+        if (!await claimCreate(token) || remote is not null)
+            throw new InvalidOperationException("Fixture publication lacked a unique create claim.");
         Calls++;
-        if (reconcileOnly || !await stillApproved(token) || !await claimCreate(token))
-            throw new Exception("Fixture publication lacked fresh authority or a unique create claim");
-        return new(DraftPublishState.Published, new(17, 3, "https://github.com/fixture/repo/pull/3", "draft"));
+        remote = new(17, 3, "https://github.com/fixture/repo/pull/3", "draft");
+        return new(DraftPublishState.Published, remote);
     }
 }
 
