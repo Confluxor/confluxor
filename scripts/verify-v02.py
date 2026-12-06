@@ -38,6 +38,7 @@ tests/independent/governance/test_integrity.py
 tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
+tests/independent/governance/test_scheduling_growth.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
 tests/independent/pilot/test_issue_revision.py
@@ -140,6 +141,9 @@ def inventory():
     yield Suite("v04-paired-runtime", PYTHON+["benchmarks/observability_runtime.py", "--both-orders", "--idle-seconds", "60", "--runs", "100"],
                 {"targets": r"Paired observability targets passed\."}, "local integration",
                 ("dotnet","git","openssl","ps"), unit="paired workload", postgres=True)
+    yield Suite("v04-1-scheduling-growth", PYTHON+["benchmarks/scheduling_growth.py"],
+                {"growth": r"Scheduling growth gate: 4 history sizes, 2 workspaces and 2 process configurations passed\."},
+                "local integration", ("dotnet","git","ps"), unit="growth gate", postgres=True)
     apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
                        and int(platform.mac_ver()[0].split(".")[0]) >= 27)
     yield Suite("native-apple-foundation-models", PYTHON+["scripts/verify_apple_model.py"],

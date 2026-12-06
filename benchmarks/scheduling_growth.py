@@ -1,0 +1,320 @@
+"""Native PostgreSQL 17 historical-growth gate. Run from a clean, committed checkout."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import csv
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("growth_fixture", ROOT / "tests/independent/persistence/test_t05_postgresql.py")
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+
+REFERENCE = "c80903ea4e4c30c9cb37896f344d09450667bdac"
+SIZES = (0, 100, 1000, 10000)
+OPERATIONS = ("empty", "authority", "checkpoint")
+MEASURED = 40
+DATABASE = "orchestrix_test"
+PROFILING = """
+logging_collector = on
+log_destination = 'csvlog'
+log_filename = 'growth.csv.log'
+log_rotation_age = 0
+log_rotation_size = 0
+log_statement = 'all'
+log_parameter_max_length = 0
+log_parameter_max_length_on_error = 0
+log_lock_waits = on
+deadlock_timeout = '1ms'
+log_statement_stats = on
+session_preload_libraries = 'auto_explain'
+auto_explain.log_min_duration = 0
+auto_explain.log_analyze = on
+auto_explain.log_timing = off
+auto_explain.log_verbose = on
+auto_explain.log_format = 'json'
+auto_explain.log_parameter_max_length = 0
+"""
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def write_receipt(path, value):
+    pending = path.with_suffix(".pending")
+    pending.write_text(json.dumps(value, indent=2) + "\n")
+    pending.replace(path)
+
+
+def invoke(case, dll, action, size, worker=0, repetitions=1, barrier="-"):
+    result = subprocess.run([case.tools["dotnet"], str(dll), action, str(case.port), str(size),
+                            str(worker), str(repetitions), str(barrier)], cwd=case.root,
+                            env=case.env, input=case.password + "\n", capture_output=True,
+                            text=True, timeout=3600 if action == "seed" else 180)
+    if result.returncode:
+        # Store only fixture-owned static assertion labels or fixed exception types.
+        reason = next((label for label in ("settlement count", "active holds", "settlement replay",
+            "cross-workspace admission", "history cardinality", "workspace bootstrap", "terminal settlement",
+            "accounted attempts", "acquisition", "dispatch", "enqueue", "active dispatch denied",
+            "job checkpoint or capacity mismatch", "empty worker iteration",
+            "PostgreSQL persistence operation failed", "fresh portable migrations")
+            if label in result.stderr), "unclassified probe failure")
+        raise RuntimeError(f"Growth {action} exited {result.returncode} ({reason})")
+    return json.loads(result.stdout) if action in OPERATIONS else None
+
+
+def transaction_counts(case):
+    # The observer connects to postgres. Each measured process disposes its
+    # independent pool before the final read. Counters include background activity.
+    for _ in range(50):
+        fields = case.sql("postgres", """
+            SELECT xact_commit, xact_rollback, numbackends FROM pg_stat_database
+            WHERE datname='orchestrix_test'
+            """).stdout.strip().split("|")
+        if len(fields) == 3 and fields[2] == "0":
+            return tuple(map(int, fields[:2]))
+        time.sleep(.02)
+    raise RuntimeError("Could not isolate the target database transaction sample")
+
+
+def timed(case, dll, size, operation, workers, repetitions=MEASURED):
+    before = transaction_counts(case)
+    with tempfile.TemporaryDirectory(dir=case.root) as folder, ThreadPoolExecutor(max_workers=workers) as pool:
+        barrier = Path(folder)
+        processes = [pool.submit(invoke, case, dll, operation, size, i, repetitions, barrier) for i in range(workers)]
+        try:
+            deadline = time.monotonic() + 100
+            while not all((barrier / f"ready-{i}").is_file() for i in range(workers)):
+                for process in processes:
+                    if process.done():
+                        process.result()
+                        raise RuntimeError("Worker exited before benchmark barrier")
+                require(time.monotonic() < deadline, "benchmark startup timed out")
+                time.sleep(.02)
+        finally:
+            (barrier / "go").touch()
+        rows = [process.result() for process in processes]
+    after = transaction_counts(case)
+    samples = sorted(t for row in rows for t in row["samples"])
+    require(len(samples) == repetitions * workers, "incomplete latency sample")
+    elapsed = (max(row["end"] for row in rows) - min(row["start"] for row in rows)) / rows[0]["frequency"]
+    return {"processes": rows, "databaseCommittedIncludingWarmup": after[0] - before[0],
+            "databaseRolledBackIncludingWarmup": after[1] - before[1], "p50Ms": samples[math.ceil(.50 * len(samples))-1],
+            "p95Ms": samples[math.ceil(.95 * len(samples))-1], "maxMs": samples[-1],
+            "operationsPerSecond": len(samples)/elapsed}
+
+
+def descendants(plan):
+    yield plan
+    for child in plan.get("Plans", []):
+        yield from descendants(child)
+
+
+def summarize_plans(logs, application):
+    counts = Counter()
+    per_query = []
+    for row in logs:
+        if len(row) < 23 or row[22] != application:
+            continue
+        message = row[13]
+        if match := re.match(r"^(?:statement|execute [^:]+):\s*(.*)", message, re.S | re.I):
+            counts["sqlStatements"] += 1
+            command = match[1].strip().lower()
+            if command.startswith(("begin", "start transaction")):
+                counts["explicitTransactions"] += 1
+            if command.startswith(("insert ", "update ", "delete ", "merge ", "truncate ")):
+                counts["writeStatements"] += 1
+        if waiting := re.search(r"acquired .* after ([\d.]+) ms", message):
+            counts["loggedLockWaitMs"] += float(waiting[1])
+        if message == "QUERY STATISTICS":
+            cost = re.search(r"([\d.]+) s user, ([\d.]+) s system", row[14])
+            if cost:
+                counts["serverCpuMs"] += 1000 * (float(cost[1]) + float(cost[2]))
+        if " plan:\n" not in message:
+            continue
+        entry = json.loads(message.split(" plan:\n", 1)[1])
+        if isinstance(entry, list):
+            entry, = entry
+        plan = entry["Plan"]
+        nodes = list(descendants(plan))
+        transfers = plan["Actual Rows"] * plan["Actual Loops"]
+        counts["plannedStatements"] += 1
+        counts["rowsReturned"] += transfers
+        counts["rowLockPlans"] += sum(node["Node Type"] == "LockRows" for node in nodes)
+        relations = sorted({node.get("Relation Name") for node in nodes if node.get("Schema") in
+            ("orchestration", "accounting", "observability") and node.get("Relation Name")})
+        if not relations:
+            continue
+        sql = " ".join(entry["Query Text"].lower().split())
+        probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
+        # A complete history transfer or a new query shape is visible even if wall time improves.
+        per_query.append({"relations": relations, "returned": transfers, "existenceProbe": probe})
+    require(counts["sqlStatements"] > 0 and counts["plannedStatements"] > 0 and per_query, "no statement/plan attribution")
+    return {**{key: counts[key] for key in ("sqlStatements", "explicitTransactions", "plannedStatements",
+            "rowsReturned", "rowLockPlans", "writeStatements", "loggedLockWaitMs")},
+            "serverCpuMs": counts.get("serverCpuMs"), "dataQueries": per_query}
+
+
+def structural(case, dll, size):
+    # Enable tracing after all fixture credentials and seed records have been created.
+    # Changes are confined to this disposable data directory. No extension/role/schema changes.
+    case.stop_database()
+    with (case.data / "postgresql.conf").open("a") as conf:
+        conf.write(PROFILING)
+    case.start()
+    for operation in OPERATIONS:
+        invoke(case, dll, operation, size)
+    case.stop_database()  # flush collector before reading
+    csv.field_size_limit(4 * 1024 * 1024)
+    records = []
+    for log in sorted((case.data / "log").glob("*.csv")):
+        with log.open(newline="", errors="strict") as stream:
+            records.extend(row for row in csv.reader(stream) if len(row)>22 and row[22].startswith("growth-"))
+    # Disable sampling before the full-ledger oracle and subsequent settlement writes.
+    with (case.data / "postgresql.conf").open("a") as conf:
+        conf.write("\nlog_statement = 'none'\nsession_preload_libraries = ''\nlog_statement_stats = off\n")
+    case.start()
+    return {op: summarize_plans(records, "growth-"+op+"-0") for op in OPERATIONS}
+
+
+def check_structural(structure):
+    empty = structure["empty"]
+    require(0 < len(empty["dataQueries"]) <= 2 and all(q["existenceProbe"] and q["returned"] == 1
+            for q in empty["dataQueries"]), "empty-poll statement, scalar or history transfer budget")
+    for op, report in structure.items():
+        require(report["writeStatements"] == 0 and report["rowLockPlans"] == 0, op + " writes or row locks")
+    checkpoint = structure["checkpoint"]["dataQueries"]
+    require(all(q["returned"] <= (3 if "resource_reservations" in q["relations"] else 1)
+                for q in checkpoint), "checkpoint transferred unrelated rows")
+    require(all(q["returned"] <= 1 for q in structure["authority"]["dataQueries"]),
+            "authority transferred unrelated historical rows")
+
+
+def version(case):
+    return case.sql(DATABASE, "SELECT version FROM orchestration.scheduler_state WHERE singleton").stdout.strip()
+
+
+def projection(case, size):
+    counts = case.sql(DATABASE, """
+        SELECT count(*) FROM observability.operational_events WHERE kind='settlement' GROUP BY workspace_id
+        ORDER BY workspace_id;
+        """).stdout.split()
+    require(len(counts) == 2 and all(int(c) == size//2 + 1 for c in counts), "workspace settlement event projection")
+
+
+def build_probe(dotnet, scratch, reference=False):
+    scratch = scratch.resolve()
+    build_root = ROOT
+    if reference:
+        build_root = scratch / "v04"
+        build_root.mkdir()
+        archive = scratch / "v04.tar"
+        subprocess.run(["git","-C",str(ROOT),"archive","--format=tar","-o",str(archive),REFERENCE,
+                        "src/Orchestrix.Core","src/Orchestrix.Persistence.PostgreSql","Directory.Build.targets",
+                        "global.json"],check=True)
+        with tarfile.open(archive) as tree:
+            tree.extractall(build_root, filter="data")
+        project = build_root / "benchmarks/SchedulingGrowth"
+        project.mkdir(parents=True)
+        for name in ("Program.cs","SchedulingGrowth.csproj"):
+            shutil.copyfile(ROOT / "benchmarks/SchedulingGrowth" / name, project / name)
+    artifacts = scratch / ("reference-artifacts" if reference else "candidate-artifacts")
+    cmd = [dotnet,"build",str(build_root / "benchmarks/SchedulingGrowth/SchedulingGrowth.csproj"),"-c","Release",
+           "--artifacts-path",str(artifacts),"--disable-build-servers","-m:1",
+           "-p:NuGetAudit=true","-p:NuGetAuditMode=all"]
+    if reference:
+        cmd.append("-p:DefineConstants=V04_REFERENCE")
+    subprocess.run(cmd,check=True,timeout=360,cwd=build_root,env={
+        **os.environ, "NUGET_HTTP_CACHE_PATH":str(scratch / "http-cache"), "DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
+    return artifacts / "bin/SchedulingGrowth/release/SchedulingGrowth.dll"
+
+
+def main():
+    os.umask(0o077)
+    directory = ROOT / "diagnostics/v041"
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = Path(tempfile.mkdtemp(prefix="growth-", dir=directory)) / "summary.json"
+    report = {"format": 1, "referenceRevision": REFERENCE, "passed": False, "source": fixture.diag.source_state(), "historySizes": list(SIZES),
+              "fixedIterations": MEASURED, "lockWaitReportingThresholdMs": 1, "arms": []}
+    write_receipt(receipt, report)
+    try:
+        require(not report["source"]["uncommittedInputs"], "Growth acceptance requires committed source")
+        dotnet = shutil.which("dotnet")
+        require(dotnet, ".NET 10 is required")
+        with tempfile.TemporaryDirectory() as artifacts:
+            dll = build_probe(dotnet, Path(artifacts))
+            reference_dll = build_probe(dotnet, Path(artifacts), True)
+            for size in SIZES:
+                arm = {"seededTerminalJobs": size, "activeDispatchedJobs": 2, "timings": {}}
+                report["arms"].append(arm)
+                with ExitStack() as lifecycle:
+                    class Growth(fixture.DisposablePostgreSqlFixture):
+                        log_directory = "v041/database"
+                        addClassCleanup = staticmethod(lifecycle.callback)
+
+                        @classmethod
+                        def prepare_databases(cls):
+                            cls.create_database(DATABASE,"orchestrix_test_owner","orchestrix_test_migrator","orchestrix_test")
+
+                    Growth.setUpClass()
+                    invoke(Growth, reference_dll, "migrate", size)
+                    invoke(Growth, reference_dll, "seed", size)
+                    Growth.sql(DATABASE, "ANALYZE")
+                    # Actual V04 worker pump on the same valid fixture before candidate schema upgrade.
+                    # Five warmups and five descriptive reference samples; no timing comparison gate.
+                    arm["v04ReferenceEmptyOneProcess"] = timed(Growth, reference_dll, size, "empty", 1, 5)
+                    write_receipt(receipt, report)
+                    invoke(Growth, dll, "upgrade", size)
+                    before = version(Growth)
+                    for workers in (1,2):
+                        for op in OPERATIONS:
+                            arm["timings"][f"{op}-{workers}"] = timed(Growth, dll, size, op, workers)
+                            write_receipt(receipt, report)
+                    arm["structural"] = structural(Growth, dll, size)
+                    require(version(Growth) == before, "Read-only workloads changed scheduler version")
+                    check_structural(arm["structural"])
+                    invoke(Growth, dll, "finish", size)
+                    projection(Growth,size)
+                    arm["measuredLatencyWorkflows"] = 0
+                    arm["postMeasurementSettledActiveJobs"] = 2
+                    write_receipt(receipt, report)
+        reference = report["arms"][1]
+        for arm in report["arms"]:
+            for op in OPERATIONS:
+                require(arm["structural"][op]["sqlStatements"] == reference["structural"][op]["sqlStatements"],
+                        op + " query count changed with history size")
+        for workers in (1,2):
+            name = f"empty-{workers}"
+            require(report["arms"][-1]["timings"][name]["p95Ms"] < 2 * reference["timings"][name]["p95Ms"],
+                    name + " exceeded fixed P95 growth budget")
+        report["passed"] = True
+        print("Scheduling growth gate: 4 history sizes, 2 workspaces and 2 process configurations passed.")
+        return 0
+    except (AssertionError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        # Input SQL/JSON, fixture environments and subprocess payloads stay private.
+        report["failureType"] = type(exc).__name__
+        if type(exc) in (RuntimeError, AssertionError):
+            report["failure"] = str(exc)
+        if isinstance(exc, fixture.pg.PrerequisiteError):
+            report["prerequisiteStatus"] = exc.status
+        return 1
+    finally:
+        write_receipt(receipt, report)
+        print(receipt.relative_to(ROOT), flush=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
