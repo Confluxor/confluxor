@@ -99,6 +99,8 @@ its shared API, portal and engineer CLI are planned. Local onboarding above
 still uses the subscription-first macOS reference profile.
 
 <!-- orchestrix-team:operating-rules -->
+**Security and recovery candidate.** The management API, CLI and portal can resolve an uncertain execution from its stored receipt or look up an already-claimed draft. Native and external acceptance remain open. [Recovery procedure](docs/deployment/recovery.md) · [V05 status](docs/implementation/milestone-v05.md)
+
 **Operational observability.** The management worker records workspace events, serves scoped financial and quality dashboards, and delivers alerts. The lightweight profile uses the existing PostgreSQL database. V04 integrated after all 59 native suites and both benchmark orders passed. V04.1 addresses scheduling costs as history grows. [Worker configuration](deploy/observability/README.md) · [Local acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1](docs/implementation/milestone-v04-1.md)
 
 ## Rules everyone can rely on

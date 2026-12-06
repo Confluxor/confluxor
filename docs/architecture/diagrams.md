@@ -1305,3 +1305,23 @@ flowchart LR
 ```
 
 The PostgreSQL transaction commits job, accounting and event mutations together. A separate connection can read a consistent snapshot for authority or reporting. A probe cannot authorize a provider call.
+
+## Interrupted execution and publication
+
+```mermaid
+flowchart TD
+  lease[Admitted lease and resource holds] --> intent[Durable fenced dispatch]
+  intent --> provider[Authorized provider effect]
+  provider --> receipt[Coordinator completion]
+  intent --> unknown[Uncertain outcome and retained exposure]
+  receipt --> match[Match job, dispatch and current authority]
+  unknown --> match
+  match --> settle[Settle known dimensions and retain unknowns]
+  review[Verified exact Build and independent human approval] --> claim[Durable draft-create claim]
+  claim --> draft[Exact branch and draft]
+  claim --> lookup[Read-only recovery lookup]
+  draft --> lookup
+  lookup --> accepted[Persist matching receipt]
+```
+
+The two paths have independent authority and effect identities. A missing provider or draft acknowledgement leaves its original claim inspectable. [Recovery decision](../adr/0041-receipt-bound-reconciliation.md)

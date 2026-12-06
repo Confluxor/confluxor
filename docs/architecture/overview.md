@@ -380,3 +380,5 @@ transmission is registered. [ADR 0034](../adr/0034-rebuildable-outcome-reporting
 ## Scheduling persistence in V04.1
 
 The worker probes due work and expired leases before opening a transition. It reads a job checkpoint or current authority at a consistent instant. Admission and settlement include the job, replay identities, applicable active jobs and independently aggregated reservation totals. Reporting can still inspect the full ledger. Native qualification and the historical-growth experiment have separate gates. [Consistency and locking](../adr/0040-operation-specific-scheduling.md)
+
+V05 binds uncertain financial and publication effects to their original durable identities. Current workspace authority gates recovery. A lost response cannot establish unused funds or a missing draft. [Recovery and publication diagram](diagrams.md#interrupted-execution-and-publication) · [Decision and alternatives](../adr/0041-receipt-bound-reconciliation.md)

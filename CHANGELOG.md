@@ -1,5 +1,9 @@
 # Changelog
 
+## V05 candidate
+
+- Add versioned identity withdrawal, current membership reads, receipt-bound operator reconciliation, period-aware dispatch, durable security classifications, exact draft lookup and bounded synthetic containment checks. [Implementation and evidence](docs/implementation/milestone-v05.md)
+
 ## V04.1 in development
 
 - Register nine scheduling and persistence scalability requirements between V04 and V05. [Scope and acceptance](docs/implementation/milestone-v04-1.md)

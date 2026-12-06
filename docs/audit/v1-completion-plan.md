@@ -121,3 +121,5 @@ V02 implementation was subsequently authorised on the V01 integrated revision. F
 ## V04 implementation checkpoint
 
 The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. Private integration requires a clean native run of all applicable suites. V08.1, V08.2 and V08.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)
+
+V05 candidate implementation now includes receipt-bound reconciliation, signing-key lifecycle, two-tenant workspace reads, exact draft lookup, security events, fenced period rollover and interrupted local Build verification. [Implementation and remaining gates](../implementation/milestone-v05.md)

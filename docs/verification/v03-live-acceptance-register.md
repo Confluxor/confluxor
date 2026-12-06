@@ -24,3 +24,7 @@ V08.1 must demonstrate the exact Mac build with authorized ChatGPT subscription 
 ## Scheduling, identity and recovery qualification
 
 V04.1 requires a local scaling envelope with synthetic history, shared capacity and independent workers before V05 integration. The target deployments still need their own capacity measurements. V05 local tokens, fake remotes and synthetic accounting receipts support the controls they exercise. Production issuer rollover and revocation, preventive containment on each advertised backend, externally enforced financial limits, hosted draft recovery and platform transport cryptography require their own authorization and target evidence. [Requirements and dependencies](../audit/v1-completion-plan.md)
+
+## V04.1 and V05 carry-forward
+
+Native local gates cover PostgreSQL 17 concurrent workers, graceful and interrupted shutdown, both V04 benchmark orders, four history sizes, Chromium and the stock HTTPS host. External V05 gates cover issuer registration/revocation, target trust and key custody, negotiated crypto, independent provider charge and prepaid debit enforcement, containment on qualified hosts, and publication under a real hosted draft identity. These require evidence on the selected deployment and separate authority before effects. The private candidate introduces no payable routing default. [Per-requirement gates](../audit/v05-requirement-dispositions.md)

@@ -66,3 +66,5 @@ Exact historical editions outside reachable history, target-specific external ac
 ## Post-audit scope
 
 The approved V04.1 extension adds nine rows to the 218 audited by V01. The current matrix contains **227 requirements**, including the original 29 V04 and 37 V05 rows. The V01 classification counts above describe the original audit revision. [Milestone dependencies](v1-completion-plan.md) · [Gap register](v1-gap-register.md)
+
+The original V01 audit is retained. The post-V04.1 matrix adds candidate result, source, outstanding gate and release status for the 46 rows in this session. Distinct V05 local, installed and external evidence appears in the [37-row crosswalk](v05-requirement-dispositions.md).

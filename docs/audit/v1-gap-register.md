@@ -326,3 +326,7 @@ The 29 original P1 findings remain tracked. See the independent V04 status colum
 At `ee0057e`, the native run closed the historical setup gaps on that revision and measured the two idle CPU overruns. The matrix preserves the revision-specific implementation receipt in `v04_actual_outcome` and the later native evidence in `v04_local_infrastructure` and `v04_native_performance`. R-OBS-026 and R-TST-007 still require a passing native corrective candidate. R-OBS-027 met its query and visibility targets in both historical pairs. [Measurements](../verification/v04-performance.md#completed-native-pairs)
 
 The final native V04 receipt supersedes the earlier failed local gates. All 29 rows retain their original release and external qualification obligations. [Per-requirement local and external disposition](v04-final-dispositions.md)
+
+## V04.1 and V05 candidate disposition update
+
+The nine R-SCL rows and 37 V05 rows remain individually traceable. The V05 crosswalk preserves each canonical acceptance phrase and G-ID, current implementation path, focused verification, outstanding local scenario and external prerequisite. Native and external gates still block the corresponding release dispositions. [V04.1 breakdown](../implementation/milestone-v04-1.md) · [V05 crosswalk](v05-requirement-dispositions.md)
