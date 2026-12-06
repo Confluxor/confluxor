@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -22,6 +23,7 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 import postgres_fixture as pg
+import fixture_diagnostics as diag
 
 MIGRATIONS = ROOT / 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql'
 
@@ -37,6 +39,10 @@ class DisposablePostgreSqlFixture:
         if sys.platform not in ("linux", "darwin"):
             raise pg.PrerequisiteError("unsupported-platform", "Private Unix-socket fixture requires macOS or Linux")
         versions = pg.check_tools((*pg.COMMON_TOOLS, *cls.extra_postgres_tools))
+        cls.source_state = diag.source_state()
+        cls.pg_version = re.search(r"\(PostgreSQL\) (17\.\d+)", versions["postgres"]).group(1)
+        cls.startup_failures = []
+        cls.worker_launches = []
         cls.tools = {name: shutil.which(name) for name in (*versions, "dotnet", *cls.extra_tools)}
         missing = [name for name, path in cls.tools.items() if not path]
         if missing:
@@ -68,7 +74,9 @@ class DisposablePostgreSqlFixture:
             cls.env["PGPORT"] = str(cls.port)
             cls.new_cluster("source")
             cls.prepare_databases()
-        except BaseException:
+        except BaseException as exc:
+            status = exc.status if isinstance(exc, pg.PrerequisiteError) else "fixture-setup-failure"
+            cls.startup_failures.append(status if status in diag.HOST_CATEGORIES else "fixture-setup-failure")
             cls.tearDownClass()
             raise
 
@@ -216,8 +224,8 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
                 # If archiving fails, retain the private root and its original log.
                 diagnostics.mkdir(parents=True, exist_ok=True)
                 receipt = Path(tempfile.mkdtemp(prefix="fixture-", dir=diagnostics))
-                if (root / "verification.log").is_file():
-                    shutil.copyfile(root / "verification.log", receipt / "verification.log")
+                diag.archive(root, receipt, cls.source_state, cls.pg_version,
+                             cls.startup_failures, cls.worker_launches)
                 print("Fixture diagnostics:", receipt.relative_to(ROOT), flush=True)
                 shutil.rmtree(root)
                 cls.root = None

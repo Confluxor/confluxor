@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 import importlib.util
 import io
+import json
 from pathlib import Path
 import signal
 import subprocess
@@ -135,22 +136,53 @@ class DisposableLifecycle(unittest.TestCase):
             cluster = Path(command[2])
             cluster.mkdir()
             observed.append(cluster.parent)
-            raise pg.PrerequisiteError("initialization-failure", "fixture bootstrap failed at stage B")
+            raise pg.PrerequisiteError("initialization-failure", "FATAL: could not create shared memory segment at /sensitive/fixture")
 
         with tempfile.TemporaryDirectory() as destination, mock.patch.object(sys, "platform", "linux"), \
                 mock.patch.object(fixture, "ROOT", Path(destination)), \
                 mock.patch.object(pg, "check_tools", return_value=VERSIONS), mock.patch.object(pg.shutil, "which", side_effect=lambda n: n), \
                 mock.patch.object(pg, "initialize", side_effect=fail), mock.patch.object(fixture.socket, "socket"), \
                 mock.patch.object(pg, "ipc_snapshot", return_value={"supported":False}):
-            with self.assertRaisesRegex(pg.PrerequisiteError, "fixture bootstrap failed"):
+            with self.assertRaisesRegex(pg.PrerequisiteError, "could not create shared memory"):
                 Partial.setUpClass()
             Partial.doClassCleanups()
             self.assertEqual(len(observed), 1)
             self.assertFalse(observed[0].exists())
             logs = list(Path(destination).rglob("verification.log"))
             self.assertEqual(len(logs), 1)
-            self.assertIn("fixture bootstrap failed at stage B", logs[0].read_text())
+            self.assertIn("could not create shared memory segment", logs[0].read_text())
+            self.assertNotIn("/sensitive/fixture", logs[0].read_text())
             self.assertIn("IPC after fixture", logs[0].read_text())
+
+    def test_partial_startup_archives_safe_evidence_from_each_stream(self):
+        class Partial(fixture.DisposablePostgreSqlFixture, unittest.TestCase):
+            @classmethod
+            def new_cluster(cls, name):
+                (cls.root / "postgres.log").write_text(
+                    "LOG: database system is ready to accept connections\nSTATEMENT: SELECT 'secret-query'\n")
+                (cls.root / "worker.log").write_text(
+                    "Management service startup or shutdown failed [persistence].\n"
+                    "Authorization: Bearer secret-token\n-----BEGIN PRIVATE KEY-----\nsecret-key\n")
+                cls.record("PostgreSQL startup failure", "password=secret-password secret-prompt")
+                raise pg.PrerequisiteError("initialization-failure", "failed startup secret-detail")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(fixture, "ROOT", Path(folder)), \
+                mock.patch.object(pg, "check_tools", return_value=VERSIONS), \
+                mock.patch.object(pg.shutil, "which", side_effect=lambda name: name), \
+                mock.patch.object(pg, "ipc_snapshot", return_value={"supported": False}), \
+                mock.patch.object(fixture.socket, "socket"):
+            with self.assertRaises(pg.PrerequisiteError):
+                Partial.setUpClass()
+            Partial.doClassCleanups()
+            receipt, = Path(folder).rglob("fixture-*")
+            self.assertIn("persistence", (receipt / "worker.log").read_text())
+            self.assertIn("ready to accept connections", (receipt / "postgres.log").read_text())
+            self.assertIn("PostgreSQL startup failure", (receipt / "verification.log").read_text())
+            metadata = json.loads((receipt / "summary.json").read_text())
+            self.assertEqual(["initialization-failure"], metadata["startupFailures"])
+            self.assertRegex(metadata["source"]["revision"], r"^[a-f0-9]{40}$")
+            self.assertEqual("17.12", metadata["postgresMajorMinor"])
+            self.assertFalse(any("secret-" in path.read_text() for path in receipt.iterdir()))
 
     def test_shutdown_owns_only_its_popen_even_if_directory_names_a_different_pid(self):
         class Owned(fixture.DisposablePostgreSqlFixture):
@@ -201,6 +233,10 @@ class DisposableLifecycle(unittest.TestCase):
 
     def test_archive_failure_retains_private_log(self):
         class Unarchived(fixture.DisposablePostgreSqlFixture):
+            source_state = {"revision": "a" * 40, "uncommittedInputs": False}
+            pg_version = "17.12"
+            startup_failures = []
+            worker_launches = []
             server = None
             ipc_before = None
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(fixture, "ROOT", Path(folder)), \
@@ -209,10 +245,32 @@ class DisposableLifecycle(unittest.TestCase):
             Unarchived.root.mkdir()
             Unarchived.root_identity = Unarchived.root.stat()
             Unarchived.record("initdb", "original output")
-            with mock.patch.object(fixture.shutil, "copyfile", side_effect=PermissionError("test diagnostic denied")), \
+            with mock.patch.object(fixture.diag, "archive", side_effect=PermissionError("test diagnostic denied")), \
                     self.assertRaisesRegex(pg.PrerequisiteError, "cleanup-failure"):
                 Unarchived.tearDownClass()
             self.assertIn("original output", (Unarchived.root / "verification.log").read_text())
+
+    def test_log_projection_rejects_aliases_and_bounds_flooded_worker_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "worker.log"
+            receipt = root / "sanitized.log"
+            source.write_bytes(b"Management service startup or shutdown failed [tls].\n" +
+                               b"secret" * (fixture.diag.WINDOW // 2) +
+                               b"\nManagement service startup or shutdown failed [timeout].\n")
+            metadata = fixture.diag.project_log(source, receipt)
+            self.assertTrue(metadata["windowTruncated"])
+            projected = receipt.read_text()
+            self.assertIn("tls", projected)
+            self.assertIn("timeout", projected)
+            self.assertNotIn("secret", projected)
+            self.assertLess(len(projected), 150)
+            alias = root / "alias.log"
+            if sys.platform != "win32":
+                alias.symlink_to(source)
+                with self.assertRaises(OSError):
+                    fixture.diag.project_log(alias, root / "second.log")
+                self.assertFalse((root / "second.log").exists())
 
     def test_asset_replacement_refused_before_directory_removal(self):
         class Replaced(fixture.DisposablePostgreSqlFixture):
@@ -234,6 +292,44 @@ class InstalledBenchmarkLifecycle(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("paired", ROOT / "benchmarks/observability_runtime.py")
         cls.benchmark = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.benchmark)
+
+    def test_worker_process_early_exit_is_classified_before_fixture_cleanup(self):
+        class EarlyExit(self.benchmark.fixture.InstalledEngineeringWorker):
+            pass
+
+        with tempfile.TemporaryDirectory() as destination:
+            EarlyExit.root = Path(destination) / "fixture"
+            EarlyExit.root.mkdir()
+            EarlyExit.root_identity = EarlyExit.root.stat()
+            EarlyExit.server = EarlyExit.ipc_before = None
+            EarlyExit.port = EarlyExit.web_port = 1
+            EarlyExit.tls_cert = EarlyExit.tls_key = EarlyExit.root / "unused"
+            EarlyExit.workspace = EarlyExit.source = EarlyExit.owner = "synthetic"
+            EarlyExit.password = "secret-worker-password"
+            EarlyExit.tools = {"dotnet": sys.executable}
+            EarlyExit.source_state = fixture.diag.source_state()
+            EarlyExit.pg_version = "17.12"
+            EarlyExit.worker_launches, EarlyExit.startup_failures = [], []
+            exe = EarlyExit.root / "worker" / "Orchestrix.Worker.dll"
+            exe.parent.mkdir()
+            exe.write_text("print('Management service startup or shutdown failed [configuration].')\n"
+                           "print('secret-worker-payload')\nraise SystemExit(17)\n")
+            case = EarlyExit("test_installed_modes_recovery_and_authority")
+            with mock.patch.object(case, "api", return_value=(503, None)), \
+                    self.assertRaisesRegex(AssertionError, "exited before readiness: 17"):
+                case.start_worker()
+            case.doCleanups()
+            with mock.patch.object(self.benchmark.fixture.helpers, "ROOT", Path(destination)), \
+                    mock.patch.object(self.benchmark.fixture.helpers.pg, "ipc_snapshot", return_value={"supported": False}):
+                EarlyExit.tearDownClass()
+            receipt, = Path(destination).rglob("summary.json")
+            data = json.loads(receipt.read_text())
+            self.assertEqual(["worker-exited-before-readiness"], data["startupFailures"])
+            self.assertEqual([{"outcome": "early-exit", "exitCode": 17, "optionalTelemetry": False}],
+                             data["workerLaunches"])
+            self.assertIn("configuration", (receipt.parent / "worker.log").read_text())
+            self.assertFalse(data["logs"]["postgres.log"]["present"])
+            self.assertFalse(any("secret-worker-" in p.read_text() for p in receipt.parent.iterdir()))
 
     def test_partial_manual_setup_runs_class_cleanup(self):
         cleaned = []

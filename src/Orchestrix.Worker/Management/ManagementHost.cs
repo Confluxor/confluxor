@@ -310,9 +310,21 @@ public static class ManagementHost
             await app.WaitForShutdownAsync();
             return 0;
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            Console.Error.WriteLine("Management service startup or shutdown failed.");
+            var category = error switch
+            {
+                PostgreSqlPersistenceException => "persistence",
+                UnauthorizedAccessException => "authorization",
+                AuthenticationException => "tls",
+                ArgumentException or FormatException or System.Text.Json.JsonException => "configuration",
+                IOException => "io",
+                TimeoutException => "timeout",
+                OperationCanceledException => "cancelled",
+                InvalidOperationException => "invalid-state",
+                _ => "unexpected"
+            };
+            Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             return 1;
         }
     }

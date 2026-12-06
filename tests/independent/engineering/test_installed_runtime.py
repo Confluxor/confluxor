@@ -151,18 +151,31 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
                **{"ORCHESTRIX_MANAGEMENT_"+k:v for k,v in settings.items()}, **(engineering_env or {})}
         self.worker_log = (self.root/"worker.log").open("ab")
         self.addCleanup(self.worker_log.close)
-        self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"manage"],
-                                       cwd=self.root,env=env,stdin=subprocess.DEVNULL,stdout=self.worker_log,
-                                       stderr=subprocess.STDOUT)
+        launch = {"outcome": "starting", "optionalTelemetry": "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE" in env}
+        self.worker_launches.append(launch)
+        try:
+            self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"manage"],
+                                           cwd=self.root,env=env,stdin=subprocess.DEVNULL,stdout=self.worker_log,
+                                           stderr=subprocess.STDOUT)
+        except OSError:
+            launch["outcome"] = "spawn-failed"
+            self.startup_failures.append("worker-spawn-failed")
+            raise
         self.addCleanup(self.stop)
         for _ in range(160):
             if self.worker.poll() is not None:
+                launch.update(outcome="early-exit", exitCode=self.worker.returncode)
+                self.startup_failures.append("worker-exited-before-readiness")
                 self.fail(f"stock worker exited before readiness: {self.worker.returncode}")
             try:
-                if self.api("GET","/health/ready",subject=None)[0] == 200: return
+                if self.api("GET","/health/ready",subject=None)[0] == 200:
+                    launch["outcome"] = "ready"
+                    return
             except (OSError,http.client.HTTPException):
                 pass
             time.sleep(0.1)
+        launch["outcome"] = "readiness-timeout"
+        self.startup_failures.append("worker-readiness-timeout")
         self.fail("stock worker did not become ready")
 
     def stop(self):
