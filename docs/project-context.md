@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+V04.1 baseline `55a2d242138adc26ef5de572a070e4a9e8cd2913` received a negative V3 decision. A four-arm native idle diagnostic then observed 1,160 empty recovery spans in each enabled arm. The isolated correction candidate addresses this source of evictions and reduces relation-discovery statements per verified portable checkout from seven to one. Its performance still awaits measurement. V05 `101c96b2a5b9cc053af9be14b75cc6f37a0bcc24` remains inhibited. [Correction, evidence and release follow-up](verification/v04-1-idle-correction.md)
+
 V04.1 and V05 closure uses [exact native suite evaluation](verification/native-closure.md). The prior V04.1 gate recorded 60/61 mandatory passes. Its two successful growth receipts and the failed ON-first throughput comparison remain preserved. The latest V05 stack retains the separate replay audit requirement. Native acceptance, private integration and external qualification each require their own evidence.
 
 ## Current scheduling and security milestones
