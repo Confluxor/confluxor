@@ -35,18 +35,21 @@ internal static class EngineeringFallbackChecks
         await using var registry = new ProviderRegistry();
         catalog.Register(registry);
         var scheduler = new DurableScheduling(store);
-        var service = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, catalog, catalog,
+        var registration = new RegistrationScopeChecks(store);
+        var service = new EngineeringWorkflowService(registration, new FixtureExecutionPersistence(), registry, catalog, catalog,
             new FixtureClock(store.Now), backend: catalog.Verifier);
         Task<SchedulingResult> Submit(Guid id) => service.SubmitAsync(workspace, task, member, id, WorkflowMode.Analyze, default);
         if ((await Submit(previous)).Job?.State != ScheduledState.AwaitingClarification ||
             (await Submit(replacement)).Status != SchedulingStatus.Denied)
             throw new Exception("Fallback allowed while the predecessor remained eligible.");
+        registration.Require(replacement, workspace, task, previous, true, member);
         await scheduler.CancelAsync(previous);
         if ((await Submit(replacement)).Job?.State != ScheduledState.AwaitingClarification ||
             (await Submit(second)).Status != SchedulingStatus.Denied ||
             store.Snapshot.Clarifications.Last(e => e.JobId == replacement).Inputs.FallbackFrom != previous ||
             store.Snapshot.Jobs.Any(j => j.DispatchId.HasValue && (j.Work.Id == previous || j.Work.Id == replacement)))
             throw new Exception("Fallback failed to bind exactly one replacement without an external effect.");
+        registration.Require(second, workspace, task, previous, true, member);
         Console.WriteLine("Governed fallback: explicit paid authority, terminal predecessor and single successor passed.");
     }
 }

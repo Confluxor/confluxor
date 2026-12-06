@@ -14,10 +14,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         TransactAsync(tx => tx.Recover(), new MutationDependencies(Expired: true, WakeWaiters: true), token);
 
     private sealed record MutationDependencies(Guid? Target = null, Guid? Lease = null, Guid? Dispatch = null,
-        Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false, string? Digest = null)
+        Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false, string? Digest = null,
+        SchedulingMutation.RegistrationScope? Registration = null)
     {
         internal static MutationDependencies For(SchedulingMutation command) => command switch
         {
+            { Registration: { } registration } => new(Registration: registration),
             SchedulingMutation.ApproveDraft a => new(a.Manifest.Run, Digest: a.Digest),
             SchedulingMutation.ClaimDraft c => new(c.Run, Digest: c.Digest),
             SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
@@ -34,6 +36,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
 
         internal async Task<Guid[]> ReadIdsAsync(Session db, DateTimeOffset now, CancellationToken ct)
         {
+            if (Registration is not null) return await ReadRegistrationIdsAsync(db, Registration, ct);
             // Each branch matches a domain dependency. Explicit identities retain replay protection
             // even for terminal work. Rate policy counts all recent starts on the requested provider.
             using var command = db.Command("""
@@ -53,16 +56,56 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 )
                 SELECT j.job_id,j.work_reference FROM relevant r JOIN orchestration.scheduled_jobs j USING(job_id)
                 """, Uuid(Target), Uuid(Lease), Uuid(Dispatch), Uuid(Settlement), Bool(Acquire), Bool(Expired), Bool(WakeWaiters), Time(now), Small((short)SchedulingReason.CapacityExhausted));
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            var ids = new HashSet<Guid>();
-            while (await reader.ReadAsync(ct))
-            {
-                ids.Add(reader.GetGuid(0));
-                if (reader.GetString(1).Split(':') is ["v02-stage", var parent, _, _, _] &&
-                    Guid.TryParseExact(parent, "N", out var id)) ids.Add(id);
-            }
-            return ids.ToArray();
+            return await ReadJobIdsWithParentsAsync(command, ct);
         }
+    }
+
+    // Operational events for a changed generated stage carry the durable parent run identity.
+    private static async Task<Guid[]> ReadJobIdsWithParentsAsync(NpgsqlCommand command, CancellationToken token)
+    {
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var ids = new HashSet<Guid>();
+        while (await reader.ReadAsync(token))
+        {
+            ids.Add(reader.GetGuid(0));
+            if (reader.GetString(1).Split(':') is ["v02-stage", var parent, _, _, _] &&
+                Guid.TryParseExact(parent, "N", out var id)) ids.Add(id);
+        }
+        return ids.ToArray();
+    }
+
+    private static async Task<Guid[]> ReadRegistrationIdsAsync(Session db, SchedulingMutation.RegistrationScope scope,
+        CancellationToken token)
+    {
+        var exact = new HashSet<Guid> { scope.Work.Id };
+        Guid? stageParent = null;
+        if (scope.EngineeringTask.HasValue && scope.Work.WorkReference?.Split(':') is ["v02-stage", var text, _, _, _]
+            && Guid.TryParseExact(text, "N", out var parent))
+        {
+            exact.Add(parent);
+            stageParent = parent;
+        }
+        if (scope.FallbackFrom is { } predecessor)
+            exact.Add(predecessor);
+        // Include every earlier claimed role for the same parent, even across checkpoint changes,
+        // and every fallback claim against the predecessor. Core determines their meaning.
+        using var query = db.Command("""
+            WITH registration_jobs AS (
+                SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=ANY($1)
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $2 AND state=1 AND reason=$3
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $4 AND work_reference < $5
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $6 AND work_reference < $7
+                UNION SELECT job_id FROM orchestration.clarification_events WHERE payload#>>'{Inputs,FallbackFrom}'=$8
+            )
+            SELECT j.job_id,j.work_reference FROM registration_jobs r JOIN orchestration.scheduled_jobs j USING(job_id)
+            """, Ids(exact.ToArray()), Bool(scope.MayWakeCapacityWaiters), Small((short)SchedulingReason.CapacityExhausted),
+            Text(StageBoundary(stageParent, ':')), Text(StageBoundary(stageParent, ';')),
+            Text(StageBoundary(scope.FallbackFrom, ':')), Text(StageBoundary(scope.FallbackFrom, ';')),
+            Text(scope.FallbackFrom?.ToString("D")));
+        return await ReadJobIdsWithParentsAsync(query, token);
+
+        // work_reference uses C collation. The successor of the final ASCII colon is a semicolon.
+        static string? StageBoundary(Guid? id, char last) => id.HasValue ? $"v02-stage:{id.Value:N}{last}" : null;
     }
 
     private static NpgsqlParameter Ids(Guid[] ids) => Param(NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids);

@@ -12,12 +12,12 @@ export async function checkMutationDependencies(db) {
     await db.exec('BEGIN');
     try {
         await db.query('INSERT INTO orchestration.tasks(task_key,task_id,registered_at) VALUES($1,$2,now())', [uuid(1),'scheduling-dependencies']);
-        const job = async (n, state, reason, lease, dispatch) => {
+        const job = async (n, state, reason, lease, dispatch, reference = 'work') => {
             await db.query(`INSERT INTO orchestration.scheduled_jobs(job_id,task_key,provider_id,work_reference,work_version,
                 format_version,funding,resource_bounds,requested_eligible_at,priority,maximum_claims,enqueued_at,eligible_at,
                 state,claims,version,terminal_confirmed,reason,governed,lease_owner,lease_token,lease_epoch,lease_expires_at,dispatch_id)
-                VALUES($1,$2,'p','work','v1',1,4,'[]',$3,1,3,$3,$3,$4,$5,2,$6,$7,false,$8,$9,$10,$11,$12)`,
-                [uuid(n),uuid(1),stamp,state,lease?1:0,state===5,reason,lease?'worker':null,lease,lease?1:null,lease?stamp:null,dispatch]);
+                VALUES($1,$2,'p',$13,'v1',1,4,'[]',$3,1,3,$3,$3,$4,$5,2,$6,$7,false,$8,$9,$10,$11,$12)`,
+                [uuid(n),uuid(1),stamp,state,lease?1:0,state===5,reason,lease?'worker':null,lease,lease?1:null,lease?stamp:null,dispatch,reference]);
         };
         await job(2,0,0,null,null);
         await job(3,1,4,null,null);
@@ -35,6 +35,50 @@ export async function checkMutationDependencies(db) {
         for (const replay of [[uuid(16),null,null],[null,uuid(26),null],[null,null,uuid(36)]]) {
             assert.deepEqual(local(await ids(uuid(2),...replay,false,false,false)), [uuid(2),uuid(6)]);
         }
+        // Admission must carry a selected parent's role history across checkpoints and any
+        // earlier fallback claim, including a terminal one. Another family's stages remain outside.
+        const registration = sql.find(s => s.startsWith('WITH registration_jobs AS'));
+        const family = n => 'v02-stage:' + uuid(n).replaceAll('-','') + ':';
+        await job(20,0,0,null,null);
+        await job(21,5,0,uuid(121),uuid(221),family(20) + 'a:author:evidence');
+        await job(22,0,0,null,null,family(20) + 'b:review:evidence');
+        await job(23,0,0,null,null,family(99) + 'c:author:evidence');
+        await job(24,5,0,uuid(124),uuid(224));
+        await db.query('INSERT INTO orchestration.clarification_events VALUES($1,$2,1,5,$3)',
+            [uuid(324),uuid(24),JSON.stringify({Inputs:{FallbackFrom:uuid(20)}})]);
+        const register = async (exact, wake, parent, predecessor) => {
+            const bounds = n => n == null ? [null,null] : [family(n),family(n).slice(0,-1)+';'];
+            return (await db.query(registration,
+                [exact,wake,4,...bounds(parent),...bounds(predecessor),predecessor == null ? null : uuid(predecessor)])).rows;
+        };
+        assert.deepEqual(await register([uuid(50)],false,null,null), []);
+        assert.deepEqual(local((await register([uuid(2)],true,null,null)).map(r=>r.job_id)), [uuid(2),uuid(3)]);
+        assert.deepEqual(local((await register([uuid(20)],false,20,null)).map(r=>r.job_id)), [uuid(20),uuid(21),uuid(22)]);
+        assert.deepEqual(local((await register([uuid(20)],false,null,20)).map(r=>r.job_id)), [uuid(20),uuid(21),uuid(22),uuid(24)]);
+        const waiter = family(23) + 'checkpoint:review:receipt';
+        await job(25,1,4,null,null,waiter);
+        assert.equal((await register([uuid(50)],true,null,null)).find(r=>r.job_id===uuid(25)).work_reference,waiter);
+        assert.deepEqual(await register([uuid(50)],false,null,null), []);
+        // Account and allowance selection must keep (workspace, member) pairs intact.
+        const storage = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs', 'utf8');
+        const accountSql = storage.match(/const string accountRows = """([\s\S]*?)""";/)[1] +
+            storage.match(/db.Command\(accountRows \+ "( WHERE account_id [^"]+)"/)[1];
+        const creditSql = storage.match(/const string creditRows = "([^"]+)"/)[1] + ' ' +
+            storage.match(/db.Command\(creditRows \+ """([\s\S]*?)"""/)[1].trim();
+        const pairRows = [[80,81],[80,82],[83,81],[83,82]];
+        for (const [i,[workspace,member]] of pairRows.entries()) {
+            const payload = {Workspace:uuid(workspace), Member:uuid(member)};
+            await db.query('INSERT INTO accounting.member_credit_events VALUES($1,$2)', [41000+i,JSON.stringify(payload)]);
+            const memberScope = uuid(workspace).replaceAll('-','') + ':' + uuid(member).replaceAll('-','');
+            await db.query(`INSERT INTO accounting.capacity_accounts
+                (account_id,scope,scope_id,resource_kind,capacity,initial_consumed,consumed,reserved)
+                VALUES($1,2,$2,11,20,0,0,0)`,[uuid(90+i),memberScope]);
+        }
+        const balances = await db.query(creditSql, [[uuid(80),uuid(83)],[uuid(81),uuid(82)]],{rowMode:'array'});
+        assert.deepEqual(balances.rows.map(([json])=>Object.values(JSON.parse(json)).sort().join('/')).sort(),
+            [[uuid(80),uuid(81)],[uuid(83),uuid(82)]].map(pair=>pair.sort().join('/')).sort());
+        const exactAccounts = await db.query(accountSql,[[uuid(91)], [uuid(83).replaceAll('-','')+':'+uuid(82).replaceAll('-','')]]);
+        assert.deepEqual(exactAccounts.rows.map(row=>row.account_id).sort(),[uuid(91),uuid(93)]);
         const account = uuid(100);
         await db.query(`INSERT INTO accounting.capacity_accounts
             (account_id,scope,resource_kind,capacity,initial_consumed,consumed,reserved) VALUES($1,0,8,20,0,3,2)`,[account]);
@@ -43,6 +87,7 @@ export async function checkMutationDependencies(db) {
         assert.deepEqual(totals.map(([id,held,actual]) => [id,Number(held),Number(actual)]),[[account,0,3]]);
         assert.equal((await db.query('SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE')).rows.length,1);
         assert.equal((await db.query('SELECT j.job_id FROM orchestration.scheduled_jobs j WHERE job_id=$1 FOR UPDATE OF j',[uuid(5)])).rows.length,1);
+        console.log('PASS admission SQL: exact identities, stage families, capacity waiters, previous fallback and joint member scope.');
     } finally {
         await db.exec('ROLLBACK');
     }

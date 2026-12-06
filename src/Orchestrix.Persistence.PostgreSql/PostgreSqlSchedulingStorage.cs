@@ -39,8 +39,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
-            var before = await LoadSchedulingAsync(db, token, selected, dependencies?.Digest);
-            var outside = selected is null ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
+            var before = await LoadSchedulingAsync(db, token, selected, dependencies?.Digest, dependencies?.Registration);
+            var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
             var result = transition(changes);
@@ -112,7 +112,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23), reader.GetBoolean(24));
     }
 
-    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null, string? digest = null)
+    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null,
+        string? digest = null, SchedulingMutation.RegistrationScope? registration = null)
     {
         NpgsqlCommand JobRows(string sql, string column, string order = "") => selected is null ?
             db.Command(sql + order) : db.Command(sql + $" WHERE {column}=ANY($1)" + order, Ids(selected));
@@ -149,16 +150,34 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     ?? throw new InvalidOperationException("Invalid clarification event."));
         var workspaces = clarifications.Select(c => c.Inputs.Authority.Scope.Workspace)
             .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
-            .Where(id => id != Guid.Empty).Distinct().ToArray();
+            .Append(registration?.Workspace ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToArray();
         NpgsqlCommand ScopeRows(string sql, string predicate, string[] values, string order = "") => selected is null ?
             db.Command(sql + order) : db.Command(sql + " WHERE " + predicate + order, Param(NpgsqlDbType.Array | NpgsqlDbType.Text, values));
 
+        var allowanceMembers = new HashSet<(Guid Workspace, Guid Member)>();
+        if (registration is not null)
+        {
+            // These balances support validation of any already-reserved jobs and the engineering
+            // requester's enrollment. A new plain or governed job has no allowance reservation.
+            foreach (var entry in clarifications)
+                if (Guid.TryParse(entry.Inputs.Authority.Scope.Workspace, out var owner))
+                    allowanceMembers.Add((owner, entry.Inputs.Authority.Requester));
+            if (registration.Workspace is { } ownerWorkspace && registration.AllowanceMember is { } member)
+                allowanceMembers.Add((ownerWorkspace, member));
+        }
         var accounts = ImmutableArray.CreateBuilder<CapacityAccount>();
-        using (var command = ScopeRows("""
+        const string accountRows = """
             SELECT account_id, scope, scope_id, task_project_id, resource_kind, currency, quota_window,
                 capacity, initial_consumed, consumed, reserved, starts_at, ends_at FROM accounting.capacity_accounts
-            """, "resource_kind <> 11 OR split_part(scope_id, ':', 1) = ANY($1)",
-                workspaces.Select(id => id.ToString("N")).ToArray()))
+            """;
+        var accountWorkspaces = workspaces.Select(id => id.ToString("N")).ToArray();
+        // Registering work creates no hold. Existing relevant jobs still need their exact backing
+        // accounts for replay, history validation, and any capacity waiter projections.
+        using (var command = registration is null
+            ? ScopeRows(accountRows, "resource_kind <> 11 OR split_part(scope_id, ':', 1) = ANY($1)", accountWorkspaces)
+            : db.Command(accountRows + " WHERE account_id = ANY($1) OR (resource_kind=11 AND scope_id = ANY($2))",
+                Ids(reservations.Select(r => r.AccountId).Distinct().ToArray()), Param(NpgsqlDbType.Array | NpgsqlDbType.Text,
+                    allowanceMembers.Select(pair => $"{pair.Workspace:N}:{pair.Member:N}").ToArray())))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 accounts.Add(new(new(reader.GetGuid(0), (CapacityScope)reader.GetInt16(1), OptionalText(reader, 2),
@@ -184,7 +203,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             // history and unrelated imported tasks never enter these scheduling transitions.
             var matched = new List<WorkSourceState>();
             foreach (var task in jobs.Select(j => Guid.TryParse(j.Work.TaskId, out var id) ? id : Guid.Empty)
-                         .Where(id => id != Guid.Empty).Distinct())
+                         .Append(Guid.TryParse(registration?.Work.TaskId, out var proposedTask) ? proposedTask : Guid.Empty)
+                         .Append(registration?.EngineeringTask ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct())
                 if (await ReadAuthoritySourceAsync(db, task, token) is { } state) matched.Add(state);
             foreach (var group in matched.GroupBy(s => s.Registration.Key))
                 sources.Add(group.First() with
@@ -212,8 +232,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         var memberCredits = ImmutableArray.CreateBuilder<MemberCreditEvent>();
         if (await db.ScalarAsync("SELECT to_regclass('accounting.member_credit_events') IS NOT NULL", token) is true)
         {
-            using var command = ScopeRows("SELECT payload::text FROM accounting.member_credit_events",
-                "payload->>'Workspace' = ANY($1)", workspaces.Select(id => id.ToString("D")).ToArray(), " ORDER BY event_order");
+            const string creditRows = "SELECT payload::text FROM accounting.member_credit_events";
+            using var command = registration is null
+                ? ScopeRows(creditRows, "payload->>'Workspace' = ANY($1)", workspaces.Select(id => id.ToString("D")).ToArray(), " ORDER BY event_order")
+                : db.Command(creditRows + """
+                     WHERE (payload->>'Workspace',payload->>'Member') IN (SELECT * FROM unnest($1::text[],$2::text[]))
+                     ORDER BY event_order
+                    """, Param(NpgsqlDbType.Array | NpgsqlDbType.Text, allowanceMembers.Select(pair => pair.Workspace.ToString("D")).ToArray()),
+                    Param(NpgsqlDbType.Array | NpgsqlDbType.Text, allowanceMembers.Select(pair => pair.Member.ToString("D")).ToArray()));
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
                 memberCredits.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.MemberCreditEvent)
