@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import csv
+import hashlib
 import importlib.util
 import json
 import math
@@ -24,6 +25,7 @@ spec.loader.exec_module(fixture)
 REFERENCE = "c80903ea4e4c30c9cb37896f344d09450667bdac"
 SIZES = (0, 100, 1000, 10000)
 OPERATIONS = ("empty", "authority", "checkpoint")
+MUTATIONS = ("enqueue", "acquire", "renew", "dispatch", "unknown", "reconcile", "replay", "recover", "cancel")
 MEASURED = 40
 DATABASE = "orchestrix_test"
 PROFILING = """
@@ -73,7 +75,7 @@ def invoke(case, dll, action, size, worker=0, repetitions=1, barrier="-"):
             "PostgreSQL persistence operation failed", "fresh portable migrations")
             if label in result.stderr), "unclassified probe failure")
         raise RuntimeError(f"Growth {action} exited {result.returncode} ({reason})")
-    return json.loads(result.stdout) if action in OPERATIONS else None
+    return json.loads(result.stdout) if action in (*OPERATIONS, "mutation-cycle") else None
 
 
 def transaction_counts(case):
@@ -135,6 +137,10 @@ def summarize_plans(logs, application):
             command = match[1].strip().lower()
             if command.startswith(("begin", "start transaction")):
                 counts["explicitTransactions"] += 1
+            if re.match(r"^commit(?:;|$|\s)", command):
+                counts["commits"] += 1
+            if re.match(r"^rollback(?:;|$|\s)", command):
+                counts["rollbacks"] += 1
             if command.startswith(("insert ", "update ", "delete ", "merge ", "truncate ")):
                 counts["writeStatements"] += 1
         if waiting := re.search(r"acquired .* after ([\d.]+) ms", message):
@@ -161,33 +167,57 @@ def summarize_plans(logs, application):
         sql = " ".join(entry["Query Text"].lower().split())
         probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
         # A complete history transfer or a new query shape is visible even if wall time improves.
-        per_query.append({"relations": relations, "returned": transfers, "existenceProbe": probe})
+        # Hash the parameterized query shape. Raw statements and parameters stay private.
+        shape = hashlib.sha256(sql.encode()).hexdigest()
+        examined = Counter()
+        for node in nodes:
+            if node.get("Schema") in ("orchestration", "accounting", "observability") and node.get("Relation Name"):
+                examined[node["Relation Name"]] += node.get("Actual Loops", 0) * (node.get("Actual Rows", 0) +
+                    node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
+        hydration = sql.startswith(("select j.job_id, t.task_id,", "select job_id, lease_epoch, account_id,",
+                                    "select event_id, job_id, format_version, terminal_confirmed,",
+                                    "select payload::text from orchestration.clarification_events",
+                                    "select event_id, job_version, event_kind, payload::text"))
+        bounded = bool(re.search(r"\bwhere (?:j\.)?job_id\s*=\s*(?:\$1\b|any\(\$1\))", sql)) if hydration else None
+        per_query.append({"identityBoundHydration": bounded, "relations": relations, "returned": transfers, "existenceProbe": probe,
+                          "shape": shape, "relationNodeRows": dict(examined)})
     require(counts["sqlStatements"] > 0 and counts["plannedStatements"] > 0 and per_query, "no statement/plan attribution")
     return {**{key: counts[key] for key in ("sqlStatements", "explicitTransactions", "plannedStatements",
-            "rowsReturned", "rowLockPlans", "writeStatements", "loggedLockWaitMs")},
+            "rowsReturned", "rowLockPlans", "writeStatements", "loggedLockWaitMs", "commits", "rollbacks")},
             "serverCpuMs": counts.get("serverCpuMs"), "dataQueries": per_query}
 
 
-def structural(case, dll, size):
+def structural(case, dll, size, mutation_times=None):
     # Enable tracing after all fixture credentials and seed records have been created.
     # Changes are confined to this disposable data directory. No extension/role/schema changes.
     case.stop_database()
     with (case.data / "postgresql.conf").open("a") as conf:
         conf.write(PROFILING)
     case.start()
-    for operation in OPERATIONS:
-        invoke(case, dll, operation, size)
+    applications = {op: "growth-"+op+"-0" for op in OPERATIONS}
+    if mutation_times is None:
+        for operation in OPERATIONS:
+            invoke(case, dll, operation, size)
+    else:
+        applications = {}
+        for tenant in (0, 1):
+            result = invoke(case, dll, "mutation-cycle", size, worker=tenant)
+            for op in MUTATIONS:
+                key = f"{op}-{tenant}"
+                mutation_times[key] = result[op]
+                applications[key] = "growth-mut-" + key
     case.stop_database()  # flush collector before reading
     csv.field_size_limit(4 * 1024 * 1024)
     records = []
+    accepted_applications = set(applications.values())
     for log in sorted((case.data / "log").glob("*.csv")):
         with log.open(newline="", errors="strict") as stream:
-            records.extend(row for row in csv.reader(stream) if len(row)>22 and row[22].startswith("growth-"))
+            records.extend(row for row in csv.reader(stream) if len(row)>22 and row[22] in accepted_applications)
     # Disable sampling before the full-ledger oracle and subsequent settlement writes.
     with (case.data / "postgresql.conf").open("a") as conf:
         conf.write("\nlog_statement = 'none'\nsession_preload_libraries = ''\nlog_statement_stats = off\n")
     case.start()
-    return {op: summarize_plans(records, "growth-"+op+"-0") for op in OPERATIONS}
+    return {key: summarize_plans(records, app) for key, app in applications.items()}
 
 
 def check_structural(structure):
@@ -202,6 +232,53 @@ def check_structural(structure):
     require(all(q["returned"] <= 1 for q in structure["authority"]["dataQueries"]),
             "authority transferred unrelated historical rows")
 
+
+def check_mutations(reports, baseline):
+    expected = {f"{action}-{tenant}" for action in MUTATIONS for tenant in (0, 1)}
+    require(set(reports) == set(baseline) == expected, "incomplete mutation profiles")
+    for key in sorted(expected):
+        current, first = reports[key], baseline[key]
+        require(current["explicitTransactions"] > 0 and current["dataQueries"], key + " missing transaction attribution")
+        # The replay is read-only; other measured transitions have a durable write.
+        require((current["writeStatements"] == 0) == key.startswith("replay-"), key + " unexpected durable write profile")
+        for counter in ("sqlStatements", "explicitTransactions", "writeStatements", "plannedStatements", "commits", "rollbacks"):
+            require(current[counter] == first[counter], key + " additional or missing SQL statements/transactions")
+        # At zero seeds the oracle already contains the same two settled control jobs and all
+        # earlier measured jobs. Equal result cardinality per query shape prevents a constant
+        # total from concealing additional history returned by an individual query.
+        def shape_counts(report):
+            return Counter((q["shape"], q["returned"]) for q in report["dataQueries"])
+        require(shape_counts(current) == shape_counts(first), key + " changed query shapes or transferred rows")
+        # During recovery, at most two matching expired jobs have three reservations each.
+        # Other calls target one job; format/tenant metadata and grouped totals can supply
+        # up to three scalar balance rows. Count root results, not internal aggregate inputs.
+        for query in current["dataQueries"]:
+            require(query.get("identityBoundHydration") is not False, key + " unscoped job history hydration")
+            relations = set(query["relations"])
+            if relations & {"resource_reservations", "scheduled_jobs", "settlement_events", "clarification_events"}:
+                bound = 6 if key.startswith("recover-") else 3
+                require(query["returned"] <= bound, key + " unrelated historical records")
+
+def mutation_projection(case, size):
+    counts = case.sql(DATABASE, """
+       SELECT workspace_id, count(*) FROM observability.operational_events
+       WHERE kind='settlement' GROUP BY workspace_id ORDER BY workspace_id;
+       """).stdout.strip().splitlines()
+    expected = [f"{tenant:08x}-0005-0001-0000-000000000000|{size//2+4}" for tenant in (0,1)]
+    require(counts == expected, "mutation settlement projection or tenant mismatch")
+    # Each measured dispatch/receipt and cancellation must remain attributable to its own
+    # tenant. The deterministic UUID layout matches the probe's signed integer job keys.
+    runs = [(f"{(n-tenant) & 0xffffffff:08x}-0001-0001-0000-000000000000",
+             f"{tenant:08x}-0005-0001-0000-000000000000", events)
+            for tenant in (0,1) for n,events in ((-10,2),(-12,0),(-14,1))]
+    for run, workspace, events in runs:
+        values = case.sql(DATABASE, f"""
+            SELECT count(*) FILTER (WHERE workspace_id IS DISTINCT FROM '{workspace}'::uuid),
+                   count(*) FILTER (WHERE kind='settlement'), count(*) FILTER (WHERE kind='job')
+            FROM observability.operational_events WHERE job_id='{run}'::uuid
+            """).stdout.strip().split("|")
+        require(len(values)==3 and values[:2]==["0",str(events)] and int(values[2])>0,
+                "mutation job event isolation and settlement attribution")
 
 def version(case):
     return case.sql(DATABASE, "SELECT version FROM orchestration.scheduler_state WHERE singleton").stdout.strip()
@@ -290,6 +367,15 @@ def main():
                     projection(Growth,size)
                     arm["measuredLatencyWorkflows"] = 0
                     arm["postMeasurementSettledActiveJobs"] = 2
+                    write_receipt(receipt, report)
+                    # The original read-only arm, oracle and projection have finished.
+                    arm["mutationProcessSamples"] = {}
+                    arm["mutationProfiles"] = structural(Growth, dll, size, arm["mutationProcessSamples"])
+                    write_receipt(receipt, report)
+                    check_mutations(arm["mutationProfiles"], report["arms"][0]["mutationProfiles"])
+                    invoke(Growth, dll, "mutation-final", size)
+                    mutation_projection(Growth, size)
+                    arm["mutationMeasuredJobs"] = {"completed": 4, "cancelled": 2, "tenants": 2}
                     write_receipt(receipt, report)
         reference = report["arms"][1]
         for arm in report["arms"]:

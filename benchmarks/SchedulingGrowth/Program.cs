@@ -31,10 +31,9 @@ static void Initialize(SchedulingTransaction tx)
         SchedulingStatus.Applied, "attempt limit");
 }
 
-static async Task Populate(DurableScheduling scheduler, int n, bool active, DateTimeOffset? fixedTime = null, bool queued = false)
+static (ScheduledWork Work, ScheduledStepInputs Inputs) WorkAndInputs(int n, DateTimeOffset at, bool queued = false)
 {
     var tenant = Tenant(n);
-    var at = fixedTime ?? DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 5);
     var task = Key(9,n).ToString();
     var work = new ScheduledWork(Key(1,n), "fixture", task, null, "growth-job", "v1",
         ExecutionFunding.Local, [new(Capacity(),1), new(Attempts(),1)], at);
@@ -45,6 +44,14 @@ static async Task Populate(DurableScheduling scheduler, int n, bool active, Date
         new(scope, Key(6,tenant), Key(6,tenant), []), "checkpoint",
         [new(scope, "ready", "yes", new(ContextOrigin.Repository, "fixture", at, "v1"))])
         { EngineeringPolicyDigest = queued ? "fixture-engineering-policy" : null };
+    return (work, inputs);
+}
+
+static async Task Populate(DurableScheduling scheduler, int n, bool active, DateTimeOffset? fixedTime = null, bool queued = false)
+{
+    var tenant = Tenant(n);
+    var at = fixedTime ?? DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 5);
+    var (work, inputs) = WorkAndInputs(n, at, queued);
     if (active)
     {
         var denied = await scheduler.EnqueueWorkspaceAsync(work, inputs with
@@ -69,6 +76,100 @@ static void CheckState(SchedulingSnapshot snapshot, int count, bool settled)
         "accounted attempts");
     Require(snapshot.Accounts.All(a => a.Reserved == (settled ? 0 : 2)), "active holds");
     Require(snapshot.MembershipEvents.Select(m => m.Membership.Workspace).Distinct().Count() == 2, "two workspaces");
+}
+
+// Every action below uses real Core transitions. The native runner gives each measured
+// transition its own tagged runtime connection. Setup, oracle and cleanup use separate tags.
+static async Task MutationCycle(int tenant, DateTimeOffset at, Func<string, Func<DurableScheduling, Task>, Task> measure,
+    Func<Task> expire)
+{
+    var main = -10 - tenant;
+    var pending = -12 - tenant;
+    var lost = -14 - tenant;
+    var (work, inputs) = WorkAndInputs(main, at);
+    ScheduledJob? claimed = null;
+    await measure("setup-denial", async s =>
+        Require((await s.EnqueueWorkspaceAsync(work, inputs with { Authority = inputs.Authority with { Requester = Key(6,1-tenant) } })).Status
+            == SchedulingStatus.Denied, "mutation cross-workspace denial"));
+    await measure("enqueue", async s => Require((await s.EnqueueWorkspaceAsync(work, inputs)).Status == SchedulingStatus.Applied, "mutation enqueue"));
+    await measure("acquire", async s =>
+    {
+        var held = await s.AcquireAsync(work.Id, Lease(main).WorkerId, Lease(main).Token, TimeSpan.FromHours(1));
+        Require(held.Status == SchedulingStatus.Applied && held.Job?.Lease == Lease(main), "mutation acquisition");
+        claimed = held.Job;
+    });
+    await measure("renew", async s =>
+    {
+        var renewed = await s.RenewAsync(Lease(main), TimeSpan.FromMinutes(59));
+        Require(renewed.Status == SchedulingStatus.Applied && renewed.Job?.Lease == Lease(main), "mutation renewal");
+        claimed = renewed.Job;
+    });
+    await measure("dispatch", async s =>
+        Require((await s.DispatchGovernedAsync(claimed!, Key(3,main), inputs)).Status == SchedulingStatus.Applied, "mutation dispatch"));
+    var unknown = Evidence(main) with { Id = Key(11,main), Observations = [new(Attempts(), null)] };
+    await measure("unknown", async s =>
+        Require((await s.SettleAsync(Lease(main), unknown)).Job?.Reason == SchedulingReason.UnknownConsumption, "mutation unknown hold"));
+    await measure("oracle-unknown", async s =>
+    {
+        var snapshot = await s.ReadAsync();
+        var account = snapshot.Accounts.Single(a => a.Definition.Resource == Attempts());
+        var holds = snapshot.Reservations.Where(r => r.JobId == work.Id).ToArray();
+        Require(holds.Length == 3 && holds.Single(r => r.AccountId == account.Definition.Id) is { Held: 1, Actual: null } &&
+            holds.Where(r => r.AccountId != account.Definition.Id).All(r => r.Held == 0 && r.Actual == 0) &&
+            snapshot.Settlements.Count(e => e.Evidence.JobId == work.Id) == 1, "mutation unknown accounting");
+    });
+    await measure("reconcile", async s =>
+        Require((await s.ReconcileAsync(Evidence(main))).Job?.State == ScheduledState.Completed, "mutation reconcile"));
+    await measure("replay", async s =>
+        Require((await s.ReconcileAsync(Evidence(main))).Status == SchedulingStatus.AlreadyApplied, "mutation replay"));
+
+    await measure("setup-expiry", async s =>
+    {
+        foreach (var n in new[] { pending, lost })
+        {
+            var (w, i) = WorkAndInputs(n, at);
+            Require((await s.EnqueueWorkspaceAsync(w, i)).Status == SchedulingStatus.Applied, "expiry setup enqueue");
+            var held = await s.AcquireAsync(w.Id, Lease(n).WorkerId, Lease(n).Token, TimeSpan.FromSeconds(n == lost ? 30 : 1));
+            Require(held.Job?.Lease == Lease(n), "expiry setup lease");
+            if (n == lost)
+            {
+                Require((await s.DispatchGovernedAsync(held.Job!, Key(3,n), i)).Status == SchedulingStatus.Applied, "expiry setup dispatch");
+                Require((await s.RenewAsync(Lease(n), TimeSpan.FromSeconds(1))).Status == SchedulingStatus.Applied, "expiry setup renewal");
+            }
+        }
+    });
+    await expire();
+    await measure("recover", async s => Require(await s.RecoverAsync() == 2, "mutation expiry recovery"));
+    await measure("oracle-recovery", async s =>
+    {
+        var snapshot = await s.ReadAsync();
+        Require(snapshot.Jobs.Single(j => j.Work.Id == Key(1,pending)).State == ScheduledState.Queued &&
+            snapshot.Jobs.Single(j => j.Work.Id == Key(1,lost)).State == ScheduledState.ReconciliationRequired &&
+            snapshot.Reservations.Where(r => r.JobId == Key(1,pending)).All(r => r.Actual == 0 && r.Held == 0) &&
+            snapshot.Reservations.Count(r => r.JobId == Key(1,lost) && r.Held == 1 && r.Actual is null) == 3,
+            "mutation recovery accounting");
+    });
+    await measure("cancel", async s => Require((await s.CancelAsync(Key(1,pending))).Job?.State == ScheduledState.Cancelled, "mutation cancel"));
+    await measure("cleanup", async s =>
+        Require((await s.ReconcileAsync(Evidence(lost) with { Observations = [new(Attempts(),0)] })).Job?.State
+            == ScheduledState.Completed, "mutation expiry reconciliation"));
+}
+
+static void VerifyMutationFinal(SchedulingSnapshot snapshot, int size)
+{
+    Require(snapshot.Jobs.Length == size+8 && snapshot.Jobs.Count(j => j.State == ScheduledState.Completed) == size+6 &&
+        snapshot.Jobs.Count(j => j.State == ScheduledState.Cancelled) == 2 && snapshot.Settlements.Length == size+8,
+        "mutation final cardinalities");
+    Require(snapshot.Accounts.All(a => a.Reserved == 0 && a.Consumed == (a.Definition.Resource == Attempts() ? size+4 : 0)),
+        "mutation final balances");
+    for (var tenant=0; tenant<2; tenant++)
+    foreach (var n in new[]{-10-tenant, -12-tenant, -14-tenant})
+    {
+        var target = Key(1,n);
+        var registration = snapshot.Clarifications.Single(c => c.JobId == target && c.Kind == ClarificationEventKind.Registered);
+        Require(registration.Inputs.Authority.Requester == Key(6,tenant) && registration.Inputs.Authority.Scope.Workspace == Key(5,tenant).ToString()
+            && snapshot.Jobs.Single(j => j.Work.Id == target).Claims == 1, "mutation final tenant and claims");
+    }
 }
 
 var action = args[0];
@@ -132,6 +233,13 @@ if (action == "self-test")
             "settlement replay");
     }
     CheckState(tx.Snapshot, 4, true);
+    var memory = new MutationMemory(tx.Snapshot, utc);
+    var memoryScheduler = new DurableScheduling(memory);
+    foreach (var tenant in new[] { 0, 1 })
+        await MutationCycle(tenant, utc.AddSeconds(-5), (_, operation) => operation(memoryScheduler),
+            () => { memory.Now = memory.Now.AddSeconds(2); return Task.CompletedTask; });
+    VerifyMutationFinal(await memoryScheduler.ReadAsync(), 4);
+    Console.WriteLine("PASS two mutation cycles, unknown exposure, recovery, cancellation, tenant and balance oracles");
     Console.WriteLine("PASS domain seed, workspace denial, accounting and replayable terminal state");
     return;
 }
@@ -189,6 +297,32 @@ if (action == "finish")
         Require((await durable.SettleAsync(Lease(n),Evidence(n))).Status == SchedulingStatus.AlreadyApplied, "settlement replay");
     }
     CheckState(await durable.ReadAsync(),size,true);
+    return;
+}
+if (action == "mutation-final")
+{
+    VerifyMutationFinal(await durable.ReadAsync(), size);
+    return;
+}
+if (action == "mutation-cycle")
+{
+    var tenant = int.Parse(args[3]);
+    var observations = new Dictionary<string, object>();
+    await MutationCycle(tenant, DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-5), async (name, operation) =>
+    {
+        await using var local = new PostgreSqlConnectionSource(options with { ApplicationName = $"growth-mut-{name}-{tenant}" }, password);
+        var service = new DurableScheduling(new PostgreSqlOrchestrationPersistence(local));
+        using var process = Process.GetCurrentProcess();
+        var cpu = process.TotalProcessorTime;
+        var allocated = GC.GetTotalAllocatedBytes(true);
+        var start = Stopwatch.GetTimestamp();
+        await operation(service);
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        process.Refresh();
+        observations.Add(name, new { latencyMs = elapsed.TotalMilliseconds, cpuMs = (process.TotalProcessorTime-cpu).TotalMilliseconds,
+            allocatedBytes = GC.GetTotalAllocatedBytes(true)-allocated, rssBytes = process.WorkingSet64 });
+    }, () => Task.Delay(TimeSpan.FromSeconds(1.5)));
+    Console.WriteLine(JsonSerializer.Serialize(observations));
     return;
 }
 await using var registry = new ProviderRegistry();
@@ -262,4 +396,19 @@ sealed class EmptyQueuePlans : IEngineeringWorkflowEstimate, IEngineeringWorkflo
         CancellationToken token) => throw new InvalidOperationException("Unexpected admission");
     public Task<EngineeringInferencePlan?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
         CancellationToken token) => throw new InvalidOperationException("Unexpected dispatch");
+}
+
+sealed class MutationMemory(SchedulingSnapshot initial, DateTimeOffset now) : IAtomicSchedulingStorage
+{
+    private SchedulingSnapshot snapshot = initial;
+    public DateTimeOffset Now { get; set; } = now;
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> operation, CancellationToken token = default)
+    {
+        var tx = new SchedulingTransaction(snapshot, Now);
+        var result = operation(tx);
+        snapshot = tx.Snapshot;
+        _ = new SchedulingTransaction(snapshot, Now);
+        return Task.FromResult(result);
+    }
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(snapshot);
 }
