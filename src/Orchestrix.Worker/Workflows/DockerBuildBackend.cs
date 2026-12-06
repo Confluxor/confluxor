@@ -12,7 +12,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
     private const string Bootstrap = """
         umask 077
         /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125
-        exec /usr/bin/timeout --signal=KILL "$@"
+        exec "$@"
         """;
     private readonly string executable;
     private readonly string socket;
@@ -77,19 +77,29 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
 
     // Arguments are explicit so fixture assertions can exercise the actual launch specification.
     public static ImmutableArray<string> LaunchArguments(string image, string name, int seconds,
-        ImmutableArray<string> command) =>
-        ["run", "--name", name, "--rm", "--interactive", "--pull=never", "--network=none", "--read-only",
+        ImmutableArray<string> command) => LaunchArguments(image, name, seconds, command, null);
+
+    private static ImmutableArray<string> LaunchArguments(string image, string name, int seconds,
+        ImmutableArray<string> command, string? containerIdFile) =>
+        ["run", "--name", name, .. (containerIdFile is null ? Array.Empty<string>() : ["--cidfile=" + containerIdFile]), "--rm", "--interactive", "--pull=never", "--network=none", "--read-only",
          "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65532:65532", "--pids-limit=64",
          "--memory=512m", "--memory-swap=512m", "--cpus=1", "--no-healthcheck", "--log-driver=none",
          "--ipc=none", "--ulimit=core=0", "--env=HOME=/workspace", "--env=TMPDIR=/workspace",
          "--tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532", "--workdir=" + Workspace,
-         "--entrypoint=/bin/sh", image, "-ec", Bootstrap, "orchestrix-check",
-         seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s", .. command];
+         "--entrypoint=/usr/bin/timeout", image, "--signal=KILL",
+         seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
+         "orchestrix-check", .. command];
 
     private async Task<int?> RunCheckAsync(EngineeringBuildJob job, ImmutableArray<string> command, CancellationToken token)
     {
         var container = "orchestrix-check-" + Guid.NewGuid().ToString("N");
-        using var process = Create(LaunchArguments(image, container, (int)job.Timeout.TotalSeconds, command), stdin: true);
+        // The host-side receipt is private to this attempt. A name collision or a lost
+        // creation acknowledgement does not grant authority to remove a named container.
+        DirectoryInfo receiptDirectory;
+        try { receiptDirectory = Directory.CreateTempSubdirectory("orchestrix-build-"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        var receipt = Path.Combine(receiptDirectory.FullName, "container.id");
+        using var process = Create(LaunchArguments(image, container, (int)job.Timeout.TotalSeconds, command, receipt), stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         var started = false;
         var finished = false;
@@ -113,9 +123,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
             await process.WaitForExitAsync(outputBudget.Token);
             await drain;
             if (outputBudget.IsCancellationRequested) return null;
-            finished = true;
-            // Docker launch errors and timeout/signal exits cannot prove a completed check.
-            return process.ExitCode is >= 0 and < 124 ? process.ExitCode : null;
+            // Launch errors and timeout/signal exits require cleanup of any acknowledged container.
+            finished = process.ExitCode is >= 0 and < 124;
+            return finished ? process.ExitCode : null;
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or
             System.ComponentModel.Win32Exception or OperationCanceledException)
@@ -131,9 +141,31 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
                     try { process.Kill(entireProcessTree: true); }
                     catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 }
-                await RemoveAsync(container);
+                if (ReadContainerId(receipt) is { } id) await RemoveAsync(id);
             }
+            try
+            {
+                File.Delete(receipt);
+                receiptDirectory.Delete();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    private static string? ReadContainerId(string receipt)
+    {
+        try
+        {
+            using var file = File.OpenRead(receipt);
+            var length = file.Length;
+            if (length is not (64 or 65)) return null;
+            Span<byte> data = stackalloc byte[(int)length];
+            file.ReadExactly(data);
+            if (file.ReadByte() != -1 || (data.Length == 65 && data[64] != (byte)'\n')) return null;
+            var id = System.Text.Encoding.ASCII.GetString(data[..64]);
+            return id.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f') ? id : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static async Task DiscardBoundedAsync(Stream stream, CancellationTokenSource limit)

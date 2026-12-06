@@ -72,7 +72,11 @@ internal static class DockerContainment
         string[] required = ["--pull=never", "--network=none", "--read-only", "--ipc=none",
             "--log-driver=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--user=65532:65532", "--memory=512m", "--pids-limit=64"];
-        return required.All(argument => arguments.Contains(argument)) &&
+        var entrypoint = arguments.IndexOf("--entrypoint=/usr/bin/timeout");
+        return entrypoint >= 0 && arguments.Skip(entrypoint + 2).Take(4).SequenceEqual(
+            ["--signal=KILL", "30s", "/bin/sh", "-ec"]) &&
+            arguments[entrypoint + 6].StartsWith("umask 077", StringComparison.Ordinal) &&
+            required.All(argument => arguments.Contains(argument)) &&
             arguments.Count(argument => argument.StartsWith("--tmpfs=", StringComparison.Ordinal)) == 1 &&
             arguments.Any(argument => argument.StartsWith("--tmpfs=/workspace:", StringComparison.Ordinal)) &&
             !arguments.Any(argument => argument is "--privileged" or "-v" ||
@@ -97,7 +101,7 @@ internal static class DockerContainment
                 "run) echo run >> \"$config/calls\"; /bin/cat >/dev/null;;\n" +
                 "*) exit 97;;\nesac\n");
             File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            DockerBuildBackend Create(string path) => new(executable, Path.Combine(root.FullName, "absent.sock"),
+            DockerBuildBackend Create(string path, string? launcher = null) => new(launcher ?? executable, Path.Combine(root.FullName, "absent.sock"),
                 root.FullName, image, ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("check", [path]), true);
             foreach (var path in new[] { "check", "/workspace/check", "/usr/../workspace/check", "/dev/fd/3", "/proc/self/exe" })
             {
@@ -119,6 +123,43 @@ internal static class DockerContainment
             if (result is not [{ Outcome: EngineeringCheckOutcome.Passed }] ||
                 !(await File.ReadAllLinesAsync(trace)).SequenceEqual(["image", "image", "run"]))
                 throw new InvalidOperationException("The authorized synthetic check did not run exactly once.");
+
+            var acknowledged = new string('a', 64);
+            var interruptedLauncher = Path.Combine(root.FullName, "interrupted-launcher");
+            // Block in the fixture until host cancellation. Only the first arm returns a full ID.
+            await File.WriteAllTextAsync(interruptedLauncher, """
+                #!/bin/sh
+                config=$2
+                case "$5" in
+                  image) echo 0 ;;
+                  run)
+                    for arg in "$@"; do
+                      case "$arg" in --cidfile=*) cidfile=${arg#--cidfile=};; esac
+                    done
+                    if test -s "$config/id"; then /bin/cat "$config/id" > "$cidfile"; fi
+                    echo running > "$config/calls"
+                    exec /bin/sleep 15 ;;
+                  rm) echo "$6 $7" >> "$config/calls" ;;
+                  *) exit 97 ;;
+                esac
+                """);
+            File.SetUnixFileMode(interruptedLauncher, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var interrupted = Create("/usr/bin/check", interruptedLauncher);
+            foreach (var id in new[] { acknowledged, "conflicting-container", "" })
+            {
+                File.Delete(trace);
+                await File.WriteAllTextAsync(Path.Combine(root.FullName, "id"), id);
+                using var cancel = new CancellationTokenSource();
+                var pending = interrupted.ExecuteAsync(job, _ => Task.FromResult(true), cancel.Token);
+                using var ready = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                while (!File.Exists(trace)) await Task.Delay(20, ready.Token);
+                await cancel.CancelAsync();
+                var partial = await pending;
+                var expected = id == acknowledged ? new[] { "running", "--force " + id } : ["running"];
+                if (partial.Any(check => check.Outcome == EngineeringCheckOutcome.Passed) ||
+                    !(await File.ReadAllLinesAsync(trace)).SequenceEqual(expected))
+                    throw new InvalidOperationException("Interrupt cleanup was not restricted to the acknowledged container.");
+            }
         }
         finally { root.Delete(recursive: true); }
     }
