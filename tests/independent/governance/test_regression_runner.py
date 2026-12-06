@@ -128,6 +128,7 @@ class Fixture(unittest.TestCase):
         dependent = {s.name for s in inventory if s.postgres}
         self.assertEqual({
             "tests-independent-persistence-test_t05_postgresql",
+            "tests-independent-persistence-test_v05_crash_postgresql",
             "tests-independent-persistence-test_b_postgresql",
             "tests-independent-engineering-test_installed_runtime",
             "tests-independent-pilot-test_t07_postgresql",
