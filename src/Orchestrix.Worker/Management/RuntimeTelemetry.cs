@@ -99,7 +99,12 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
             ShouldListenTo = source => source.Name == EngineTrace.SourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> o) => Include(o.TraceId) ?
                 ActivitySamplingResult.AllDataAndRecorded : ActivitySamplingResult.None,
-            ActivityStarted = a => a.SetCustomProperty("orchestrix.monotonic", Stopwatch.GetTimestamp()),
+            ActivityStarted = a =>
+            {
+                if (a.OperationName != nameof(EngineOperation.Recovery) ||
+                    a.GetCustomProperty(EngineTrace.MonotonicStartProperty) is not long)
+                    a.SetCustomProperty(EngineTrace.MonotonicStartProperty, Stopwatch.GetTimestamp());
+            },
             ActivityStopped = ObserveSpan
         };
         ActivitySource.AddActivityListener(listener);
@@ -149,7 +154,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
 
     private void ObserveSpan(Activity activity)
     {
-        if (!Include(activity.TraceId) || activity.GetCustomProperty("orchestrix.monotonic") is not long tick ||
+        if (!Include(activity.TraceId) || activity.GetCustomProperty(EngineTrace.MonotonicStartProperty) is not long tick ||
             !Enum.TryParse<EngineOperation>(activity.OperationName, out var name) || !Enum.IsDefined(name)) return;
         Guid? Id(string key)
         {

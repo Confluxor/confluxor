@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 using System.Data;
+using System.Data.Common;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
@@ -84,29 +85,14 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
             using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
             await configure.ExecuteNonQueryAsync(token);
-            using var scheduling = PostgreSqlMigrationSession.Command(connection, transaction,
-                "SELECT to_regclass('orchestration.scheduler_state') IS NOT NULL");
-            var schedulingExists = await scheduling.ExecuteScalarAsync(token) is true;
-            using var workSources = PostgreSqlMigrationSession.Command(connection, transaction,
-                "SELECT to_regclass('orchestration.work_sources') IS NOT NULL");
-            using var draftIntents = PostgreSqlMigrationSession.Command(connection, transaction,
-                "SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL");
-            using var draftEvents = PostgreSqlMigrationSession.Command(connection, transaction,
-                "SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL");
-            var draftEventsExist = await draftEvents.ExecuteScalarAsync(token) is true;
-            using var reporting = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.reporting_events') IS NOT NULL");
-            var reportingExists = await reporting.ExecuteScalarAsync(token) is true;
-            using var operational = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.operational_events') IS NOT NULL");
-            var operationalEventsExist = await operational.ExecuteScalarAsync(token) is true;
-            using var incidents = PostgreSqlMigrationSession.Command(connection, transaction, "SELECT to_regclass('observability.incident_transitions') IS NOT NULL");
-            var incidentsExist = await incidents.ExecuteScalarAsync(token) is true;
-            var draftIntentsExist = await draftIntents.ExecuteScalarAsync(token) is true;
-            var workSourcesExist = await workSources.ExecuteScalarAsync(token) is true;
+            var relations = await ReadRuntimeRelationsAsync(connection, transaction, token);
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
                 !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token,
-                    schedulingExists, clarificationExists: schedulingExists, membershipExists: schedulingExists,
-                    workSourcesExist: workSourcesExist, memberCreditsExist: workSourcesExist, draftIntentsExist: draftIntentsExist, draftEventsExist: draftEventsExist, reportingExists: reportingExists,
-                    operationalEventsExist: operationalEventsExist, incidentsExist: incidentsExist))
+                    schedulingExists: relations.Scheduling, clarificationExists: relations.Scheduling,
+                    membershipExists: relations.Scheduling, workSourcesExist: relations.WorkSources,
+                    memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
+                    draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
+                    operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;
@@ -116,6 +102,49 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             await connection.DisposeAsync();
             throw;
         }
+    }
+
+    // Each column selects the same schema stage as its former scalar probe. A false value
+    // is meaningful on an older schema. The boundary verifies the entire selected stage.
+    private static readonly string[] RuntimeRelationNames =
+    [
+        "orchestration.scheduler_state", "orchestration.work_sources",
+        "orchestration.draft_publication_intents", "orchestration.draft_publication_events",
+        "observability.reporting_events", "observability.operational_events", "observability.incident_transitions"
+    ];
+
+    private readonly record struct RuntimeRelations(bool Scheduling, bool WorkSources, bool DraftIntents,
+        bool DraftEvents, bool Reporting, bool Operational, bool Incidents);
+
+    private static async Task<RuntimeRelations> ReadRuntimeRelationsAsync(NpgsqlConnection connection,
+        NpgsqlTransaction transaction, CancellationToken token)
+    {
+        using var command = PostgreSqlMigrationSession.Command(connection, transaction, """
+            SELECT to_regclass($1::text) IS NOT NULL, to_regclass($2::text) IS NOT NULL,
+                   to_regclass($3::text) IS NOT NULL, to_regclass($4::text) IS NOT NULL,
+                   to_regclass($5::text) IS NOT NULL, to_regclass($6::text) IS NOT NULL,
+                   to_regclass($7::text) IS NOT NULL
+            """);
+        foreach (var name in RuntimeRelationNames)
+            command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
+
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await ReadRelationResultAsync(reader, token);
+    }
+
+    private static async Task<RuntimeRelations> ReadRelationResultAsync(DbDataReader reader, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (reader.FieldCount != RuntimeRelationNames.Length || !await reader.ReadAsync(token))
+            throw new InvalidOperationException("The portable PostgreSQL relation result is incomplete.");
+
+        var result = new RuntimeRelations(reader.GetBoolean(0), reader.GetBoolean(1), reader.GetBoolean(2),
+            reader.GetBoolean(3), reader.GetBoolean(4), reader.GetBoolean(5), reader.GetBoolean(6));
+        if (await reader.ReadAsync(token) || await reader.NextResultAsync(token))
+            throw new InvalidOperationException("The portable PostgreSQL relation result has unexpected rows.");
+
+        token.ThrowIfCancellationRequested();
+        return result;
     }
 
     // Capture the actual owning pool. NpgsqlConnection.ClearPool searches the global connection-string pool registry.

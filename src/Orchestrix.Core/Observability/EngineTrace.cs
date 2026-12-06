@@ -13,6 +13,8 @@ public enum EngineOperation
 public static class EngineTrace
 {
     public const string SourceName = "Orchestrix.Engineering";
+    // A deferred span can carry its original Stopwatch timestamp to in-process listeners.
+    public const string MonotonicStartProperty = "orchestrix.monotonic";
     private static readonly ActivitySource Source = new(SourceName, "1");
 
     public static void TransportFailed()
@@ -32,6 +34,25 @@ public static class EngineTrace
             Source.StartActivity(operation.ToString(), ActivityKind.Internal, parentSpan?.Context ?? default,
                 tags: null, links: links);
         if (span is null) return null;
+        SetIdentifiers(span, parentSpan, job, workspace, task, dispatch);
+        return span;
+    }
+
+    internal static Activity? StartRecovery(long probeStarted)
+    {
+        var parent = Activity.Current;
+        var span = Source.CreateActivity(nameof(EngineOperation.Recovery), ActivityKind.Internal);
+        if (span is null) return null;
+        span.SetStartTime(DateTime.UtcNow - Stopwatch.GetElapsedTime(probeStarted));
+        span.SetCustomProperty(MonotonicStartProperty, probeStarted);
+        span.Start();
+        SetIdentifiers(span, parent, null, null, null, null);
+        return span;
+    }
+
+    private static void SetIdentifiers(Activity span, Activity? parentSpan, Guid? job, Guid? workspace,
+        Guid? task, Guid? dispatch)
+    {
         if (parentSpan?.Source == Source)
         {
             job ??= parentSpan.GetTagItem("orchestrix.job") as Guid?;
@@ -43,6 +64,5 @@ public static class EngineTrace
         if (workspace.HasValue) span.SetTag("orchestrix.workspace", workspace.Value);
         if (task.HasValue) span.SetTag("orchestrix.task", task.Value);
         if (dispatch.HasValue) span.SetTag("orchestrix.dispatch", dispatch.Value);
-        return span;
     }
 }
