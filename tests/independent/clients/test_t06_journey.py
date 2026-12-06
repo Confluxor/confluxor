@@ -20,7 +20,12 @@ class JourneyChecks(unittest.TestCase):
             (folder / "Journey.csproj").write_text(f'''<Project Sdk="Microsoft.NET.Sdk.Web">
 <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
 <ItemGroup>{items}</ItemGroup></Project>''')
-            result = subprocess.run(["dotnet", "run", "--project", str(folder / "Journey.csproj")],
+            built = subprocess.run(["dotnet", "build", str(folder / "Journey.csproj"), "-m:1",
+                                    "--disable-build-servers", "-p:UseSharedCompilation=false",
+                                    "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"],
+                                   cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+            self.assertEqual(0, built.returncode, built.stdout)
+            result = subprocess.run(["dotnet", str(folder / "bin/Debug/net10.0/Journey.dll")],
                                     cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
             print(result.stdout, end="")
             self.assertEqual(0, result.returncode, result.stdout)
