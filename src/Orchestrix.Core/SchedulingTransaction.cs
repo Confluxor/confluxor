@@ -240,6 +240,19 @@ public sealed partial class SchedulingTransaction
         if (job!.State != ScheduledState.Leased || job.DispatchId is not null ||
             jobs.Values.Any(j => j.DispatchId == dispatchId))
             return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
+        var workspace = RegisteredWorkspace(job);
+        foreach (var account in accounts.Values)
+        {
+            var limit = account.Definition;
+            if (limit.StartsAt is null || !MatchesScope(limit, job.Work, workspace) ||
+                !ApplicableFunding(limit.Resource.Kind, job.Work.Funding)) continue;
+            if (Active(limit) == reservations.ContainsKey((lease.JobId, lease.Epoch, limit.Id))) continue;
+
+            // Admission must reserve the current period with a fresh, fenced lease before first intent.
+            ReleaseBeforeDispatch(job);
+            return Save(job with { State = ScheduledState.Deferred, EligibleAt = now, Lease = null, LeaseExpiresAt = null,
+                Reason = SchedulingReason.MissingCapacity, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+        }
         if (!CreditAllowsDispatch(job)) return Defer(lease, null) with { Status = SchedulingStatus.Deferred, Reason = SchedulingReason.MissingEstimate };
         return Save(job with { State = ScheduledState.Dispatching, DispatchId = dispatchId,
             Version = job.Version + 1 }, SchedulingStatus.Applied);

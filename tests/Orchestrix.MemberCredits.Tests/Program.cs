@@ -6,6 +6,7 @@ using Orchestrix.Core.Workflows;
 
 await DispatchAuthorityChecks.RunAsync();
 await DispatchAuthorityChecks.CheckEligibleAsync();
+await CalendarWindowChecks.RunAsync();
 await ReceiptRecoveryChecks.RunAsync();
 await Arithmetic();
 await ConcurrentRecovery();
