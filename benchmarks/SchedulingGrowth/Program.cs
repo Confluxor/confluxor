@@ -299,6 +299,13 @@ if (action == "seed")
             for (var n=first; n<batchEnd; n++) Populate(seed,n,false).GetAwaiter().GetResult();
             return true;
         });
+        // The parent owns this private directory. Publish completed transactions only.
+        if (args.Length > 5 && args[5] != "-")
+        {
+            var counter = Path.Combine(args[5], "committed");
+            File.WriteAllText(counter + ".pending", (batchEnd - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(counter + ".pending", counter, true);
+        }
     }
     foreach (var n in new[]{-2,-1}) await Populate(durable,n,true);
     CheckState(await durable.ReadAsync(),size,false);

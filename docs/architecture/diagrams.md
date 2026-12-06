@@ -1325,3 +1325,19 @@ flowchart TD
 ```
 
 The two paths have independent authority and effect identities. A missing provider or draft acknowledgement leaves its original claim inspectable. [Recovery decision](../adr/0041-receipt-bound-reconciliation.md)
+
+## Native acceptance and private integration
+
+```mermaid
+flowchart LR
+    C[Clean candidate and mandatory inventory] --> R[Registered suite execution]
+    R --> W[Private Git metadata witnesses]
+    R --> D[Assertion logs and benchmark receipts]
+    C --> E[Independent evaluator]
+    W --> E
+    D --> E
+    E --> N[Native IPC, migration and governance gate]
+    N --> G[Guarded private fast-forward and owned branch retirement]
+```
+
+For the installed runtime benchmark, both concurrent clients poll exact-run status. The workspace client API selects the requested job from its snapshot and checks its current source and membership before returning the projection. PostgreSQL still supplies the underlying snapshot.

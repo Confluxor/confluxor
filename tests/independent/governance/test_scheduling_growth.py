@@ -105,10 +105,6 @@ class GrowthAttribution(unittest.TestCase):
             growth.summarize_plans(self.report(), "missing-process")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ExactNativeReceiptTests(unittest.TestCase):
     def test_full_receipt_must_match_candidate_and_complete_ordered_inventory(self):
         import runpy
@@ -131,3 +127,54 @@ class ExactNativeReceiptTests(unittest.TestCase):
                 gate["registered_receipt"](others, expected, revision)
             with self.assertRaises(ValueError):
                 gate["registered_receipt"]([full, write("duplicate", expected)], expected, revision)
+
+
+class BenchmarkProgressTests(unittest.TestCase):
+    def test_progress_rejects_unexpected_fields_labels_and_values(self):
+        from benchmark_progress import Progress, PREFIX, parse_progress
+        base = Progress("paired", order="on-first", arm="off", requiredWorkflows=100, completedWorkflows=0).event()
+        self.assertEqual(parse_progress(PREFIX + json.dumps(base)), base)
+        for invalid in ({"phase": "sensitive-input"}, {"arm": ["on"]}, {"secret": "token"},
+                        {"elapsedSeconds": float("nan")}, {"completedWorkflows": 101},
+                        {"completedWorkflows": 0.5}, {"workers": True},
+                        {"lastActivityUtc": "secret"}, {"lastActivityUtc": "2026-02-31T00:00:00Z"}):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(parse_progress(PREFIX + json.dumps({**base, **invalid})))
+        self.assertIsNone(parse_progress("arbitrary " + json.dumps(base)))
+        self.assertIsNone(parse_progress(PREFIX + "[]"))
+
+    def test_growth_progress_reports_only_monotonic_committed_batches(self):
+        from benchmark_progress import Progress
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            progress = Progress("growth", phase="seed", historySize=0, requiredHistorySize=1000)
+            progress.seed_counter = Path(directory) / "committed"
+            self.assertEqual(progress.event()["historySize"], 0)
+            for contents, expected in (("100", 100), ("0", 100), ("1001", 100), ("token", 100), ("1000", 1000)):
+                progress.seed_counter.write_text(contents)
+                self.assertEqual(progress.event()["historySize"], expected)
+
+    def test_waiting_stall_completion_and_failure_are_distinct(self):
+        from benchmark_progress import Progress, parse_progress
+        from contextlib import redirect_stdout
+        from io import StringIO
+        output = StringIO()
+        with redirect_stdout(output), Progress("paired", requiredWorkflows=100, completedWorkflows=0) as progress:
+            progress.update(phase="idle", state="waiting")
+            progress.update(phase="load", state="executing")
+            progress.last_activity -= 61
+            self.assertEqual(progress.event()["state"], "stalled")
+            progress.completed()
+            self.assertEqual(progress.event()["completedWorkflows"], 1)
+            self.assertEqual(progress.event()["state"], "executing")
+        states = [parse_progress(line)["state"] for line in output.getvalue().splitlines()]
+        self.assertEqual(states, ["executing", "waiting", "executing", "completed"])
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(AssertionError), Progress("growth"):
+            raise AssertionError("sensitive exception detail")
+        self.assertEqual(parse_progress(output.getvalue().splitlines()[-1])["state"], "failed")
+        self.assertNotIn("sensitive", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

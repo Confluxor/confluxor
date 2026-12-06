@@ -362,3 +362,5 @@ Live provider qualification, hosted publication, production
 database verification, cross-platform acceptance, isolated
 Docker containment and target-deployment benchmarks remain
 separately gated.
+
+The V04.1 investigation preserves both orders and all eight original thresholds. The retained fast telemetry-disabled observation and fixed protocol are in the [candidate investigation](v041-performance-investigation.md).

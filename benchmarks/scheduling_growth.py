@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("growth_fixture", ROOT / "tests/independent/persistence/test_t05_postgresql.py")
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
+from benchmark_progress import Progress
 
 REFERENCE = "c80903ea4e4c30c9cb37896f344d09450667bdac"
 SIZES = (0, 100, 1000, 10000)
@@ -50,9 +51,13 @@ auto_explain.log_parameter_max_length = 0
 """
 
 
+class GrowthInvariant(AssertionError):
+    """Identifiers are constructed only from fixed, fixture-owned operation names."""
+
+
 def require(condition, message):
     if not condition:
-        raise AssertionError(message)
+        raise GrowthInvariant(message)
 
 
 def write_receipt(path, value):
@@ -67,14 +72,7 @@ def invoke(case, dll, action, size, worker=0, repetitions=1, barrier="-"):
                             env=case.env, input=case.password + "\n", capture_output=True,
                             text=True, timeout=3600 if action == "seed" else 180)
     if result.returncode:
-        # Store only fixture-owned static assertion labels or fixed exception types.
-        reason = next((label for label in ("settlement count", "active holds", "settlement replay",
-            "cross-workspace admission", "history cardinality", "workspace bootstrap", "terminal settlement",
-            "accounted attempts", "acquisition", "dispatch", "enqueue", "active dispatch denied",
-            "job checkpoint or capacity mismatch", "empty worker iteration",
-            "PostgreSQL persistence operation failed", "fresh portable migrations")
-            if label in result.stderr), "unclassified probe failure")
-        raise RuntimeError(f"Growth {action} exited {result.returncode} ({reason})")
+        raise fixture.diag.FixtureCommandFailure("dotnet", 0, result.returncode, result.stderr)
     return json.loads(result.stdout) if action in (*OPERATIONS, "mutation-cycle") else None
 
 
@@ -338,6 +336,11 @@ def build_probe(dotnet, scratch, reference=False):
 
 
 def main():
+    with Progress("growth") as progress:
+        return run_growth(progress)
+
+
+def run_growth(progress):
     os.umask(0o077)
     directory = ROOT / "diagnostics/v041"
     directory.mkdir(parents=True, exist_ok=True)
@@ -350,9 +353,11 @@ def main():
         dotnet = shutil.which("dotnet")
         require(dotnet, ".NET 10 is required")
         with tempfile.TemporaryDirectory() as artifacts:
+            progress.update(phase="build")
             dll = build_probe(dotnet, Path(artifacts))
             reference_dll = build_probe(dotnet, Path(artifacts), True)
             for size in SIZES:
+                progress.update(phase="setup", historySize=0, requiredHistorySize=size)
                 arm = {"seededTerminalJobs": size, "activeDispatchedJobs": 2, "timings": {}}
                 report["arms"].append(arm)
                 with ExitStack() as lifecycle:
@@ -366,35 +371,49 @@ def main():
 
                     Growth.setUpClass()
                     invoke(Growth, reference_dll, "migrate", size)
-                    invoke(Growth, reference_dll, "seed", size)
+                    with tempfile.TemporaryDirectory(dir=Growth.root) as counter:
+                        progress.seed_counter = Path(counter) / "committed"
+                        progress.update(phase="seed")
+                        invoke(Growth, reference_dll, "seed", size, barrier=counter)
+                        progress.update(phase="reference", historySize=size)
+                        progress.seed_counter = None
                     Growth.sql(DATABASE, "ANALYZE")
                     # Actual V04 worker pump on the same valid fixture before candidate schema upgrade.
                     # Five warmups and five descriptive reference samples; no timing comparison gate.
+                    progress.update(phase="reference", workers=1)
                     arm["v04ReferenceEmptyOneProcess"] = timed(Growth, reference_dll, size, "empty", 1, 5)
                     write_receipt(receipt, report)
+                    progress.update(phase="upgrade")
                     invoke(Growth, dll, "upgrade", size)
                     before = version(Growth)
                     for workers in (1,2):
                         for op in OPERATIONS:
+                            progress.update(phase=op, workers=workers)
                             arm["timings"][f"{op}-{workers}"] = timed(Growth, dll, size, op, workers)
                             write_receipt(receipt, report)
+                    progress.update(phase="structure")
                     arm["structural"] = structural(Growth, dll, size)
                     require(version(Growth) == before, "Read-only workloads changed scheduler version")
                     check_structural(arm["structural"])
+                    progress.update(phase="projection")
                     invoke(Growth, dll, "finish", size)
                     projection(Growth,size)
                     arm["measuredLatencyWorkflows"] = 0
                     arm["postMeasurementSettledActiveJobs"] = 2
                     write_receipt(receipt, report)
                     # The original read-only arm, oracle and projection have finished.
+                    progress.update(phase="mutation")
                     arm["mutationProcessSamples"] = {}
                     arm["mutationProfiles"] = structural(Growth, dll, size, arm["mutationProcessSamples"])
                     write_receipt(receipt, report)
                     check_mutations(arm["mutationProfiles"], report["arms"][0]["mutationProfiles"])
+                    progress.update(phase="projection")
                     invoke(Growth, dll, "mutation-final", size)
                     mutation_projection(Growth, size)
                     arm["mutationMeasuredJobs"] = {"completed": 4, "cancelled": 2, "tenants": 2}
                     write_receipt(receipt, report)
+                    progress.update(phase="cleanup")
+        progress.update(phase="targets")
         reference = report["arms"][1]
         for arm in report["arms"]:
             for op in OPERATIONS:
@@ -409,9 +428,11 @@ def main():
         return 0
     except (AssertionError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
         # Input SQL/JSON, fixture environments and subprocess payloads stay private.
-        report["failureType"] = type(exc).__name__
-        if type(exc) in (RuntimeError, AssertionError):
-            report["failure"] = str(exc)
+        progress.update(state="failed")
+        report["failure"] = fixture.diag.exception_failure(exc)
+        report["failure"]["phase"] = progress.fields["phase"]
+        if type(exc) is GrowthInvariant:
+            report["failure"]["invariant"] = str(exc)
         if isinstance(exc, fixture.pg.PrerequisiteError):
             report["prerequisiteStatus"] = exc.status
         return 1

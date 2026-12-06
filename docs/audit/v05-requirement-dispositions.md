@@ -416,3 +416,9 @@ Prevent traversal and verify stored candidate integrity
 - **External qualification.** Qualify privileged path replacement controls and each supported filesystem.
 
 - **Candidate disposition.** Candidate reads use path containment, digest verification, immutable base and exact source object binding in local fixtures. Pending: Target filesystem alias, ownership and preventive execution qualification. Release-blocking. [Verification](../verification/v05-candidate-publication.md)
+
+## Exact-candidate closure
+
+All 37 requirements above retain their individual release dispositions. The V05 candidate incorporates the V04.1 remediation at `55a2d242138adc26ef5de572a070e4a9e8cd2913`. Native acceptance still requires the stock HTTPS issuer and withdrawal tests, two-tenant isolation, concurrent financial ceilings, period boundaries, lost acknowledgements, all nine crash and restart boundaries, idempotent settlement, exact publication, candidate integrity, historical growth and both ordered throughput measurements. The registered growth scorer requires the tenant-scoped audit insert and zero financial writes on replay. The fault journal must be linked to the exact originating suite log. [Native procedure](../verification/native-closure.md)
+
+Identity-provider tenants, real hosted draft semantics, isolated daemon containment, target capacity and real provider accounting each keep their separate qualification gate. The sandbox and synthetic receiver cannot attest those properties.

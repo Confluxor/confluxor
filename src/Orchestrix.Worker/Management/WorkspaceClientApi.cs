@@ -72,7 +72,7 @@ public static class WorkspaceClientApi
             {
                 if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
                 var tx = await Read(context);
-                var row = VisibleRuns(tx, workspace, actor.PrincipalId, task).FirstOrDefault(r => r.Id == run);
+                var row = VisibleRuns(tx, workspace, actor.PrincipalId, task, run).FirstOrDefault();
                 return row is null ? Results.NotFound() : Results.Json(row, ClientApiJson.Default.ClientRun);
             });
         app.MapGet(root + "/backlog/{task:guid}/runs/{run:guid}/history",
@@ -80,7 +80,7 @@ public static class WorkspaceClientApi
             {
                 if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
                 var tx = await Read(context);
-                if (!VisibleRuns(tx, workspace, actor.PrincipalId, task).Any(r => r.Id == run && !r.Stale)) return Results.NotFound();
+                if (!VisibleRuns(tx, workspace, actor.PrincipalId, task, run).Any(r => !r.Stale)) return Results.NotFound();
                 return Results.Json(tx.Snapshot.Clarifications.Where(e => e.JobId == run)
                     .Select(e => new ClientRunEvent(e.Id, e.Version, e.Kind.ToString(), e.RecordedAt,
                         e.Actor, e.Inputs.Authority.Scope.Revision)).ToImmutableArray(),
@@ -171,13 +171,16 @@ public static class WorkspaceClientApi
 
     private static bool ValidPage(int? limit) => limit is null or >= 1 and <= 100;
 
-    private static IEnumerable<ClientRun> VisibleRuns(SchedulingTransaction tx, Guid workspace, Guid actor, Guid? task)
+    private static IEnumerable<ClientRun> VisibleRuns(SchedulingTransaction tx, Guid workspace, Guid actor, Guid? task, Guid? exactRun = null)
     {
         if (!tx.IsActiveMember(workspace, actor)) yield break;
         var snapshot = tx.Snapshot;
-        var histories = snapshot.Clarifications.ToLookup(e => e.JobId);
+        var histories = exactRun.HasValue
+            ? snapshot.Clarifications.Where(e => e.JobId == exactRun.Value).ToLookup(e => e.JobId)
+            : snapshot.Clarifications.ToLookup(e => e.JobId);
         foreach (var job in snapshot.Jobs)
         {
+            if (exactRun.HasValue && job.Work.Id != exactRun.Value) continue;
             var input = histories[job.Work.Id].FirstOrDefault()?.Inputs;
             if (input?.Definition is null || !Guid.TryParse(input.Authority.Scope.Workspace, out var scope) || scope != workspace ||
                 !Guid.TryParse(input.Authority.Scope.Task, out var taskId) || task.HasValue && taskId != task.Value ||

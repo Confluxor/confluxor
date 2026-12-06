@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,7 @@ source = ROOT / "tests/independent/engineering/test_installed_runtime.py"
 spec = importlib.util.spec_from_file_location("v04_installed_fixture", source)
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
+from benchmark_progress import Progress
 receiver_spec = importlib.util.spec_from_file_location("operational_receiver", Path(__file__).with_name("operational_receiver.py"))
 receiver_module = importlib.util.module_from_spec(receiver_spec)
 receiver_spec.loader.exec_module(receiver_module)
@@ -43,7 +45,7 @@ def fetch_bytes(case):
     return int(case.sql("orchestrix_test", "SELECT pg_database_size(current_database())").stdout)
 
 
-def workload(case, number):
+def workload(case, number, observations=None):
     run = str(uuid.uuid4())
     root = f"/api/v1/workspaces/{case.workspace}"
     path = f"{root}/backlog/{case.task}/runs/{run}"
@@ -52,11 +54,16 @@ def workload(case, number):
     mode = "Build" if number % 4 == 0 else "Analyze"
     start = time.monotonic()
     case.assertEqual(202, case.api("POST", path + "?mode=" + mode)[0])
+    admitted = time.monotonic()
     q = next(q for q in case.api("GET", root + "/questions")[1] if q["run"] == run)
     case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
         {"version": q["version"], "scope": q["scope"], "values": {"acceptance": "regression"}})[0])
-    for _ in range(300):
+    answered = time.monotonic()
+    polling = 0.0
+    for poll in range(300):
+        requested = time.monotonic()
         status, job = case.api("GET", path)
+        polling += time.monotonic() - requested
         case.assertEqual(200, status)
         if job["state"] == "Completed":
             break
@@ -65,6 +72,8 @@ def workload(case, number):
     else:
         raise AssertionError("Published worker did not complete the benchmark run")
     duration = time.monotonic() - start
+    if observations is not None:
+        observations.append((mode, admitted - start, answered - admitted, poll + 1, polling, duration))
     return run, duration, detail
 
 
@@ -109,7 +118,80 @@ def replay_after_outage(case, receiver, env):
             "retryableRequests":receiver.failures, "slowReceiverRequests":receiver.delays}
 
 
-def measure_arm(enabled, count, idle_seconds):
+def host_sample():
+    result = {}
+    try:
+        result["loadAverage1m"] = os.getloadavg()[0]
+    except (AttributeError, OSError):
+        pass
+    if platform.system() == "Darwin":
+        for command, pattern, key in [
+            (["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], r"^([0-9]+)$", "memoryPressureLevel"),
+            (["pmset", "-g", "therm"], r"CPU_Speed_Limit\s*=\s*([0-9]+)", "cpuSpeedLimitPercent"),
+        ]:
+            if not shutil.which(command[0]):
+                continue
+            try:
+                answer = subprocess.run(command, capture_output=True, text=True, timeout=2)
+                match = re.search(pattern, answer.stdout.strip()) if answer.returncode == 0 else None
+                if match:
+                    result[key] = int(match[1])
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    return result
+
+
+def database_activity(case):
+    # Read cluster statistics from a different database. No SQL text, parameters,
+    # user or backend identities are selected. Do not reset, flush or enable counters.
+    return json.loads(case.sql("postgres", """
+        SELECT json_build_object(
+          'counters', json_build_object('commits',xact_commit,'rollbacks',xact_rollback,
+            'blocksRead',blks_read,'bufferHits',blks_hit,'tuplesReturned',tup_returned,
+            'tuplesFetched',tup_fetched,'tuplesInserted',tup_inserted,'tuplesUpdated',tup_updated,
+            'tuplesDeleted',tup_deleted,'activeMs',active_time,'blockReadMs',blk_read_time,
+            'blockWriteMs',blk_write_time,'deadlocks',deadlocks,'tempBytes',temp_bytes,
+            'clusterWalBytes',pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0'),
+            'checkpointsTimed',(SELECT num_timed FROM pg_stat_checkpointer),
+            'checkpointsRequested',(SELECT num_requested FROM pg_stat_checkpointer)),
+          'reset',stats_reset,'ioTiming',current_setting('track_io_timing'),
+          'fsync',current_setting('fsync'),'synchronousCommit',current_setting('synchronous_commit'),
+          'sharedBuffers',current_setting('shared_buffers'))
+        FROM pg_stat_database WHERE datname='orchestrix_test'""").stdout)
+
+
+def sample_waits(case):
+    row = case.sql("postgres", """
+        SELECT count(*) FILTER (WHERE wait_event_type='Lock'),
+               count(*) FILTER (WHERE wait_event_type='IO'),
+               count(*) FILTER (WHERE state='active'),
+               coalesce(max(1000 * extract(epoch FROM clock_timestamp()-xact_start))
+                   FILTER (WHERE xact_start IS NOT NULL),0)
+        FROM pg_stat_activity WHERE datname='orchestrix_test'""").stdout.strip().split("|")
+    return dict(zip(("lockWaiters", "ioWaiters", "activeBackends", "oldestTransactionMs"),
+                    (int(row[0]), int(row[1]), int(row[2]), float(row[3])), strict=True))
+
+
+def attributed_work(observations):
+    report = {}
+    for mode in ("Build", "Analyze"):
+        rows = [row for row in observations if row[0] == mode]
+        report[mode] = {name: summary([row[i] for row in rows]) for i, name in enumerate(
+            ("admissionSeconds", "clarificationSeconds", "statusRequests", "statusRequestSeconds", "wallSeconds"), 1)}
+    return report
+
+
+def measure_arm(enabled, count, idle_seconds, order=None):
+    with Progress("paired", arm="on" if enabled else "off", order=order or ("on-first" if enabled else "off-first"),
+                  workers=2, completedWorkflows=0, requiredWorkflows=count) as progress:
+        try:
+            return run_arm(enabled, count, idle_seconds, progress)
+        except Exception as exc:
+            exc.benchmark_progress = progress.event()
+            raise
+
+
+def run_arm(enabled, count, idle_seconds, progress):
     # This is a direct fixture invocation, outside unittest's result/error collection.
     # Run every registered cleanup in LIFO order and propagate exceptions to the pair.
     with ExitStack() as cleanup:
@@ -132,33 +214,78 @@ def measure_arm(enabled, count, idle_seconds):
             env["ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN"] = receiver.key
         case.start_worker(engineering_env=env)
         pid = case.worker.pid
+        host_before = host_sample()
+        progress.update(phase="idle", state="waiting")
         start = time.monotonic()
         cpu, rss = cpu_rss(pid)
         time.sleep(idle_seconds)
         next_cpu, next_rss = cpu_rss(pid)
         idle_cores = (next_cpu - cpu) / (time.monotonic() - start)
         # Warm caches and verifier outside measured load.
+        progress.update(phase="warmup", state="executing")
+        warmup_started = time.monotonic()
         workload(case, 0)
+        warmup_seconds = time.monotonic() - warmup_started
         before = fetch_bytes(case)
         size_file = case.root / "state/operations-v1.json"
         disk_start = size_file.stat().st_size if size_file.is_file() else 0
+        db_before = database_activity(case)
+        observations, wait_samples, observer_errors = [], [], []
+        progress.update(phase="load")
         cpu, first_rss = cpu_rss(pid)
         load_rss = [first_rss]
         done = threading.Event()
         def sample():
-            while not done.wait(.25):
-                load_rss.append(cpu_rss(pid)[1])
+            try:
+                while not done.wait(.25):
+                    load_rss.append(cpu_rss(pid)[1])
+            except Exception as error:
+                observer_errors.append(error)
+
+        def sample_database():
+            observed_from = time.monotonic()
+            try:
+                while not done.wait(10):
+                    started = time.monotonic()
+                    reading = sample_waits(case)
+                    reading.update(elapsedSecondsSinceObserverStart=started - observed_from,
+                                   observerSeconds=time.monotonic() - started)
+                    wait_samples.append(reading)
+            except Exception as error:
+                observer_errors.append(error)
+
+        def measured(i):
+            result = workload(case, i, observations)
+            progress.completed()
+            return result
         monitor = threading.Thread(target=sample)
         monitor.start()
+        db_monitor = threading.Thread(target=sample_database)
+        db_monitor.start()
         try:
             begin = time.monotonic()
             with ThreadPoolExecutor(max_workers=2) as pool:
-                results = list(pool.map(lambda i: workload(case, i), range(count)))
+                results = list(pool.map(measured, range(count)))
             elapsed = time.monotonic() - begin
         finally:
             done.set()
             monitor.join()
-        load_cpu = (cpu_rss(pid)[0] - cpu) / elapsed
+            try:
+                # Capture worker CPU before waiting for a statistics client to exit.
+                final_cpu = cpu_rss(pid)[0]
+            finally:
+                db_monitor.join()
+        if observer_errors:
+            raise observer_errors[0]
+        case.assertGreater(len(load_rss), 1)
+        load_cpu = (final_cpu - cpu) / elapsed
+        progress.update(phase="reconcile")
+        db_after = database_activity(case)
+        host_after = host_sample()
+        case.assertEqual(db_before["reset"], db_after["reset"])
+        deltas = {key: value - db_before["counters"][key] for key, value in db_after["counters"].items()}
+        case.assertTrue(all(value >= 0 for value in deltas.values()))
+        case.assertEqual(count, len(observations))
         query_ms = []
         missing = 0
         events = 0
@@ -207,6 +334,7 @@ def measure_arm(enabled, count, idle_seconds):
                 missing += len(sequences.symmetric_difference(required))
         delivery = None
         if receiver:
+            progress.update(phase="delivery")
             expected = stored_sequences(case, [row[0] for row in results])
             case.assertEqual(events, len(expected))
             wait_for("all measured run events at receiver", lambda: expected.issubset(receiver.current()[0]))
@@ -230,6 +358,7 @@ def measure_arm(enabled, count, idle_seconds):
         # One client monotonic clock from acknowledged admission through a successful authorized read.
         visible = []
         if enabled:
+            progress.update(phase="visibility")
             root = f"/api/v1/workspaces/{case.workspace}"
             for _ in range(20):
                 run = str(uuid.uuid4())
@@ -241,8 +370,14 @@ def measure_arm(enabled, count, idle_seconds):
                 case.assertTrue(any(e["kind"] == "job" and e["job"] == run for e in page["events"]))
                 visible.append((time.monotonic() - accepted)*1000)
                 case.assertIn(case.api("POST", target + "/cancel")[0], (200, 202))
+        progress.update(phase="replay" if receiver else "cleanup")
         fault = replay_after_outage(case, receiver, env) if receiver else None
-        return {"receiverDelivery":delivery, "outageAndReplay":fault, "optionalTelemetry": enabled, "workers": 2, "sessions": 2, "runs": count, "sampleSeconds": 1,
+        progress.update(phase="cleanup")
+        return {"workloadByMode": attributed_work(observations), "loadSeconds": elapsed, "warmupSeconds": warmup_seconds,
+                "hostBeforeIdle": host_before, "hostAfterLoad": host_after,
+                "databaseCounterDeltas": deltas, "databaseWaitSamples": wait_samples,
+                "databaseSettings": {k: db_after[k] for k in ("ioTiming", "fsync", "synchronousCommit", "sharedBuffers")},
+                "receiverDelivery":delivery, "outageAndReplay":fault, "optionalTelemetry": enabled, "workers": 2, "sessions": 2, "runs": count, "sampleSeconds": 1,
                 "retentionDays": profile["retentionDays"], "idleCpuCores": idle_cores,
                 "idleRssBytes": max(rss, next_rss), "loadCpuCores": load_cpu, "peakLoadRssBytes": max(load_rss),
                 "runsPerSecond": count / elapsed, "producedEvents": events, "eventsPerSecond": events / elapsed,
@@ -286,9 +421,15 @@ def measure_pair(enabled_first, runs, idle_seconds):
     dest = ROOT / "diagnostics/v04"
     dest.mkdir(parents=True, exist_ok=True)
     receipt = Path(tempfile.mkdtemp(prefix="paired-", dir=dest)) / "summary.json"
+    def save():
+        pending = receipt.with_suffix(".pending")
+        pending.write_text(json.dumps(report, indent=2) + "\n")
+        pending.replace(receipt)
+    save()
     try:
         for enabled in (enabled_first, not enabled_first):
-            report["arms"].append(measure_arm(enabled, runs, idle_seconds))
+            report["arms"].append(measure_arm(enabled, runs, idle_seconds, "on-first" if enabled_first else "off-first"))
+            save()
         off, on = sorted(report["arms"], key=lambda a: a["optionalTelemetry"])
         report["throughputLoss"] = 1 - on["runsPerSecond"] / off["runsPerSecond"]
         report["targets"] = {"throughput": report["throughputLoss"] <= .15,
@@ -300,10 +441,22 @@ def measure_pair(enabled_first, runs, idle_seconds):
                              "queryLatency": on["authenticatedQueryMs"]["p95"] is not None and on["authenticatedQueryMs"]["p95"] <= 500,
                              "eventDelivery": on["eventPageDiscrepancies"] == 0 and on["receiverDelivery"]["missingMeasuredEvents"] == 0,
                              "healthyOptionalDelivery": on["receiverDelivery"]["healthyTraceDrops"] == 0 and on["receiverDelivery"]["expiredEvents"] == 0}
-        return all(report["targets"].values())
+        passed = all(report["targets"].values())
+        Progress("paired", order="on-first" if enabled_first else "off-first").update(
+            phase="targets", state="completed" if passed else "failed")
+        return passed
+    except Exception as exc:
+        report["failure"] = fixture.helpers.diag.exception_failure(exc)
+        if hasattr(exc, "benchmark_progress"):
+            report["lastActivity"] = exc.benchmark_progress
+        raise
     finally:
-        receipt.write_text(json.dumps(report, indent=2) + "\n")
-        print(receipt.relative_to(ROOT))
+        save()
+        print(receipt.relative_to(ROOT), flush=True)
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(json.dumps(fixture.helpers.diag.exception_failure(exc)), flush=True)
+        raise SystemExit(1) from None

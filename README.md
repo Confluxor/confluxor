@@ -1,5 +1,7 @@
 # Orchestrix
 
+The V04.1 and V05 candidates use revision-bound native suite receipts. Private integration requires both original performance orders and complete mandatory verification. [Native acceptance and resumption](docs/verification/native-closure.md)
+
 
 **Provider-independent execution, policy and evidence for engineering workflows.**
 

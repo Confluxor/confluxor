@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 class WorkspaceClientContracts(unittest.TestCase):
     def test_server_contracts(self):
-        self.run_fixture("T06ServerChecks.cs", "T06 server checks: 64 passed, 0 failed, 0 skipped.")
+        self.run_fixture("T06ServerChecks.cs", "T06 server checks: 68 passed, 0 failed, 0 skipped.")
 
     def test_workspace_membership_lifecycle(self):
         self.run_fixture("MembershipLifecycleChecks.cs", "PASS 21 direct workspace membership requests")

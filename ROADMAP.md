@@ -2,6 +2,8 @@
 
 V05 candidate code covers the original 37 security, accounting and recovery requirements to varying levels of verification. Integration depends on accepted V04.1 and its own mandatory native regression. [Per-requirement gates](docs/audit/v05-requirement-dispositions.md)
 
+V04.1 acceptance remains open after one failed ordered throughput comparison on the previous candidate. V05 is stacked and requires its own exact native regression. V06 has not started. [Closure gates](docs/verification/native-closure.md)
+
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 
 V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and release readiness V09. [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)

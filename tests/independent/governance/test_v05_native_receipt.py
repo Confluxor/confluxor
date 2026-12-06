@@ -4,13 +4,11 @@ import json
 from pathlib import Path
 import runpy
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[3] / "scripts"
 NATIVE = runpy.run_path(str(SOURCE / "verify-native-candidate.py"))
-STACKED = runpy.run_path(str(SOURCE / "verify-stacked-candidates.py"))
 REVISION = "1" * 40
 SUITE = "tests-independent-persistence-test_v05_crash_postgresql"
 BOUNDARIES = ["interrupted-claim", "contended-same-job", "shared-global-prepaid-ceiling", "member-ceiling",
@@ -32,18 +30,18 @@ class NativeReceipt(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.fault = self.root / "diagnostics/v05/crash-fixture/summary.json"
-        self.full = self.root / "diagnostics/v02/verification-fixture/summary.json"
+        self.full = self.root / "diagnostics/registered" / REVISION / "evaluation.json"
         self.gate = self.root / "diagnostics/native-candidates/gate-fixture/summary.json"
-        self.log = self.full.with_name(SUITE + ".log")
+        self.log = self.full.with_name(SUITE + ".0001.log")
         self.details = dict(revision=REVISION, dirty=False, passed=True, completedBoundaries=BOUNDARIES)
         self.run = dict(revision=REVISION, complete=True, stable_inputs=True, uncommitted_inputs=False,
-                        input_sha256="fixture", suites=[dict(id=SUITE, status="passed", exit=0)])
+                        input_sha256="fixture", suites=[dict(id=SUITE, status="passed", exit=0, log=str(self.log.relative_to(self.root)))])
         save(self.fault, self.details)
         save(self.full, self.run)
         self.log.write_text("Ran 1 test\nOK\n" + str(self.fault.relative_to(self.root)) + "\n")
 
     def fresh(self, *paths):
-        return NATIVE["verify_fault_receipt"](self.root, paths, self.full, self.run, REVISION)
+        return NATIVE["verify_fault_receipt"](self.root, paths, self.run, REVISION)
 
     def test_fresh_requires_exact_scope_and_outcomes(self):
         self.assertEqual(str(self.fault.relative_to(self.root)), self.fresh(self.fault)["receipt"])
@@ -74,38 +72,41 @@ class NativeReceipt(unittest.TestCase):
                            arms=[arm | {"optionalTelemetry": first}, arm | {"optionalTelemetry": not first}]))
             artifacts.append(pair)
         growth = self.root / "diagnostics/v041/growth-fixture/summary.json"
-        save(growth,dict(passed=True,source=dict(revision=REVISION,uncommittedInputs=False),historySizes=[0,100,1000,10000]))
+        save(growth,dict(passed=True,source=dict(revision=REVISION,uncommittedInputs=False),historySizes=[0,100,1000,10000],
+                         arms=[{"seededTerminalJobs": n} for n in [0,100,1000,10000]]))
         artifacts.append(growth)
         relative = lambda p: str(p.relative_to(self.root))
+        self.run["artifacts"] = [relative(p) for p in artifacts if p != self.full]
+        save(self.full, self.run)
         record = dict(accepted=True,branch="candidate/v05",revision=REVISION,regressionExit=0,governanceExit=0,
                       ipcBefore=dict(supported=True,allocated=1),ipcAfter=dict(supported=True,allocated=1),
-                      evidenceSha256={relative(p):digest(p) for p in artifacts},registeredReceipt=relative(self.full),
+                      evidenceSha256={relative(p):digest(p) for p in artifacts if p != self.full},
+                      registeredReceipt=relative(self.full), registeredSha256=digest(self.full),
                       faultEvidence=self.fresh(self.fault))
-        registration = dict(inventory=lambda:[SimpleNamespace(name=SUITE)],input_digest=lambda:"fixture")
-        def load(path):
-            return NATIVE if Path(path).name=="verify-native-candidate.py" else registration
-        def resume():
-            return STACKED["accepted_receipt"](self.root,"candidate/v05",REVISION)
         save(self.gate,record)
-        with patch.object(runpy,"run_path",side_effect=load):
-            self.assertEqual(self.gate,resume())
+        def resume():
+            NATIVE["verify_sealed"](self.gate,"candidate/v05",REVISION)
+        # Exercise the native decision after local witness authentication. The
+        # registered-evaluator and migration boundaries have separate independent tests.
+        with patch.dict(NATIVE["verify_sealed"].__globals__,ROOT=self.root,
+                        evaluated=lambda rev:(self.full, self.run),migrations=lambda:None):
+            resume()
             self.fault.unlink()
             with self.assertRaises(FileNotFoundError):
                 resume()
             save(self.fault,self.details | {"passed":False})
-            with self.assertRaisesRegex(ValueError,"evidence changed"):
+            with self.assertRaisesRegex(ValueError,"fault evidence"):
                 resume()
             save(self.fault,self.details)
             original = self.log.read_bytes()
             self.log.write_bytes(original + b"changed\n")
-            with self.assertRaisesRegex(ValueError,"evidence differs"):
+            with self.assertRaisesRegex(ValueError,"evidence changed"):
                 resume()
             self.log.write_text("diagnostics/v05/crash-other/summary.json\n")
             with self.assertRaisesRegex(ValueError,"did not identify"):
                 resume()
             self.log.write_bytes(original)
-            del record["evidenceSha256"][relative(self.fault)]
-            save(self.gate,record)
+            self.run["artifacts"].remove(relative(self.fault))
             with self.assertRaisesRegex(ValueError,"exactly one"):
                 resume()
 

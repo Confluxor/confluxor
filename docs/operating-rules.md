@@ -1420,3 +1420,5 @@ Expand the applicable milestone for its delivery boundaries and acceptance cases
 - T08-8: feed a synthetic external outcome and replay to a mock aggregate sink using versioned adapter contracts. Only authorised aggregate fields export, duplicate delivery is idempotent, disabling the sink stops sends, and the runbook documents remaining vendor and governance gates.
 
 </details>
+
+For V04.1 and V05 use the [revision-bound native closure procedure](verification/native-closure.md) before retiring an owned milestone branch.

@@ -1,5 +1,6 @@
 """Local disposable fixture receipts. Only fixed vocabulary leaves the private fixture."""
 from collections import Counter
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,161 @@ POSTGRES_SIGNALS = ("database system is ready to accept connections", "database 
     "could not open", "invalid value for parameter", "unrecognized configuration parameter",
     "could not create shared memory segment", "could not create semaphores", "invalid locale")
 COMMAND_EXIT = re.compile(r"(dotnet|psql|pg_dump|pg_restore): exit (-?[0-9]{1,3})")
+
+
+# SQLSTATE is extensible. A server can supply an arbitrary five-character value.
+# Emit only codes relevant to the fixture's documented fault/authorization boundaries.
+SQL_STATES = frozenset("08000 08001 08003 08006 0A000 22001 22003 22P02 23502 23503 23505 23514 25006 25P02 28000 28P01 3D000 40001 40P01 42501 42601 42703 42P01 53100 53200 53300 55006 55P03 57014 57P01 57P03".split())
+B_SOURCE = "tools/OrchestrixHost/tests/MilestoneBDatabaseChecks.cs"
+GROWTH_SOURCE = "benchmarks/SchedulingGrowth/Program.cs"
+B_INVARIANTS = frozenset(("assertion", "rollback-accounts", "rollback-reservations",
+                          "rollback-settlements", "rollback-dispatch"))
+CATEGORIES = frozenset(("assertion", "postgres", "persistence", "timeout", "cancelled",
+                        "invalid-state", "io", "unexpected"))
+GROWTH_INVARIANTS = frozenset(("settlement count", "active holds", "settlement replay",
+    "cross-workspace admission", "history cardinality", "workspace bootstrap", "terminal settlement",
+    "accounted attempts", "acquisition", "dispatch", "enqueue", "active dispatch denied",
+    "job checkpoint or capacity mismatch", "empty worker iteration", "fresh portable migrations"))
+
+
+@lru_cache(maxsize=1)
+def source_files():
+    raw = subprocess.check_output(["git", "-C", str(SOURCE), "ls-tree", "-r", "--name-only", "-z", "HEAD"])
+    return {os.fsdecode(name) for name in raw.split(b"\0") if name.endswith((b".py", b".cs"))}
+
+
+def source_location(filename, line):
+    try:
+        relative = Path(filename).relative_to(SOURCE).as_posix()
+    except ValueError:
+        return {}
+    if relative in source_files() and 0 < line <= 999999:
+        return {"source": relative, "line": line}
+    return {}
+
+
+def safe_envelope(line):
+    # Re-project even our own marker. A child may print an arbitrary lookalike.
+    if len(line) > 16384 or not line.startswith("OX_DIAGNOSTIC "):
+        return None
+    try:
+        value = json.loads(line[len("OX_DIAGNOSTIC "):])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    category = value.get("category")
+    if not isinstance(category, str) or category not in CATEGORIES | {
+            "child-exit", "invalid-input", "interrupted", "fixture-prerequisite"}:
+        return None
+    clean = {"category": category}
+    location = value.get("fixtureLocation")
+    if isinstance(location, dict) and isinstance(location.get("source"), str) and type(location.get("line")) is int:
+        bounded = source_location(SOURCE / location["source"], location["line"])
+        if bounded:
+            clean["fixtureLocation"] = bounded
+    if isinstance(value.get("sqlState"), str) and value["sqlState"] in SQL_STATES:
+        clean["sqlState"] = value["sqlState"]
+    if isinstance(value.get("tool"), str) and value["tool"] in {"dotnet", "psql", "pg_dump", "pg_restore", "other"}:
+        clean["tool"] = value["tool"]
+        for key in ("expectedExit", "observedExit"):
+            if type(value.get(key)) is int and -255 <= value[key] <= 255:
+                clean[key] = value[key]
+    events = value.get("invariants")
+    if isinstance(events, list):
+        projected = []
+        for item in events[:64]:
+            if not isinstance(item, dict):
+                continue
+            kind, label = item.get("category"), item.get("invariant")
+            if not (isinstance(kind, str) and kind in CATEGORIES and isinstance(label, str) and label in B_INVARIANTS):
+                continue
+            event = {"category": kind, "invariant": label}
+            if item.get("source") == B_SOURCE and type(item.get("line")) is int and 0 < item["line"] <= 999999:
+                event.update(source=B_SOURCE, line=item["line"])
+            if isinstance(item.get("sqlState"), str) and item["sqlState"] in SQL_STATES:
+                event["sqlState"] = item["sqlState"]
+            if kind == "assertion":
+                event.update(expected=True, observed=False)
+            projected.append(event)
+        if projected:
+            clean["invariants"] = projected
+    return clean
+
+
+def child_failure(output):
+    """Project recognized fixture diagnostics without retaining raw SQL, parameters or messages."""
+    evidence = {"category": "child-exit"}
+    assertions = []
+    failures = []
+    for line in output.splitlines():
+        if line.startswith("OX_DIAGNOSTIC ") and len(failures) < 64:
+            detail = safe_envelope(line)
+            if detail:
+                failures.append(detail)
+            continue
+        match = re.fullmatch(r"BDB DIAG ([a-z-]+) ([0-9]{1,6}) ([a-z-]+) (-|[A-Z0-9]{5})", line)
+        if match and match[1] in CATEGORIES and match[3] in B_INVARIANTS:
+            event = {"category": match[1], "invariant": match[3]}
+            if int(match[2]) > 0:
+                event.update(source=B_SOURCE, line=int(match[2]))
+            if match[4] in SQL_STATES:
+                event["sqlState"] = match[4]
+            if match[1] == "assertion":
+                event.update(expected=True, observed=False)
+            if len(assertions) < 64:
+                assertions.append(event)
+            continue
+        # psql VERBOSITY=verbose and Npgsql structured exception headers.
+        code = re.match(r"^(?:ERROR: +|FATAL: +|(?:.*?---> |Unhandled exception\. )?Npgsql\.PostgresException(?: \(0x[0-9a-fA-F]+\))?: )([A-Z0-9]{5}):", line)
+        if code and code[1] in SQL_STATES:
+            evidence.update(category="postgres", sqlState=code[1])
+        label = re.fullmatch(r"(?:Unhandled exception\. | ---> )System\.InvalidOperationException: ([a-z -]+)", line)
+        if label and label[1] in GROWTH_INVARIANTS:
+            evidence.update(category="assertion", invariant=label[1], expected=True, observed=False)
+        if line.lstrip().startswith("at ") and "source" not in evidence:
+            frame = re.search(r" in ([^\r\n]+):line (\d{1,6})$", line)
+            if frame:
+                # The probe source is copied unchanged to the reference build directory.
+                if frame[1].endswith("/" + GROWTH_SOURCE) and int(frame[2]) > 0:
+                    evidence.update(source=GROWTH_SOURCE, line=int(frame[2]))
+                else:
+                    evidence.update(source_location(frame[1], int(frame[2])))
+    if failures:
+        evidence["failures"] = failures
+    if assertions:
+        evidence["invariants"] = assertions
+    return evidence
+
+
+class FixtureCommandFailure(AssertionError):
+    def __init__(self, tool, expected, observed, output):
+        self.evidence = child_failure(output)
+        self.evidence.update(tool=tool if tool in {"dotnet", "psql", "pg_dump", "pg_restore"} else "other",
+                             expectedExit=expected, observedExit=observed)
+        super().__init__(json.dumps(self.evidence, sort_keys=True))
+
+
+def exception_failure(error):
+    if isinstance(error, FixtureCommandFailure):
+        evidence = dict(error.evidence)
+    else:
+        category = next((label for kind, label in (
+            (AssertionError, "assertion"), (subprocess.TimeoutExpired, "timeout"),
+            (TimeoutError, "timeout"), (OSError, "io"), (ValueError, "invalid-input"),
+            (KeyboardInterrupt, "interrupted"), (RuntimeError, "invalid-state"))
+            if isinstance(error, kind)), "unexpected")
+        evidence = {"category": category}
+        status = getattr(error, "status", None)
+        if isinstance(status, str) and status in HOST_CATEGORIES:
+            evidence.update(category="fixture-prerequisite", prerequisite=status)
+    trace = error.__traceback__
+    while trace:
+        location = source_location(trace.tb_frame.f_code.co_filename, trace.tb_lineno)
+        if location:
+            evidence["fixtureLocation"] = location
+        trace = trace.tb_next
+    return evidence
 
 
 def source_state():
@@ -88,11 +244,11 @@ def project_log(path, output):
     return {"present": True, "sizeBytes": info.st_size, "windowTruncated": clipped}
 
 
-def archive(root, receipt, source, postgres_version, failures, workers):
+def archive(root, receipt, source, postgres_version, failures, workers, failures_detail=()):
     logs = {name: project_log(root / name, receipt / name) for name in STREAMS}
-    summary = {"formatVersion": 1, "source": source, "platform": sys.platform,
+    summary = {"formatVersion": 2, "source": source, "platform": sys.platform,
                "postgresMajorMinor": postgres_version, "transport": "private socket and loopback SCRAM",
-               "startupFailures": failures, "workerLaunches": workers, "logs": logs}
+               "failures": failures_detail, "startupFailures": failures, "workerLaunches": workers, "logs": logs}
     with (receipt / "summary.json").open("x", encoding="utf-8") as dest:
         json.dump(summary, dest, indent=2)
         dest.write("\n")

@@ -330,3 +330,5 @@ The final native V04 receipt supersedes the earlier failed local gates. All 29 r
 ## V04.1 and V05 candidate disposition update
 
 The nine R-SCL rows and 37 V05 rows remain individually traceable. The V05 crosswalk preserves each canonical acceptance phrase and G-ID, current implementation path, focused verification, outstanding local scenario and external prerequisite. Native and external gates still block the corresponding release dispositions. [V04.1 breakdown](../implementation/milestone-v04-1.md) · [V05 crosswalk](v05-requirement-dispositions.md)
+
+R-SCL-001 through R-SCL-009 retain their original criteria. The previous corrected candidate passed native scheduling, two-tenant and growth checks. R-SCL-007 remains open because ON-first throughput lost 28.9495%. R-SCL-009 now includes redacted assertion and lifecycle diagnostics. Every requirement remains pending exact revised-candidate acceptance. [Evidence](../verification/v041-performance-investigation.md) · [Closure gate](../verification/native-closure.md)
