@@ -7,10 +7,12 @@ public sealed partial class SchedulingTransaction
     internal SchedulingResult ResumeEligibleGeneratedBuild(ScheduledJob expected)
     {
         if (!jobs.TryGetValue(expected.Work.Id, out var job) || expected.Version != job.Version ||
-            job.State != ScheduledState.Deferred || job.Reason != SchedulingReason.CapacityExhausted ||
+            job.State != ScheduledState.Deferred || job.Reason is not (SchedulingReason.CapacityExhausted or SchedulingReason.MissingCapacity) ||
             job.EligibleAt is null || job.EligibleAt > now || !job.Governed || !MembershipAllows(job) ||
             clarifications.LastOrDefault(e => e.JobId == job.Work.Id)?.Inputs.Definition?.Mode != WorkflowMode.Build)
             return new(SchedulingStatus.Deferred, SchedulingReason.NotEligible);
+        if (job.Reason == SchedulingReason.MissingCapacity && MissingPeriod(ApplicableAccounts(job.Work, RegisteredWorkspace(job))))
+            return new(SchedulingStatus.Deferred, SchedulingReason.MissingCapacity);
         // No hold or dispatch exists in this state. Re-enter the normal admission checks and reserve afresh.
         return Save(job with { State = ScheduledState.Queued, Version = job.Version + 1 }, SchedulingStatus.Applied);
     }

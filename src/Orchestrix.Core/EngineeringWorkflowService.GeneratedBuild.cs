@@ -15,7 +15,7 @@ public sealed partial class EngineeringWorkflowService
     {
         if (parent.State == ScheduledState.Deferred)
         {
-            var wake = await storage.TransactAsync(tx => tx.ResumeEligibleGeneratedBuild(parent), token);
+            var wake = await scheduler.ApplyAsync(new SchedulingMutation.ResumeGeneratedBuild(parent), token);
             if (wake.Status != SchedulingStatus.Applied || wake.Job is null) return wake;
             parent = wake.Job;
         }

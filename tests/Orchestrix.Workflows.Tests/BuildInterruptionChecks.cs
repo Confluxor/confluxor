@@ -20,8 +20,16 @@ internal static class BuildInterruptionChecks
             await using var providers = new ProviderRegistry();
             catalog.Register(providers);
             var fault = new Fault(boundary);
-            var engine = Service(new InterruptedVerifier(backend, fault), new InterruptedStore(files, fault));
             var run = Guid.NewGuid();
+            var engine = Service(new InterruptedVerifier(backend, fault), new InterruptedStore(files, fault, async () =>
+            {
+                var parentJob = store.Snapshot.Jobs.Single(j => j.Work.Id == run);
+                var newLimit = boundary == Boundary.MissingPeriod
+                    ? DayLimit(-1) : new CapacityDefinition(Guid.NewGuid(), CapacityScope.Task, parentJob.Work.TaskId,
+                    new(ResourceKind.ConcurrentExecutions), 1, TaskProjectId: parentJob.Work.ProjectId);
+                if ((await new DurableScheduling(store).ConfigureAsync(newLimit)).Status != SchedulingStatus.Applied)
+                    throw new Exception("Could not install the new scoped Build policy.");
+            }));
             if ((await engine.SubmitAsync(workspace, task, owner, run, WorkflowMode.Build, default)).Job?.State
                 != ScheduledState.AwaitingClarification) throw new Exception("Build interruption admission failed.");
             var question = store.Snapshot.Clarifications.Last(c => c.JobId == run);
@@ -29,8 +37,10 @@ internal static class BuildInterruptionChecks
                 owner, new Dictionary<string, string> { ["acceptance"] = "regression" }));
             try
             {
-                await engine.ContinueAsync(workspace, task, owner, run, default);
-                throw new Exception($"Build did not reach {boundary}.");
+                var (status, _) = await engine.ContinueAsync(workspace, task, owner, run, default);
+                if (boundary is not (Boundary.NewPolicy or Boundary.MissingPeriod) || status.Status != SchedulingStatus.Deferred ||
+                    status.Job is not { Reason: SchedulingReason.MissingCapacity, DispatchId: null })
+                    throw new Exception($"Build did not stop at {boundary}.");
             }
             catch (Interrupted) { }
 
@@ -47,6 +57,15 @@ internal static class BuildInterruptionChecks
                     throw new Exception($"Parent lease recovery failed at {boundary}.");
             }
             var restarted = Service(backend, files);
+            if (boundary == Boundary.MissingPeriod)
+            {
+                var (held, _) = await restarted.ContinueAsync(workspace, task, owner, run, default);
+                if (held.Status != SchedulingStatus.Deferred || store.Snapshot.Jobs.Single(j => j.Work.Id == run) != parent ||
+                    !Stages().Select(j => j.DispatchId).SequenceEqual(prior.Select(j => j.DispatchId)))
+                    throw new Exception("An absent replacement period changed the held Build or repeated a stage.");
+                if ((await new DurableScheduling(store).ConfigureAsync(DayLimit(0))).Status != SchedulingStatus.Applied)
+                    throw new Exception("Could not install a valid replacement period.");
+            }
             await restarted.ContinueAsync(workspace, task, owner, run, default);
             var review = await restarted.ReadReviewAsync(workspace, task, owner, run, default);
             var final = Stages();
@@ -57,19 +76,26 @@ internal static class BuildInterruptionChecks
                 review.Candidate.AuthorDispatch == review.Candidate.ReviewDispatch ||
                 store.Snapshot.DraftEvents.Length != initial.Snapshot.DraftEvents.Length)
                 throw new Exception($"Restart failed to retain exact stage identities at {boundary}.");
+            CapacityDefinition DayLimit(int offset)
+            {
+                var day = new DateTimeOffset(store.Now.UtcDateTime.Date, TimeSpan.Zero).AddDays(offset);
+                return new(Guid.NewGuid(), CapacityScope.Daily, null, new(ResourceKind.ConcurrentExecutions), 1,
+                    StartsAt: day, EndsAt: day.AddDays(1));
+            }
             EngineeringWorkflowService Service(IEngineeringBuildBackend verifier, IEngineeringReviewStore artifacts) =>
                 new(store, execution, providers, catalog, catalog, clock, backend: verifier, outputs: files,
                     generatedCandidates: artifacts);
             ScheduledJob[] Stages() => store.Snapshot.Jobs.Where(j =>
                 j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal)).ToArray();
         }
-        Console.WriteLine("Six Build interruption and restart boundaries passed.");
+        Console.WriteLine("Six Build interruption boundaries and two financial policy restart cases passed.");
     }
 
-    private enum Boundary { BeforePreview, AfterPreview, BeforeFinalCheck, AfterFinalCheck, BeforeStage, AfterStage }
+    private enum Boundary { BeforePreview, AfterPreview, BeforeFinalCheck, AfterFinalCheck, BeforeStage, AfterStage, NewPolicy, MissingPeriod }
     private sealed class Interrupted : Exception { }
     private sealed class Fault(Boundary at)
     {
+        public bool ChangesPolicy => at is Boundary.NewPolicy or Boundary.MissingPeriod;
         public void Check(Boundary current) { if (current == at) throw new Interrupted(); }
     }
 
@@ -91,12 +117,13 @@ internal static class BuildInterruptionChecks
         }
     }
 
-    private sealed class InterruptedStore(IEngineeringReviewStore inner, Fault fault) : IEngineeringReviewStore
+    private sealed class InterruptedStore(IEngineeringReviewStore inner, Fault fault, Func<Task> changePolicy) : IEngineeringReviewStore
     {
         public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
         {
             fault.Check(Boundary.BeforeStage);
             var reference = await inner.StageReviewAsync(build, token);
+            if (fault.ChangesPolicy) await changePolicy();
             fault.Check(Boundary.AfterStage);
             return reference;
         }

@@ -63,6 +63,7 @@ public abstract record SchedulingMutation
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation;
+    public sealed record ResumeGeneratedBuild(ScheduledJob Job) : SchedulingMutation;
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
     public sealed record Cancel(Guid Job) : SchedulingMutation;
@@ -82,6 +83,7 @@ public abstract record SchedulingMutation
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs),
+        ResumeGeneratedBuild r => tx.ResumeEligibleGeneratedBuild(r.Job),
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
         Cancel c => tx.Cancel(c.Job),

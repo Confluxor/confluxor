@@ -26,6 +26,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
             SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true),
+            SchedulingMutation.ResumeGeneratedBuild r => new(r.Job.Work.Id),
             SchedulingMutation.Prerequisites p => new(p.Job.Work.Id, WakeWaiters: true),
             SchedulingMutation.Defer d => new(d.Lease.JobId, WakeWaiters: true),
             SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),
