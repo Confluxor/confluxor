@@ -195,6 +195,12 @@ try
         Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && store.Snapshot.DraftEvents.IsEmpty);
     }
     publisher.Unbound = null;
+    publisher.BeforeEffect = () => tokens.Trusted = false;
+    var withdrawn = await Request("/{digest}/publish", "approve", seal);
+    Check(withdrawn.Status == 401 && !withdrawn.Body.Contains("github.com") &&
+        publisher.Calls == 0 && store.Snapshot.DraftEvents.IsEmpty);
+    publisher.BeforeEffect = null;
+    tokens.Trusted = true;
     Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409 && publisher.Lookups == 0);
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200);
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200 && publisher.Calls == 1);
@@ -208,8 +214,13 @@ try
         store.Snapshot.DraftEvents.Length == 1 && publisher.Calls == 1);
     Git("--git-dir", mirror, "update-ref", "refs/heads/main", candidateId);
     publisher.Observed = receipt;
-    Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 200 && publisher.Lookups == 2 &&
+    publisher.AfterObservation = () => tokens.Trusted = false;
+    var lateWithdrawal = await Request("/{digest}/reconcile", "approve", seal);
+    Check(lateWithdrawal.Status == 401 && !lateWithdrawal.Body.Contains(receipt.Url) && publisher.Lookups == 2 &&
         store.Snapshot.DraftEvents.Length == 2 && publisher.Calls == 1);
+    publisher.AfterObservation = null;
+    tokens.Trusted = true;
+
     Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 200 && publisher.Lookups == 2);
 
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && publisher.Calls == 1);
@@ -221,6 +232,8 @@ try
     Check(Git("--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main");
     store.Now = store.Now.AddDays(2);
     Check((await Approve(seal)).Status == SchedulingStatus.Conflict);
+    store.Now = store.Now.AddDays(-2);
+    Check((await Request("/candidate/review", "review")).Status == 200);
     Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, requester, 2,
         MembershipChange.Disable) == SchedulingStatus.Applied, default));
     Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409);
@@ -228,6 +241,8 @@ try
         MembershipChange.Invite) == SchedulingStatus.Applied && tx.ChangeMembership(workspace, requester, requester, 4,
         MembershipChange.Accept) == SchedulingStatus.Applied, default));
     Check((await Request("/{digest}/reconcile", "approve", seal)).Status == 409 && publisher.Lookups == 2);
+    var historicalReview = await Request("/candidate/review", "review");
+    Check(historicalReview.Status == 404 && !historicalReview.Body.Contains("example.txt"));
     Console.WriteLine("PASS exact Git binding, reviewer, stale approval, unreviewed path, concurrent replay, and expired authority.");
     Task<SchedulingResult> Approve(string value) =>
         workflow.ApproveDraftAsync(workspace, task.Id, requester, run, value, default);
@@ -303,11 +318,12 @@ sealed class FixtureBuildPlans(EngineeringBuildPlan plan) : IEngineeringBuildPla
 
 sealed class ApprovalTestIdentity(Guid principal, DateTimeOffset now) : IApiIdentityLinks, IApiIssuerAdapter
 {
+    public bool Trusted { get; set; } = true;
     public string Issuer => "fixture-issuer";
     public ApiIdentityLink? FindVerified(string issuer, string subject) => issuer == Issuer && subject == "owner"
         ? new(principal, ApiIdentityKind.User) : null;
 
-    public VerifiedApiToken? VerifyAccessToken(string bearer) => bearer is "approve" or "review"
+    public VerifiedApiToken? VerifyAccessToken(string bearer) => Trusted && bearer is ("approve" or "review")
         ? new(Issuer, "owner", "fixture-api", [bearer == "approve" ? "workflow:approve-publication" : "workflow:review"],
             now, now, now.AddMinutes(2), CryptoEvidence.VerifiedClassical) : null;
 }
@@ -317,6 +333,8 @@ internal partial class ApprovalFixtureJson : JsonSerializerContext;
 
 sealed class ApprovalFixturePublisher : IDraftPublisher, IDraftPublicationLookup
 {
+    public Action? BeforeEffect;
+    public Action? AfterObservation;
     public int Calls;
     public DraftPublishResult? Unbound;
     public int Lookups;
@@ -326,6 +344,7 @@ sealed class ApprovalFixturePublisher : IDraftPublisher, IDraftPublicationLookup
     {
         if (!await authorized(token)) throw new Exception("Lookup lost workspace authority");
         Lookups++;
+        AfterObservation?.Invoke();
         return Observed is null ? new(DraftPublishState.Retry) : new(DraftPublishState.Published, Observed);
     }
     public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
@@ -333,8 +352,10 @@ sealed class ApprovalFixturePublisher : IDraftPublisher, IDraftPublicationLookup
         CancellationToken token, bool reconcileOnly = false)
     {
         if (Unbound is not null) return Unbound;
+        BeforeEffect?.Invoke();
+        if (!await stillApproved(token)) return new(DraftPublishState.Conflict);
         Calls++;
-        if (reconcileOnly || !await stillApproved(token) || !await claimCreate(token))
+        if (reconcileOnly || !await claimCreate(token))
             throw new Exception("Fixture publication lacked fresh authority or a unique create claim");
         return new(DraftPublishState.Published, new(17, 3, "https://github.com/fixture/repo/pull/3", "draft"));
     }

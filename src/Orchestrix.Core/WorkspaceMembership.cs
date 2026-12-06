@@ -96,7 +96,7 @@ public sealed partial class SchedulingTransaction
         return true;
     }
 
-    private bool MembershipAllows(ScheduledStepInputs inputs)
+    internal bool MembershipAllows(ScheduledStepInputs inputs)
     {
         if (!BacklogAllows(inputs.Authority)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))

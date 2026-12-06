@@ -22,3 +22,15 @@ All eight selected suites passed on `20bab3fb3d5bb0465a33a5b468a7533e9e8111ba` (
 The configured publication adapter remains responsible for matching remote evidence to the complete approved manifest. The API/CLI and portal can recover an existing claim with the current task authority and original active membership revision. The stock adapter needs explicit publication enablement, current reviewer allowlisting and a dedicated credential for external lookups. A changed remote base, conflicting PR or missing authoritative response requires investigation. An uncertain claim has no automatic reset or second create. Authority to approve publication grants no merge or deployment permission. [Recovery procedure](../implementation/milestone-t05.md#claim-exists-but-no-matching-pull-request-is-visible)
 
 Candidate storage and trusted Git parents require deployment-controlled permissions. Direct and transitive Git alternates are denied before the trusted Git process uses the object directory. The tests cover local POSIX handling. Target filesystem aliases, concurrent changes by a process with engine privileges, hosted repository policy and actual credential scopes require deployment qualification. Static source checks remain limited to their configured checks. Arbitrary delegated verification and real Docker containment require independent preventive evidence.
+
+## Interrupted verification
+
+Docker adapter revision `90a898c4b62ba6605b499deac8f0e49b0ba673d6` passed the registered
+`--only sdk-Workflows` gate with clean, stable inputs and exit 0. The receipt is
+`/private/tmp/orchestrix-v05-identity/diagnostics/v02/verification-dms5jh0z/summary.json`.
+Three synthetic cancellation cases covered a valid container ID, a malformed ID and
+a missing acknowledgement. Only the valid full ID reached the removal command.
+The first fixture setup tried to overwrite its own read-only synthetic executable
+and failed with process exit 134. Its receipt is retained at
+`diagnostics/v02/verification-rvhfyhha/summary.json`. A separate executable
+for interrupted runs corrected fixture setup. No Docker socket was accessed.

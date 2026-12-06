@@ -157,3 +157,9 @@ unverified wording only for the named checks and revisions.
 Candidate reads verify that the artifact is an ordinary private file under the configured private directory and reject linked ancestors or changed permissions. Bounded reads use the length of the opened handle. Immutable-write replay compares only the exact expected length, including when two workers stage the same candidate. Review decoding verifies the bytes' bound digest and the ordered, allowed paths before presenting changes or using them in a local Git index. A private, workload-inaccessible storage tree and trusted parents are deployment prerequisites. Concurrent changes by another process with the engine's own file privileges remain outside that guarantee.
 
 The optional Docker adapter requires an image-resident executable path, rejects path traversal and direct invocation from workspace or device/pseudo-filesystem locations, and rechecks authority before image inspection and before starting each check. Operator-selected interpreters and arguments still require review. The synthetic fixture observes authorized and denied launcher actions without a Docker socket. Actual image behavior, resource enforcement and crash cleanup require the gated daemon qualification. Delegated-agent containment remains unqualified. [Publication boundaries](../adr/0031-isolated-git-publication-metadata.md)
+
+On the management publication route, the engine rechecks the original authenticated
+user and publication scope as well as workspace and manifest authority while the
+request is running. The final check before disclosing the result also sees current
+issuer, key, principal and session validity. If trust changes after an acknowledged
+effect or read, the engine can still persist the verified receipt for recovery.

@@ -8,8 +8,8 @@ public readonly record struct ReservationTotals(decimal Held, decimal Actual);
 public abstract record SchedulingMutation
 {
     private SchedulingMutation() { }
-    public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest) : SchedulingMutation;
-    public sealed record ClaimDraft(Guid Run, string Digest) : SchedulingMutation;
+    public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
+    public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
     public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt) : SchedulingMutation;
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
@@ -22,8 +22,8 @@ public abstract record SchedulingMutation
 
     public SchedulingResult Apply(SchedulingTransaction tx) => this switch
     {
-        ApproveDraft a => tx.RecordDraftIntent(a.Manifest, a.Digest),
-        ClaimDraft c => new(tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
+        ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
+        ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),

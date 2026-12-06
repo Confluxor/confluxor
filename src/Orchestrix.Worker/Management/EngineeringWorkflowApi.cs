@@ -70,6 +70,8 @@ internal static class EngineeringWorkflowApi
                     ApiIdentityKind.User, transport(context)) is not { } reviewer) return Results.Unauthorized();
             var review = await workflows.ReadReviewAsync(workspace, task, reviewer.PrincipalId, run,
                 context.RequestAborted);
+            if (identity.Authorize(context.Request.Headers.Authorization, "workflow:review",
+                    ApiIdentityKind.User, transport(context)) != reviewer) return Results.Unauthorized();
             if (review is null) return Results.NotFound();
             return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges(), review.ReportDigest });
         });
@@ -79,6 +81,7 @@ internal static class EngineeringWorkflowApi
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             var manifest = await workflows.PrepareDraftAsync(workspace, task, reviewer.PrincipalId, run, context.RequestAborted);
+            if (PublicationActor(context) != reviewer) return Results.Unauthorized();
             return manifest is null ? Results.NotFound() : Results.Json(new { Manifest = manifest, Digest = manifest.Seal() });
         });
         app.MapPost(route + "/candidate/publication/{digest}/approve", async (HttpContext context, Guid workspace,
@@ -88,7 +91,7 @@ internal static class EngineeringWorkflowApi
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
             return Reply(await workflows.ApproveDraftAsync(workspace, task, reviewer.PrincipalId, run, digest,
-                context.RequestAborted));
+                () => PublicationActor(context) == reviewer, context.RequestAborted));
         });
 
         app.MapPost(route + "/candidate/publication/{digest}/publish", (HttpContext context, Guid workspace,
@@ -102,9 +105,11 @@ internal static class EngineeringWorkflowApi
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
+            bool CurrentIdentity() => PublicationActor(context) == reviewer;
             var result = lookupOnly
-                ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, context.RequestAborted)
-                : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, context.RequestAborted);
+                ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted)
+                : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted);
+            if (!CurrentIdentity()) return Results.Unauthorized();
             var status = result.State switch
             {
                 DraftPublishState.Published => StatusCodes.Status200OK,
