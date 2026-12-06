@@ -39,7 +39,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
-            var before = await LoadSchedulingAsync(db, token, selected, dependencies?.Digest, dependencies?.Registration);
+            var before = await LoadSchedulingAsync(db, token, selected, dependencies, new DateTimeOffset(now));
             var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
@@ -113,8 +113,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     }
 
     private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null,
-        string? digest = null, SchedulingMutation.RegistrationScope? registration = null)
+        MutationDependencies? dependencies = null, DateTimeOffset? clock = null)
     {
+        var registration = dependencies?.Registration;
+        var digest = dependencies?.Digest;
         NpgsqlCommand JobRows(string sql, string column, string order = "") => selected is null ?
             db.Command(sql + order) : db.Command(sql + $" WHERE {column}=ANY($1)" + order, Ids(selected));
         var jobs = ImmutableArray.CreateBuilder<ScheduledJob>();
@@ -173,10 +175,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         var accountWorkspaces = workspaces.Select(id => id.ToString("N")).ToArray();
         // Registering work creates no hold. Existing relevant jobs still need their exact backing
         // accounts for replay, history validation, and any capacity waiter projections.
-        using (var command = registration is null
-            ? ScopeRows(accountRows, "resource_kind <> 11 OR split_part(scope_id, ':', 1) = ANY($1)", accountWorkspaces)
+        var target = jobs.FirstOrDefault(j => j.Work.Id == dependencies?.Target)?.Work;
+        var workspaceText = clarifications.FirstOrDefault(c => c.JobId == target?.Id &&
+            c.Kind == ClarificationEventKind.Registered)?.Inputs.Authority.Scope.Workspace;
+        var fundingScope = Guid.TryParse(workspaceText, out var ownerId) ? CapacityDefinition.WorkspaceFundingScope(ownerId) : null;
+        var backing = reservations.Select(r => r.AccountId).Distinct().ToArray();
+        using (var command = selected is null ? db.Command(accountRows) : registration is null
+            ? db.Command(accountRows + LifecycleAccountFilter, Ids(backing),
+                Param(NpgsqlDbType.Array | NpgsqlDbType.Text, accountWorkspaces), Text(target?.ProviderId),
+                Text(target?.ProjectId), Text(target?.TaskId), Text(fundingScope), Time(clock))
             : db.Command(accountRows + " WHERE account_id = ANY($1) OR (resource_kind=11 AND scope_id = ANY($2))",
-                Ids(reservations.Select(r => r.AccountId).Distinct().ToArray()), Param(NpgsqlDbType.Array | NpgsqlDbType.Text,
+                Ids(backing), Param(NpgsqlDbType.Array | NpgsqlDbType.Text,
                     allowanceMembers.Select(pair => $"{pair.Workspace:N}:{pair.Member:N}").ToArray())))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))

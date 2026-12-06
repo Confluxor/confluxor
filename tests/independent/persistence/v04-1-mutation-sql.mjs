@@ -87,6 +87,28 @@ export async function checkMutationDependencies(db) {
         assert.deepEqual(totals.map(([id,held,actual]) => [id,Number(held),Number(actual)]),[[account,0,3]]);
         assert.equal((await db.query('SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE')).rows.length,1);
         assert.equal((await db.query('SELECT j.job_id FROM orchestration.scheduled_jobs j WHERE job_id=$1 FOR UPDATE OF j',[uuid(5)])).rows.length,1);
+        const filter = sql.find(s => s.startsWith('WHERE account_id=ANY($1)'));
+        const capacity = async (n, scope, id, start, end, project = null) =>
+            db.query(`INSERT INTO accounting.capacity_accounts
+                (account_id,scope,scope_id,task_project_id,resource_kind,capacity,initial_consumed,consumed,reserved,starts_at,ends_at)
+                VALUES ($1,$2,$3,$4,8,10,0,0,0,$5,$6)`,[uuid(n),scope,id,project,start,end]);
+        await capacity(300,1,'unrelated',null,null);
+        await capacity(301,1,'p',null,null);
+        await capacity(302,2,'proj',null,null);
+        await capacity(303,3,'task',null,null,'foreign');
+        await capacity(304,3,'task',null,null,'proj');
+        await capacity(305,4,null,'2019-01-01','2019-01-02');
+        await capacity(306,4,null,'2020-01-01','2020-01-02');
+        await capacity(307,4,null,'2021-01-01','2021-01-02');
+        await capacity(308,5,null,'2019-01-01','2019-02-01');
+        await capacity(309,5,null,'2019-02-01','2019-03-01');
+        const visible = async (held,provider) => (await db.query(
+            'SELECT account_id FROM accounting.capacity_accounts ' + filter,
+            [held,[],provider,'proj','task',null,stamp])).rows.map(r=>r.account_id)
+            .filter(id => id >= uuid(300) && id <= uuid(309)).sort();
+        assert.deepEqual(await visible([uuid(300)],'p'), [300,301,302,304,306,308].map(uuid));
+        assert.deepEqual(await visible([uuid(300),uuid(309)],null), [300,309].map(uuid));
+        console.log('PASS scoped capacity selection, active windows, absent-period witness and historical backing accounts.');
         console.log('PASS admission SQL: exact identities, stage families, capacity waiters, previous fallback and joint member scope.');
     } finally {
         await db.exec('ROLLBACK');

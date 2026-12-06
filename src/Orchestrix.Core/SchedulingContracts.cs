@@ -40,8 +40,10 @@ public sealed record CapacityDefinition(Guid Id, CapacityScope Scope, string? Sc
         Guid.TryParseExact(ScopeId[WorkspacePrefix.Length..], "N", out var owner) && owner != Guid.Empty &&
         ScopeId == WorkspacePrefix + owner.ToString("N") ? owner : null;
 
+    public static string WorkspaceFundingScope(Guid workspace) => WorkspacePrefix + workspace.ToString("N");
+
     public static CapacityDefinition WorkspaceFunding(Guid id, Guid workspace, ResourceKey resource, decimal limit,
-        decimal initialConsumed = 0) => new(id, CapacityScope.Project, WorkspacePrefix + workspace.ToString("N"),
+        decimal initialConsumed = 0) => new(id, CapacityScope.Project, WorkspaceFundingScope(workspace),
             resource, limit, initialConsumed);
 }
 public sealed record CapacityAccount(CapacityDefinition Definition, decimal Consumed, decimal Reserved);

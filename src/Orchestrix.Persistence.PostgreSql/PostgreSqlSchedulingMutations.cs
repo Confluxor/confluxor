@@ -108,6 +108,30 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         static string? StageBoundary(Guid? id, char last) => id.HasValue ? $"v02-stage:{id.Value:N}{last}" : null;
     }
 
+    // Include every held account, even if it no longer applies to a new admission. For each
+    // in-scope policy series, preserve every current definition or one inactive witness, so
+    // Core can still deny a missing period. Core determines applicable funding and amounts.
+    private const string LifecycleAccountFilter = """
+         WHERE account_id=ANY($1) OR (resource_kind=11 AND split_part(scope_id, ':', 1)=ANY($2))
+            OR account_id IN (
+                WITH applicable AS (
+                    SELECT account_id,scope,scope_id,task_project_id,resource_kind,currency,quota_window,
+                        (starts_at IS NULL OR (starts_at <= $7 AND ends_at > $7)) AS active
+                    FROM accounting.capacity_accounts
+                    WHERE $3::text IS NOT NULL AND resource_kind<>11 AND (
+                        scope IN (0,4,5) OR (scope=1 AND scope_id=$3)
+                        OR (scope=2 AND scope_id IN ($4,$6))
+                        OR (scope=3 AND scope_id=$5 AND task_project_id IS NOT DISTINCT FROM $4))
+                ), representatives AS (
+                    SELECT DISTINCT ON (scope,scope_id,task_project_id,resource_kind,currency,quota_window) account_id
+                    FROM applicable ORDER BY scope,scope_id,task_project_id,resource_kind,currency,quota_window,
+                        active DESC,account_id
+                )
+                SELECT account_id FROM applicable WHERE active
+                UNION SELECT account_id FROM representatives
+            )
+        """;
+
     private static NpgsqlParameter Ids(Guid[] ids) => Param(NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids);
 
     private static async Task<ImmutableDictionary<Guid, ReservationTotals>> ReadOutsideTotalsAsync(Session db,
