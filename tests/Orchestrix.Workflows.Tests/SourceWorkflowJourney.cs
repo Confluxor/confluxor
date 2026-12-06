@@ -66,6 +66,8 @@ internal static class SourceWorkflowJourney
             var catalog = StockEngineeringCatalog.Load(settingsFile, store, clock);
             await using var registry = new ProviderRegistry();
             catalog.Register(registry);
+            if (positive)
+                await BuildInterruptionChecks.RunAsync(settingsFile, store, workspace, task, owner, artifacts);
             var service = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, catalog, catalog,
                 clock, backend: catalog.Verifier, outputs: artifacts, generatedCandidates: artifacts);
             var run = Guid.NewGuid();
