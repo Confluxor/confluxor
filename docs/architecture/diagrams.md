@@ -1305,3 +1305,19 @@ flowchart LR
 ```
 
 The PostgreSQL transaction commits job, accounting and event mutations together. A separate connection can read a consistent snapshot for authority or reporting. A probe cannot authorize a provider call.
+
+## Native acceptance and private integration
+
+```mermaid
+flowchart LR
+    C[Clean candidate and mandatory inventory] --> R[Registered suite execution]
+    R --> W[Private Git metadata witnesses]
+    R --> D[Assertion logs and benchmark receipts]
+    C --> E[Independent evaluator]
+    W --> E
+    D --> E
+    E --> N[Native IPC, migration and governance gate]
+    N --> G[Guarded private fast-forward and owned branch retirement]
+```
+
+For the installed runtime benchmark, both concurrent clients poll exact-run status. The workspace client API selects the requested job from its snapshot and checks its current source and membership before returning the projection. PostgreSQL still supplies the underlying snapshot.

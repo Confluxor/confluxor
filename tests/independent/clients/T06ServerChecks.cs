@@ -59,6 +59,45 @@ if (pending.Status != SchedulingStatus.Deferred) throw new Exception("Fixture mu
 var secondRun = Guid.NewGuid();
 await scheduler.EnqueueWorkspaceAsync(new(secondRun, "fixture", task.Id.ToString("D"), null, "fixture",
     task.Revision, ExecutionFunding.Local, [new(concurrency, 1)], store.Now), inputs);
+// Exercise the same validated snapshot and compare the point lookup with the original
+// authorized collection. This part also runs on hosts without a loopback listener.
+var projection = typeof(WorkspaceClientApi).GetMethod("VisibleRuns",
+    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+var projectionTx = new SchedulingTransaction(await store.ReadAsync(), store.Now);
+int projectionChecks = 0;
+IEnumerable<ClientRun> Rows(Guid space, Guid principal, Guid taskId, Guid? exact) =>
+    (IEnumerable<ClientRun>)projection.Invoke(null, [projectionTx, space, principal, taskId, exact])!;
+for (var epoch = 0; epoch < 2; epoch++)
+{
+    if (epoch == 1) projectionTx.ChangeMembership(workspace, admin, delegated, 2, MembershipChange.Disable);
+    foreach (var space in new[] { workspace, otherWorkspace })
+    foreach (var principal in new[] { admin, engineer, delegated, stranger })
+    foreach (var taskId in new[] { task.Id, Guid.Empty })
+    foreach (var id in new[] { run, secondRun, Guid.Empty })
+    {
+        if (!Rows(space, principal, taskId, null).Where(r => r.Id == id)
+                .SequenceEqual(Rows(space, principal, taskId, id)))
+            throw new InvalidOperationException("Exact run diverged from authorized collection");
+        projectionChecks++;
+    }
+}
+if (!Rows(workspace, admin, task.Id, run).Single().Stale ||
+    Rows(workspace, delegated, task.Id, run).Any())
+    throw new InvalidOperationException("Revocation or stale exact-run projection changed");
+projectionChecks++;
+var sourceSnapshot = await store.ReadAsync();
+try
+{
+    _ = new SchedulingTransaction(sourceSnapshot with { Jobs = sourceSnapshot.Jobs.Add(sourceSnapshot.Jobs[0]) }, store.Now);
+    throw new InvalidOperationException("Duplicate run identity accepted");
+}
+catch (ArgumentException)
+{
+    projectionChecks++;
+}
+Console.WriteLine($"Exact-run differential checks: {projectionChecks} passed.");
+if (args.SequenceEqual(new[] { "--projection-only" })) return;
+
 var issuers = new Identities(store.Now, new() { ["admin"] = admin, ["engineer"] = engineer,
     ["delegate"] = delegated, ["stranger"] = stranger });
 var identity = new ManagementIdentity(new ScopedApiIdentity(issuers,
@@ -173,6 +212,16 @@ Check((await Get($"/work-sources/{source.Connection:D}/mappings?container=fixtur
     "source mappings are available through bounded authorized page");
 var listing = await Get("/runs", "engineer");
 Check(listing.Status == 200 && listing.Json.GetArrayLength() == 2, "owner runs visible");
+foreach (var listed in listing.Json.EnumerateArray())
+{
+    var id = listed.GetProperty("id").GetGuid();
+    var detail = await Get($"/backlog/{task.Id:D}/runs/{id:D}", "engineer");
+    Check(detail.Status == 200 && detail.Json.GetRawText() == listed.GetRawText(),
+        "exact run equals its entry in the complete authorized collection");
+}
+Check((await Get($"/backlog/{Guid.Empty:D}/runs/{run:D}", "engineer")).Status == 404 &&
+      (await Get($"/backlog/{task.Id:D}/runs/{Guid.Empty:D}", "engineer")).Status == 404,
+    "known run under wrong task and absent run both denied");
 var first = await Get("/runs?limit=1", "engineer");
 var after = first.Json[0].GetProperty("id").GetGuid();
 Check((await Get($"/runs?limit=1&after={after:D}", "engineer")).Json.GetArrayLength() == 1, "stable pagination");
@@ -221,6 +270,9 @@ Check(await ownerClient.ExecuteAsync(["balance"], true, true) == 5 && !ownerClie
 issuers.Revoked.Clear();
 await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, delegated, 2, MembershipChange.Disable));
 Check((await Get("/questions", "delegate")).Status == 404, "membership revocation invalidates prior bearer");
+Check((await Get(runRoot, "delegate")).Status == 404 &&
+      (await Get(runRoot + "/history", "delegate")).Status == 404,
+    "revocation fences the exact run and its history");
 store.ReverseMembershipReads = true;
 var listedDelegate = (await Get("/members", "admin")).Json.EnumerateArray()
     .Single(m => m.GetProperty("principal").GetGuid() == delegated);

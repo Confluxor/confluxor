@@ -248,3 +248,5 @@ Durable workflow and identity integration remain open.
   zero-body request limit, retaining server authority and ledger semantics.
 - Bound displayed review evidence to the exact publication manifest before human approval; added unchanged v1 report digest as review metadata.
 - Added ADR 0032 and client configuration/verification documentation.
+
+Registered native verification now resumes witnessed suites on the same revision, reports progress and preserves structured failures. [Verification contract](docs/verification/native-closure.md)

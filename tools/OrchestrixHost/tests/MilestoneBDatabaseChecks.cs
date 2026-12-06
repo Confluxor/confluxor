@@ -2,6 +2,8 @@
 #:project ../../../src/Orchestrix.Core/Orchestrix.Core.csproj
 #:project ../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj
 using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Npgsql;
 using Orchestrix.Core;
@@ -209,9 +211,32 @@ return failed == 0 ? 0 : 1;
 async Task Test(string name, Func<Task> check)
 {
     try { await check(); passed++; Console.WriteLine($"BDB PASS {name}"); }
-    catch (Exception error) { failed++; Console.WriteLine($"BDB FAIL {name}: {error.GetType().Name}"); }
+    catch (Exception error)
+    {
+        failed++;
+        var assertion = error as CheckFailed;
+        var category = error switch
+        {
+            CheckFailed => "assertion", PostgresException => "postgres",
+            PostgreSqlPersistenceException => "persistence", TimeoutException => "timeout",
+            OperationCanceledException => "cancelled", IOException => "io",
+            InvalidOperationException => "invalid-state", _ => "unexpected"
+        };
+        var line = assertion?.SourceLine ?? new StackTrace(error, true).GetFrames()
+            .FirstOrDefault(frame => Path.GetFileName(frame.GetFileName()) == "MilestoneBDatabaseChecks.cs")?.GetFileLineNumber() ?? 0;
+        // Never emit exception text, SQL, record values, connection details or arbitrary server codes.
+        string sqlState = "-";
+        for (Exception? cause = error; cause != null; cause = cause.InnerException)
+            if (cause is PostgresException { SqlState: "23503" or "23505" or "40001" or "40P01" or "42501" or "55P03" or "57014" } pg)
+                sqlState = pg.SqlState;
+        Console.WriteLine($"BDB FAIL {name}: {category}");
+        Console.WriteLine($"BDB DIAG {category} {line} {assertion?.Invariant ?? "assertion"} {sqlState}");
+    }
 }
-static void Check(bool value) { if (!value) throw new InvalidOperationException("Assertion failed."); }
+static void Check(bool value, string invariant = "assertion", [CallerLineNumber] int line = 0)
+{
+    if (!value) throw new CheckFailed(invariant, line);
+}
 static ResourceKey Money() => new(ResourceKind.MonetarySpend, "USD");
 static ScheduledWork Work(DateTimeOffset at) => new(Guid.NewGuid(), "synthetic", "b-task", null, "work:fixture", "v1",
     ExecutionFunding.MeteredMonetary, [new(Money(), 4)], at);
@@ -282,10 +307,11 @@ static async Task VerifyRuntimeLocksAndAbort(DurableScheduling scheduler, Postgr
     // PostgreSQL does not guarantee row ordering without ORDER BY.
     // Compare every complete account record in canonical identity order.
     Check(before.Accounts.OrderBy(a => a.Definition.Id)
-        .SequenceEqual(after.Accounts.OrderBy(a => a.Definition.Id)) &&
-        before.Reservations.SequenceEqual(after.Reservations) &&
-        before.Settlements.Select(s => s.Evidence.Id).SequenceEqual(after.Settlements.Select(s => s.Evidence.Id)) &&
-        after.Jobs.Single(j => j.Work.Id == same.Work.Id).DispatchId is null);
+        .SequenceEqual(after.Accounts.OrderBy(a => a.Definition.Id)), "rollback-accounts");
+    Check(before.Reservations.SequenceEqual(after.Reservations), "rollback-reservations");
+    Check(before.Settlements.Select(s => s.Evidence.Id).SequenceEqual(after.Settlements.Select(s => s.Evidence.Id)),
+        "rollback-settlements");
+    Check(after.Jobs.Single(j => j.Work.Id == same.Work.Id).DispatchId is null, "rollback-dispatch");
     var intent = Guid.NewGuid();
     var effects = 0;
     foreach (var expected in new[] { SchedulingStatus.Applied, SchedulingStatus.AlreadyApplied })
@@ -350,4 +376,10 @@ sealed class DatabaseProvider(ProviderCapabilities capabilities) : IProviderCapa
 sealed class DatabaseResolver(CoordinatedExecutionRequest request) : IScheduledExecutionResolver
 {
     public Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, CancellationToken token) => Task.FromResult<CoordinatedExecutionRequest?>(request);
+}
+
+sealed class CheckFailed(string invariant, int line) : Exception
+{
+    public string Invariant { get; } = invariant;
+    public int SourceLine { get; } = line;
 }

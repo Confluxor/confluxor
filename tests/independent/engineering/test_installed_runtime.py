@@ -157,6 +157,7 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
             self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"manage"],
                                            cwd=self.root,env=env,stdin=subprocess.DEVNULL,stdout=self.worker_log,
                                            stderr=subprocess.STDOUT)
+            self.owned_workers.append(self.worker)
         except OSError:
             launch["outcome"] = "spawn-failed"
             self.startup_failures.append("worker-spawn-failed")
@@ -184,7 +185,7 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
             try: self.worker.wait(timeout=25)
             except subprocess.TimeoutExpired:
                 self.worker.kill()
-                self.worker.wait()
+                self.worker.wait(timeout=10)
                 self.fail("worker failed graceful shutdown")
             finally:
                 self.worker_log.close()

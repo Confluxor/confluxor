@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -38,6 +40,8 @@ tests/independent/governance/test_integrity.py
 tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
+tests/independent/governance/test_native_closure.py
+tests/independent/governance/test_verification_receipts.py
 tests/independent/governance/test_scheduling_growth.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
@@ -221,13 +225,63 @@ def missing_prerequisites(suite):
     return ""
 
 
+def observed_command(suite, path, env, progress):
+    from benchmark_progress import parse_progress
+    from verification_receipts import safe_lines
+    patterns = [re.compile(r"^[ \t]*(?:" + p + r")[ \t]*$") for p in suite.summaries.values()]
+    latest = time.time()
+    with path.open("x") as log, subprocess.Popen(suite.command, cwd=ROOT, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.STDOUT, env=env) as child:
+        failures = []
+        def read_output():
+            nonlocal latest
+            try:
+                for raw in child.stdout:
+                    line = raw.decode(errors="replace").rstrip("\r\n")
+                    latest = time.time()
+                    event = parse_progress(line)
+                    if event:
+                        progress("executing", latest, benchmark=event)
+                    for safe in safe_lines(suite, patterns, line):
+                        log.write(safe + "\n")
+            except Exception as error:
+                failures.append(type(error).__name__)
+            finally:
+                child.stdout.close()
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        try:
+            while reader.is_alive():
+                reader.join(10)
+                if reader.is_alive():
+                    quiet = time.time() - latest
+                    state = "stalled" if quiet >= 300 else ("waiting" if quiet >= 10 else "executing")
+                    progress(state, latest, heartbeat=True)
+            result = child.wait()
+        except BaseException:
+            child.terminate()
+            raise
+        if failures:
+            raise ValueError("Suite output observation failed")
+        return result
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
     parser.add_argument("--list",action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
+    modes.add_argument("--evaluate-native", action="store_true", help="validate witnessed suites and regenerate the evaluation")
     args=parser.parse_args()
+    if args.resume_native or args.evaluate_native:
+        if args.only or args.list:
+            parser.error("native acceptance requires the entire registered inventory")
+        import verification_receipts
+        return verification_receipts.native_main(ROOT, list(inventory()), input_digest, corroborate, args.resume_native)
     suites=list(inventory())
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
+    mandatory_inventory = sum(not s.prerequisite for s in suites)
     if args.only: suites=[s for s in suites if s.name in args.only]
     if args.list:
         for s in suites: print(s.name,s.kind,s.prerequisite)
@@ -255,7 +309,15 @@ def main():
         if preflight["status"] != "passed":
             postgres_blocker = f"PostgreSQL prerequisite [{preflight['status']}]. See {receipt.name}"
         print("PostgreSQL preflight", preflight["status"], receipt.name, flush=True)
+    from verification_receipts import progress
+    started = time.monotonic()
+    total = sum(not s.prerequisite for s in suites)
+    passed = failed = 0
     for s in suites:
+        def announce(state, latest, **extra):
+            progress(state, {"total": total, "mandatoryInventory": mandatory_inventory, "passed": passed,
+                             "failed": failed, "reused": 0, "outstanding": total - passed - failed},
+                     started, latest, suite=s.name, index=min(total, passed + failed + 1), **extra)
         result={"id":s.name,"class":s.kind,"command":s.command,"unit":s.unit,"exit":None}
         if s.prerequisite: result.update(status="excluded",reason=s.prerequisite)
         elif s.postgres and postgres_blocker:
@@ -263,23 +325,23 @@ def main():
         elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
         else:
             path=out/(s.name+".log")
-            with path.open("w") as log:
-                env = browser_tools.environment() if s.name.startswith("browser-") else None
-                proc=subprocess.run(s.command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,env=env)
-            result["exit"]=proc.returncode
+            announce("executing", time.time())
+            env = browser_tools.environment() if s.name.startswith("browser-") else None
+            result["exit"] = observed_command(s, path, env, announce)
             output=path.read_text(errors="replace")
             try:
-                if proc.returncode: raise ValueError(f"process exit {proc.returncode}")
+                if result["exit"]: raise ValueError(f"process exit {result['exit']}")
                 result.update(counts=corroborate(s,output),status="passed")
             except ValueError as exc:
                 result.update(status="failed",reason=str(exc))
                 # A tagged exception originates at the fixture boundary. An assertion or budget
                 # failure stays local to its suite and never disables subsequent database checks.
-                marker = re.search(r"^postgres_fixture\.\w+: PostgreSQL fixture prerequisite "
-                                   r"\[([a-z-]+)\]", output, re.M)
+                marker = re.search(r"^prerequisite=([a-z-]+)$", output, re.M)
                 if s.postgres and marker:
                     postgres_blocker = f"PostgreSQL prerequisite [{marker[1]}]. See {path.name}"
                     result["reason"] = postgres_blocker
+        passed += result["status"] == "passed"
+        failed += result["status"] in ("unavailable", "failed")
         report["suites"].append(result)
         (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
         print(s.name,result["status"],result.get("counts",result.get("reason")),flush=True)
@@ -289,6 +351,8 @@ def main():
     (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
     if not report["stable_inputs"]:
         print("Working tree changed during verification; see revision and input digest.",flush=True)
+    print(json.dumps({"complete": report["complete"], "receipt": str((out/"summary.json").relative_to(ROOT)),
+                      "passed": passed, "failedOrUnavailable": failed, "selectedMandatory": total}), flush=True)
     return int(not report["complete"])
 
 

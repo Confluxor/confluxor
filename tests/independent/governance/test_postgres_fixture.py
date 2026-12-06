@@ -180,9 +180,76 @@ class DisposableLifecycle(unittest.TestCase):
             self.assertIn("PostgreSQL startup failure", (receipt / "verification.log").read_text())
             metadata = json.loads((receipt / "summary.json").read_text())
             self.assertEqual(["initialization-failure"], metadata["startupFailures"])
+            self.assertEqual("setup", metadata["failures"][0]["phase"])
+            self.assertEqual("fixture-prerequisite", metadata["failures"][0]["category"])
+            self.assertIn("fixtureLocation", metadata["failures"][0])
+            lifecycle = json.loads((receipt / "lifecycle.json").read_text())
+            self.assertEqual({"status": "completed", "phase": "complete", "database": "stopped",
+                              "directory": "removed", "ipc": "unsupported", "workersStarted": 0, "workersStopped": 0}, lifecycle)
             self.assertRegex(metadata["source"]["revision"], r"^[a-f0-9]{40}$")
             self.assertEqual("17.12", metadata["postgresMajorMinor"])
             self.assertFalse(any("secret-" in path.read_text() for path in receipt.iterdir()))
+
+    def test_failed_command_retains_specific_assertion_and_excludes_command_data(self):
+        class Probe(fixture.DisposablePostgreSqlFixture):
+            tools = {"dotnet": "fixture-tool"}
+            env = {}
+            failure_details = []
+            lifecycle_phase = "verification"
+
+        output = ("BDB DIAG assertion 311 rollback-accounts -\n"
+                  "ERROR:  23503: private row value secret-record\n"
+                  "BDB DIAG assertion 313 secret-input -\n"
+                  "Authorization: Bearer secret-token\n")
+        with tempfile.TemporaryDirectory() as folder:
+            Probe.root = Path(folder)
+            result = subprocess.CompletedProcess([], 17, stdout=output)
+            with mock.patch.object(fixture.subprocess, "run", return_value=result), \
+                    self.assertRaises(fixture.diag.FixtureCommandFailure) as error:
+                Probe.command("dotnet", "secret-argument", data="secret-password")
+            info = Probe.failure_details[0]
+            self.assertEqual(("verification", "23503", 0, 17), (
+                info["phase"], info["sqlState"], info["expectedExit"], info["observedExit"]))
+            self.assertEqual([{"category": "assertion", "invariant": "rollback-accounts",
+                               "source": fixture.diag.B_SOURCE, "line": 311,
+                               "expected": True, "observed": False}], info["invariants"])
+            self.assertEqual("dotnet: exit 17", (Probe.root / "verification.log").read_text().strip())
+            self.assertNotIn("secret-", json.dumps(info) + str(error.exception))
+            # Successful query output may contain credentials or identities, even with exit zero.
+            with mock.patch.object(fixture.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=output)):
+                self.assertEqual(output, Probe.command("dotnet").stdout)
+            self.assertNotIn("secret-", (Probe.root / "verification.log").read_text())
+
+    def test_db_runner_suppresses_exception_messages_source_text_and_subtest_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "test_failure.py").write_text("""import unittest
+from postgres_fixture import PrerequisiteError
+class Case(unittest.TestCase):
+    def test_failure(self):
+        with self.subTest(token='secret-token'):
+            raise PrerequisiteError('cleanup-failure', 'secret-detail')
+""")
+            run = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts/run-postgres-tests.py"),
+                                  "discover", "-s", folder], capture_output=True, text=True)
+            self.assertEqual(1, run.returncode)
+            self.assertIn("PostgreSQL fixture prerequisite [cleanup-failure]", run.stderr)
+            self.assertIn('"category": "fixture-prerequisite"', run.stderr)
+            self.assertNotIn("secret-", run.stderr + run.stdout)
+
+    def test_unknown_sqlstate_and_malicious_child_envelopes_are_suppressed(self):
+        trace = ("Unhandled exception. Npgsql.PostgresException (0x80004005): 40001: secret-row\n"
+                 " at Probe.Run() in /private/secret-host/benchmarks/SchedulingGrowth/Program.cs:line 99\n"
+                 "ERROR:  TOKEN: secret-another\n")
+        self.assertEqual({"category": "postgres", "sqlState": "40001",
+                          "source": "benchmarks/SchedulingGrowth/Program.cs", "line": 99},
+                         fixture.diag.child_failure(trace))
+        forged = {"category": "assertion", "fixtureLocation": {"source": "/secret-path", "line": 3},
+                  "invariants": [{"category": "secret-class", "invariant": "secret-label"}],
+                  "sqlState": "TOKEN", "detail": "secret-parameter"}
+        self.assertEqual([{"category": "assertion"}],
+                         fixture.diag.child_failure("OX_DIAGNOSTIC " + json.dumps(forged))["failures"])
+        invalid = '{"category":"secret-class"}'
+        self.assertEqual({"category": "child-exit"}, fixture.diag.child_failure("OX_DIAGNOSTIC " + invalid))
 
     def test_shutdown_owns_only_its_popen_even_if_directory_names_a_different_pid(self):
         class Owned(fixture.DisposablePostgreSqlFixture):
@@ -230,6 +297,24 @@ class DisposableLifecycle(unittest.TestCase):
             self.assertTrue(Uncertain.root.exists())
             self.assertIsNotNone(Uncertain.server)
             Uncertain.server.send_signal.assert_called_once_with(signal.SIGINT)
+
+    def test_unconfirmed_worker_retains_directory_and_records_failed_cleanup(self):
+        class Owned(fixture.DisposablePostgreSqlFixture):
+            server = None
+            source_state = {"revision": "a" * 40, "uncommittedInputs": False}
+            owned_workers = [mock.Mock()]
+        Owned.owned_workers[0].poll.return_value = None
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(fixture, "ROOT", Path(folder)):
+            Owned.root = Path(folder) / "owned"
+            Owned.root.mkdir()
+            Owned.root_identity = Owned.root.stat()
+            with self.assertRaisesRegex(pg.PrerequisiteError, "shutdown is unconfirmed"):
+                Owned.tearDownClass()
+            self.assertTrue(Owned.root.exists())
+            receipt, = Path(folder).rglob("lifecycle.json")
+            evidence = json.loads(receipt.read_text())
+            self.assertEqual(("failed", "retained", "stopped", 1, 0), (evidence["status"],
+                evidence["directory"], evidence["database"], evidence["workersStarted"], evidence["workersStopped"]))
 
     def test_archive_failure_retains_private_log(self):
         class Unarchived(fixture.DisposablePostgreSqlFixture):
@@ -309,7 +394,7 @@ class InstalledBenchmarkLifecycle(unittest.TestCase):
             EarlyExit.tools = {"dotnet": sys.executable}
             EarlyExit.source_state = fixture.diag.source_state()
             EarlyExit.pg_version = "17.12"
-            EarlyExit.worker_launches, EarlyExit.startup_failures = [], []
+            EarlyExit.worker_launches, EarlyExit.startup_failures, EarlyExit.owned_workers = [], [], []
             exe = EarlyExit.root / "worker" / "Orchestrix.Worker.dll"
             exe.parent.mkdir()
             exe.write_text("print('Management service startup or shutdown failed [configuration].')\n"
@@ -329,6 +414,8 @@ class InstalledBenchmarkLifecycle(unittest.TestCase):
                              data["workerLaunches"])
             self.assertIn("configuration", (receipt.parent / "worker.log").read_text())
             self.assertFalse(data["logs"]["postgres.log"]["present"])
+            lifecycle = json.loads((receipt.parent / "lifecycle.json").read_text())
+            self.assertEqual((1, 1), (lifecycle["workersStarted"], lifecycle["workersStopped"]))
             self.assertFalse(any("secret-worker-" in p.read_text() for p in receipt.parent.iterdir()))
 
     def test_partial_manual_setup_runs_class_cleanup(self):

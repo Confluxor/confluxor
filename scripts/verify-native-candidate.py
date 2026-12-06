@@ -31,9 +31,10 @@ def git(*args):
     return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=ROOT, text=True).strip()
 
 
-def check_revision(branch, revision):
+def check_revision(branch, revision, retired=False):
     require(re.fullmatch("[0-9a-f]{40}", revision), "Expected full candidate commit")
-    require(git("branch", "--show-current") == branch and git("rev-parse","HEAD") == revision,
+    current = git("branch", "--show-current")
+    require((current == branch or (retired and current == "main")) and git("rev-parse","HEAD") == revision,
             "Checkout or candidate revision differs")
     require(not git("status","--porcelain=v1","--untracked-files=all"), "Checkout contains changes")
     git("merge-base","--is-ancestor",BASE,revision)
@@ -71,80 +72,169 @@ def verify_pair(path, revision):
     return pair["arms"][0]["optionalTelemetry"]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05"))
-    parser.add_argument("revision")
-    parser.add_argument("--postgres-bin", type=Path, default=Path("/opt/homebrew/opt/postgresql@17/bin"))
-    parser.add_argument("--browser-tools", type=Path, default=Path.home()/"Documents/Orchestrix/diagnostics/browser-tools")
-    args = parser.parse_args()
+EXCLUSIONS = {"strict-codex-live", "hosted-draft", "production-database", "target-platform-matrix",
+              "docker-containment", "operational-benchmark"}
+
+
+def native_environment(args):
+    os.environ.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false",
+                      PATH=str(args.postgres_bin) + os.pathsep + os.environ["PATH"],
+                      PLAYWRIGHT_MODULE=str(args.browser_tools / "node_modules/playwright"),
+                      PLAYWRIGHT_BROWSERS_PATH=str(args.browser_tools / "browsers"))
+    for tool in ("initdb", "postgres", "pg_ctl", "psql", "pg_dump", "pg_restore"):
+        resolved = shutil.which(tool)
+        require(resolved and Path(resolved).resolve() == (args.postgres_bin / tool).resolve(),
+                "PostgreSQL executable mismatch")
+        require(re.search(r"\b17\.\d+", subprocess.check_output([resolved, "--version"], text=True)),
+                "PostgreSQL 17 required")
+    browser_tools.inspect(browser_tools.environment())
+
+
+def safe_artifact(relative):
+    path = ROOT / relative
+    require(path.resolve(strict=True) == path and path.is_relative_to(ROOT / "diagnostics")
+            and path.name == "summary.json" and path.is_file(), "Invalid diagnostic artifact")
+    return path
+
+
+def evaluated(revision):
+    subprocess.run([sys.executable, "-I", "-B", "scripts/verify-v02.py", "--evaluate-native"], check=True)
+    full = ROOT / "diagnostics/registered" / revision / "evaluation.json"
+    run = json.loads(full.read_bytes())
+    inventory = runpy.run_path(str(ROOT / "scripts/verify-v02.py"))["inventory"]
+    registered_receipt([full], [suite.name for suite in inventory()], revision)
+    require(run["complete"] is True and run["stable_inputs"] is True and run["uncommitted_inputs"] is False,
+            "Registered regression incomplete")
+    require({r["id"] for r in run["suites"] if r["status"] == "excluded"} == EXCLUSIONS and
+            all(r["status"] == "excluded" or (r["status"] == "passed" and r["exit"] == 0) for r in run["suites"]),
+            "Mandatory native suite missing or failed")
+    return full, run
+
+
+def child_evidence(branch, revision, run):
+    paths = [safe_artifact(relative) for relative in run["artifacts"]]
+    pairs = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v04"]
+    require(len(pairs) == 2 and {verify_pair(p, revision) for p in pairs} == {False, True},
+            "Missing distinct benchmark order")
+    growth = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v041"]
+    require(len(growth) == 1, "Expected one historical growth receipt")
+    measured = json.loads(growth[0].read_bytes())
+    require(measured["source"]["revision"] == revision and measured["source"]["uncommittedInputs"] is False
+            and measured["passed"] is True and measured["historySizes"] == [0, 100, 1000, 10000]
+            and [a["seededTerminalJobs"] for a in measured["arms"]] == measured["historySizes"],
+            "Missing historical scalability acceptance")
+    return {"evidenceSha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}}
+
+
+def migrations():
+    directory = "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
+    protected = git("ls-tree", "-r", "--name-only", BASE, "--", directory).splitlines()
+    require(protected and not git("diff", "--name-only", BASE, "HEAD", "--", *protected),
+            "Accepted migrations changed")
+
+
+def verify_sealed(path, branch, revision, evaluation=None):
+    record = json.loads(path.read_bytes())
+    require(record["accepted"] is True and record["branch"] == branch and record["revision"] == revision and
+            record["regressionExit"] == record["governanceExit"] == 0, "Invalid native seal")
+    before, after = record["ipcBefore"], record["ipcAfter"]
+    require(before["supported"] and after["supported"] and before["allocated"] == after["allocated"],
+            "Invalid IPC evidence")
+    full, run = evaluation or evaluated(revision)
+    details = child_evidence(branch, revision, run)
+    require(all(record[k] == v for k, v in details.items()) and
+            record["registeredReceipt"] == str(full.relative_to(ROOT)) and
+            record["registeredSha256"] == hashlib.sha256(full.read_bytes()).hexdigest(),
+            "Native acceptance evidence changed")
+    migrations()
+
+
+def verify(args):
+    import verification_receipts as vr
     os.chdir(ROOT)
     os.umask(0o077)
-    check_revision(args.branch, args.revision)
-    dest = ROOT/"diagnostics/native-candidates"
+    check_revision(args.branch, args.revision, retired=args.check)
+    native_environment(args)
+    dest = ROOT / "diagnostics/native-candidates"
     dest.mkdir(parents=True, exist_ok=True)
-    receipt = Path(tempfile.mkdtemp(prefix="gate-",dir=dest))/"summary.json"
-    record = {"revision":args.revision, "branch":args.branch, "accepted":False}
-    patterns = ["diagnostics/v02/verification-*/summary.json", "diagnostics/v04/paired-*/summary.json",
-                "diagnostics/v041/growth-*/summary.json"]
-    before = [set(ROOT.glob(p)) for p in patterns]
+    evaluation = None
     try:
-        os.environ.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false", PATH=str(args.postgres_bin)+os.pathsep+os.environ["PATH"],
-                          PLAYWRIGHT_MODULE=str(args.browser_tools/"node_modules/playwright"),
-                          PLAYWRIGHT_BROWSERS_PATH=str(args.browser_tools/"browsers"))
-        for tool in ("initdb","postgres","pg_ctl","psql","pg_dump","pg_restore"):
-            resolved = shutil.which(tool)
-            require(resolved and Path(resolved).resolve() == (args.postgres_bin/tool).resolve(), "PostgreSQL executable mismatch")
-            require(re.search(r'\b17\.\d+', subprocess.check_output([resolved,"--version"],text=True)), "PostgreSQL 17 required")
-        browser_tools.inspect(browser_tools.environment())
+        witnesses = sorted((vr.anchor(ROOT) / "outer").glob("gate-*"))
+    except FileNotFoundError:
+        witnesses = []
+    for witness in witnesses:
+        receipt = dest / witness.name / "summary.json"
+        vr.verify_native(ROOT, receipt)
+        record = json.loads(receipt.read_bytes())
+        if (record.get("branch"), record.get("revision")) != (args.branch, args.revision):
+            continue
+        if evaluation is None:
+            try:
+                evaluation = evaluated(args.revision)
+            except subprocess.CalledProcessError:
+                if args.check:
+                    raise
+                # Resume validates every witness before choosing eligible work.
+                # Corrupt or failed performance evidence still stops the runner.
+                break
+        full, _ = evaluation
+        if record["registeredSha256"] != hashlib.sha256(full.read_bytes()).hexdigest():
+            continue  # A new witnessed attempt supersedes the expired suite set.
+        verify_sealed(receipt, args.branch, args.revision, evaluation)
+        print(json.dumps({"accepted": True, "receipt": str(receipt.relative_to(ROOT))}), flush=True)
+        return 0
+    if args.check:
+        return 3
+
+    receipt = Path(tempfile.mkdtemp(prefix="gate-", dir=dest)) / "summary.json"
+    record = {"format": 2, "revision": args.revision, "branch": args.branch, "accepted": False}
+    try:
         record["ipcBefore"] = postgres_fixture.ipc_snapshot()
         require(record["ipcBefore"]["supported"], "Reference native IPC inspection unavailable")
         postgres_fixture.require_headroom(record["ipcBefore"])
         try:
-            record["regressionExit"] = subprocess.run([sys.executable,"-I","-B","scripts/verify-v02.py"]).returncode
+            record["regressionExit"] = subprocess.run(
+                [sys.executable, "-I", "-B", "scripts/verify-v02.py", "--resume-native"]).returncode
         finally:
             record["ipcAfter"] = postgres_fixture.ipc_snapshot()
-        summaries, pairs, growth = (fresh(p, prior) for p, prior in zip(patterns,before))
-        record["evidence"] = [str(p.relative_to(ROOT)) for p in summaries+pairs+growth]
-        # Browser dependency self-checks deliberately create their own one-suite receipts.
-        # Only the receipt matching this revision's complete ordered registration can decide the gate.
-        inventory = runpy.run_path(str(ROOT/"scripts/verify-v02.py"))["inventory"]
-        full_path, run = registered_receipt(summaries, [suite.name for suite in inventory()], args.revision)
-        record["registeredReceipt"] = str(full_path.relative_to(ROOT))
-        statuses = Counter(row["status"] for row in run["suites"])
-        record["suiteCounts"] = {key:statuses[key] for key in ("passed","failed","unavailable","excluded")}
-        expected_exclusions = {"strict-codex-live","hosted-draft","production-database","target-platform-matrix",
-                               "docker-containment","operational-benchmark"}
-        require({r["id"] for r in run["suites"] if r["status"] == "excluded"} == expected_exclusions,
-                "Unexpected exclusion on reference host")
         require(record["ipcBefore"]["allocated"] == record["ipcAfter"]["allocated"], "IPC allocation changed")
-        require(record["regressionExit"] == 0 and run["complete"] and run["stable_inputs"] and not run["uncommitted_inputs"]
-                and run["revision"] == args.revision and statuses["failed"] == statuses["unavailable"] == 0, "Mandatory regression failed")
-        require(len(pairs)==2 and {verify_pair(p,args.revision) for p in pairs} == {False,True}, "Missing distinct benchmark order")
-        require(len(growth)==1, "Expected one new growth receipt")
-        measured = json.loads(growth[0].read_text())
-        require(measured["source"]["revision"] == args.revision and not measured["source"]["uncommittedInputs"]
-                and measured["passed"] and measured["historySizes"] == [0,100,1000,10000], "Missing historical scalability acceptance")
-        migrations = "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
-        protected = git("ls-tree","-r","--name-only",BASE,"--",migrations).splitlines()
-        require(protected and not git("diff","--name-only",BASE,"HEAD","--",*protected), "Accepted migrations changed")
-        record["governanceExit"] = subprocess.run([sys.executable,"-I","-B","governance/development.py","check",
-                                                  "--base",BASE,"--worktree"]).returncode
-        require(record["governanceExit"] == 0,"Development integrity failed")
+        require(record["regressionExit"] == 0, "Mandatory regression failed")
+        full, run = evaluated(args.revision)
+        record.update(child_evidence(args.branch, args.revision, run))
+        record["registeredReceipt"] = str(full.relative_to(ROOT))
+        record["registeredSha256"] = hashlib.sha256(full.read_bytes()).hexdigest()
+        record["suiteCounts"] = dict(Counter(row["status"] for row in run["suites"]))
+        migrations()
+        record["governanceExit"] = subprocess.run([sys.executable, "-I", "-B", "governance/development.py",
+                                                   "check", "--base", BASE, "--worktree"]).returncode
+        require(record["governanceExit"] == 0, "Development integrity failed")
         check_revision(args.branch, args.revision)
-        record["evidenceSha256"] = {relative: hashlib.sha256((ROOT/relative).read_bytes()).hexdigest()
-                                    for relative in record["evidence"]}
         record["accepted"] = True
-        return 0
     except postgres_fixture.PrerequisiteError as exc:
         record["prerequisite"] = exc.status
         raise
-    except ValueError as exc:
-        record["failedGate"] = str(exc)
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+        record["failedGate"] = type(exc).__name__
         raise
     finally:
-        receipt.write_text(json.dumps(record,indent=2)+"\n")
-        print(receipt,flush=True)
+        vr.atomic(receipt, record)
+        if record["accepted"]:
+            vr.seal_native(ROOT, receipt)
+        print(json.dumps({"accepted": record["accepted"], "receipt": str(receipt.relative_to(ROOT)),
+                          "suites": record.get("suiteCounts", {})}), flush=True)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05"))
+    parser.add_argument("revision")
+    parser.add_argument("--check", action="store_true", help="Revalidate retained evidence, including after branch retirement")
+    parser.add_argument("--postgres-bin", type=Path, default=os.environ.get("ORCHESTRIX_POSTGRES_BIN",
+                                                                          "/opt/homebrew/opt/postgresql@17/bin"))
+    parser.add_argument("--browser-tools", type=Path, default=os.environ.get("ORCHESTRIX_BROWSER_TOOLS",
+                                                Path.home() / "Documents/Orchestrix/diagnostics/browser-tools"))
+    return verify(parser.parse_args())
 
 
 if __name__ == "__main__":

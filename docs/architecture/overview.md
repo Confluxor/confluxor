@@ -380,3 +380,7 @@ transmission is registered. [ADR 0034](../adr/0034-rebuildable-outcome-reporting
 ## Scheduling persistence in V04.1
 
 The worker probes due work and expired leases before opening a transition. It reads a job checkpoint or current authority at a consistent instant. Admission and settlement include the job, replay identities, applicable active jobs and independently aggregated reservation totals. Reporting can still inspect the full ledger. Native qualification and the historical-growth experiment have separate gates. [Consistency and locking](../adr/0040-operation-specific-scheduling.md)
+
+Reference-host acceptance derives a complete inventory from the candidate. Checkout-local verifier state binds suite outcomes and the final native decision. This adds no product execution or provider dependency. [ADR 0042](../adr/0042-revision-bound-native-verification.md)
+
+Status and history requests for an exact run filter the transactional snapshot by run ID before constructing the client view. Task, workspace, source and current member checks still apply to that run. Listing and accounting retain their original behavior. The workload includes this path on every status poll.

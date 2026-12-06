@@ -42,7 +42,10 @@ class DisposablePostgreSqlFixture:
         cls.source_state = diag.source_state()
         cls.pg_version = re.search(r"\(PostgreSQL\) (17\.\d+)", versions["postgres"]).group(1)
         cls.startup_failures = []
+        cls.failure_details = []
+        cls.lifecycle_phase = "setup"
         cls.worker_launches = []
+        cls.owned_workers = []
         cls.tools = {name: shutil.which(name) for name in (*versions, "dotnet", *cls.extra_tools)}
         missing = [name for name, path in cls.tools.items() if not path]
         if missing:
@@ -73,10 +76,13 @@ class DisposablePostgreSqlFixture:
                 raise pg.PrerequisiteError(pg.classify(detail, "initialization-failure"), detail) from exc
             cls.env["PGPORT"] = str(cls.port)
             cls.new_cluster("source")
+            cls.lifecycle_phase = "database-preparation"
             cls.prepare_databases()
+            cls.lifecycle_phase = "verification"
         except BaseException as exc:
             status = exc.status if isinstance(exc, pg.PrerequisiteError) else "fixture-setup-failure"
             cls.startup_failures.append(status if status in diag.HOST_CATEGORIES else "fixture-setup-failure")
+            cls.failure_details.append({"phase": cls.lifecycle_phase, **diag.exception_failure(exc)})
             cls.tearDownClass()
             raise
 
@@ -120,12 +126,14 @@ class DisposablePostgreSqlFixture:
     def command(cls, tool, *arguments, data=None, env=None, expected=0):
         result = subprocess.run([cls.tools[tool], *arguments], input=data, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env or cls.env, timeout=120)
-        # No credentials or raw protocol payloads are printed on fixture failures.
-        safe = result.stdout.replace(cls.password, '[synthetic credential redacted]')
-        with (cls.root / 'verification.log').open('a') as file:
-            file.write(f'{tool}: exit {result.returncode}\n' + safe + '\n')
+        # A successful query can return synthetic credentials, row identities or protocol data.
+        # Callers receive their result in memory; only a fixed tool exit and safe failures go to disk.
+        cls.record(f"{tool}: exit {result.returncode}", "")
         if expected is not None and result.returncode != expected:
-            raise AssertionError(f'{tool} failed with exit {result.returncode}: {safe[-2500:]}')
+            error = diag.FixtureCommandFailure(tool, expected, result.returncode, result.stdout)
+            if len(cls.failure_details) < 64:
+                cls.failure_details.append({"phase": cls.lifecycle_phase, **error.evidence})
+            raise error
         return result
 
     @classmethod
@@ -133,7 +141,7 @@ class DisposablePostgreSqlFixture:
         env = {**cls.env, 'PGDATABASE': database}
         if runtime:
             env.update(PGHOST='127.0.0.1', PGUSER=runtime, PGPASSWORD=cls.password)
-        return cls.command('psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', data=query, env=env, expected=expected)
+        return cls.command('psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', data=query, env=env, expected=expected)
 
     @classmethod
     def start(cls):
@@ -208,29 +216,66 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
     def tearDownClass(cls):
         if cls.root is None:
             return
-        if getattr(cls, "bootstrap_stop_failure", None):
-            raise cls.bootstrap_stop_failure
-        cls.stop_database()
         root = cls.root
-        try:
-            if root.is_symlink() or not os.path.samestat(cls.root_identity, root.stat()):
-                raise pg.PrerequisiteError("cleanup-failure", f"Private directory identity changed: {root}")
+        lifecycle = {"status": "incomplete", "phase": "stop", "database": "unconfirmed",
+                     "directory": "retained", "ipc": "unverified"}
+        receipt = None
+
+        def new_receipt():
             diagnostics = ROOT / "diagnostics" / cls.log_directory
+            diagnostics.mkdir(parents=True, exist_ok=True)
+            return Path(tempfile.mkdtemp(prefix="fixture-", dir=diagnostics))
+
+        try:
+            if getattr(cls, "bootstrap_stop_failure", None):
+                raise cls.bootstrap_stop_failure
+            cls.stop_database()
+            lifecycle["database"] = "stopped"
+            # Recheck ownership after shutdown, before reading any logs or removing the directory.
+            if not getattr(cls, "root_identity", None) or root.is_symlink() or not os.path.samestat(cls.root_identity, root.stat()):
+                raise pg.PrerequisiteError("cleanup-failure", "Private directory identity changed")
+            workers = getattr(cls, "owned_workers", [])
+            unconfirmed = sum(child.poll() is None for child in workers)
+            lifecycle.update(workersStarted=len(workers), workersStopped=len(workers)-unconfirmed)
+            if unconfirmed:
+                raise pg.PrerequisiteError("cleanup-failure", "Owned worker shutdown is unconfirmed")
+            receipt = new_receipt()
+            lifecycle["phase"] = "ipc"
             try:
                 after = pg.ipc_snapshot()
                 cls.record("IPC after fixture", json.dumps(after))
-                pg.check_allocation(cls.ipc_before, after)
+                if after["supported"] and cls.ipc_before and cls.ipc_before["supported"]:
+                    lifecycle.update(allocatedBefore=cls.ipc_before["allocated"], allocatedAfter=after["allocated"])
+                    pg.check_allocation(cls.ipc_before, after)
+                    lifecycle["ipc"] = "checked"
+                elif not after["supported"]:
+                    lifecycle["ipc"] = "unsupported"
             finally:
-                # If archiving fails, retain the private root and its original log.
-                diagnostics.mkdir(parents=True, exist_ok=True)
-                receipt = Path(tempfile.mkdtemp(prefix="fixture-", dir=diagnostics))
-                diag.archive(root, receipt, cls.source_state, cls.pg_version,
-                             cls.startup_failures, cls.worker_launches)
-                print("Fixture diagnostics:", receipt.relative_to(ROOT), flush=True)
-                shutil.rmtree(root)
-                cls.root = None
+                if receipt:
+                    try:
+                        diag.archive(root, receipt, cls.source_state, cls.pg_version, cls.startup_failures,
+                                     cls.worker_launches, getattr(cls, "failure_details", []))
+                    except Exception:
+                        lifecycle["phase"] = "archive"
+                        raise
+            lifecycle["phase"] = "remove"
+            shutil.rmtree(root)
+            cls.root = None
+            lifecycle.update(status="completed", phase="complete", directory="removed")
         except OSError as exc:
+            lifecycle.update(status="failed", failure=diag.exception_failure(exc))
             raise pg.PrerequisiteError("cleanup-failure", f"Inspect fixture directory {root}: {exc}") from exc
+        except Exception as exc:
+            lifecycle.update(status="failed", failure=diag.exception_failure(exc))
+            raise
+        finally:
+            if receipt is None and hasattr(cls, "source_state"):
+                receipt = new_receipt()
+            if receipt:
+                with (receipt / "lifecycle.json").open("x") as dest:
+                    json.dump(lifecycle, dest, indent=2)
+                    dest.write("\n")
+                print("Fixture diagnostics:", receipt.relative_to(ROOT), flush=True)
 
 
 class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
