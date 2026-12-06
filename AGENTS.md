@@ -2,7 +2,9 @@
 
 ## Implementation and real-world acceptance
 
-Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects and repeats regression before V09. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](docs/verification/v03-live-acceptance-register.md)
+Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects before V09 repository and supply-chain cleanup. V10 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](docs/verification/v03-live-acceptance-register.md)
+
+Apply the [proportional verification rule](docs/operating-rules.md#proportional-engineering-verification) during implementation and at milestone closure. Preserve independent evidence and exact-candidate integrity.
 
 ## Active development profile: private V1 autonomous
 

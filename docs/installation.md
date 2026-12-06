@@ -1,5 +1,7 @@
 # Developer installation
 
+V07 targets native graphical onboarding, self-contained distributions where appropriate and an independently installable engineer CLI. Current installation steps follow below. Planned platform/channel claims and nontechnical acceptance are recorded in the [distribution matrix](audit/v1-qualification-contracts.md#v07-installation-distribution-and-onboarding).
+
 ## Prerequisites
 
 The automated bootstrap currently runs on native Apple Silicon macOS. A reference installation used a 24 GB Apple Silicon Mac mini. There is no established product hardware minimum. The full offline verification and scoped live acceptance evidence apply to the reference environment. [Verification](verification/milestone-a-final.md)
