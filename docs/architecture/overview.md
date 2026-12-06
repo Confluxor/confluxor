@@ -376,3 +376,7 @@ There is no reporting-to-execution authority path. Human acceptance is distinct 
 job completion and PR publication. The optional journal never rewrites accounting.
 A sink is explicitly supplied by trusted integration; no vendor connector or background
 transmission is registered. [ADR 0034](../adr/0034-rebuildable-outcome-reporting.md).
+
+## Scheduling persistence in V04.1
+
+The worker probes due work and expired leases before opening a transition. It reads a job checkpoint or current authority at a consistent instant. Admission and settlement include the job, replay identities, applicable active jobs and independently aggregated reservation totals. Reporting can still inspect the full ledger. Native qualification and the historical-growth experiment have separate gates. [Consistency and locking](../adr/0040-operation-specific-scheduling.md)

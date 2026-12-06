@@ -320,14 +320,8 @@ public sealed partial class SchedulingTransaction
         return new(task.Id, task.Source, availability, state, owner, delegatePrincipal, revision, task.Issue);
     }
 
-    public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester)
-    {
-        if (ReadBacklogItem(workspace, requester, taskId) is not { Owner: { } owner } item ||
-            (requester != owner && requester != item.Delegate))
-            return null;
-        return new(new(workspace.ToString("D"), taskId.ToString("D"), item.Revision), requester, owner,
-            item.Delegate is { } delegated ? [delegated] : []);
-    }
+    public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester) =>
+        OwnerAuthority(workspace, taskId, requester, ReadBacklogItem(workspace, requester, taskId));
 
     private bool BacklogAllows(StepInputAuthority authority)
     {

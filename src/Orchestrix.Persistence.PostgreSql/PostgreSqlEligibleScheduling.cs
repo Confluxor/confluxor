@@ -72,7 +72,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
         }
         if (!Guid.TryParse(checkpoint.Inputs.Authority.Scope.Workspace, out var workspace))
             return new(job, checkpoint, parent, parentCheckpoint, false, [], source);
-        var principals = new HashSet<Guid> { checkpoint.Inputs.Authority.Requester };
+        var members = await ReadSourceMembersAsync(db, workspace, source, checkpoint.Inputs.Authority.Requester, token);
+        var exists = !members.IsEmpty || await db.ScalarAsync("""
+            SELECT EXISTS(SELECT FROM orchestration.workspace_membership_events WHERE workspace_id=$1)
+            """, token, Uuid(workspace)) is true;
+        return new(job, checkpoint, parent, parentCheckpoint, exists, members, source);
+    }
+
+    private static async Task<ImmutableArray<WorkspaceMembership>> ReadSourceMembersAsync(Session db, Guid workspace,
+        WorkSourceState? source, Guid requester, CancellationToken token)
+    {
+        var principals = new HashSet<Guid> { requester };
         if (source?.Tasks is [var imported])
         {
             foreach (var mapping in source.Mappings) principals.Add(mapping.Principal);
@@ -82,10 +92,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                 if (assignment.Delegate is { } delegated) principals.Add(delegated);
             }
         }
-        var members = await ReadCurrentMembersAsync(db, workspace, principals, token);
-        var exists = !members.IsEmpty || await db.ScalarAsync("""
-            SELECT EXISTS(SELECT FROM orchestration.workspace_membership_events WHERE workspace_id=$1)
-            """, token, Uuid(workspace)) is true;
-        return new(job, checkpoint, parent, parentCheckpoint, exists, members, source);
+        return await ReadCurrentMembersAsync(db, workspace, principals, token);
     }
 }

@@ -14,10 +14,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         TransactAsync(tx => tx.Recover(), new MutationDependencies(Expired: true, WakeWaiters: true), token);
 
     private sealed record MutationDependencies(Guid? Target = null, Guid? Lease = null, Guid? Dispatch = null,
-        Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false)
+        Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false, string? Digest = null)
     {
         internal static MutationDependencies For(SchedulingMutation command) => command switch
         {
+            SchedulingMutation.ApproveDraft a => new(a.Manifest.Run, Digest: a.Digest),
+            SchedulingMutation.ClaimDraft c => new(c.Run, Digest: c.Digest),
+            SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
             SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
             SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true),

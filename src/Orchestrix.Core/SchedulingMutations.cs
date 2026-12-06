@@ -8,6 +8,9 @@ public readonly record struct ReservationTotals(decimal Held, decimal Actual);
 public abstract record SchedulingMutation
 {
     private SchedulingMutation() { }
+    public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest) : SchedulingMutation;
+    public sealed record ClaimDraft(Guid Run, string Digest) : SchedulingMutation;
+    public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt) : SchedulingMutation;
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation;
@@ -19,6 +22,9 @@ public abstract record SchedulingMutation
 
     public SchedulingResult Apply(SchedulingTransaction tx) => this switch
     {
+        ApproveDraft a => tx.RecordDraftIntent(a.Manifest, a.Digest),
+        ClaimDraft c => new(tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
+        DraftReceipt r => new(tx.RecordDraftReceipt(r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs),
@@ -39,7 +45,7 @@ public interface ISchedulingMutations
 
 public sealed partial class DurableScheduling
 {
-    private Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
+    internal Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         storage is ISchedulingMutations operations ? operations.ApplyAsync(mutation, token) :
             storage.TransactAsync(mutation.Apply, token);
 }

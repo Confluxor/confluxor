@@ -50,3 +50,22 @@ public sealed partial class DurableScheduling
             checkpoints.FirstOrDefault(c => c.Kind == ClarificationEventKind.Registered), reservations.ToImmutableArray());
     }
 }
+
+public interface IDraftSchedulingReader
+{
+    Task<DraftSchedulingHistory> ReadDraftHistoryAsync(string digest, CancellationToken token);
+}
+
+public sealed record DraftSchedulingHistory(ImmutableArray<Workflows.DraftPublicationIntent> Intents,
+    ImmutableArray<Workflows.DraftPublicationEvent> Events);
+
+public sealed partial class DurableScheduling
+{
+    internal async Task<DraftSchedulingHistory> ReadDraftHistoryAsync(string digest, CancellationToken token)
+    {
+        if (storage is IDraftSchedulingReader drafts) return await drafts.ReadDraftHistoryAsync(digest, token);
+        var all = await storage.ReadAsync(token);
+        return new(all.DraftIntents.Where(i => i.Digest == digest).ToImmutableArray(),
+            all.DraftEvents.Where(e => e.Digest == digest).ToImmutableArray());
+    }
+}

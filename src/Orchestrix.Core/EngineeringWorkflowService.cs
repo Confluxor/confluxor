@@ -51,7 +51,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (!Controls.AdmissionEnabled) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         if (run == Guid.Empty || !Enum.IsDefined(mode))
             return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         using var admissionSpan = EngineTrace.Start(EngineOperation.Admission, run, workspace, task);
         var proposal = await plans.PrepareAsync(authority, mode, run, token);
@@ -70,7 +70,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueAsync(Guid workspace,
         Guid task, Guid principal, Guid run, CancellationToken token)
     {
-        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null) return (new(SchedulingStatus.NotFound), null);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
@@ -141,7 +141,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         var candidate = await ReadCandidateAsync(workspace, task, principal, run, token);
         if (candidate is null || (build is null && generatedCandidates is null)) return null;
-        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null || authority.Scope.Revision != candidate.TaskRevision) return null;
         var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
         if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != candidate.TaskRevision ||
@@ -159,7 +159,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (gitReviews is null) return null;
         var review = await ReadReviewAsync(workspace, task, principal, run, token);
         if (review is null) return null;
-        var authority = await storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, principal), token);
+        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null || authority.Scope.Revision != review.Candidate.TaskRevision) return null;
         var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
         if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != review.Candidate.TaskRevision ||
@@ -186,24 +186,25 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
         if (manifest is null || manifest.Seal() != reviewedDigest) return new(SchedulingStatus.Conflict);
-        return await storage.TransactAsync(tx => tx.RecordDraftIntent(manifest, reviewedDigest), token);
+        return await scheduler.ApplyAsync(new SchedulingMutation.ApproveDraft(manifest, reviewedDigest), token);
     }
 
     public async Task<DraftPublishResult> PublishApprovedAsync(Guid workspace, Guid task, Guid principal,
         Guid run, string digest, CancellationToken token)
     {
         if (!Controls.PublicationEnabled || publisher is null) return new(DraftPublishState.Unavailable);
-        var snapshot = await storage.ReadAsync(token);
-        var intent = snapshot.DraftIntents.SingleOrDefault(i => i.Digest == digest);
+        var draft = await scheduler.ReadDraftHistoryAsync(digest, token);
+        var intent = draft.Intents.SingleOrDefault(i => i.Digest == digest);
         if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
             intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !await StillApproved(token))
             return new(DraftPublishState.Conflict);
-        var prior = snapshot.DraftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
+        var prior = draft.Events.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
         if (prior is not null) return new(DraftPublishState.Published, prior.Receipt);
         var result = await publisher.PublishAsync(intent, StillApproved,
-            ct => storage.TransactAsync(tx => tx.ClaimDraftCreate(digest), ct), token, snapshot.DraftEvents.Any(e => e.Digest == digest));
+            async ct => (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest), ct)).Status == SchedulingStatus.Applied,
+            token, !draft.Events.IsEmpty);
         if (result.PullRequest is { } receipt &&
-            !await storage.TransactAsync(tx => tx.RecordDraftReceipt(digest, receipt), token))
+            (await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt), token)).Status != SchedulingStatus.Applied)
             return new(DraftPublishState.Conflict);
         return result;
 

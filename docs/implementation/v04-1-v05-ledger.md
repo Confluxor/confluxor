@@ -11,3 +11,7 @@ The lifecycle helper created milestone/v04.1 in /private/tmp/orchestrix-v041 fro
 ## V05
 
 37 original requirements. Dependent candidate development only until V04.1 integration. No live provider, identity, publication, production database, cloud, or Docker acceptance authority.
+
+Checkpoint sequence: 389a282 fixed growth budgets, dc8593e registered R-SCL-001–009, d7d4f5f preserved diagnostics, 37d1800 implemented discovery probes, job transitions and dispatch reads, f0d14d0 added operation-scoped financial transitions and positive queue selection, and 6ea9d42 registered the native growth suite. Focused persistence now passes 91/91 and the workflow executable passed. Exact adapter SQL on PostgreSQL 17.5 WASM passed. Twenty fixture tests and three growth scorer tests passed. The first concurrent build failed on inaccessible Core scope validation and a later selector build failed on nullable priority; both compiler errors were corrected. An ad hoc publication run without polling file watchers was interrupted (130) after its build; the registered command sets the Darwin watcher environment. Historical V04 receipts remain unmodified.
+
+PostgreSQL 17 preflight cannot inspect Darwin IPC in this sandbox. No native growth or new V04 throughput numbers are available. Full snapshots remain on opaque admission and reporting callbacks. Scoped accounting still groups stored reservations by account, including prior periods. The next gate is the complete registered regression, followed by an exact native receipt before any main integration.

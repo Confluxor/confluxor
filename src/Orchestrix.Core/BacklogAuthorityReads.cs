@@ -1,0 +1,36 @@
+using System.Collections.Immutable;
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Core.Scheduling;
+
+public interface IBacklogAuthorityReader
+{
+    Task<StepInputAuthority?> ReadBacklogAuthorityAsync(Guid workspace, Guid task, Guid requester, CancellationToken token);
+}
+
+public sealed partial class SchedulingTransaction
+{
+    public static StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
+        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now)
+    {
+        if (source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
+            task.Id != taskId || task.Source != source.Registration.Key) return null;
+        var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
+            members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
+        return OwnerAuthority(workspace, taskId, requester, item);
+    }
+
+    private static StepInputAuthority? OwnerAuthority(Guid workspace, Guid taskId, Guid requester, BacklogItem? item)
+    {
+        if (item is not { Owner: { } owner } || (requester != owner && requester != item.Delegate)) return null;
+        return new(new(workspace.ToString("D"), taskId.ToString("D"), item.Revision), requester, owner,
+            item.Delegate is { } delegated ? [delegated] : []);
+    }
+}
+
+public sealed partial class DurableScheduling
+{
+    internal Task<StepInputAuthority?> ReadBacklogAuthorityAsync(Guid workspace, Guid task, Guid requester, CancellationToken token) =>
+        storage is IBacklogAuthorityReader reader ? reader.ReadBacklogAuthorityAsync(workspace, task, requester, token) :
+            storage.TransactAsync(tx => tx.ResolveBacklogAuthority(workspace, task, requester), token);
+}

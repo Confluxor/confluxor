@@ -1,0 +1,22 @@
+using System.Data;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IBacklogAuthorityReader
+{
+    public Task<StepInputAuthority?> ReadBacklogAuthorityAsync(Guid workspace, Guid task, Guid requester, CancellationToken token) =>
+        UseAsync<StepInputAuthority?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, false, ct);
+            var source = await ReadAuthoritySourceAsync(db, task, ct);
+            if (source is null || source.Registration.Key.Workspace != workspace) return null;
+            var members = await ReadSourceMembersAsync(db, workspace, source, requester, ct);
+            var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                ?? throw new InvalidOperationException("The database clock is unavailable."));
+            return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now));
+        }, token);
+}

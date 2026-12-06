@@ -1287,3 +1287,21 @@ flowchart TB
 ```
 
 Authoritative decisions precede observability. Each deployment selects funding, providers and retention independently. The status of both live environments remains in the [acceptance register](../verification/v03-live-acceptance-register.md).
+
+## V04.1 scheduler access
+
+```mermaid
+flowchart LR
+  W[Worker] --> P[Indexed due and expiry probes]
+  P --> E[Eligible work and current membership]
+  E --> D[Core scheduling transition]
+  D --> J[Job and lease]
+  D --> A[Shared capacity and member allowance]
+  D --> H[Durable evidence and operational events]
+  W --> F[Current dispatch authority]
+  F --> S[Scoped checkpoint, source, membership and hold]
+  R[Reporting and full integrity inspection] --> H
+  R --> A
+```
+
+The PostgreSQL transaction commits job, accounting and event mutations together. A separate connection can read a consistent snapshot for authority or reporting. A probe cannot authorize a provider call.

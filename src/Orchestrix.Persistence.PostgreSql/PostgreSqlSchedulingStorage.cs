@@ -39,7 +39,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
-            var before = await LoadSchedulingAsync(db, token, selected);
+            var before = await LoadSchedulingAsync(db, token, selected, dependencies?.Digest);
             var outside = selected is null ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
@@ -112,7 +112,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23), reader.GetBoolean(24));
     }
 
-    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null)
+    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null, string? digest = null)
     {
         NpgsqlCommand JobRows(string sql, string column, string order = "") => selected is null ?
             db.Command(sql + order) : db.Command(sql + $" WHERE {column}=ANY($1)" + order, Ids(selected));
@@ -219,38 +219,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 memberCredits.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.MemberCreditEvent)
                     ?? throw new InvalidOperationException("Invalid member credit event."));
         }
-        var events = ImmutableArray.CreateBuilder<DraftPublicationEvent>();
-        if (selected is null && await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL", token) is true)
-        {
-            using var command = db.Command("SELECT digest, has_receipt, payload::text FROM orchestration.draft_publication_events ORDER BY digest, has_receipt");
-            await using var reader = await command.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token))
-            {
-                var item = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationEvent);
-                if (item is null || item.Digest != reader.GetString(0) || (item.Receipt is not null) != reader.GetBoolean(1))
-                    throw new InvalidOperationException("Invalid draft publication event.");
-                events.Add(item);
-            }
-        }
-        var intents = ImmutableArray.CreateBuilder<DraftPublicationIntent>();
-        if (selected is null && await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL", token) is true)
-        {
-            using var command = db.Command("SELECT digest, job_id, payload::text FROM orchestration.draft_publication_intents");
-            await using var reader = await command.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token))
-            {
-                var intent = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationIntent);
-                if (intent is null || intent.Manifest.Run != reader.GetGuid(1) || intent.Digest != reader.GetString(0) ||
-                    intent.Manifest.Seal() != intent.Digest) throw new InvalidOperationException("Invalid draft publication intent.");
-                intents.Add(intent);
-            }
-        }
+        var drafts = selected is null || digest is not null ? await ReadDraftRowsAsync(db, digest, token) :
+            new DraftSchedulingHistory([], []);
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
         {
             Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
-            DraftEvents = events.ToImmutable(),
-            DraftIntents = intents.ToImmutable(),
+            DraftEvents = drafts.Events,
+            DraftIntents = drafts.Intents,
             MemberCreditEvents = memberCredits.ToImmutable()
         };
     }

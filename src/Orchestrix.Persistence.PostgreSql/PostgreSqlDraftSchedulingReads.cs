@@ -1,0 +1,58 @@
+using System.Collections.Immutable;
+using System.Data;
+using System.Text.Json;
+using Npgsql;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IDraftSchedulingReader
+{
+    public Task<DraftSchedulingHistory> ReadDraftHistoryAsync(string digest, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(digest);
+        return UseAsync(async (connection, _, ct) =>
+        {
+            await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, tx);
+            await CheckSchedulingFormatAsync(db, false, ct);
+            var result = await ReadDraftRowsAsync(db, digest, ct);
+            await tx.RollbackAsync(ct);
+            return result;
+        }, token);
+    }
+
+    private static async Task<DraftSchedulingHistory> ReadDraftRowsAsync(Session db, string? digest, CancellationToken token)
+    {
+        NpgsqlCommand DraftRows(string sql, string order) => digest is null ? db.Command(sql + order) :
+            db.Command(sql + " WHERE digest=$1" + order, Text(digest));
+        var events = ImmutableArray.CreateBuilder<DraftPublicationEvent>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL", token) is true)
+        {
+            using var command = DraftRows("SELECT digest, has_receipt, payload::text FROM orchestration.draft_publication_events", " ORDER BY digest, has_receipt");
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var item = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationEvent);
+                if (item is null || item.Digest != reader.GetString(0) || (item.Receipt is not null) != reader.GetBoolean(1))
+                    throw new InvalidOperationException("Invalid draft publication event.");
+                events.Add(item);
+            }
+        }
+        var intents = ImmutableArray.CreateBuilder<DraftPublicationIntent>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL", token) is true)
+        {
+            using var command = DraftRows("SELECT digest, job_id, payload::text FROM orchestration.draft_publication_intents", "");
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var intent = JsonSerializer.Deserialize(reader.GetString(2), SchedulingTypes.DraftPublicationIntent);
+                if (intent is null || intent.Manifest.Run != reader.GetGuid(1) || intent.Digest != reader.GetString(0) ||
+                    intent.Manifest.Seal() != intent.Digest) throw new InvalidOperationException("Invalid draft publication intent.");
+                intents.Add(intent);
+            }
+        }
+        return new(intents.ToImmutable(), events.ToImmutable());
+    }
+}

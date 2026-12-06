@@ -18,6 +18,24 @@ internal static class SchedulingDiscoveryTests
         if (store.Probes.Count != 2) throw new InvalidOperationException("Invalid request issued storage I/O.");
     }
 
+    internal static Task IndependentlySummedHistoryMustBalance()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var id = Guid.NewGuid();
+        var account = new CapacityAccount(new(id, CapacityScope.Global, null, new(ResourceKind.Attempts), 100, 3), 10, 4);
+        var current = SchedulingSnapshot.Empty with { Accounts = [account] };
+        var outside = System.Collections.Immutable.ImmutableDictionary<Guid, ReservationTotals>.Empty.Add(id, new(4, 7));
+        _ = new SchedulingTransaction(current, now, outside);
+        foreach (var invalid in new[] { outside.SetItem(id, new(4, 8)), outside.SetItem(id, new(5, 7)),
+            outside.Add(Guid.NewGuid(), new(0, 0)) })
+        {
+            try { _ = new SchedulingTransaction(current, now, invalid); }
+            catch (InvalidOperationException) { continue; }
+            throw new InvalidOperationException("Partition failed to enforce complete account conservation.");
+        }
+        return Task.CompletedTask;
+    }
+
     private sealed class EmptyQueue : IAtomicSchedulingStorage, ISchedulingReads
     {
         public List<SchedulingProbe> Probes { get; } = [];
