@@ -34,3 +34,23 @@ The first fixture setup tried to overwrite its own read-only synthetic executabl
 and failed with process exit 134. Its receipt is retained at
 `diagnostics/v02/verification-rvhfyhha/summary.json`. A separate executable
 for interrupted runs corrected fixture setup. No Docker socket was accessed.
+
+## Active identity at publication boundaries
+
+Revision `a7f2b95f8ff42d2a3a23991ccd47516738f9b451` passed all three selected
+suites at `/private/tmp/orchestrix-v05-identity/diagnostics/v02/verification-np5x0b5s/summary.json`.
+The registered command exited 0 with stable, committed inputs.
+
+```sh
+python3 -I -B scripts/verify-v02.py --only portable-T05ExactApproval --only portable-T01Identity --only tests-independent-publication-test_t05_boundaries
+```
+
+The actual API handlers denied a synthetic publication that lost issuer trust
+immediately before its effect, preserving zero claims and zero effects. They also
+withheld the URL after trust withdrawal immediately following an authorized external
+observation while retaining the observed receipt. Re-inviting a revoked member no
+longer restores access to the earlier review or claim. The exact-approval harness
+built seven projects with six warnings and zero errors. The identity harness built
+five with zero warnings and zero errors. The publisher boundary unittest passed.
+The private development integrity check against integrated V04 exited 0 with zero
+immutable violations. This scoped result leaves the native and hosted gates open.
