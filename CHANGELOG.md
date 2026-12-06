@@ -1,5 +1,9 @@
 # Changelog
 
+## V1 qualification planning
+
+Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)
+
 ## V05 candidate
 
 - Verify portable V05 migration stages during pooled runtime checkout. [Compatibility and evidence](docs/verification/v05-runtime-checkouts.md)

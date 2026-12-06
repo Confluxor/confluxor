@@ -1,10 +1,12 @@
 # Dependency-ordered V1 completion plan
 
+Current scope is the union of the original milestone rows and the [versioned V06–V10 contracts](v1-qualification-contracts.md). The matrix contains 248 IDs. Historical counts below refer to the original milestone allocation.
+
 V01 ends with these proposals. For every phase preserve the reference defaults and all runtime controls. Record source and artifact revisions, actual exits, pass/fail/skip counts, target and unresolved evidence. Update configuration, implementation notes, architecture diagrams, ADRs and matrix at closure. Routine engineering follows private governance; live effects, spending, credentials, host changes, deployment, public release and external integrations require separate authority. No milestone authorises automatic public release.
 
 ## Implementation and real-world acceptance
 
-Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects and repeats regression before V09. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [External gates](../verification/v03-live-acceptance-register.md)
+Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects before V09 repository and supply-chain cleanup. V10 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [External gates](../verification/v03-live-acceptance-register.md)
 
 Historical V02/V02.8 live criteria below transfer to the real-world gates. Independent implementation can proceed.
 
@@ -64,7 +66,7 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Scope** The 37 requirements and corresponding gap IDs in the V05 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
-## V06 · Verify installation and deployment lifecycle
+## V06 · Architecture, integration, cryptographic readiness and deployment lifecycle
 
 **Prerequisites** V02,V05. **Delivery** Compose worker, management, ingress, secrets and PostgreSQL with isolated roles. Exercise clean install, upgrade, drain, shutdown, crash recovery, encrypted restore and rollback.
 
@@ -72,17 +74,17 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Deployment coverage** Six native OS/architecture pairs and both Linux container architectures; explicit product decision for reduced claims. **Decision and authority** Confirm supported deployment tiers, recovery time/data loss limits and optional cloud pilot.
 
-**Scope** The 29 requirements and corresponding gap IDs in the V06 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
+**Scope** The 29 original requirements plus 10 additions assigned to V06 form the delivery checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
-## V07 · Produce installable distributions
+## V07 · Product installation, distribution and onboarding
 
 **Prerequisites** V06. **Delivery** Package a versioned server and CLI, generate manifest/checksums, SBOM/CBOM and notices, and document first run, upgrades and removal.
 
 **Acceptance and definition of done** From an empty supported environment install verified bytes, execute a first task, upgrade keeping data, roll back and uninstall preserving operator data. Verify signatures, vulnerability review and licence obligations on each shipped artifact.
 
-**Deployment coverage** All advertised packages/architectures. **Decision and authority** Recommended first channel: GitHub Releases for signed portable CLI/server artifacts; OCI only when a full worker image passes V06. Homebrew, NuGet tool, deb/rpm and WinGet/MSI are distribution choices requiring operator scope decision.
+**Deployment coverage** All advertised packages/architectures. **Decision and authority** Evaluate every named distribution channel against the platform and architecture matrix. Independently exercise every advertised installation lifecycle. Third-party publication and signing credentials require separate authority.
 
-**Scope** The 8 requirements and corresponding gap IDs in the V07 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
+**Scope** The 8 original requirements plus 4 additions assigned to V07 form the delivery checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
 ## V08 · Independently accept the integrated candidate
 
@@ -106,20 +108,24 @@ Exercise the complete EC2 deployment chosen at V06, secure service lifecycle, re
 
 Reproduce and fix the defects from both reference environments. Verify both the local regression and affected real-world scenarios on the corrected candidate.
 
-## V09 · Restore release governance and verify exact distribution
+## V09 · Repository cleanup, documentation architecture and supply-chain audit
 
-**Prerequisites** V08.3. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
+After V08.3 classify every tracked path, remove justified low-value material under the applicable protection rules, generate semantically equivalent human and machine documentation from one authoritative contract source, and reconcile licence and provenance obligations to shipped artifacts. Rerun applicable regression and installation acceptance on the cleaned candidate. [Acceptance criteria](v1-qualification-contracts.md#v09-repository-quality-documentation-and-redistribution)
+
+## V10 · Restore release governance and verify exact distribution
+
+**Prerequisites** V09. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
 
 **Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Require explicit public-release decision after all gates pass.
 
 **Deployment coverage** Exact release artifacts and private remote. **Decision and authority** Operator chooses independent enforcement and signing authority and separately authorises any publication.
 
-**Scope** The 4 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
+**Scope** The four transferred requirements and R-GOV-008/009 form the final release checklist, alongside independent requalification of earlier mandatory controls. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
 V02 implementation was subsequently authorised on the V01 integrated revision. Follow its [implementation and acceptance ledger](../implementation/milestone-v02.md).
 
 ## V04 implementation checkpoint
 
-The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. Private integration requires a clean native run of all applicable suites. V08.1, V08.2 and V08.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)
+The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. The original V04 acceptance required a clean native run of all applicable suites. V08.1, V08.2 and V08.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)
 
 V05 candidate implementation now includes receipt-bound reconciliation, signing-key lifecycle, two-tenant workspace reads, exact draft lookup, security events, fenced period rollover and interrupted local Build verification. [Implementation and remaining gates](../implementation/milestone-v05.md)

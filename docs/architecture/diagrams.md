@@ -1341,3 +1341,20 @@ flowchart LR
 ```
 
 For the installed runtime benchmark, both concurrent clients poll exact-run status. The workspace client API selects the requested job from its snapshot and checks its current source and membership before returning the projection. PostgreSQL still supplies the underlying snapshot.
+
+## Planned governance boundary from V06
+
+An ordinary approval authorizes a single action under the current policy. A separately authenticated owner exception changes the scoped policy for a bounded time. Sensitive action execution still requires a fresh decision and durable intent. Both paths retain their own audit evidence. [Qualification contracts](../audit/v1-qualification-contracts.md)
+
+```mermaid
+flowchart LR
+    A["Agent, CLI or portal"] --> G["P · Trusted policy evaluation"]
+    O["X · Reauthenticated owner"] --> E["P · Exact rule, scope and expiry"]
+    E --> P["P · Versioned effective policy"]
+    P --> G
+    G -->|denial| J["P · Independent mandatory journal"]
+    G -->|authorized intent| J
+    J -->|durable authorization| X["P · Mediated external effect"]
+    X -->|result or unresolved outcome| J
+    J --> T["P · Scoped CLI and portal timeline"]
+```

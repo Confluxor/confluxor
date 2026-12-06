@@ -1,5 +1,7 @@
 # Resuming V04.1 and V05 reference-host acceptance
 
+The original verifier and historical receipts keep their original performance decisions. The later [private-development disposition](../operating-rules.md#proportional-engineering-verification) evaluates integration eligibility separately. [Qualification and outstanding risks](overnight-performance.md)
+
 The previous V04.1 gate at `26bf1394c7ac50f5642594e05213744275bee438` recorded 60 mandatory passes, one failure and six explicit exclusions. The ON-first throughput loss was 28.9495%. The limit is 15%. Both historical growth runs passed. Keep their original directories, the registered failure and the original bundle. All new revisions require a fresh complete inventory. [Measurements and fixed native protocol](v041-performance-investigation.md)
 
 ## Running on the native reference host
