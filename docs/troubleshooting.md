@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For a slow workspace status or question request, identify the storage adapter and endpoint first. PostgreSQL reads one run for exact status and pages addressed open jobs for questions. Run history and run lists still read a complete snapshot. An expired source checkpoint, disabled membership or changed assignment can hide a run or question. Validate current authority before investigating SQL latency. [Read contracts and focused checks](implementation/milestone-v04-1.md#scoped-workspace-client-reads)
+
 ## Hosted acceptance and remote integrity
 
 The six native portable jobs passed on the P candidate. A failed

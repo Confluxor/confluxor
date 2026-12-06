@@ -2,6 +2,8 @@
 
 ## V04.1 in development
 
+- Read workspace run status and open questions from scoped PostgreSQL projections with current membership and source authority.
+
 - Register nine scheduling and persistence scalability requirements between V04 and V05. [Scope and acceptance](docs/implementation/milestone-v04-1.md)
 
 ## V04 integrated

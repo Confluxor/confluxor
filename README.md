@@ -3,6 +3,8 @@
 The V04.1 and V05 candidates use revision-bound native suite receipts. Private integration requires both original performance orders and complete mandatory verification. [Native acceptance and resumption](docs/verification/native-closure.md)
 
 
+The V04.1 candidate bounds PostgreSQL reads for run status and open questions. [Read contracts and focused checks](docs/implementation/milestone-v04-1.md#scoped-workspace-client-reads)
+
 **Provider-independent execution, policy and evidence for engineering workflows.**
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)

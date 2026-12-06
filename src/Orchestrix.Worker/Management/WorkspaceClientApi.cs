@@ -71,8 +71,9 @@ public static class WorkspaceClientApi
             async (HttpContext context, Guid workspace, Guid task, Guid run) =>
             {
                 if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
-                var tx = await Read(context);
-                var row = VisibleRuns(tx, workspace, actor.PrincipalId, task, run).FirstOrDefault();
+                var row = storage is IWorkspaceRunReader reader
+                    ? Project(await reader.ReadRunStatusAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted))
+                    : VisibleRuns(await Read(context), workspace, actor.PrincipalId, task, run).FirstOrDefault();
                 return row is null ? Results.NotFound() : Results.Json(row, ClientApiJson.Default.ClientRun);
             });
         app.MapGet(root + "/backlog/{task:guid}/runs/{run:guid}/history",
@@ -89,6 +90,16 @@ public static class WorkspaceClientApi
         app.MapGet(root + "/questions", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
             if (Actor(context, "question:read") is not { } actor) return Results.Unauthorized();
+            if (storage is IWorkspaceRunReader reader)
+            {
+                var page = await reader.ReadQuestionsAsync(workspace, actor.PrincipalId, after ?? Guid.Empty,
+                    ValidPage(limit) ? limit ?? 50 : 0, context.RequestAborted);
+                if (page is null) return Results.NotFound();
+                if (!ValidPage(limit)) return Results.BadRequest();
+                return Results.Json(page.Value.Select(q => new ClientQuestion(q.JobId, Guid.Parse(q.Inputs.Authority.Scope.Task),
+                    q.Inputs.Authority.Scope, q.Id, q.Version, q.Gaps)).ToImmutableArray(),
+                    ClientApiJson.Default.ImmutableArrayClientQuestion);
+            }
             var tx = await Read(context);
             if (!tx.IsActiveMember(workspace, actor.PrincipalId)) return Results.NotFound();
             if (!ValidPage(limit)) return Results.BadRequest();
@@ -192,12 +203,21 @@ public static class WorkspaceClientApi
             var failedVerification = job.State == ScheduledState.Completed && job.Reason == SchedulingReason.WorkUnavailable &&
                 snapshot.Settlements.Any(s => s.Evidence.JobId == job.Work.Id &&
                     s.Evidence.EvidenceReference.StartsWith("v02-verification-failed:", StringComparison.Ordinal));
-            yield return new(job.Work.Id, taskId, input.Authority.Scope.Revision, input.Authority.Requester,
-                input.Definition.Mode.ToString(), invalidOutput || failedVerification ? "Failed" : job.State.ToString(),
-                invalidOutput ? "InvalidEngineeringOutput" : failedVerification ? "VerificationFailed" : job.Reason.ToString(), job.Version,
-                job.EnqueuedAt, item.Revision != input.Authority.Scope.Revision ||
-                    item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
+            if (Project(new(job, input, item, invalidOutput, failedVerification)) is { } row)
+                yield return row;
         }
+    }
+
+    private static ClientRun? Project(WorkspaceRunEvidence? evidence)
+    {
+        if (evidence?.Inputs.Definition is not { } definition) return null;
+        var (job, inputs, item, invalidOutput, failedVerification) = evidence;
+        var failed = invalidOutput || failedVerification;
+        return new(job.Work.Id, item.Id, inputs.Authority.Scope.Revision, inputs.Authority.Requester,
+            definition.Mode.ToString(), failed ? "Failed" : job.State.ToString(),
+            invalidOutput ? "InvalidEngineeringOutput" : failedVerification ? "VerificationFailed" : job.Reason.ToString(),
+            job.Version, job.EnqueuedAt, item.Revision != inputs.Authority.Scope.Revision ||
+                item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
     }
 
     private static long CreditVersion(SchedulingTransaction tx, Guid workspace, Guid member) =>

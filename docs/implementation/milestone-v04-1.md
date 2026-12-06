@@ -37,3 +37,14 @@ The corrected predecessor passed its registered scheduling fixture and four-size
 ## Idle CPU correction candidate
 
 Automatic engineering polling emits a recovery span on failed discovery and for every attempted recovery, including a race to zero. Explicit recovery spans include discovery. The portable PostgreSQL adapter obtains seven migration-stage flags in a single typed result on every verified runtime checkout. Both changes retain the existing transactional authority. [Correctness and performance evidence](../verification/v04-1-idle-correction.md)
+
+### Scoped workspace client reads
+
+The exact-run status and question listing routes used a full scheduling snapshot on each request. Status now reads one job, current source authority and the first checkpoint with two settlement flags. Questions use keyset pagination over open jobs addressed to the actor and recheck visibility in the same read transaction. Source rows remain JSON documents. Other workspace lists and run history retain their existing read path.
+
+The scoped backlog comparison covers 80 combinations of actor, workspace, task, freshness, assignment and revocation. The SQL regression compares cursor, assignment and settlement behavior with zero and 1,000 unrelated historical jobs. Both checks are synthetic. Native Npgsql, API and cumulative resource acceptance remain separate gates.
+
+```sh
+dotnet run -c Release --project tests/independent/clients/scoped-reads/ScopedReads.csproj
+node tests/independent/persistence/v041-workspace-run-reads.mjs /path/to/pglite/dist/index.js
+```
