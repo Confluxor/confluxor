@@ -22,12 +22,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
     }
 
     private static OperationalEvent SecurityEvent(SecurityDecision decision, Guid? workspace, Guid? task, Guid? job,
-        long? epoch, SchedulingReason? reason, DateTimeOffset now) =>
-        new(0, 1, "security-decision", workspace, task, job, job, epoch, null, null, null, (int)decision,
+        long? epoch, SchedulingReason? reason, DateTimeOffset now, Guid? run = null) =>
+        new(0, 1, "security-decision", workspace, task, run, job, epoch, null, null, null, (int)decision,
             (int?)reason, now, default, null, null);
 
     internal static OperationalEvent? DeniedTransition(SchedulingMutation? operation, SchedulingResult result,
-        SchedulingSnapshot stored, DateTimeOffset now)
+        SchedulingSnapshot stored, DateTimeOffset now, ClarificationEvent? parentRegistration = null)
     {
         var decision = (operation, result.Status, result.Reason) switch
         {
@@ -43,11 +43,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
         // Scope only from the committed registration. An unchecked caller-supplied job ID cannot label a tenant.
         var id = result.Job?.Work.Id;
         var job = stored.Jobs.SingleOrDefault(j => j.Work.Id == id);
-        var registration = job?.Governed == true ? stored.Clarifications.FirstOrDefault(c => c.JobId == id &&
-            c.Kind == ClarificationEventKind.Registered && c.Inputs.MembershipRevision.HasValue) : null;
+        var registration = job?.Governed == true ? SchedulingEventProjection.TeamRegistration(stored.Clarifications, id) : null;
         if (registration is not null && Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace) &&
             Guid.TryParse(registration.Inputs.Authority.Scope.Task, out var task))
-            return SecurityEvent(decision.Value, workspace, task, id, job?.Lease?.Epoch, result.Reason, now);
+        {
+            var run = SchedulingEventProjection.RunFor(id, job, registration, parent => parentRegistration?.JobId == parent
+                ? parentRegistration : SchedulingEventProjection.TeamRegistration(stored.Clarifications, parent));
+            return SecurityEvent(decision.Value, workspace, task, id, job?.Lease?.Epoch, result.Reason, now, run);
+        }
         return SecurityEvent(decision.Value, null, null, null, null, result.Reason, now);
     }
 }

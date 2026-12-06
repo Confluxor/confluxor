@@ -1,6 +1,7 @@
 // Optional SQL-only check on a disposable in-memory WebAssembly PostgreSQL 17 engine.
 // Invoke from the repository root. The native, multi-process Npgsql suites are separate gates.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import { checkOperationalQuerySql } from './v04-query-sql.mjs';
 import { checkDispatchAuthoritySql } from './v04-1-authority-sql.mjs';
 import { checkEngineeringReadSql } from './v04-1-engineering-read-sql.mjs';
@@ -10,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-if (process.argv.length !== 3) throw new Error('Provide the local PGlite ESM entry path');
+if (process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide the local PGlite ESM entry path and optional built persistence test DLL');
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
 const directory = 'src/Orchestrix.Persistence.PostgreSql/Migrations';
 const history = readFileSync(directory + '/MigrationHistorySql.cs', 'utf8');
@@ -292,6 +293,30 @@ try {
     await db.query(securityRow,[securityStream,1,7,null]);
     for (const [kind,source] of [[0,null],[13,null],[7,securityStream],[null,null]])
         await assert.rejects(db.query(securityRow,[securityStream,2,kind,source]), e => e.code === '23514');
+    if (process.argv[3]) {
+        // Pipe the real Core settlement replay and adapter decision into the production append and
+        // paged read SQL. The independently selected parent/task/workspace are the query inputs.
+        const row = JSON.parse(execFileSync('dotnet', [resolve(process.argv[3]), '--stage-audit-evidence'], {encoding:'utf8'}));
+        await db.exec('BEGIN');
+        try {
+            await db.query(statement('INSERT INTO observability.operational_streams'), [row.workspace, 1]);
+            await db.query(statement('INSERT INTO observability.operational_events'), [row.workspace,1,row.kind,
+                row.task,row.eventRun,row.eventJob,1,null,null,null,row.state,null,row.recorded,null,null,null,null,null]);
+            const page = statement('SELECT sequence,schema_version');
+            // Parameter types match the typed Npgsql command, including its three nullable filters.
+            const read = async (workspace,run) => (await db.query(page,
+                [workspace,0,row.task,run,null,16],{paramTypes:[2950,20,2950,2950,1184,23]})).rows;
+            const actual = await read(row.workspace,row.parent);
+            assert.equal(actual.length,1);
+            assert.deepEqual([actual[0].kind,actual[0].run_id,actual[0].job_id,actual[0].state],
+                ['security-decision',row.parent,row.child,row.state]);
+            assert.deepEqual(await read(row.workspace,row.child),[]);
+            assert.deepEqual(await read(securityStream,row.parent),[]);
+        } finally {
+            await db.exec('ROLLBACK');
+        }
+        console.log('PASS real generated-stage financial replay through parent-scoped PostgreSQL append and paging.');
+    }
     await deliverySql(db);
     await checkDispatchAuthoritySql(db);
     await checkMutationDependencies(db);

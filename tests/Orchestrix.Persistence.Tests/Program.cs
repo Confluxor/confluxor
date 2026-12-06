@@ -1,6 +1,12 @@
 using Orchestrix.Persistence.PostgreSql;
 using static ConfigurationTests;
 
+if (args is ["--stage-audit-evidence"])
+{
+    Console.WriteLine(StageAuditTests.Evidence().ToJsonString());
+    return 0;
+}
+
 if (args.Length != 0)
     return await LivePersistenceVerification.RunAsync(args, Console.IsInputRedirected, Console.OpenStandardInput);
 
@@ -23,6 +29,7 @@ tests.AddRange(MigrationCatalogTests.Cases.Select(test => (test.Name, Run: (Func
     return Task.CompletedTask;
 }))));
 tests.AddRange(MigrationRunnerTests.Cases);
+tests.Add((nameof(StageAuditTests.GeneratedStageReplayKeepsItsParentRun), StageAuditTests.GeneratedStageReplayKeepsItsParentRun));
 tests.Add((nameof(SecurityDecisionTests.ClassifiesReplaysAndKeepsUntrustedScopePrivate), SecurityDecisionTests.ClassifiesReplaysAndKeepsUntrustedScopePrivate));
 tests.Add((nameof(SchedulingDiscoveryTests.IndependentlySummedHistoryMustBalance), SchedulingDiscoveryTests.IndependentlySummedHistoryMustBalance));
 tests.Add((nameof(SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger), SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger));

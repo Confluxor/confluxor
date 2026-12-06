@@ -41,9 +41,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IJobSchedulingT
         var before = SchedulingSnapshot.Empty with { Jobs = current is null ? [] : [current], Clarifications = checkpoints.ToImmutable() };
         var tx = new SchedulingTransaction(before, now);
         var result = transition(tx);
+        var parentRegistration = current is { Governed: true } && (result.Status == SchedulingStatus.Applied || result.Job is not null) &&
+            DispatchAuthorityEvidence.ReferencedParent(current.Work) is { } parent
+            ? await ReadCheckpointEventAsync(db, parent, true, ct) : null;
         if (result.Status != SchedulingStatus.Applied)
         {
-            if (DeniedTransition(null, result, before, now) is { } denied)
+            if (DeniedTransition(null, result, before, now, parentRegistration) is { } denied)
             {
                 await AppendOperationalEventsAsync(db, [denied], ct);
                 markCommitting();
@@ -54,12 +57,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IJobSchedulingT
         }
         var after = tx.Snapshot;
         _ = new SchedulingTransaction(after, now);
-        Guid? verifiedParent = null;
-        if (DispatchAuthorityEvidence.ReferencedParent(current!.Work) is { } parent &&
-            await db.ScalarAsync("SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs WHERE job_id=$1)", ct, Uuid(parent)) is true)
-            verifiedParent = parent;
         await SaveSchedulingAsync(db, before, after, ct);
-        await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, now, verifiedParent), ct);
+        await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, now, parentRegistration), ct);
         await AdvanceSchedulingVersionAsync(db, now, ct);
         ct.ThrowIfCancellationRequested();
         markCommitting();

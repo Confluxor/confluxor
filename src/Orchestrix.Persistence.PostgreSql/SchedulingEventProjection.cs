@@ -7,11 +7,31 @@ namespace Orchestrix.Persistence.PostgreSql;
 /// <summary>Closed field projection over the exact before/after states protected by the scheduler lock.</summary>
 internal static class SchedulingEventProjection
 {
+    internal static ClarificationEvent? TeamRegistration(IEnumerable<ClarificationEvent> events, Guid? job) =>
+        events.FirstOrDefault(c => c.JobId == job && c.Kind == ClarificationEventKind.Registered &&
+            c.Inputs.MembershipRevision.HasValue);
+
+    // Use immutable registrations to resolve the run even after a parent completes or authority is revoked.
+    // A stage reference alone cannot associate a child with another workspace's run.
+    internal static Guid? RunFor(Guid? id, ScheduledJob? job, ClarificationEvent? registration,
+        Func<Guid, ClarificationEvent?> findParent)
+    {
+        if (job is not { Governed: true } || registration is null ||
+            !job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
+            DispatchAuthorityEvidence.ReferencedParent(job.Work) is not { } parent) return id;
+        var bound = findParent(parent);
+        return bound?.JobId == parent && bound.Kind == ClarificationEventKind.Registered &&
+            bound.Inputs.MembershipRevision.HasValue && bound.Inputs.Authority.Scope == registration.Inputs.Authority.Scope &&
+            bound.Inputs.Authority.Requester == registration.Inputs.Authority.Requester ? parent : id;
+    }
+
     internal static IEnumerable<OperationalEvent> Changes(SchedulingSnapshot before, SchedulingSnapshot after, DateTimeOffset now,
-        Guid? verifiedParent = null)
+        ClarificationEvent? parentRegistration = null)
     {
         var jobs = after.Jobs.ToDictionary(j => j.Work.Id);
         var inputs = after.Clarifications.ToLookup(c => c.JobId);
+        Func<Guid, ClarificationEvent?> lookupParent = id => parentRegistration?.JobId == id
+            ? parentRegistration : TeamRegistration(inputs[id], id);
         var oldJobs = before.Jobs.ToDictionary(j => j.Work.Id);
         var activity = Activity.Current is { Source.Name: "Orchestrix.Engineering", IdFormat: ActivityIdFormat.W3C } active ? active : null;
 
@@ -20,19 +40,15 @@ internal static class SchedulingEventProjection
             Guid? task = null, long? epoch = null, ResourceReservation? reservation = null)
         {
             var job = jobId.HasValue ? jobs.GetValueOrDefault(jobId.Value) : null;
-            var scope = job is { Governed: true } ? inputs[job.Work.Id].FirstOrDefault(c =>
-                c.Kind == ClarificationEventKind.Registered && c.Inputs.MembershipRevision.HasValue)?.Inputs.Authority.Scope : null;
+            var registration = job is { Governed: true } ? TeamRegistration(inputs[job.Work.Id], job.Work.Id) : null;
+            var scope = registration?.Inputs.Authority.Scope;
             if (scope is not null && Guid.TryParse(scope.Workspace, out var owner) &&
                 Guid.TryParse(scope.Task, out var workItem))
             {
                 workspace = owner;
                 task = workItem;
             }
-            var run = jobId;
-            if (job?.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) == true &&
-                job.Work.WorkReference.Split(':') is [_, var parent, _, _, _] &&
-                Guid.TryParseExact(parent, "N", out var parentId) && (jobs.ContainsKey(parentId) || verifiedParent == parentId))
-                run = parentId;
+            var run = RunFor(jobId, job, registration, lookupParent);
             return new(0, 1, kind, workspace, task, run, jobId, epoch ?? job?.Lease?.Epoch, job?.DispatchId,
                 sourceId, version, state, reason, observed ?? now, default,
                 activity?.TraceId.ToHexString(), activity?.SpanId.ToHexString())
