@@ -128,6 +128,7 @@ def descendants(plan):
 def summarize_plans(logs, application):
     counts = Counter()
     per_query = []
+    write_targets = []
     for row in logs:
         if len(row) < 23 or row[22] != application:
             continue
@@ -156,6 +157,9 @@ def summarize_plans(logs, application):
             entry, = entry
         plan = entry["Plan"]
         nodes = list(descendants(plan))
+        for node in nodes:
+            if node["Node Type"] == "ModifyTable":
+                write_targets.append([node.get("Operation"), node.get("Schema"), node.get("Relation Name")])
         transfers = plan["Actual Rows"] * plan["Actual Loops"]
         counts["plannedStatements"] += 1
         counts["rowsReturned"] += transfers
@@ -184,7 +188,7 @@ def summarize_plans(logs, application):
     require(counts["sqlStatements"] > 0 and counts["plannedStatements"] > 0 and per_query, "no statement/plan attribution")
     return {**{key: counts[key] for key in ("sqlStatements", "explicitTransactions", "plannedStatements",
             "rowsReturned", "rowLockPlans", "writeStatements", "loggedLockWaitMs", "commits", "rollbacks")},
-            "serverCpuMs": counts.get("serverCpuMs"), "dataQueries": per_query}
+            "serverCpuMs": counts.get("serverCpuMs"), "writeTargets": write_targets, "dataQueries": per_query}
 
 
 def structural(case, dll, size, mutation_times=None):
@@ -239,8 +243,15 @@ def check_mutations(reports, baseline):
     for key in sorted(expected):
         current, first = reports[key], baseline[key]
         require(current["explicitTransactions"] > 0 and current["dataQueries"], key + " missing transaction attribution")
-        # The replay is read-only; other measured transitions have a durable write.
-        require((current["writeStatements"] == 0) == key.startswith("replay-"), key + " unexpected durable write profile")
+        if key.startswith("replay-"):
+            # V05 records the decision and its sequence in the same transaction.
+            # Capture every ModifyTable target, including those in nested CTEs.
+            expected_targets = [["Insert", "observability", "operational_streams"],
+                                ["Insert", "observability", "operational_events"]]
+            require(current["writeStatements"] == 2 and current["writeTargets"] == expected_targets,
+                    key + " replay wrote outside the single required audit event")
+        else:
+            require(current["writeStatements"] > 0, key + " missing durable transition")
         for counter in ("sqlStatements", "explicitTransactions", "writeStatements", "plannedStatements", "commits", "rollbacks"):
             require(current[counter] == first[counter], key + " additional or missing SQL statements/transactions")
         # At zero seeds the oracle already contains the same two settled control jobs and all
@@ -271,6 +282,13 @@ def mutation_projection(case, size):
     runs = [(f"{(n-tenant) & 0xffffffff:08x}-0001-0001-0000-000000000000",
              f"{tenant:08x}-0005-0001-0000-000000000000", events)
             for tenant in (0,1) for n,events in ((-10,2),(-12,0),(-14,1))]
+    # FinancialReplay is persisted as code 8 in the V05 event schema.
+    replay_rows = case.sql(DATABASE, """
+        SELECT workspace_id, job_id, count(*) FROM observability.operational_events
+        WHERE kind='security-decision' AND state=8 GROUP BY workspace_id, job_id ORDER BY workspace_id, job_id
+        """).stdout.strip().splitlines()
+    require(replay_rows == [f"{workspace}|{job}|1" for job, workspace, settlements in runs if settlements == 2],
+            "a measured replay must produce exactly one security decision in its own tenant")
     for run, workspace, events in runs:
         values = case.sql(DATABASE, f"""
             SELECT count(*) FILTER (WHERE workspace_id IS DISTINCT FROM '{workspace}'::uuid),

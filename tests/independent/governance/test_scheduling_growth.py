@@ -65,16 +65,17 @@ class GrowthAttribution(unittest.TestCase):
             report = growth.summarize_plans([self.row("statement: " + prefix), row], "growth-empty-0")
             self.assertEqual(expected, report["dataQueries"][0]["identityBoundHydration"])
 
-    def test_mutation_attribution_compares_each_shape_and_preserves_read_only_replay(self):
+    def test_mutation_attribution_compares_each_shape_and_requires_an_audit_only_replay(self):
         import copy
         def sample(action):
             return {"explicitTransactions": 2, "commits": 1, "rollbacks": 1, "sqlStatements": 9, "plannedStatements": 5,
-                    "writeStatements": 0 if action == "replay" else 2, "dataQueries": [
+                    "writeStatements": 2, "writeTargets": [["Insert","observability","operational_streams"],
+                    ["Insert","observability","operational_events"]], "dataQueries": [
                         {"shape": "bounded-job", "returned": 1, "relations": ["scheduled_jobs"]},
                         {"shape": "balance-totals", "returned": 3, "relations": ["resource_reservations"]}]}
         baseline = {f"{op}-{tenant}":sample(op) for op in growth.MUTATIONS for tenant in (0,1)}
         growth.check_mutations(baseline, baseline)
-        for fault in ("extra-roundtrip", "offsetting-rows", "write-on-replay", "wrong-shape", "missing-tenant", "unbounded-hydration", "over-budget"):
+        for fault in ("extra-roundtrip", "offsetting-rows", "write-on-replay", "ledger-target", "missing-evidence", "wrong-shape", "missing-tenant", "unbounded-hydration", "over-budget"):
             candidate = copy.deepcopy(baseline)
             case = candidate["renew-1"]
             if fault == "extra-roundtrip":
@@ -84,6 +85,10 @@ class GrowthAttribution(unittest.TestCase):
                 case["dataQueries"][1]["returned"] -= 1
             elif fault == "write-on-replay":
                 candidate["replay-0"]["writeStatements"] = 1
+            elif fault == "ledger-target":
+                candidate["replay-1"]["writeTargets"][0] = ["Update","orchestration","scheduler_state"]
+            elif fault == "missing-evidence":
+                candidate["replay-0"]["writeTargets"] = []
             elif fault == "wrong-shape":
                 case["dataQueries"][0]["shape"] = "unbounded"
             elif fault == "unbounded-hydration":
