@@ -207,22 +207,38 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         return await RecoverDiscoveredAsync(token).ConfigureAwait(false);
     }
 
-    internal async Task<int> RecoverForEngineeringPollAsync(CancellationToken token)
+    internal async Task<bool> PrepareEngineeringPollAsync(CancellationToken token)
     {
         var probeStarted = Stopwatch.GetTimestamp();
+        bool expired;
+        bool? eligible = null;
         try
         {
-            if (!await MayHaveWorkAsync(SchedulingProbe.Expired, token)) return 0;
+            if (storage is IEngineeringPollReader reader)
+            {
+                var hint = await reader.ProbeEngineeringPollAsync(token);
+                expired = hint.Expired;
+                eligible = hint.Eligible;
+            }
+            else
+            {
+                expired = await MayHaveWorkAsync(SchedulingProbe.Expired, token);
+            }
         }
         catch
         {
-            // Keep the diagnostic for an interrupted or failed probe and propagate its original exception.
             using var failedProbe = EngineTrace.StartRecovery(probeStarted);
             throw;
         }
 
-        using var span = EngineTrace.StartRecovery(probeStarted);
-        return await RecoverDiscoveredAsync(token).ConfigureAwait(false);
+        if (expired)
+        {
+            using var span = EngineTrace.StartRecovery(probeStarted);
+            await RecoverDiscoveredAsync(token).ConfigureAwait(false);
+            // A released lease can wake this or another job after the discovery snapshot.
+            eligible = null;
+        }
+        return eligible ?? await MayHaveWorkAsync(SchedulingProbe.Engineering, token);
     }
 
     private Task<int> RecoverDiscoveredAsync(CancellationToken token) =>

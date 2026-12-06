@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For a slow workspace status or question request, identify the storage adapter and endpoint first. PostgreSQL reads one run for exact status and pages addressed open jobs for questions. Run history and run lists still read a complete snapshot. An expired source checkpoint, disabled membership or changed assignment can hide a run or question. Validate current authority before investigating SQL latency. [Read contracts and focused checks](implementation/milestone-v04-1.md#scoped-workspace-client-reads)
+
 ## Hosted acceptance and remote integrity
 
 The six native portable jobs passed on the P candidate. A failed
@@ -430,3 +432,7 @@ For a stopped V04.1 or V05 native run, preserve its diagnostics and checkout-loc
 ## Portable runtime rejects a migrated V05 database
 
 Run the existing migrator validation for the configured database and lineage. Check the exact candidate, database, login and migration history first. A V05 candidate preceding the runtime checkout fix rejected valid 1013 and 1014 catalogs. A repaired candidate still denies partial migration witnesses, ownership changes and grant drift. Restore the documented database contract through the authorized recovery procedure. [Expected stages and troubleshooting evidence](verification/v05-runtime-checkouts.md)
+
+### Native performance measurements
+
+On Darwin a disposable PostgreSQL bootstrap can fail at shared memory allocation even when the default port is free. If the IPC inventory itself reports “Operation not permitted”, retain the failed preflight and use the revision-pinned native verifier from an authorized terminal. Removing shared memory or increasing kernel limits does not resolve a sandbox access restriction. Separate worker CPU, database CPU, readiness and throughput before attributing a failed pair. [Diagnostic interpretation](verification/overnight-performance.md)

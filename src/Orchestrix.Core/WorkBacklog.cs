@@ -269,8 +269,22 @@ public sealed partial class SchedulingTransaction
         IsActiveMember(source.Registration.Key.Workspace, principal);
 
     private bool CanRead(WorkSourceState source, BacklogItem item, Guid actor) =>
-        IsBacklogAdmin(item.Source.Workspace, actor) ||
-        (item.Issue is not null && (item.Owner == actor || item.Delegate == actor) && IsSourceReader(source, actor));
+        CanRead(item, actor, IsBacklogAdmin(item.Source.Workspace, actor), IsSourceReader(source, actor));
+
+    private static bool CanRead(BacklogItem item, Guid actor, bool administrator, bool reader) =>
+        administrator || item.Issue is not null && (item.Owner == actor || item.Delegate == actor) && reader;
+
+    public static BacklogItem? ReadScopedBacklogItem(Guid workspace, Guid taskId, Guid actor, WorkSourceState source,
+        ImmutableArray<WorkspaceMembership> members, DateTimeOffset now)
+    {
+        if (source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
+            task.Id != taskId || task.Source != source.Registration.Key) return null;
+        WorkspaceMembership? Active(Guid id) => members.SingleOrDefault(m => m.Workspace == workspace &&
+            m.Principal == id && m.Status == MembershipStatus.Active);
+        bool Reader(Guid id) => source.Enabled && source.Registration.Readers.Contains(id) && Active(id) is not null;
+        var item = Project(source, task, now, Reader);
+        return CanRead(item, actor, Active(actor)?.Role == WorkspaceRole.Administrator, Reader(actor)) ? item : null;
+    }
 
     private BacklogItem Project(WorkSourceState source, ImportedTask task) =>
         Project(source, task, now, id => IsSourceReader(source, id));
@@ -331,7 +345,7 @@ public sealed partial class SchedulingTransaction
             ReadBacklogItem(workspace, authority.Requester, taskId) is { } item && MatchesImportedAuthority(authority, item);
     }
 
-    private static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item) =>
+    public static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item) =>
         item.Owner is { } owner && (authority.Requester == owner || authority.Requester == item.Delegate) &&
         item.Revision == authority.Scope.Revision && owner == authority.Owner && !authority.Delegates.IsDefault &&
         (item.Delegate is { } delegated ? authority.Delegates is [var only] && only == delegated : authority.Delegates.IsEmpty);

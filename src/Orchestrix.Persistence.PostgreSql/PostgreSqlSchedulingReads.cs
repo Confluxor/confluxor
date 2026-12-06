@@ -5,8 +5,30 @@ using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingReads
+public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingReads, IEngineeringPollReader
 {
+    private const string ExpiredPredicate = "state IN (2, 3) AND lease_expires_at <= statement_timestamp()";
+    private const string EngineeringPredicate = """
+        state IN (0, 1) AND governed AND eligible_at <= statement_timestamp()
+        AND work_reference NOT LIKE 'v02-stage:%'
+        AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
+            AND c.payload->'Inputs'->>'EngineeringPolicyDigest' IS NOT NULL)
+        """;
+
+    public Task<(bool Expired, bool Eligible)> ProbeEngineeringPollAsync(CancellationToken token) =>
+        ReadAsync(async (db, ct) =>
+        {
+            using var query = db.Command($"""
+                SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs j WHERE {ExpiredPredicate}),
+                       EXISTS (SELECT FROM orchestration.scheduled_jobs j WHERE {EngineeringPredicate})
+                FROM orchestration.scheduler_state WHERE singleton AND format_version = 1
+                """);
+            await using var rows = await query.ExecuteReaderAsync(ct);
+            if (!await rows.ReadAsync(ct))
+                throw new InvalidOperationException("Unsupported scheduling storage format.");
+            return (rows.GetBoolean(0), rows.GetBoolean(1));
+        }, token);
+
     // The existing eligibility index leads with state. Read only the existence bit.
     // A positive result is rechecked by the transition using its own database clock.
     public Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token)
@@ -14,13 +36,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
         var predicate = probe switch
         {
             SchedulingProbe.Eligible => "state IN (0, 1) AND eligible_at <= statement_timestamp()",
-            SchedulingProbe.Engineering => """
-                state IN (0, 1) AND governed AND eligible_at <= statement_timestamp()
-                AND work_reference NOT LIKE 'v02-stage:%'
-                AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
-                    AND c.payload->'Inputs'->>'EngineeringPolicyDigest' IS NOT NULL)
-                """,
-            SchedulingProbe.Expired => "state IN (2, 3) AND lease_expires_at <= statement_timestamp()",
+            SchedulingProbe.Engineering => EngineeringPredicate,
+            SchedulingProbe.Expired => ExpiredPredicate,
             _ => throw new ArgumentOutOfRangeException(nameof(probe))
         };
         return ReadAsync(async (db, ct) => await db.ScalarAsync($"""

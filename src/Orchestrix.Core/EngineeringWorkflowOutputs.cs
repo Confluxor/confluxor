@@ -32,8 +32,7 @@ public sealed partial class EngineeringWorkflowService
     public async Task RunNextEngineeringAsync(CancellationToken token)
     {
         if (!Controls.DispatchEnabled) return;
-        await scheduler.RecoverForEngineeringPollAsync(token);
-        if (!await scheduler.MayHaveWorkAsync(SchedulingProbe.Engineering, token)) return;
+        if (!await scheduler.PrepareEngineeringPollAsync(token)) return;
         var eligible = (await scheduler.ReadEligibleCandidatesAsync(true, null, token))
             .Where(c => Controls.MayDispatch(c.Job.Work.ProviderId))
             .Select(c => (c.Job.Work.Id, Inputs: c.Checkpoint!.Inputs, Provider: c.Job.Work.ProviderId)).ToArray();

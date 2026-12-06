@@ -33,3 +33,23 @@ At registration all nine requirements await exact-candidate acceptance. The port
 The first complete registered candidate at 7661ece returned four failures. After correcting the independent database registration and the T06 build invocation, candidate `71e97b02ba1bd6c5470b674cb9c210f5796d02e0` passed 52 suites, failed two Chromium launches, recorded seven unavailable PostgreSQL-dependent suites and excluded six gated categories. Both runs exited 1. The implementation and benchmark have distinct validation scopes. [SQL comparison](../verification/v04-1-sql-growth.md) · [Fixed native growth gate](../verification/v04-1-scalability.md) · [Diagnostic coverage](../verification/v04-1-diagnostics.md)
 
 The corrected predecessor passed its registered scheduling fixture and four-size growth gate. R-SCL-007 failed one original throughput comparison. R-SCL-009 now has focused diagnostic coverage. The exact corrected revision must satisfy all nine requirements and both performance orders before integration. [Dispositions and native evidence](../verification/native-closure.md)
+
+
+## Idle CPU correction candidate
+
+Automatic engineering polling emits a recovery span on failed discovery and for every attempted recovery, including a race to zero. Explicit recovery spans include discovery. The portable PostgreSQL adapter obtains seven migration-stage flags in a single typed result on every verified runtime checkout. Both changes retain the existing transactional authority. [Correctness and performance evidence](../verification/v04-1-idle-correction.md)
+
+### Scoped workspace client reads
+
+The exact-run status and question listing routes used a full scheduling snapshot on each request. Status now reads one job, current source authority and the first checkpoint with two settlement flags. Questions use keyset pagination over open jobs addressed to the actor and recheck visibility in the same read transaction. Source rows remain JSON documents. Other workspace lists and run history retain their existing read path.
+
+The scoped backlog comparison covers 80 combinations of actor, workspace, task, freshness, assignment and revocation. The SQL regression compares cursor, assignment and settlement behavior with zero and 1,000 unrelated historical jobs. Both checks are synthetic. Native Npgsql, API and cumulative resource acceptance remain separate gates.
+
+```sh
+dotnet run -c Release --project tests/independent/clients/scoped-reads/ScopedReads.csproj
+node tests/independent/persistence/v041-workspace-run-reads.mjs /path/to/pglite/dist/index.js
+```
+
+## Engineering poll discovery
+
+The PostgreSQL adapter now returns the expiry and engineering eligibility bits in one statement under one verified checkout. A positive expiry hint enters the original recovery transition and forces a fresh eligibility observation before dispatch selection. Empty polls leave no recovery span. Other adapters retain their prior discovery behavior. Four focused workflow cases and six SQL fixture cases covered empty, eligible, expired and mixed observations and missing format. The existing nine recovery tracing cases passed. The earlier registered native run measured the predecessor. Installed resource impact and correctness on this candidate require fresh native evidence. [Failure measurements and qualification](../verification/overnight-performance.md)
