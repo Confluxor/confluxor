@@ -117,6 +117,106 @@ var stillSigned = Sign(new("RS256", "old", "at+jwt"),
 Check(Auth(Adapter(auth0, [oldPin]), stillSigned) is { } revoked && !tx.IsActiveMember(workspace, revoked.PrincipalId),
     "A still-valid token cannot supply current workspace authority after revocation.");
 
+var pssKey = newPin with { Algorithm = "PS256" };
+var pssIssuer = Adapter(auth0, [pssKey]);
+var pssClaims = new Claims(auth0, subject, resource, scope, "access", "cli", "cli",
+    now.AddMinutes(-1).ToUnixTimeSeconds(), now.AddMinutes(1).ToUnixTimeSeconds(), "private@fixture.invalid");
+var pssHeader = new Header("PS256", "new", "at+jwt");
+Check(Auth(pssIssuer, Sign(pssHeader, pssClaims, newKey, RSASignaturePadding.Pss)) is not null &&
+    Auth(pssIssuer, Sign(pssHeader, pssClaims, newKey)) is null &&
+    Auth(pssIssuer, Sign(pssHeader with { alg = "RS256" }, pssClaims, newKey)) is null &&
+    Auth(Adapter(auth0, [newPin]), Sign(pssHeader, pssClaims, newKey, RSASignaturePadding.Pss)) is null,
+    "Only the algorithm pinned by the issuer for this key can authorize a token.");
+void RejectKeys(ApiRsaKey[] keys)
+{
+    try { _ = Adapter(auth0, keys); }
+    catch (ArgumentException) { return; }
+    throw new InvalidOperationException("Invalid pinned key policy was accepted.");
+}
+RejectKeys([newPin with { Algorithm = "unavailable" }]);
+Check(Adapter(auth0, [newPin, newPin with { Id = "alias" }]).HasKeyAliases,
+    "Legacy key aliases are recognized when assessing eligibility for live withdrawal.");
+
+var evidenceToken = new VerifiedApiToken(custom, subject, resource, [scope], now.AddMinutes(-1),
+    now.AddMinutes(-1), now.AddMinutes(1), VerifiedHybrid);
+var hybrid = new ScopedApiIdentity(links, policy with { Transport = HybridRequired, Signature = HybridRequired }, new FixtureClock(now));
+var evidenceValues = new[] { Unverified, VerifiedClassical, VerifiedPostQuantum, VerifiedHybrid };
+foreach (var transport in evidenceValues)
+foreach (var signature in evidenceValues)
+{
+    var accepted = hybrid.Authorize(new EvidenceIssuer(evidenceToken with { Signature = signature }), "synthetic-evidence",
+        resource, scope, ApiIdentityKind.User, transport);
+    Check((accepted is not null) == (transport == VerifiedHybrid && signature == VerifiedHybrid),
+        "Both independently verified hybrid dimensions are mandatory.");
+}
+var unsupported = new ScopedApiIdentity(links, policy with { PolicyVersion = 2 }, new FixtureClock(now));
+Check(unsupported.Describe(VerifiedHybrid, VerifiedHybrid).TokenSignature == CryptoPolicyStatus.UnsupportedPolicy &&
+    unsupported.Authorize(new EvidenceIssuer(evidenceToken), "synthetic-evidence", resource, scope, ApiIdentityKind.User,
+        VerifiedHybrid) is null, "Unsupported cryptographic policy denies authorization.");
+
+var tolerant = new ScopedApiIdentity(links, policy with { ClockSkew = TimeSpan.FromSeconds(5) }, new FixtureClock(now));
+bool Admits(VerifiedApiToken value) => tolerant.Authorize(new EvidenceIssuer(value), "synthetic-evidence",
+    resource, scope, ApiIdentityKind.User, VerifiedHybrid) is not null;
+Check(Admits(evidenceToken with { IssuedAt = now.AddSeconds(5), NotBefore = now.AddSeconds(5) }) &&
+    !Admits(evidenceToken with { IssuedAt = now.AddSeconds(6) }) && !Admits(evidenceToken with { NotBefore = now.AddSeconds(6) }) &&
+    !Admits(evidenceToken with { ExpiresAt = now }) && !Admits(evidenceToken with { IssuedAt = now.AddMinutes(-6) }) &&
+    !Admits(evidenceToken with { IssuedAt = now.AddSeconds(4), ExpiresAt = now.AddSeconds(3) }),
+    "Skew covers bounded early starts only. Expiry, ordering and lifetime remain strict.");
+
+var revocationDirectory = Directory.CreateTempSubdirectory("orch-identity-");
+try
+{
+    var revocationPath = Path.Combine(revocationDirectory.FullName, "revoked.json");
+    var identityPath = Path.Combine(revocationDirectory.FullName, "identity.json");
+    var jsonPath = JsonSerializer.Serialize(revocationPath, FixtureJson.Default.String);
+    var configured = config.Replace("\"Resource\"", $"\"PolicyVersion\":1,\"RevocationFile\":{jsonPath},\"Resource\"")
+        .Replace("\"Keys\":[", "\"Keys\":[{\"Id\":\"new\",\"PublicKeyPem\":" +
+            JsonSerializer.Serialize(newPin.PublicKeyPem, FixtureJson.Default.String) + "},");
+    File.WriteAllText(identityPath, configured);
+    void Install(string text)
+    {
+        var temporary = Path.Combine(revocationDirectory.FullName, "next");
+        File.WriteAllText(temporary, text);
+        File.Move(temporary, revocationPath, overwrite: true);
+    }
+    const string clear = """{"Version":1,"Issuers":[],"Keys":[],"Principals":[]}""";
+    Install(clear);
+    File.WriteAllText(identityPath, configured.Replace(JsonSerializer.Serialize(newPin.PublicKeyPem, FixtureJson.Default.String),
+        JsonSerializer.Serialize(oldPin.PublicKeyPem, FixtureJson.Default.String)));
+    Reject(() => ManagementIdentity.Load(identityPath), "Live withdrawal rejects two identifiers for the same issuer key.");
+    File.WriteAllText(identityPath, configured);
+    var configuredBoundary = ManagementIdentity.Load(identityPath);
+    var current = DateTimeOffset.UtcNow;
+    var liveClaims = new Claims(auth0, subject, resource, scope, "access", "cli", "cli",
+        current.AddMinutes(-1).ToUnixTimeSeconds(), current.AddMinutes(1).ToUnixTimeSeconds(), "shared@fixture.invalid");
+    var before = Sign(new("RS256", "old", "at+jwt"), liveClaims, oldKey);
+    var after = Sign(new("RS256", "new", "at+jwt"), liveClaims, newKey);
+    bool Accepted(string token) => configuredBoundary.Authorize("Bearer " + token, scope, ApiIdentityKind.User, VerifiedClassical)
+        == new ApiActor(primary, ApiIdentityKind.User);
+    Check(Accepted(before) && Accepted(after), "Configured rotation overlap accepts both pinned keys.");
+    Install(clear.Replace("\"Keys\":[]", $"\"Keys\":[{{\"Issuer\":\"{auth0}\",\"Id\":\"old\"}}]"));
+    Check(!Accepted(before) && Accepted(after), "A withdrawn key denies a still-valid token on the same worker.");
+    Install(clear.Replace("\"Issuers\":[]", $"\"Issuers\":[\"{auth0}\"]"));
+    Check(!Accepted(before) && !Accepted(after) && !configuredBoundary.IsVerifiedUser(primary),
+        "Withdrawing the issuer disables its verified user link.");
+    Install(clear.Replace("\"Principals\":[]", $"\"Principals\":[\"{primary:D}\"]"));
+    Check(!Accepted(after) && !configuredBoundary.IsVerifiedUser(primary), "A revoked principal cannot act or be invited.");
+    foreach (var invalid in new[] { "{}", clear.Replace("\"Version\":1", "\"Version\":2"), clear.Replace("\"Keys\":[]", "\"Keys\":null"),
+        clear.Replace("\"Version\":1", "\"Version\":1,\"Version\":1"), new string(' ', 65537) })
+    {
+        Install(invalid);
+        Check(!Accepted(before) && !configuredBoundary.IsVerifiedUser(primary), "Invalid revocations deny reads and actions.");
+    }
+    File.Delete(revocationPath);
+    Check(!Accepted(after), "Missing revocations deny authorization without replaying stale trust.");
+    Install(clear);
+    File.WriteAllText(identityPath, configured.Replace("\"PolicyVersion\":1", "\"PolicyVersion\":2"));
+    Reject(() => ManagementIdentity.Load(identityPath), "Unknown configuration version cannot downgrade.");
+    File.WriteAllText(identityPath, configured.Replace("\"PolicyVersion\":1", "\"PolicyVersion\":1,\"ClockSkewSeconds\":61"));
+    Reject(() => ManagementIdentity.Load(identityPath), "Unbounded clock tolerance must be rejected at startup.");
+}
+finally { revocationDirectory.Delete(recursive: true); }
+
 var registration = new PublicClientRegistration(new(auth0), new(auth0 + ".well-known/openid-configuration"),
     new(auth0 + "authorize"), new(auth0 + "oauth/token"), "cli", new("http://127.0.0.1:49152/callback/"),
     "audience", resource, scope);
@@ -151,11 +251,11 @@ OfflineRsaApiIssuer Adapter(string issuer, ApiRsaKey[] keys) => issuer switch
 ApiActor? Auth(IApiIssuerAdapter adapter, string token) =>
     boundary.Authorize(adapter, token, resource, scope, ApiIdentityKind.User, VerifiedClassical);
 
-static string Sign(Header header, Claims claims, RSA key)
+static string Sign(Header header, Claims claims, RSA key, RSASignaturePadding? padding = null)
 {
     var input = Encode(JsonSerializer.SerializeToUtf8Bytes(header, FixtureJson.Default.Header)) + "." +
         Encode(JsonSerializer.SerializeToUtf8Bytes(claims, FixtureJson.Default.Claims));
-    return input + "." + Encode(key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+    return input + "." + Encode(key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, padding ?? RSASignaturePadding.Pkcs1));
 }
 static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 static Dictionary<string, string> Form(string text) => text.Split('&').Select(part => part.Split('=', 2))

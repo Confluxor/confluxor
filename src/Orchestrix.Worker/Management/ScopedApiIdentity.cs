@@ -3,19 +3,24 @@ using System.Collections.Immutable;
 namespace Orchestrix.Worker.Management;
 
 public enum ApiIdentityKind { User, Service }
-public enum CryptoRequirement { Classical, PostQuantumRequired }
-public enum CryptoEvidence { Unverified, VerifiedClassical, VerifiedPostQuantum }
+public enum CryptoRequirement { Classical, PostQuantumRequired, HybridRequired }
+public enum CryptoEvidence { Unverified, VerifiedClassical, VerifiedPostQuantum, VerifiedHybrid }
 
-public enum CryptoPolicyStatus { Unverified, Degraded, MeetsPolicy }
+public enum CryptoPolicyStatus { Unverified, Degraded, MeetsPolicy, UnsupportedPolicy }
 public sealed record ApiCryptoStatus(CryptoPolicyStatus TransportKeyEstablishment, CryptoPolicyStatus TokenSignature);
 
 public sealed record ApiTokenPolicy(TimeSpan MaximumLifetime, CryptoRequirement Transport,
-    CryptoRequirement Signature);
+    CryptoRequirement Signature, int PolicyVersion = 1, TimeSpan ClockSkew = default)
+{
+    public bool IsSupported => PolicyVersion == 1 && MaximumLifetime > TimeSpan.Zero &&
+        MaximumLifetime <= TimeSpan.FromMinutes(15) && ClockSkew >= TimeSpan.Zero &&
+        ClockSkew <= TimeSpan.FromSeconds(60) && Enum.IsDefined(Transport) && Enum.IsDefined(Signature);
+}
 
 /// <summary>Produced only after a configured adapter verifies an access token with trusted issuer metadata.</summary>
 public sealed record VerifiedApiToken(string Issuer, string Subject, string Resource,
     ImmutableArray<string> Scopes, DateTimeOffset IssuedAt, DateTimeOffset NotBefore,
-    DateTimeOffset ExpiresAt, CryptoEvidence Signature);
+    DateTimeOffset ExpiresAt, CryptoEvidence Signature, string? SigningKeyId = null);
 
 public interface IApiIssuerAdapter
 {
@@ -36,12 +41,13 @@ public interface IApiIdentityLinks
 /// Post-verification policy shared by issuer adapters. Transport evidence is obtained from
 /// the trusted listener for the current connection. Neither claims nor request headers supply it.
 /// </summary>
-public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy policy, TimeProvider clock)
+public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy policy, TimeProvider clock,
+    Func<VerifiedApiToken, Guid, bool>? currentTrust = null)
 {
     public ApiActor? Authorize(IApiIssuerAdapter adapter, string bearer, string resource, string scope,
         ApiIdentityKind kind, CryptoEvidence transport)
     {
-        if (!Meets(policy.Transport, transport) || policy.MaximumLifetime <= TimeSpan.Zero ||
+        if (!policy.IsSupported || !Meets(policy.Transport, transport) ||
             string.IsNullOrWhiteSpace(resource) || string.IsNullOrWhiteSpace(scope) || !Enum.IsDefined(kind) ||
             string.IsNullOrWhiteSpace(adapter.Issuer) || string.IsNullOrWhiteSpace(bearer))
             return null;
@@ -50,28 +56,35 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         var token = adapter.VerifyAccessToken(bearer);
         if (token is null || !Meets(policy.Signature, token.Signature) || token.Issuer != adapter.Issuer ||
             string.IsNullOrWhiteSpace(token.Subject) || token.Resource != resource || token.Scopes.IsDefaultOrEmpty ||
-            !token.Scopes.Contains(scope, StringComparer.Ordinal) || token.IssuedAt > now || token.NotBefore > now ||
-            token.ExpiresAt <= now || token.ExpiresAt - token.IssuedAt > policy.MaximumLifetime)
+            !token.Scopes.Contains(scope, StringComparer.Ordinal) || token.IssuedAt - now > policy.ClockSkew ||
+            token.NotBefore - now > policy.ClockSkew || token.ExpiresAt <= now ||
+            token.ExpiresAt <= token.IssuedAt || token.ExpiresAt <= token.NotBefore ||
+            token.ExpiresAt - token.IssuedAt > policy.MaximumLifetime)
             return null;
 
         return links.FindVerified(token.Issuer, token.Subject) is { } link &&
-            link.PrincipalId != Guid.Empty && link.Kind == kind ? new(link.PrincipalId, link.Kind) : null;
+            link.PrincipalId != Guid.Empty && link.Kind == kind && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
+                ? new(link.PrincipalId, link.Kind) : null;
     }
 
+    internal int PolicyVersion => policy.PolicyVersion;
+
     public ApiCryptoStatus Describe(CryptoEvidence transport, CryptoEvidence signature) =>
-        new(Status(policy.Transport, transport), Status(policy.Signature, signature));
+        policy.IsSupported ? new(Status(policy.Transport, transport), Status(policy.Signature, signature)) :
+            new(CryptoPolicyStatus.UnsupportedPolicy, CryptoPolicyStatus.UnsupportedPolicy);
 
     private static CryptoPolicyStatus Status(CryptoRequirement requirement, CryptoEvidence evidence) =>
         Meets(requirement, evidence) ? CryptoPolicyStatus.MeetsPolicy :
-            evidence is CryptoEvidence.VerifiedClassical or CryptoEvidence.VerifiedPostQuantum
+            evidence is CryptoEvidence.VerifiedClassical or CryptoEvidence.VerifiedPostQuantum or CryptoEvidence.VerifiedHybrid
                 ? CryptoPolicyStatus.Degraded : CryptoPolicyStatus.Unverified;
 
     public bool IsVerifiedUser(Guid principalId) => principalId != Guid.Empty && links.IsVerifiedUser(principalId);
 
     private static bool Meets(CryptoRequirement requirement, CryptoEvidence evidence) => requirement switch
     {
-        CryptoRequirement.Classical => evidence is CryptoEvidence.VerifiedClassical or CryptoEvidence.VerifiedPostQuantum,
-        CryptoRequirement.PostQuantumRequired => evidence == CryptoEvidence.VerifiedPostQuantum,
+        CryptoRequirement.Classical => evidence is CryptoEvidence.VerifiedClassical or CryptoEvidence.VerifiedPostQuantum or CryptoEvidence.VerifiedHybrid,
+        CryptoRequirement.PostQuantumRequired => evidence is CryptoEvidence.VerifiedPostQuantum or CryptoEvidence.VerifiedHybrid,
+        CryptoRequirement.HybridRequired => evidence == CryptoEvidence.VerifiedHybrid,
         _ => false
     };
 }

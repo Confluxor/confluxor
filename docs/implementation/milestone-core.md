@@ -47,13 +47,13 @@ to the subsequent publication workflow. Legacy rows have no assumed owner.
 Set `ORCHESTRIX_MANAGEMENT_IDENTITY_FILE` to an absolute operator-controlled
 JSON file. Its fields are `Resource`, `MaximumLifetimeSeconds` (1–900),
 `Transport`, `Signature`, `Issuers` and `Links`. Crypto requirements accept
-`Classical` and `PostQuantumRequired`. Each issuer supplies `Issuer`, `Keys`
+`Classical` and `PostQuantumRequired`, with `HybridRequired` added in V05. See [version, skew and revocation settings](../configuration.md#identity-policy-and-trust-withdrawal). Each issuer supplies `Issuer`, `Keys`
 (`Id` and `PublicKeyPem`) and optional `Provider` (`cognito` by default or
 `auth0`). Each link supplies `Issuer`, `Subject`, `PrincipalId` and `Kind`
 (`User` or `Service`). Pin public keys and mappings in deployment-owned
 configuration. Cognito tokens require `token_use=access` and a resource
 audience. Auth0 requires the RFC 9068 access-token type `at+jwt`. The built-ins
-support RS256 with pinned keys and an exact audience. An in-house host
+support RS256 by default and explicitly pinned PS256 with an exact audience. An in-house host
 composition can supply implementations of `IApiIssuerAdapter` and
 `IApiIdentityLinks` through `ManagementHost.RunAsync`. The same entry point accepts an existing
 atomic scheduler store for deployment-specific composition.

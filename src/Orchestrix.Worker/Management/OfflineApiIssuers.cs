@@ -5,14 +5,16 @@ using System.Text.Json;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed record ApiRsaKey(string Id, string PublicKeyPem);
+public sealed record ApiRsaKey(string Id, string PublicKeyPem, string Algorithm = "RS256");
 
-/// <summary>Offline RS256 access-token verification with operator-pinned issuer keys.</summary>
+/// <summary>Offline RSA access-token verification with operator-pinned issuer keys.</summary>
 public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
 {
-    private readonly IReadOnlyDictionary<string, RSAParameters> keys;
+    private sealed record PinnedKey(RSAParameters Parameters, string Algorithm, RSASignaturePadding Padding);
+    private readonly IReadOnlyDictionary<string, PinnedKey> keys;
     private readonly HashSet<string> allowedClients;
     public string Issuer { get; }
+    internal bool HasKeyAliases { get; }
     internal bool ConstrainsClients => allowedClients.Count != 0;
 
     protected OfflineRsaApiIssuer(string issuer, IEnumerable<ApiRsaKey> publicKeys, IEnumerable<string>? clients = null)
@@ -26,6 +28,7 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
         if (clientIds.Length > 32 || allowedClients.Count != clientIds.Length ||
             allowedClients.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 256))
             throw new ArgumentException("Invalid permitted issuer clients.");
+        var keyMaterial = new HashSet<string>(StringComparer.Ordinal);
         keys = publicKeys.Take(33).ToDictionary(key => key.Id, key =>
         {
             if (string.IsNullOrWhiteSpace(key.Id) || !key.PublicKeyPem.TrimStart().StartsWith("-----BEGIN PUBLIC KEY-----", StringComparison.Ordinal))
@@ -33,8 +36,16 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             using var rsa = RSA.Create();
             rsa.ImportFromPem(key.PublicKeyPem);
             if (rsa.KeySize < 2048) throw new ArgumentException("Signing keys must be at least 2048 bits.");
-            return rsa.ExportParameters(false);
+            keyMaterial.Add(Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()));
+            var padding = key.Algorithm switch
+            {
+                "RS256" => RSASignaturePadding.Pkcs1,
+                "PS256" => RSASignaturePadding.Pss,
+                _ => throw new ArgumentException("Unsupported pinned signing algorithm.")
+            };
+            return new PinnedKey(rsa.ExportParameters(false), key.Algorithm, padding);
         }, StringComparer.Ordinal);
+        HasKeyAliases = keyMaterial.Count != keys.Count;
         if (keys.Count is < 1 or > 32) throw new ArgumentException("Between one and 32 signing keys are required.");
     }
 
@@ -47,13 +58,14 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             if (segments.Length != 3) return null;
             using var header = JsonDocument.Parse(Decode(segments[0]));
             var h = header.RootElement;
-            if (!UniqueObject(h) || Read(h, "alg") != "RS256" || h.TryGetProperty("crit", out _) ||
-                h.TryGetProperty("b64", out _) || Read(h, "kid") is not { } kid || !keys.TryGetValue(kid, out var key))
+            if (!UniqueObject(h) || h.TryGetProperty("crit", out _) ||
+                h.TryGetProperty("b64", out _) || Read(h, "kid") is not { } kid || !keys.TryGetValue(kid, out var key) ||
+                Read(h, "alg") != key.Algorithm)
                 return null;
             using var rsa = RSA.Create();
-            rsa.ImportParameters(key);
+            rsa.ImportParameters(key.Parameters);
             if (!rsa.VerifyData(Encoding.ASCII.GetBytes(segments[0] + "." + segments[1]), Decode(segments[2]),
-                    HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+                    HashAlgorithmName.SHA256, key.Padding))
                 return null;
 
             using var payload = JsonDocument.Parse(Decode(segments[1]));
@@ -66,7 +78,7 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             var issued = Timestamp(claims.GetProperty("iat"));
             var starts = claims.TryGetProperty("nbf", out var nbf) ? Timestamp(nbf) : issued;
             return new(Issuer, subject, resource, scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray(),
-                issued, starts, Timestamp(claims.GetProperty("exp")), CryptoEvidence.VerifiedClassical);
+                issued, starts, Timestamp(claims.GetProperty("exp")), CryptoEvidence.VerifiedClassical, kid);
         }
         catch (Exception error) when (error is JsonException or FormatException or ArgumentException or
             CryptographicException or InvalidOperationException or KeyNotFoundException)

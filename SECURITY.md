@@ -38,3 +38,7 @@ repository or trace upload is permitted. [Final milestone acceptance](ROADMAP.md
 ## Planned team identity and delegated actions
 
 The [team-platform trust and acceptance rules](docs/governance.md#team-platform-acceptance) describe token validation, current membership checks before resumption or publication, and the separation of end-user tokens from worker and vendor credentials. These are target requirements.
+
+### Management issuer revocation
+
+Protect the identity configuration and optional live revocation file with the supervisor's trusted filesystem permissions. Keep the current withdrawal set when restoring a backup. Pinned issuer, key and internal principal withdrawals govern subsequent authorizations. Operators must also address already dispatched work through the existing cancellation and financial reconciliation procedures. [Configuration and recovery](docs/configuration.md#identity-policy-and-trust-withdrawal)

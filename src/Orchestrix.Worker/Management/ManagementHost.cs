@@ -340,6 +340,7 @@ public static class ManagementHost
             var status = identity.DescribeCrypto(Transport(context));
             return Results.Json(new
             {
+                policyVersion = identity.PolicyVersion,
                 transportKeyEstablishment = status.TransportKeyEstablishment.ToString(),
                 tokenSignature = status.TokenSignature.ToString()
             });

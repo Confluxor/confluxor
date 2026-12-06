@@ -34,6 +34,8 @@ public sealed partial class ManagementIdentity
         return actor;
     }
 
+    internal int PolicyVersion => boundary.PolicyVersion;
+
     internal ApiCryptoStatus DescribeCrypto(CryptoEvidence transport) =>
         boundary.Describe(transport, CryptoEvidence.Unverified);
 
@@ -54,14 +56,20 @@ public sealed partial class ManagementIdentity
     {
         if (stream.Length > 256 * 1024)
             throw new InvalidOperationException("Identity configuration exceeds its size limit.");
-        var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+        var options = new JsonSerializerOptions
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowDuplicateProperties = false
+        };
         options.Converters.Add(new JsonStringEnumConverter<CryptoRequirement>(allowIntegerValues: false));
         options.Converters.Add(new JsonStringEnumConverter<ApiIdentityKind>(allowIntegerValues: false));
         var context = new ConfigurationJsonContext(options);
         var config = JsonSerializer.Deserialize(stream, context.IdentityConfiguration)
             ?? throw new InvalidOperationException("Identity configuration is unavailable.");
-        if (config.MaximumLifetimeSeconds is < 1 or > 900)
-            throw new InvalidOperationException("Invalid maximum token lifetime.");
+        var policy = new ApiTokenPolicy(TimeSpan.FromSeconds(config.MaximumLifetimeSeconds),
+            config.Transport, config.Signature, config.PolicyVersion, TimeSpan.FromSeconds(config.ClockSkewSeconds));
+        if (!policy.IsSupported)
+            throw new InvalidOperationException("Unsupported identity policy or token time bounds.");
         var adapters = config.Issuers.Select<IssuerConfiguration, IApiIssuerAdapter>(issuer => issuer.Provider switch
         {
             null or "cognito" => new CognitoApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients),
@@ -70,39 +78,101 @@ public sealed partial class ManagementIdentity
         }).ToArray();
         if (config.Links.Any(link => !adapters.Any(adapter => adapter.Issuer == link.Issuer)))
             throw new InvalidOperationException("Identity links require a trusted issuer.");
-        return new(new(new IdentityLinks(config.Links),
-            new(TimeSpan.FromSeconds(config.MaximumLifetimeSeconds), config.Transport, config.Signature), TimeProvider.System),
-            adapters, config.Resource);
+        Func<Revocations?>? currentRevocations = null;
+        if (config.RevocationFile is { } file)
+        {
+            if (adapters.OfType<OfflineRsaApiIssuer>().Any(adapter => adapter.HasKeyAliases))
+                throw new InvalidOperationException("Key withdrawal requires unique public key material within each issuer.");
+            if (!Path.IsPathFullyQualified(file))
+                throw new InvalidOperationException("An absolute revocation file is required.");
+            _ = ReadRevocations(file, context);
+            currentRevocations = () =>
+            {
+                try
+                {
+                    return ReadRevocations(file, context);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                    InvalidOperationException or JsonException)
+                {
+                    return null;
+                }
+            };
+        }
+        var links = new IdentityLinks(config.Links, currentRevocations);
+        var boundary = new ScopedApiIdentity(links, policy, TimeProvider.System,
+            currentRevocations is null ? null : (token, principal) => currentRevocations()?.Allows(token, principal) == true);
+        return new(boundary, adapters, config.Resource);
+    }
+
+    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context)
+    {
+        const int limit = 64 * 1024;
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var length = file.Length;
+        if (length is < 1 or > limit)
+            throw new InvalidOperationException("Invalid revocation data size.");
+        var bytes = new byte[(int)length];
+        file.ReadExactly(bytes);
+        if (file.ReadByte() != -1)
+            throw new InvalidOperationException("Revocation data changed during read.");
+        var value = JsonSerializer.Deserialize(bytes, context.Revocations);
+        if (value is not { Version: 1, Issuers: not null, Keys: not null, Principals: not null } ||
+            value.Issuers.Any(string.IsNullOrWhiteSpace) || value.Principals.Contains(Guid.Empty) ||
+            value.Keys.Any(key => key is null || string.IsNullOrWhiteSpace(key.Issuer) || string.IsNullOrWhiteSpace(key.Id)))
+            throw new InvalidOperationException("Unsupported revocation data.");
+        return value;
+    }
+
+    private sealed record RevokedKey(string Issuer, string Id);
+    private sealed record Revocations(int Version, string[] Issuers, RevokedKey[] Keys, Guid[] Principals)
+    {
+        public bool Allows(VerifiedApiToken token, Guid principal) =>
+            !Issuers.Contains(token.Issuer, StringComparer.Ordinal) && !Principals.Contains(principal) &&
+            !Keys.Any(key => key.Issuer == token.Issuer && (token.SigningKeyId is null || key.Id == token.SigningKeyId));
     }
 
     [JsonSerializable(typeof(IdentityConfiguration))]
+    [JsonSerializable(typeof(Revocations))]
     private sealed partial class ConfigurationJsonContext : JsonSerializerContext
     {
     }
 
     private sealed record IdentityConfiguration(string Resource, int MaximumLifetimeSeconds,
         [property: JsonRequired] CryptoRequirement Transport, [property: JsonRequired] CryptoRequirement Signature,
-        IssuerConfiguration[] Issuers, IdentityMapping[] Links);
+        IssuerConfiguration[] Issuers, IdentityMapping[] Links, int PolicyVersion = 1, int ClockSkewSeconds = 0,
+        string? RevocationFile = null);
     private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider, string[]? Clients);
     private sealed record IdentityMapping(string Issuer, string Subject, Guid PrincipalId, ApiIdentityKind Kind);
 
     private sealed class IdentityLinks : IApiIdentityLinks
     {
         private readonly Dictionary<(string Issuer, string Subject), ApiIdentityLink> entries;
-        private readonly HashSet<Guid> verifiedUsers;
+        private readonly Dictionary<Guid, string[]> userIssuers;
+        private readonly Func<Revocations?>? currentRevocations;
 
-        public IdentityLinks(IEnumerable<IdentityMapping> links)
+        public IdentityLinks(IEnumerable<IdentityMapping> links, Func<Revocations?>? currentRevocations)
         {
             entries = links.ToDictionary(link => (link.Issuer, link.Subject), link => new ApiIdentityLink(link.PrincipalId, link.Kind));
             if (entries.Any(entry => string.IsNullOrWhiteSpace(entry.Key.Issuer) || string.IsNullOrWhiteSpace(entry.Key.Subject) ||
                 entry.Value.PrincipalId == Guid.Empty || !Enum.IsDefined(entry.Value.Kind)))
                 throw new InvalidOperationException("An identity link is invalid.");
-            verifiedUsers = entries.Values.Where(link => link.Kind == ApiIdentityKind.User).Select(link => link.PrincipalId).ToHashSet();
+            this.currentRevocations = currentRevocations;
+            userIssuers = entries.Where(entry => entry.Value.Kind == ApiIdentityKind.User)
+                .GroupBy(entry => entry.Value.PrincipalId)
+                .ToDictionary(group => group.Key, group => group.Select(entry => entry.Key.Issuer).Distinct().ToArray());
             if (entries.Values.GroupBy(link => link.PrincipalId).Any(group => group.Select(link => link.Kind).Distinct().Count() != 1))
                 throw new InvalidOperationException("User and service principals must be distinct.");
         }
 
-        public bool IsVerifiedUser(Guid principalId) => verifiedUsers.Contains(principalId);
+        public bool IsVerifiedUser(Guid principalId)
+        {
+            if (!userIssuers.TryGetValue(principalId, out var issuers)) return false;
+            if (currentRevocations is null) return true;
+            var revoked = currentRevocations();
+            return revoked is not null && !revoked.Principals.Contains(principalId) &&
+                issuers.Any(issuer => !revoked.Issuers.Contains(issuer, StringComparer.Ordinal));
+        }
 
         public ApiIdentityLink? FindVerified(string issuer, string subject) => entries.GetValueOrDefault((issuer, subject));
     }

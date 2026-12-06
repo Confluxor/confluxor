@@ -32,6 +32,7 @@ tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
 tests/independent/engineering/test_installed_runtime.py
 tests/independent/engineering/test_qualified_tls.py
+tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
@@ -121,6 +122,7 @@ def inventory():
     for file in PY_SOURCES:
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
+        if file.endswith("/test_issuer_lifecycle.py"): tools += ("openssl",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "independent/engineering/" in file: tools += ("openssl",)
         if file.endswith("/test_t07_postgresql.py"): tools += ("pg_dump","pg_restore")

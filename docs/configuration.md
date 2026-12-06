@@ -321,6 +321,22 @@ The reference profile needs no new setting. See the
 [CORE identity and storage configuration](implementation/milestone-core.md#direct-management-api).
 
 
+### Identity policy and trust withdrawal
+
+The management identity file accepts `PolicyVersion: 1`. Omitting the version selects the existing version 1 profile. Each dimension, `Transport` and `Signature`, accepts `Classical`, `PostQuantumRequired` or `HybridRequired`. A hybrid requirement needs independently verified hybrid evidence for that dimension. The stock listener reports classical TLS evidence. Each issuer key pins one signing algorithm through its optional `Algorithm` field. Existing keys default to `RS256`; `PS256` selects RSA-PSS with SHA-256. The token header must match that pin. Enabling live key withdrawal requires one identifier per public key within each issuer. The built-in verifiers use platform RSA. Deployments requiring hybrid or post-quantum evidence remain ineligible on that path. `GET /health/identity-crypto` exposes the version and assessment for each dimension. The signature status on this credential-free health route is unverified. Unsupported configured policy versions prevent startup.
+
+`ClockSkewSeconds` defaults to zero. An explicit value from 0 through 60 permits an issue or start time that far ahead of the worker clock. Expiry is strict, the configured 1–900 second maximum lifetime still applies, and expiry must follow both issue and start.
+
+Operators can configure `RevocationFile` as an absolute path owned by the trusted supervisor. When configured, startup requires a complete version 1 file. For example, before any withdrawals its contents are:
+
+```json
+{"Version":1,"Issuers":[],"Keys":[],"Principals":[]}
+```
+
+An `Issuers` entry is the exact configured issuer. A `Keys` entry has an `Issuer` and its case-sensitive key `Id`. A `Principals` entry is an internal user or service UUID. After signature and scope verification, each new authorization checks the current file. An unavailable, invalid or oversized file denies authorization. The maximum size is 64 KiB. Workspace user lookup also denies revoked principals and mappings whose issuers have all been withdrawn. Removing a key affects tokens signed by that key. A user with an alternative verified link can still use a trusted issuer.
+
+Use trusted parent directories and allow only the supervisor to replace either file. Stage a new pinned public key alongside the old key, then perform a controlled worker restart to load the pins. Confirm a synthetic or separately authorized session using the new key before switching the issuer. Atomically replace the revocation file to withdraw the old key, retaining every earlier withdrawal. Restoring an older or empty file restores its trust decisions. During disaster recovery verify the current withdrawal set before admitting traffic. A replacement takes effect for authorizations reading the new file. In-flight effects retain their separate lease, membership, cancellation and reconciliation contracts. With no revocation file configured, trust changes to the pinned issuer file take effect on controlled restart. The worker never fetches keys or sends token contents to issuers.
+
 ## Workspace identity draft
 
 Set `ORCHESTRIX_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and
