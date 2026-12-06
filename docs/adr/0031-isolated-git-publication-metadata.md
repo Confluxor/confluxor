@@ -33,3 +33,7 @@ Response mismatches fail closed and preserve uncertainty; a deployment must cont
 concurrent privileged remote changes. This is not a claim that an external effect can
 be undone after a remote race. The claim/no-receipt procedure never automatically retries
 POST. [T05 acceptance and limits](../verification/t05-acceptance.md).
+
+## V05 candidate evidence
+
+Git commands reject nested alternate object directories before executing against the approved repository or writing private Git objects. The publisher verifies current authorization before resolving credentials and again before the first remote read. An approved intent still requires a unique durable create claim and a validated receipt. A success flag alone cannot yield a successful API response. Source object storage and its directories must remain inaccessible to workloads. Hosted ref movement and lost external acknowledgements still require qualification.

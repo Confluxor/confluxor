@@ -53,9 +53,11 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDisposable
         var marker = "<!-- orchestrix-draft:" + intent.Digest + " -->";
         try
         {
+            token.ThrowIfCancellationRequested();
+            if (!await stillApproved(token)) return new(DraftPublishState.Conflict);
             var credential = await configured.Credential(token);
             if (string.IsNullOrWhiteSpace(credential)) return new(DraftPublishState.Unavailable);
-            if (!await CurrentTarget()) return new(DraftPublishState.Conflict);
+            if (!await stillApproved(token) || !await CurrentTarget()) return new(DraftPublishState.Conflict);
             var prior = await FindPull();
             if (prior is not null) return prior;
 

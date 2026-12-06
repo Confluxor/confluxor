@@ -10,6 +10,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 {
     private const string Prefix = "t04-candidate:";
     private readonly string directory;
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     public FileEngineeringCandidateStore(string directory)
     {
@@ -17,45 +18,63 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             !Path.IsPathFullyQualified(directory))
             throw new ArgumentException("A private absolute candidate directory is required.");
 
-        this.directory = Path.GetFullPath(directory);
-        for (var ancestor = new DirectoryInfo(this.directory); ancestor is not null; ancestor = ancestor.Parent)
-        {
-            if (!ancestor.Exists || ancestor.LinkTarget is not null)
-                throw new ArgumentException("A stable candidate directory is required.");
-        }
-        if (File.GetUnixFileMode(this.directory) !=
-            (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
-            throw new ArgumentException("A private candidate directory is required.");
+        this.directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        if (!PrivateDirectory())
+            throw new ArgumentException("A stable private candidate directory is required.");
     }
 
-    // Two 16 MiB trees and the length-framed paths for up to 4096 changed entries.
-    private const int MaxDiffBytes = 34 * 1024 * 1024;
+    internal bool PrivateDirectory()
+    {
+        if (OperatingSystem.IsWindows()) return false;
+        for (var ancestor = new DirectoryInfo(directory); ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (!ancestor.Exists || ancestor.LinkTarget is not null ||
+                (ancestor.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            var mode = File.GetUnixFileMode(ancestor.FullName);
+            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 &&
+                (mode & UnixFileMode.StickyBit) == 0) return false;
+            if (ancestor.FullName == directory && mode != (PrivateFile | UnixFileMode.UserExecute)) return false;
+        }
+        return true;
+    }
+
+    // All artifacts are direct children of the trusted directory. Read through one bounded
+    // open handle so a change in the path or in the reported length cannot enlarge the read.
+    internal async Task<byte[]?> ReadArtifactAsync(string path, int min, int max, CancellationToken token)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows() || Path.GetDirectoryName(path) != directory || !PrivateDirectory()) return null;
+            var info = new FileInfo(path);
+            if (!info.Exists || info.LinkTarget is not null ||
+                (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var length = file.Length;
+            if (length < min || length > max || File.GetUnixFileMode(file.SafeFileHandle) != PrivateFile) return null;
+            var bytes = new byte[(int)length];
+            await file.ReadExactlyAsync(bytes, token);
+            if (file.ReadByte() != -1) return null;
+            return bytes;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
     {
-        var bytes = build.Diff;
-        if (bytes.Length < 8 || bytes.Length > MaxDiffBytes ||
-            Convert.ToHexString(SHA256.HashData(bytes.Span)) != build.Candidate.DiffDigest)
+        if (!build.HasBoundDiff())
             throw new InvalidDataException("Diff does not match the candidate evidence.");
-        await WriteImmutableAsync(DiffPath(build.Candidate), bytes, token);
+        await WriteImmutableAsync(DiffPath(build.Candidate), build.Diff, token);
         return await StageAsync(build.Candidate, token);
     }
 
     public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
     {
         if (accepted.DiffDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)) return null;
-        try
-        {
-            await using var file = File.OpenRead(DiffPath(accepted));
-            if (file.Length is < 8 or > MaxDiffBytes) return null;
-            var bytes = new byte[checked((int)file.Length)];
-            await file.ReadExactlyAsync(bytes, token);
-            return Convert.ToHexString(SHA256.HashData(bytes)) == digest ? new(accepted, bytes) : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        var bytes = await ReadArtifactAsync(DiffPath(accepted), 8, ReviewedBuild.MaximumDiffBytes, token);
+        return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest ? new(accepted, bytes) : null;
     }
 
     async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
@@ -72,14 +91,13 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     async Task<string?> IEngineeringOutputStore.ReadAsync(Guid dispatch, CancellationToken token)
     {
         if (dispatch == Guid.Empty) return null;
-        var reference = new FileInfo(Path.Combine(directory, $"{dispatch:N}.response-ref"));
-        if (!reference.Exists || reference.LinkTarget is not null || reference.Length != 64) return null;
-        var digest = await File.ReadAllTextAsync(reference.FullName, token);
-        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
-        var info = new FileInfo(Path.Combine(directory, digest + ".response"));
-        if (!info.Exists || info.LinkTarget is not null || info.Length is 0 or > 131072) return null;
-        var bytes = await File.ReadAllBytesAsync(info.FullName, token);
-        return Convert.ToHexString(SHA256.HashData(bytes)) == digest ? System.Text.Encoding.UTF8.GetString(bytes) : null;
+        var reference = await ReadArtifactAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"), 64, 64, token);
+        if (reference is null) return null;
+        var digest = System.Text.Encoding.ASCII.GetString(reference);
+        if (!digest.All(char.IsAsciiHexDigit)) return null;
+        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".response"), 1, 131072, token);
+        return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest
+            ? System.Text.Encoding.UTF8.GetString(bytes) : null;
     }
 
     private string DiffPath(EngineeringCandidate candidate) =>
@@ -88,6 +106,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     public async Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, CandidateJsonContext.Default.EngineeringCandidate);
+        if (bytes.Length > 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds its read limit.");
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, token);
         return Prefix + digest;
@@ -95,13 +114,15 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
+        if (Path.GetDirectoryName(target) != directory || !PrivateDirectory())
+            throw new InvalidDataException("Candidate storage boundary changed.");
         var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             await using (var file = new FileStream(temporary, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew, Access = FileAccess.Write,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                UnixCreateMode = PrivateFile
             }))
             {
                 await file.WriteAsync(bytes, token);
@@ -111,8 +132,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             try { File.Move(temporary, target); }
             catch (IOException) when (File.Exists(target))
             {
-                var existing = await File.ReadAllBytesAsync(target, token);
-                if (!existing.AsSpan().SequenceEqual(bytes.Span)) throw;
+                var existing = await ReadArtifactAsync(target, bytes.Length, bytes.Length, token);
+                if (existing is null || !existing.AsSpan().SequenceEqual(bytes.Span))
+                    throw new InvalidDataException("Conflicting immutable candidate artifact.");
             }
         }
         finally { File.Delete(temporary); }
@@ -131,9 +153,8 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         try
         {
             var path = Path.Combine(directory, digest + ".json");
-            if (new FileInfo(path).Length > 1024 * 1024) return null;
-            var bytes = await File.ReadAllBytesAsync(path, token);
-            if (Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+            var bytes = await ReadArtifactAsync(path, 1, 1024 * 1024, token);
+            if (bytes is null || Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
             var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
             return candidate?.Run == run ? candidate : null;
         }

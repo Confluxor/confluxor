@@ -7,21 +7,31 @@ public sealed record ReviewFileChange(string Path, ReviewFileVersion? Before, Re
 
 public sealed record ReviewedBuild(EngineeringCandidate Candidate, ReadOnlyMemory<byte> Diff)
 {
+    public const int MaximumDiffBytes = 34 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     /// <summary>Binds the displayed checks and risks to the existing version 1 publication report.</summary>
     public string ReportDigest => DraftReviewManifest.Report(Candidate);
 
+    public bool HasBoundDiff() => Diff.Length is >= 8 and <= MaximumDiffBytes &&
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Diff.Span)) == Candidate.DiffDigest;
+
     public IReadOnlyList<ReviewFileChange> ReadChanges()
     {
+        if (Candidate.ChangedFiles.IsDefault || Candidate.ChangedFiles.Length > 4096 ||
+            !HasBoundDiff())
+            throw new InvalidDataException("Review content does not match the bound candidate.");
         using var stream = new MemoryStream(Diff.ToArray(), writable: false);
         using var reader = new BinaryReader(stream, Utf8);
         if (reader.ReadInt32() != 1 || reader.ReadInt32() != Candidate.ChangedFiles.Length)
             throw new InvalidDataException("Unexpected review diff header.");
         var changes = new List<ReviewFileChange>(Candidate.ChangedFiles.Length);
+        string? previous = null;
         foreach (var expected in Candidate.ChangedFiles)
         {
-            if (reader.ReadString() != expected) throw new InvalidDataException("Unexpected review path.");
+            if (!EngineeringBuild.SafeFilePath(expected) || string.CompareOrdinal(previous, expected) >= 0 ||
+                reader.ReadString() != expected) throw new InvalidDataException("Unexpected review path.");
+            previous = expected;
             changes.Add(new(expected, ReadVersion(), ReadVersion()));
         }
         if (stream.Position != stream.Length) throw new InvalidDataException("Trailing review data.");

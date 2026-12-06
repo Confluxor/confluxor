@@ -184,6 +184,17 @@ try
     Check((await Request("/{digest}/approve", "approve", seal)).Status == 202);
     Check((await Request("/{digest}/publish", "review", seal)).Status == 401);
     Check((await Request("/{digest}/publish", "approve", seal, Guid.NewGuid())).Status == 409 && publisher.Calls == 0);
+    foreach (var unbound in new DraftPublishResult[]
+    {
+        new(DraftPublishState.Published),
+        new(DraftPublishState.Retry, new(17, 3, "https://fixture.invalid/pr/3", "draft")),
+        new(DraftPublishState.Published, new(17, 3, "https://fixture.invalid/pr/3", "draft"))
+    })
+    {
+        publisher.Unbound = unbound;
+        Check((await Request("/{digest}/publish", "approve", seal)).Status == 409 && store.Snapshot.DraftEvents.IsEmpty);
+    }
+    publisher.Unbound = null;
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200);
     Check((await Request("/{digest}/publish", "approve", seal)).Status == 200 && publisher.Calls == 1);
     Check(store.Snapshot.DraftEvents.Length == 2 && store.Snapshot.DraftEvents.Count(e => e.Receipt is not null) == 1);
@@ -287,10 +298,12 @@ internal partial class ApprovalFixtureJson : JsonSerializerContext;
 sealed class ApprovalFixturePublisher : IDraftPublisher
 {
     public int Calls;
+    public DraftPublishResult? Unbound;
     public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly = false)
     {
+        if (Unbound is not null) return Unbound;
         Calls++;
         if (reconcileOnly || !await stillApproved(token) || !await claimCreate(token))
             throw new Exception("Fixture publication lacked fresh authority or a unique create claim");

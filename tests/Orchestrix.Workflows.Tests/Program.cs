@@ -35,6 +35,7 @@ if (args is ["--docker-containment", var executable, var socket, var config, var
     return;
 }
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
+await DockerContainment.SyntheticLauncherAsync();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();
 await AppleFoundationModelsChecks.RunAsync();

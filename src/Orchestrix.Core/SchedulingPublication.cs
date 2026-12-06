@@ -20,7 +20,10 @@ public sealed partial class SchedulingTransaction
 
     internal bool RecordDraftReceipt(string digest, PublishedDraft receipt)
     {
-        if (!draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return false;
+        if (receipt.Id <= 0 || receipt.Number <= 0 || receipt.Status is not ("draft" or "ready" or "closed") ||
+            !Uri.TryCreate(receipt.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
+            url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0 ||
+            !draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return false;
         var prior = draftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null)?.Receipt;
         if (prior is not null) return prior.Id == receipt.Id && prior.Number == receipt.Number && prior.Url == receipt.Url;
         draftEvents.Add(new(digest, receipt));

@@ -33,8 +33,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
             !char.IsAsciiLetterOrDigit(repository[0]) ||
             !repository.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '/' or ':') ||
             hash.Length != 64 || !hash.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f') ||
-            commands.Count == 0 || commands.Values.Any(command => command.IsDefaultOrEmpty ||
-                !command[0].StartsWith('/') || command.Any(arg => arg.Length > 1024 || arg.Contains('\0'))))
+            commands.Count is < 1 or > 64 || commands.Values.Any(command => command.IsDefaultOrEmpty ||
+                command.Length > 64 || !ImageExecutable(command[0]) ||
+                command.Any(arg => arg is null || arg.Length > 1024 || arg.Contains('\0'))))
             throw new ArgumentException("Invalid Docker Build configuration.");
 
         this.executable = executable;
@@ -43,6 +44,14 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         this.image = image;
         this.commands = commands;
         ContainmentApproved = containmentApproved && File.Exists(executable) && Directory.Exists(configDirectory);
+    }
+
+    private static bool ImageExecutable(string? path)
+    {
+        if (path is null || !path.StartsWith('/') || path.Any(char.IsControl)) return false;
+        var parts = path[1..].Split('/');
+        return parts.All(part => part is not ("" or "." or "..")) &&
+            parts[0] is not ("workspace" or "proc" or "dev" or "sys");
     }
 
     public bool SupportsChecks(ImmutableHashSet<string> checks) =>
@@ -55,7 +64,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
             return [];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(job.Timeout);
-        if (!await ImageHasNoVolumesAsync(deadline.Token)) return [];
+        if (!await checkpoint(deadline.Token) || !await ImageHasNoVolumesAsync(deadline.Token)) return [];
         var results = ImmutableArray.CreateBuilder<EngineeringCheckEvidence>();
         foreach (var name in job.Checks.Order(StringComparer.Ordinal))
         {

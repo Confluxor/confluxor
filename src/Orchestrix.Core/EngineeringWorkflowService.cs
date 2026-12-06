@@ -203,7 +203,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var result = await publisher.PublishAsync(intent, StillApproved,
             async ct => (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest), ct)).Status == SchedulingStatus.Applied,
             token, !draft.Events.IsEmpty);
-        if (result.PullRequest is { } receipt &&
+        if (result.State != DraftPublishState.Published)
+            return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
+        if (result.PullRequest is not { } receipt ||
             (await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt), token)).Status != SchedulingStatus.Applied)
             return new(DraftPublishState.Conflict);
         return result;

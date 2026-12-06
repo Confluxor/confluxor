@@ -50,6 +50,33 @@ if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         Check(review is not null && review.Diff.Span.SequenceEqual(bytes.Span), "restart preserves exact bytes");
         Check(accepted.Checks.Single().Outcome == EngineeringCheckOutcome.Failed, "failed check remains visible");
         var diffPath = Directory.GetFiles(dir, "*.diff").Single();
+        var originalDiff = diffPath + ".original";
+        File.Move(diffPath, originalDiff);
+        File.CreateSymbolicLink(diffPath, originalDiff);
+        Check(await store.ReadReviewAsync(accepted, default) is null, "an aliased diff is denied even when its bytes match");
+        try { await store.StageReviewAsync(build, default); throw new Exception("aliased diff accepted on replay"); }
+        catch (InvalidDataException) { passed++; }
+        File.Delete(diffPath);
+        File.Move(originalDiff, diffPath);
+        var metadata = Directory.GetFiles(dir, "*.json").Single();
+        File.Move(metadata, metadata + ".original");
+        File.CreateSymbolicLink(metadata, metadata + ".original");
+        Check(await store.ReadAcceptedAsync(snapshot, run, default) is null, "an aliased candidate manifest is denied");
+        File.Delete(metadata);
+        File.Move(metadata + ".original", metadata);
+        File.SetUnixFileMode(diffPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupWrite);
+        Check(await store.ReadReviewAsync(accepted, default) is null, "privilege drift on an artifact is denied");
+        File.SetUnixFileMode(diffPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupWrite);
+        try { Check(await store.ReadReviewAsync(accepted, default) is null, "directory scope is checked on each read"); }
+        finally { File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+        var (unsafePaths, unsafeBytes) = EngineeringBuild.EncodeDiff(empty, empty.Add("../marker", [1]));
+        var unsafeEvidence = EngineeringCandidate.Capture(run, "revision", evidence.BaseRevisions, unsafePaths,
+            unsafeBytes.Span, [], []);
+        try { new ReviewedBuild(unsafeEvidence, unsafeBytes).ReadChanges(); throw new Exception("unscoped review path accepted"); }
+        catch (InvalidDataException) { passed++; }
+        try { new ReviewedBuild(evidence with { DiffDigest = new('A', 64) }, bytes).ReadChanges(); throw new Exception("wrong digest"); }
+        catch (InvalidDataException) { passed++; }
         await File.WriteAllBytesAsync(diffPath, new byte[bytes.Length]);
         Check(await store.ReadReviewAsync(accepted, default) is null, "tampered diff refused");
     }

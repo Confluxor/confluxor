@@ -82,6 +82,47 @@ internal static class DockerContainment
                 argument.Contains("AWS_", StringComparison.Ordinal));
     }
 
+    internal static async Task SyntheticLauncherAsync()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        var root = Directory.CreateTempSubdirectory("orch-check-command-");
+        try
+        {
+            var image = "fixture/image@sha256:" + new string('a', 64);
+            var trace = Path.Combine(root.FullName, "calls");
+            var executable = Path.Combine(root.FullName, "synthetic-launcher");
+            // This local test program records the operation only. It has no container client or socket.
+            await File.WriteAllTextAsync(executable, "#!/bin/sh\nconfig=$2\ncase \"$5\" in\n" +
+                "image) echo image >> \"$config/calls\"; echo 0;;\n" +
+                "run) echo run >> \"$config/calls\"; /bin/cat >/dev/null;;\n" +
+                "*) exit 97;;\nesac\n");
+            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            DockerBuildBackend Create(string path) => new(executable, Path.Combine(root.FullName, "absent.sock"),
+                root.FullName, image, ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("check", [path]), true);
+            foreach (var path in new[] { "check", "/workspace/check", "/usr/../workspace/check", "/dev/fd/3", "/proc/self/exe" })
+            {
+                try { _ = Create(path); throw new InvalidOperationException("An unbound check executable was accepted."); }
+                catch (ArgumentException) { }
+            }
+            var backend = Create("/usr/bin/check");
+            var tree = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("fixture.txt", [1]);
+            var job = new EngineeringBuildJob(Guid.NewGuid(), "fixture",
+                ImmutableDictionary<string, string>.Empty.Add("fixture", new string('b', 40)),
+                tree, tree, ["check"], TimeSpan.FromSeconds(5));
+            if (!(await backend.ExecuteAsync(job, _ => Task.FromResult(false), default)).IsEmpty || File.Exists(trace))
+                throw new InvalidOperationException("Withdrawn authority reached the launcher.");
+            var reads = 0;
+            if (!(await backend.ExecuteAsync(job, _ => Task.FromResult(++reads == 1), default)).IsEmpty ||
+                !(await File.ReadAllLinesAsync(trace)).SequenceEqual(["image"]))
+                throw new InvalidOperationException("Post-inspection authority loss ran a check.");
+            var result = await backend.ExecuteAsync(job, _ => Task.FromResult(true), default);
+            if (result is not [{ Outcome: EngineeringCheckOutcome.Passed }] ||
+                !(await File.ReadAllLinesAsync(trace)).SequenceEqual(["image", "image", "run"]))
+                throw new InvalidOperationException("The authorized synthetic check did not run exactly once.");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     internal static async Task RunAsync(string executable, string socket, string config, string image)
     {
         Environment.SetEnvironmentVariable("ORCHESTRIX_FIXTURE_HOST_MARKER", "synthetic");

@@ -49,10 +49,12 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         if (workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
             !target.Reviewers.Contains(reviewer) || !build.Candidate.BaseRevisions.TryGetValue(catalog.RepositoryKey, out var revision))
             return null;
-        var info = new FileInfo(HeadPath(build));
-        if (!info.Exists || info.LinkTarget is not null || info.Length != revision.Length) return null;
-        var head = await File.ReadAllTextAsync(info.FullName, token);
+        if (!ValidBuild(build, revision) || !PrivateObjects()) return null;
+        var bytes = await store.ReadArtifactAsync(HeadPath(build), revision.Length, revision.Length, token);
+        if (bytes is null) return null;
+        var head = Encoding.ASCII.GetString(bytes);
         if (!head.All(char.IsAsciiHexDigit)) return null;
+        var changes = build.ReadChanges();
         using var time = CancellationTokenSource.CreateLinkedTokenSource(token);
         time.CancelAfter(TimeSpan.FromSeconds(15));
         using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository, revision.Length, time.Token);
@@ -61,21 +63,31 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
             return null;
         var raw = await git.RunWithInputAsync(default, objects, time.Token, "diff-tree", "--raw", "--no-abbrev", "--no-renames",
             "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "-r", "-t", "-z", revision, head, "--");
-        return raw is not null && LocalGitReviewBindings.Matches(raw, build.ReadChanges(), revision.Length)
+        return raw is not null && LocalGitReviewBindings.Matches(raw, changes, revision.Length)
             ? new(catalog.RepositoryKey, target.RepositoryId, target.Repository, target.TargetBranch, revision, head) : null;
     }
 
+    private static bool ValidBuild(ReviewedBuild build, string revision) =>
+        build.Candidate.BaseRevisions.Count == 1 && revision.Length is 40 or 64 && revision.All(char.IsAsciiHexDigit) &&
+        build.Candidate.DiffDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit);
+
+    private bool PrivateObjects() => !OperatingSystem.IsWindows() && store.PrivateDirectory() &&
+        new DirectoryInfo(objects) is { Exists: true, LinkTarget: null } &&
+        File.GetUnixFileMode(objects) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
     private async Task<string?> MaterializeAsync(ReviewedBuild build, CancellationToken token)
     {
-        if (build.Candidate.BaseRevisions.Count != 1 || !build.Candidate.BaseRevisions.TryGetValue(catalog.RepositoryKey, out var revision))
+        if (!build.Candidate.BaseRevisions.TryGetValue(catalog.RepositoryKey, out var revision) ||
+            !ValidBuild(build, revision) || !PrivateObjects())
             return null;
+        var changes = build.ReadChanges();
         using var time = CancellationTokenSource.CreateLinkedTokenSource(token);
         time.CancelAfter(TimeSpan.FromSeconds(15));
         using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository, revision.Length, time.Token);
         if (!await git.SourceIsBareAsync(time.Token) ||
             await git.SourceRefAsync("refs/heads/" + catalog.DraftTarget!.TargetBranch, time.Token) != revision ||
             await git.RunWithInputAsync(default, objects, time.Token, "read-tree", revision) is null) return null;
-        foreach (var change in build.ReadChanges())
+        foreach (var change in changes)
         {
             if (change is not { Before.Encoding: "utf-8", After.Encoding: "utf-8" }) return null;
             var oid = (await git.RunWithInputAsync(Encoding.UTF8.GetBytes(change.After.Content), objects,

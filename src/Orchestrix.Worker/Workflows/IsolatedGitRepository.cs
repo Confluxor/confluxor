@@ -25,9 +25,7 @@ internal sealed class IsolatedGitRepository : IDisposable
     {
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(source) ||
             oidLength is not (40 or 64) || source.Any(char.IsControl) ||
-            !Directory.Exists(Path.Combine(source, "objects")) || new DirectoryInfo(source).LinkTarget is not null ||
-            new DirectoryInfo(Path.Combine(source, "objects")).LinkTarget is not null ||
-            File.Exists(Path.Combine(source, "commondir")))
+            !DirectObjectStore(Path.Combine(source, "objects")) || ExistsOrLinked(Path.Combine(source, "commondir")))
             throw new IOException("Unsupported Git object source.");
         var temporary = Path.Combine(Path.GetTempPath(), "orchestrix-publish-" + Guid.NewGuid().ToString("N"));
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(temporary);
@@ -43,8 +41,25 @@ internal sealed class IsolatedGitRepository : IDisposable
         catch { repository.Dispose(); throw; }
     }
 
+    private static bool ExistsOrLinked(string path)
+    {
+        var entry = new FileInfo(path);
+        return entry.Exists || entry.LinkTarget is not null || Directory.Exists(path);
+    }
+
+    private static bool DirectObjectStore(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        if (!directory.Exists || directory.LinkTarget is not null || directory.Parent?.LinkTarget is not null) return false;
+        var info = Path.Combine(path, "info");
+        return new DirectoryInfo(info).LinkTarget is null &&
+            !ExistsOrLinked(Path.Combine(info, "alternates")) && !ExistsOrLinked(Path.Combine(info, "http-alternates"));
+    }
+
     internal ProcessStartInfo Start(params string[] arguments)
     {
+        if (!DirectObjectStore(Path.Combine(source, "objects")))
+            throw new IOException("Indirect Git object sources are unavailable.");
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true,
@@ -73,6 +88,7 @@ internal sealed class IsolatedGitRepository : IDisposable
         var start = Start(arguments);
         if (objectDirectory is not null)
         {
+            if (!DirectObjectStore(objectDirectory)) throw new IOException("Private Git object storage is unavailable.");
             start.Environment["GIT_OBJECT_DIRECTORY"] = objectDirectory;
             // Stable identities for a reproducible local candidate commit.
             start.Environment["GIT_AUTHOR_NAME"] = start.Environment["GIT_COMMITTER_NAME"] = "Orchestrix";

@@ -34,9 +34,10 @@ public static class EngineeringBuild
     private static bool ValidTree(ImmutableDictionary<string, ImmutableArray<byte>> files) =>
         files.Count <= 2048 && files.Sum(file => file.Value.IsDefault ? 0L : file.Value.Length) <= 16 * 1024 * 1024 &&
         files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).Count == files.Count &&
-        files.All(file => !file.Value.IsDefault && file.Key.Length <= 240 &&
-            file.Key.Split('/').All(SafeSegment) &&
+        files.All(file => !file.Value.IsDefault && SafeFilePath(file.Key) &&
             !files.Keys.Any(other => other.StartsWith(file.Key + "/", StringComparison.OrdinalIgnoreCase)));
+
+    internal static bool SafeFilePath(string path) => path.Length is > 0 and <= 240 && path.Split('/').All(SafeSegment);
 
     private static bool SafeSegment(string part) =>
         part.Length > 0 && char.IsAsciiLetterOrDigit(part[0]) && part[^1] != '.' &&

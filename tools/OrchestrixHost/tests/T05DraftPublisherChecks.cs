@@ -28,6 +28,18 @@ var denied = await publisher.PublishAsync(new(other, other.Seal(), intent.Approv
     _ => Task.FromResult(true), _ => Task.FromResult(true), default);
 Check(denied.State == DraftPublishState.Conflict && remote.Requests == 0, "cross-workspace access");
 
+using (var withdrawn = new GitHubDraftPublisher([new(target,
+    _ => throw new Exception("Revoked approval requested a credential"))], remote, remote))
+{
+    var result = await withdrawn.PublishAsync(intent, _ => Task.FromResult(false),
+        _ => throw new Exception("Revoked approval attempted a claim"), default);
+    Check(result.State == DraftPublishState.Conflict && remote.Requests == 0, "revocation must precede disclosure");
+}
+var authorityReads = 0;
+var changed = await publisher.PublishAsync(intent, _ => Task.FromResult(++authorityReads == 1),
+    _ => throw new Exception("A changed approval claimed a draft"), default);
+Check(changed.State == DraftPublishState.Conflict && remote.Requests == 0, "authority must survive credential resolution");
+
 remote.BranchSha = git.BaseCommit;
 Check((await Run()).State == DraftPublishState.Conflict && claims == 0, "foreign branch accepted");
 remote.BranchSha = null;
@@ -126,6 +138,12 @@ async Task VerifyGitTransport(string format)
         await transport.CreateAsync(local, candidate, name, "synthetic", default);
         Check(Git("--git-dir", bare, "rev-parse", reference) == basis, "existing remote ref overwritten");
         Check(Git("--git-dir", bare, "rev-parse", "refs/heads/main") == basis, "base branch changed");
+        // A private object database must never expand its grant through nested alternate stores.
+        var alternate = Path.Combine(local.Directory, "objects", "info", "alternates");
+        File.WriteAllText(alternate, Path.Combine(redirected, "objects") + "\n");
+        try { await transport.CreateAsync(local, candidate, name, "synthetic", default); throw new Exception("indirect Git objects accepted"); }
+        catch (IOException) { }
+        Check(Git("--git-dir", bare, "rev-parse", reference) == basis, "object-store denial changed the destination");
         Console.WriteLine($"PASS {format} exact Git object transfer, source configuration isolation and rejection of an existing fast-forwardable ref.");
     }
     finally { directory.Delete(true); }
