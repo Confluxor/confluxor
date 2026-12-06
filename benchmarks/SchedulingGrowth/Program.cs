@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
 using Orchestrix.Core;
@@ -30,10 +31,10 @@ static void Initialize(SchedulingTransaction tx)
         SchedulingStatus.Applied, "attempt limit");
 }
 
-static async Task Populate(DurableScheduling scheduler, int n, bool active)
+static async Task Populate(DurableScheduling scheduler, int n, bool active, DateTimeOffset? fixedTime = null, bool queued = false)
 {
     var tenant = Tenant(n);
-    var at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 5);
+    var at = fixedTime ?? DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 5);
     var task = Key(9,n).ToString();
     var work = new ScheduledWork(Key(1,n), "fixture", task, null, "growth-job", "v1",
         ExecutionFunding.Local, [new(Capacity(),1), new(Attempts(),1)], at);
@@ -42,7 +43,8 @@ static async Task Populate(DurableScheduling scheduler, int n, bool active)
         [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry],
         [new("ready", "Ready?", TimeSpan.FromDays(1), [new(ContextOrigin.Repository, "fixture")], ["yes"])]),
         new(scope, Key(6,tenant), Key(6,tenant), []), "checkpoint",
-        [new(scope, "ready", "yes", new(ContextOrigin.Repository, "fixture", at, "v1"))]);
+        [new(scope, "ready", "yes", new(ContextOrigin.Repository, "fixture", at, "v1"))])
+        { EngineeringPolicyDigest = queued ? "fixture-engineering-policy" : null };
     if (active)
     {
         var denied = await scheduler.EnqueueWorkspaceAsync(work, inputs with
@@ -50,6 +52,7 @@ static async Task Populate(DurableScheduling scheduler, int n, bool active)
         Require(denied.Status == SchedulingStatus.Denied, "cross-workspace admission");
     }
     Require((await scheduler.EnqueueWorkspaceAsync(work, inputs)).Status == SchedulingStatus.Applied, "enqueue");
+    if (queued) return;
     var held = await scheduler.AcquireAsync(work.Id, Lease(n).WorkerId, Lease(n).Token, TimeSpan.FromHours(1));
     Require(held.Status == SchedulingStatus.Applied && held.Job?.Lease == Lease(n), "acquisition");
     Require((await scheduler.DispatchGovernedAsync(held.Job!, Key(3,n), inputs)).Status == SchedulingStatus.Applied, "dispatch");
@@ -69,6 +72,48 @@ static void CheckState(SchedulingSnapshot snapshot, int count, bool settled)
 }
 
 var action = args[0];
+if (args is ["export-sql-growth-seed", var output, var clockAnchor])
+{
+    var past = new DateTimeOffset(2000,1,1,0,0,0,TimeSpan.Zero);
+    var liveAt = DateTimeOffset.ParseExact(clockAnchor,"yyyy-MM-ddTHH:mm:ssZ",
+        System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal);
+    var merged = SchedulingSnapshot.Empty;
+    using var file = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write));
+    for (var batch = 0; batch <= 100; batch++)
+    {
+        var stamp = batch == 0 ? liveAt : past;
+        var registered = new SchedulingTransaction(SchedulingSnapshot.Empty, past.AddYears(-1));
+        Initialize(registered);
+        var tx = new SchedulingTransaction(registered.Snapshot, stamp);
+        var seed = new DurableScheduling(new SeedBatch(tx));
+        if (batch == 0)
+        {
+            foreach (var n in new[]{-2,-1}) await Populate(seed,n,true,liveAt.AddSeconds(-5));
+            await Populate(seed,-3,false,liveAt.AddSeconds(-5),queued:true);
+        }
+        else
+        {
+            for (var n = (batch-1)*100+1; n <= batch*100; n++)
+                await Populate(seed,n,false,past.AddSeconds(-5));
+        }
+        var delta=tx.Snapshot;
+        // Normalize generated event IDs by job and version; the independent full-domain validator
+        // below still checks checkpoint scope, versions, reservations and every settlement.
+        delta = delta with { Clarifications = [..delta.Clarifications.Select(c=>c with {
+            Id=Key(100+checked((int)c.Version), System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(c.JobId.ToByteArray()))})] };
+        var prior = merged.Accounts.ToDictionary(a=>a.Definition.Id);
+        var accounts = delta.Accounts.Select(a=>prior.TryGetValue(a.Definition.Id,out var old)
+            ? a with {Consumed=old.Consumed+a.Consumed, Reserved=old.Reserved+a.Reserved} : a).ToImmutableArray();
+        merged = merged with { Accounts=accounts, MembershipEvents=batch==0 ? delta.MembershipEvents : merged.MembershipEvents,
+            Jobs=merged.Jobs.AddRange(delta.Jobs),Reservations=merged.Reservations.AddRange(delta.Reservations),
+            Settlements=merged.Settlements.AddRange(delta.Settlements),Clarifications=merged.Clarifications.AddRange(delta.Clarifications) };
+        if (batch is 0 or 1 or 10 or 100)
+            _ = new SchedulingTransaction(merged,liveAt);
+        file.WriteLine(JsonSerializer.Serialize(delta with {Accounts=accounts,
+            MembershipEvents=batch==0 ? delta.MembershipEvents : []}));
+    }
+    return;
+}
 if (action == "self-test")
 {
     var utc = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
