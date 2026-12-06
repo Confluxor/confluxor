@@ -2,6 +2,8 @@
 
 ## V05 candidate
 
+- Verify portable V05 migration stages during pooled runtime checkout. [Compatibility and evidence](docs/verification/v05-runtime-checkouts.md)
+
 - Add versioned identity withdrawal, current membership reads, receipt-bound operator reconciliation, period-aware dispatch, durable security classifications, exact draft lookup and bounded synthetic containment checks. [Implementation and evidence](docs/implementation/milestone-v05.md)
 
 ## V04.1 in development

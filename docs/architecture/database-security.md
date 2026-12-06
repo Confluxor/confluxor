@@ -87,3 +87,7 @@ scheduler row serializes cross-account transitions. The existing portable bounda
 checks the correct pre/post-B object and column grant sets. Both lineages passed
 local synthetic-credential privilege tests; external deployment acceptance remains
 separate. [Decision](../adr/0021-atomic-accounting-and-durable-scheduling.md)
+
+## Portable V05 checkout compatibility
+
+The runtime role validates supported catalog signatures within one read-only repeatable-read transaction per logical checkout. The migrator independently validates the protected migration ledger and its exact schema. Both 1013 and 1014 preserve the prior ownership and runtime privilege contract. [Migration boundaries, evidence and limitations](../verification/v05-runtime-checkouts.md)
