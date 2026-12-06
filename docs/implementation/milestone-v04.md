@@ -1,6 +1,6 @@
 # V04 · Integrated operational observability
 
-The management worker records transition evidence with durable scheduling and accounting writes. An operator can inspect the queue, qualified provider status, financial exposure, verification and review, persistent alerts and current process health. Engineers can follow their own authorized run to its actual stages, context, checks, timing and settlement. V04 is a private candidate. The native installed journey, rendered interfaces and representative load gates determine integration eligibility. [Acceptance receipt](../verification/v04-runtime-acceptance.md)
+The management worker records transition evidence with durable scheduling and accounting writes. An operator can inspect the queue, qualified provider status, financial exposure, verification and review, persistent alerts and current process health. Engineers can follow their own authorized run to its actual stages, context, checks, timing and settlement. V04 has passed private local native acceptance. The native installed journey, rendered interfaces and representative load gates determine integration eligibility. [Acceptance receipt](../verification/v04-runtime-acceptance.md)
 
 ## Changes from Milestone I
 
@@ -63,3 +63,22 @@ Historical failed measurements are retained. Production
 capacity and performance qualification remain part of V08.
 
 See [V04 performance evidence](../verification/v04-performance.md).
+
+
+## Final independent native acceptance
+
+All 59 mandatory native suites and both ordered performance
+benchmarks passed on implementation revision
+`c80903ea4e4c30c9cb37896f344d09450667bdac`.
+
+All original numerical performance targets remain unchanged.
+No exception was granted and no mandatory test was removed.
+
+The subsequent integration receipt changes documentation
+only. Previously failed measurements remain recorded.
+
+See [native acceptance](../verification/v04-runtime-acceptance.md)
+and [performance evidence](../verification/v04-performance.md).
+
+Production readiness, live-provider qualification and
+architectural scheduling scalability remain separate gates.

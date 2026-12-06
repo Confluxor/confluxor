@@ -106,3 +106,61 @@ No performance exception is granted.
 
 See [performance evidence](v04-performance.md).
 Final registered acceptance remains mandatory.
+
+
+## Final independent native acceptance
+
+The operator independently executed the complete registered
+native regression against clean implementation revision
+`c80903ea4e4c30c9cb37896f344d09450667bdac` on the reference macOS ARM64 host.
+
+Receipt: `diagnostics/v02/verification-mumugdjp/summary.json`.
+
+All 59 applicable mandatory suites passed, with zero failed
+and zero unavailable. Six separately authorized categories
+remained excluded. Regression exit code was zero.
+
+PostgreSQL preflight, installed runtime, accounting,
+authorization, browser checks, historical migration integrity,
+Core independence and development governance passed.
+
+Inputs remained stable and committed. System V IPC allocation
+remained unchanged at two identifiers before and after execution.
+
+The registered benchmark retained both execution orders,
+100 measured workflows per arm, 60-second idle windows,
+two workers, two concurrent clients and one-second sampling.
+
+| Receipt | Order | Off runs/s | On runs/s | Throughput loss (%) | Idle CPU overhead (pp) | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `paired-pgkqvly8` | Off/on | 1.499385 | 1.614917 | -7.705327 | 0.884576 | Passed |
+| `paired-_miznpy5` | On/off | 1.487906 | 1.537885 | -3.359061 | 1.216373 | Passed |
+
+All eight original numerical acceptance criteria passed
+independently in each benchmark pair.
+
+The preceding targeted native verification also passed both
+benchmark orders on the same implementation revision,
+using receipts `paired-hmme_vj2` and `paired-r4k3syyc`.
+
+No performance exception has been granted. Earlier failed
+receipts remain historical evidence.
+
+This establishes private local integration eligibility,
+not production readiness or target-deployment capacity.
+
+The reservation indexing correction preserves validation
+semantics and eliminates repeated reservation collection scans.
+Its isolated end-to-end performance contribution has not
+been quantified reliably.
+
+Full-ledger retrieval, global scheduling serialization,
+repeated reconstruction, historical-state growth and
+targeted authority-read efficiency remain architectural
+scalability concerns requiring explicit follow-up before
+production release.
+
+Live provider qualification, hosted publication, production
+database verification, cross-platform acceptance, isolated
+Docker containment and target-deployment benchmarks remain
+separately gated.
