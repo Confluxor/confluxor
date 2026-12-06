@@ -98,7 +98,7 @@ internal sealed partial class RuntimeTelemetry
         {
             if (e.Workspace != target.Workspace || e.SchemaVersion != 1 || e.Sequence <= batch.Cursor ||
                 e.Kind is not ("job" or "clarification" or "dispatch-input" or "reservation" or "settlement" or
-                    "membership" or "member-credit" or "verification" or "source-authority" or "draft-approval" or
+                    "membership" or "member-credit" or "verification" or "source-authority" or "draft-approval" or "security-decision" or
                     "draft-publication" or "capacity" or "review") ||
                 (e.TraceId is null) != (e.SpanId is null) || e.TraceId is {} trace && (trace.Length != 32 ||
                     !trace.All(char.IsAsciiHexDigit)) || e.SpanId is {} span && (span.Length != 16 || !span.All(char.IsAsciiHexDigit))) throw new InvalidDataException("Export scope or version differs.");

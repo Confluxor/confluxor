@@ -119,10 +119,12 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         ImmutableArray<StepInputEvidence> evidence, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (!StageGraphAllows(step, action) ||
-            (action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
-                !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0))) ||
-            work.ProviderId != action.Provider ||
+        if (!StageGraphAllows(step, action))
+            return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+        if (action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
+            !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0)))
+            return scheduling.DenyContainmentAsync(token);
+        if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||
             (action.Mode == WorkflowMode.Build && action.InferenceFunding is not null

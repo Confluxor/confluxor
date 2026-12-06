@@ -357,12 +357,12 @@ if (action == "apply")
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-    Check(applied.Error == MigrationError.None && applied.Committed.Length == 12, "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
+    Check(applied.Error == MigrationError.None && applied.Committed.Length == 13, "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
     var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty, "Migration replay failed");
     var check = await runner.RunAsync(migrationSource, new(MigrationAction.Validate));
-    Check(check.Error == MigrationError.None && check.Plan?.Applied.Length == 12, "Migration checksum validation failed");
-    Console.WriteLine($"PASS {args[0]} 12 migrations applied; replay and checksum validation");
+    Check(check.Error == MigrationError.None && check.Plan?.Applied.Length == 13, "Migration checksum validation failed");
+    Console.WriteLine($"PASS {args[0]} 13 migrations applied; replay and checksum validation");
     return;
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);

@@ -23,6 +23,7 @@ tests.AddRange(MigrationCatalogTests.Cases.Select(test => (test.Name, Run: (Func
     return Task.CompletedTask;
 }))));
 tests.AddRange(MigrationRunnerTests.Cases);
+tests.Add((nameof(SecurityDecisionTests.ClassifiesReplaysAndKeepsUntrustedScopePrivate), SecurityDecisionTests.ClassifiesReplaysAndKeepsUntrustedScopePrivate));
 tests.Add((nameof(SchedulingDiscoveryTests.IndependentlySummedHistoryMustBalance), SchedulingDiscoveryTests.IndependentlySummedHistoryMustBalance));
 tests.Add((nameof(SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger), SchedulingDiscoveryTests.EmptyAndInvalidRequestsNeverOpenLedger));
 tests.AddRange(MigratorCliTests.Cases);

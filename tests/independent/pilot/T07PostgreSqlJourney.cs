@@ -33,7 +33,7 @@ if (phase == "initial")
     await using var migration = new PostgreSqlConnectionSource(Options(PostgreSqlConnectionPurpose.TestMigration), password);
     var applied = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    Check(applied.Error == MigrationError.None && applied.Committed.Length == 12, "portable migrations applied");
+    Check(applied.Error == MigrationError.None && applied.Committed.Length == 13, "portable migrations applied");
 }
 await using var connection = new PostgreSqlConnectionSource(Options(PostgreSqlConnectionPurpose.TestRuntime), password);
 var store = new PostgreSqlOrchestrationPersistence(connection);

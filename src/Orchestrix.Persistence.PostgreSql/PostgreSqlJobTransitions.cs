@@ -43,7 +43,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IJobSchedulingT
         var result = transition(tx);
         if (result.Status != SchedulingStatus.Applied)
         {
-            await transaction.RollbackAsync(ct);
+            if (DeniedTransition(null, result, before, now) is { } denied)
+            {
+                await AppendOperationalEventsAsync(db, [denied], ct);
+                markCommitting();
+                await transaction.CommitAsync(ct);
+            }
+            else await transaction.RollbackAsync(ct);
             return result;
         }
         var after = tx.Snapshot;

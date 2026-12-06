@@ -41,8 +41,16 @@ internal static class SchedulingEventProjection
 
         foreach (var job in after.Jobs)
             if (!oldJobs.TryGetValue(job.Work.Id, out var old) || old != job)
+            {
+                if (old is not null && job.State != old.State && job.State == ScheduledState.ReconciliationRequired)
+                    yield return Event("security-decision", job.Work.Id, state: (int)SecurityDecision.ReconciliationRequired,
+                        reason: (int)job.Reason);
+                if (old?.State == ScheduledState.Leased && job.Reason is SchedulingReason.LeaseExpired or SchedulingReason.AttemptLimit)
+                    yield return Event("security-decision", job.Work.Id, epoch: old.Lease?.Epoch, state: (int)SecurityDecision.RecoveredLease,
+                        reason: (int)job.Reason);
                 yield return Event("job", job.Work.Id, version: job.Version, state: (int)job.State, reason: (int)job.Reason,
                     epoch: job.Lease?.Epoch ?? old?.Lease?.Epoch);
+            }
 
         var oldQuestions = before.Clarifications.Select(e => e.Id).ToHashSet();
         foreach (var item in after.Clarifications)

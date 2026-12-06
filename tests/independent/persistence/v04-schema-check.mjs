@@ -238,7 +238,7 @@ async function healthAndReviewSql(db) {
 }
 
 const stages = readdirSync(directory + '/Sql').filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 12);
+assert.equal(stages.length, 13);
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;
@@ -266,9 +266,19 @@ try {
     assert.equal(Number(historical.reserved), 1.50);
     assert.equal((await db.query('SELECT count(*) FROM observability.operational_events')).rows[0].count, 0);
     await db.exec('GRANT UPDATE ON observability.operational_events TO fixture_runtime');
-    assert.equal(await inspectStage(12), false, 'Unauthorised update grant accepted');
+    assert.equal(await inspectStage(13), false, 'Unauthorised update grant accepted');
     await db.exec('REVOKE UPDATE ON observability.operational_events FROM fixture_runtime; SET ROLE fixture_runtime;');
     await db.exec(readFileSync('tests/independent/persistence/v04_operational_schema.sql','utf8'));
+    // Runtime can append only the classified V05 vocabulary. Scope and payload restrictions
+    // hold for both new installations and the populated progressive upgrade above.
+    const securityStream = 'ee000000-0000-4000-a000-000000000013';
+    await db.query('INSERT INTO observability.operational_streams VALUES($1,2)', [securityStream]);
+    const securityRow = `INSERT INTO observability.operational_events
+        (workspace_id,sequence,schema_version,kind,state,source_id,observed_at)
+        VALUES($1,$2,1,'security-decision',$3,$4,now())`;
+    await db.query(securityRow,[securityStream,1,7,null]);
+    for (const [kind,source] of [[0,null],[13,null],[7,securityStream],[null,null]])
+        await assert.rejects(db.query(securityRow,[securityStream,2,kind,source]), e => e.code === '23514');
     await deliverySql(db);
     await checkDispatchAuthoritySql(db);
     await checkMutationDependencies(db);
@@ -276,7 +286,7 @@ try {
     await healthAndReviewSql(db);
     await checkOperationalQuerySql(db);
     await measureOutboxSql(db);
-    console.log('SQL-only PostgreSQL ' + version + ' passed 13 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
+    console.log('SQL-only PostgreSQL ' + version + ' passed 14 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
 } finally {
     await db.close();
 }

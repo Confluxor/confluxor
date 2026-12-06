@@ -28,7 +28,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         TransactAsync(transition, null, cancellationToken);
 
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, SchedulingMutation? operation = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -47,13 +47,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var after = changes.Snapshot;
             // Recheck published rows and account conservation including independently summed omitted reservations.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
-            if (!await SaveSchedulingAsync(db, before, after, token))
+            var changed = await SaveSchedulingAsync(db, before, after, token);
+            var audit = result is SchedulingResult status ? DeniedTransition(operation, status, before, new DateTimeOffset(now)) : null;
+            if (!changed && audit is null)
             {
                 await transaction.RollbackAsync(token);
                 return result;
             }
-            await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, new DateTimeOffset(now)), token);
-            await AdvanceSchedulingVersionAsync(db, new DateTimeOffset(now), token);
+            if (changed)
+            {
+                await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, new DateTimeOffset(now)), token);
+                await AdvanceSchedulingVersionAsync(db, new DateTimeOffset(now), token);
+            }
+            if (audit is not null) await AppendOperationalEventsAsync(db, [audit], token);
             token.ThrowIfCancellationRequested();
             markCommitting();
             await transaction.CommitAsync(token);

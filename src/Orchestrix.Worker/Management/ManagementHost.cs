@@ -191,6 +191,14 @@ public static class ManagementHost
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
                 await next(context);
                 runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
+                if (context.Response.StatusCode is 401 or 403 && scheduling is IOperationalSecurityStore audit)
+                {
+                    var decision = context.Response.StatusCode == 401 ? SecurityDecision.AuthenticationDenied : SecurityDecision.AuthorizationDenied;
+                    if (identity?.DescribeCrypto(Transport(context)).TransportKeyEstablishment is
+                        CryptoPolicyStatus.Degraded or CryptoPolicyStatus.UnsupportedPolicy)
+                        decision = SecurityDecision.CryptoPolicyIncompatible;
+                    await audit.RecordSystemDecisionAsync(decision, app.Lifetime.ApplicationStopping);
+                }
             });
 
             if (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null)
