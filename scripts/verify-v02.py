@@ -126,7 +126,16 @@ def inventory():
                 summaries[fmt] = f"PASS {fmt} exact Git object transfer, source configuration isolation and rejection of an existing fast-forwardable ref\\."
         yield Suite("portable-"+name,PYTHON+["scripts/check-portable-p2.py",source],summaries,
                     tools=("dotnet","git"),unit="cases" if "(" in summary else "executable scenarios")
+    # The two V05 native persistence modules share the registered fault/replay suite.
+    # unittest opens and tears down each module's own disposable database fixture.
+    v05_modules = {"tests/independent/persistence/test_v05_checkout_postgresql.py",
+                   "tests/independent/persistence/test_v05_crash_postgresql.py"}
+    v05_pattern = "test_v05_*_postgresql.py"
+    check_registration("tests/independent/persistence/" + v05_pattern, v05_modules)
     for file in PY_SOURCES:
+        if file == "tests/independent/persistence/test_v05_checkout_postgresql.py":
+            continue  # Discovered together with the required crash journal below.
+        pattern = v05_pattern if file in v05_modules else Path(file).name
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
         if file.endswith("/test_issuer_lifecycle.py"): tools += ("openssl",)
@@ -136,7 +145,7 @@ def inventory():
         if file.endswith("/test_postgres_fixture.py"): tools = ()
         runner = ["scripts/run-postgres-tests.py"] if database else ["-m", "unittest"]
         yield Suite(file.removesuffix(".py").replace("/", "-"),
-                    PYTHON+runner+["discover","-v","-s",str(Path(file).parent),"-p",Path(file).name],
+                    PYTHON+runner+["discover","-v","-s",str(Path(file).parent),"-p",pattern],
                     {"unittest":r"Ran ([1-9][0-9]*) tests? in [0-9.]+s","result":"OK"},
                     "local integration" if database or "engineering/test_qualified_tls" in file or "clients" in file or "server" in file else "offline",
                     tools,"unittest cases (includes wrappers)", postgres=database)
