@@ -279,7 +279,11 @@ static async Task VerifyRuntimeLocksAndAbort(DurableScheduling scheduler, Postgr
         await stale.RollbackAsync(ct);
     }
     var after = await scheduler.ReadAsync();
-    Check(before.Accounts.SequenceEqual(after.Accounts) && before.Reservations.SequenceEqual(after.Reservations) &&
+    // PostgreSQL does not guarantee row ordering without ORDER BY.
+    // Compare every complete account record in canonical identity order.
+    Check(before.Accounts.OrderBy(a => a.Definition.Id)
+        .SequenceEqual(after.Accounts.OrderBy(a => a.Definition.Id)) &&
+        before.Reservations.SequenceEqual(after.Reservations) &&
         before.Settlements.Select(s => s.Evidence.Id).SequenceEqual(after.Settlements.Select(s => s.Evidence.Id)) &&
         after.Jobs.Single(j => j.Work.Id == same.Work.Id).DispatchId is null);
     var intent = Guid.NewGuid();

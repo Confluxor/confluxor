@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
+using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Persistence.PostgreSql;
@@ -273,6 +274,21 @@ var size = int.Parse(args[2]);
 if (action == "seed")
 {
     await store.TransactAsync(tx => { Initialize(tx); return true; });
+
+    // These governed fixture jobs do not use automatic engineering
+    // task registration. Establish their legitimate prerequisites
+    // through the same persistence contract used by the product.
+    var registeredAt = DateTimeOffset.FromUnixTimeSeconds(
+        DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 10);
+    foreach (var n in Enumerable.Range(1, size)
+        .Concat(new[] { -2, -1, -10, -11, -12, -13, -14, -15 }))
+    {
+        Require(await store.RegisterTaskAsync(
+            new(Key(9,n).ToString(), null, registeredAt), default)
+            == PersistenceWriteResult.Applied,
+            "fixture task registration");
+    }
+
     for (var first=1; first<=size; first+=100)
     {
         var batchEnd = Math.Min(first+100, size+1);
