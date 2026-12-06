@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the registered local native gates on one immutable private candidate. No integration effects."""
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
@@ -131,6 +132,8 @@ def main():
                                                   "--base",BASE,"--worktree"]).returncode
         require(record["governanceExit"] == 0,"Development integrity failed")
         check_revision(args.branch, args.revision)
+        record["evidenceSha256"] = {relative: hashlib.sha256((ROOT/relative).read_bytes()).hexdigest()
+                                    for relative in record["evidence"]}
         record["accepted"] = True
         return 0
     except postgres_fixture.PrerequisiteError as exc:
