@@ -283,9 +283,15 @@ public sealed partial class SchedulingTransaction
     public SchedulingResult Settle(LeaseIdentity lease, SettlementEvidence evidence)
     {
         Validate(evidence);
-        if (Replay(evidence) is { } replay) return replay;
+        ArgumentNullException.ThrowIfNull(lease);
         if (lease.JobId != evidence.JobId) return new(SchedulingStatus.Conflict);
-        if (CheckLease(lease, out var job) is { } failure) return failure;
+        var failure = CheckLease(lease, out var job);
+        if (failure is { Reason: not SchedulingReason.LeaseExpired })
+            return failure with { Job = null };
+        // A matching worker can recover an acknowledged settlement after expiry.
+        // Only a current lease may submit new financial evidence through this path.
+        if (Replay(evidence) is { } replay) return replay;
+        if (failure is not null) return failure;
         if (job!.State != ScheduledState.Dispatching) return new(SchedulingStatus.Conflict, Job: job);
         return ApplySettlement(job, evidence);
     }

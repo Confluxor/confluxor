@@ -42,6 +42,7 @@ tests/independent/governance/test_regression_runner.py
 tests/independent/governance/test_scheduling_growth.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
+tests/independent/persistence/test_v05_crash_postgresql.py
 tests/independent/pilot/test_issue_revision.py
 tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
@@ -146,6 +147,11 @@ def inventory():
     yield Suite("v04-1-scheduling-growth", PYTHON+["benchmarks/scheduling_growth.py"],
                 {"growth": r"Scheduling growth gate: 4 history sizes, 2 workspaces and 2 process configurations passed\."},
                 "local integration", ("dotnet","git","ps"), unit="growth gate", postgres=True)
+    yield Suite("v05-financial-recovery", ["dotnet", "run", "--project",
+                "tests/independent/recovery/RecoveryChecks.csproj", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all",
+                "--", "self-test"],
+                {"recovery": r"PASS competing tenants, uncertain exposure, reconciled debit and fenced settlement replay"},
+                tools=("dotnet",), unit="accounting and recovery scenario")
     apple_reference = (sys.platform == "darwin" and platform.machine() == "arm64"
                        and int(platform.mac_ver()[0].split(".")[0]) >= 27)
     yield Suite("native-apple-foundation-models", PYTHON+["scripts/verify_apple_model.py"],
