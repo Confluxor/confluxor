@@ -56,6 +56,7 @@ internal static class SourceReviewChecks
         registry.Register(wrapper.Capabilities, true, _ => Task.FromResult<IProviderCapabilitySource>(wrapper));
         Directory.CreateDirectory(catalog.OutputDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var files = new FileEngineeringCandidateStore(catalog.OutputDirectory);
+        await RevisionInterruptionChecks.RunAsync(configPath, store, source.Workspace, item.Id, owner, expected);
         var service = new EngineeringWorkflowService(store, new FixtureExecutionPersistence(), registry, catalog, catalog,
             new FixtureClock(store.Now), backend: catalog.Verifier, outputs: files, generatedCandidates: files);
         var run = Guid.NewGuid();
@@ -152,7 +153,7 @@ internal static class SourceReviewChecks
         }
     }
 
-    private sealed class ScriptedRevision(ProviderCapabilities capabilities, IExecutionProvider recipient, string expected)
+    internal sealed class ScriptedRevision(ProviderCapabilities capabilities, IExecutionProvider recipient, string expected)
         : IProviderCapabilitySource, IExecutionProvider, IProviderHealthCheck
     {
         public ProviderCapabilities Capabilities => capabilities;
