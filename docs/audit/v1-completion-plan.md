@@ -48,9 +48,15 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Scope** The 29 requirements and corresponding gap IDs in the V04 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
+## V04.1 · Scheduling and persistence scalability
+
+**Prerequisite** V04 integrated. The nine registered requirements R-SCL-001 through R-SCL-009 cover transition storage, bounded polling and authority checks, contention, historical growth, multi-tenant accounting and sanitized diagnostics. Implementation and acceptance use the same scheduling, financial and authorization contracts as V04.
+
+**Acceptance** Preserve complete ledger integrity and both ordered V04 benchmarks. Measure the cost of individual transitions over increasing valid history, prove unrelated records stay outside bounded reads and verify shared limits across separate processes and two independent workspaces. Preserve exact revisions and all failed receipts. [Deliverables and boundaries](../implementation/milestone-v04-1.md)
+
 ## V05 · Close security, accounting and recovery gaps
 
-**Prerequisites** V02,V03. **Delivery** Prove resource and identity binding, revocation, sandbox enforcement, reservation/settlement, crypto policy and exact publication recovery. Track each ambiguous effect through reconciliation.
+**Prerequisites** V02, V03 and accepted V04.1 for integration. Dependency-safe V05 candidate work may proceed while native V04.1 acceptance is outstanding. **Delivery** Prove resource and identity binding, revocation, sandbox enforcement, reservation/settlement, crypto policy and exact publication recovery. Track each ambiguous effect through reconciliation.
 
 **Acceptance and definition of done** Run concurrent replay and restart at every external-effect boundary. Demonstrate denial before effects, no duplicate charge or overwrite, isolation across two tenants, and durable operator resolution for unknown outcomes. Test rotation, downgrade and unsupported-policy denial.
 
@@ -80,7 +86,7 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 ## V08 · Independently accept the integrated candidate
 
-**Prerequisites** V03,V04,V05,V06,V07. **Delivery** Bind every mandatory row to an executable gate and exact artifact; reconcile all registrations, verify cross-component negative cases and close documentation discrepancies.
+**Prerequisites** V03,V04,V04.1,V05,V06,V07. **Delivery** Bind every mandatory row to an executable gate and exact artifact; reconcile all registrations, verify cross-component negative cases and close documentation discrepancies.
 
 **Acceptance and definition of done** Independent reviewer reproduces clean first task through exact draft, usage, observability and restart on supported matrix. Execute focused suites omitted from regression. Each blocking row has a pass or explicit scope decision and accountable owner.
 

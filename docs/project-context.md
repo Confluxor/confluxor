@@ -1,5 +1,11 @@
 # Orchestrix project context
 
+## Current scheduling and security milestones
+
+V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. The milestone branch was retired and both checkouts synchronized. The evidence in the retained V04 checkout remains available. The historical V04 checkpoints below describe earlier revisions.
+
+The current population is 227 requirements. V04.1 owns nine new rows, and V05 retains its original 37. V05 integration depends on accepted V04.1. [Scope and evidence](implementation/milestone-v04-1.md) · [Completion plan](audit/v1-completion-plan.md)
+
 ## V04 private development checkpoint
 
 Trusted private main is `b1bb6b977c01d270406943bcc572e4f2e56e7531`. The final V03 native acceptance entry supersedes the earlier checkpoints below. The V04 branch owns integrated event capture, BCL instrumentation, management views, financial and quality measurement, drift policies, incident storage and reference profiles. The [V04 acceptance ledger](verification/v04-runtime-acceptance.md) records the exact candidate, verification outcomes, limitations and integration gate. [Documentation coverage](implementation/milestone-v04.md) · [Backend ADR](adr/0039-integrated-operational-observability.md)

@@ -128,3 +128,7 @@ The management host composes the same workflow service for CLI and portal. A Bui
 ## V04 candidate routes
 
 The management worker connects scheduling commits to ordered PostgreSQL events, scoped investigation and financial, quality and provider comparisons. Operator configuration enables resource sampling, OTLP signals, durable delivery and incident evaluation. Engineers use the portal or `orchestrix observe` CLI against the authenticated workspace API. [Route and authorization inventory](../verification/v04-dashboard-queries.md) · [Installed acceptance status](../verification/v04-runtime-acceptance.md)
+
+## Scheduling scalability baseline
+
+At the integrated V04 baseline, the installed worker calls DurableScheduling and IAtomicSchedulingStorage. PostgreSqlSchedulingStorage reconstructs the durable snapshot and serializes mutations on the singleton state row. Dispatch authority, lease operations and empty worker polls can pay for unrelated completed history. The accepted reservation indexes optimize validation inside one transaction. Reporting, reconciliation and exact publication still need durable history. The nine V04.1 requirements track bounded active reads, correct write scopes and independent receipt-based verification. [Current milestone](../implementation/milestone-v04-1.md)

@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-V03 integrated after independent native acceptance. V04 connects operational evidence to the shipped management worker. The independent native run passed 57/58, including PostgreSQL and both browsers. Idle CPU exceeded the 0.02-core budget in two pairs. The corrective candidate requires a fresh native regression. [V04 evidence](docs/verification/v04-runtime-acceptance.md)
+V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 
 V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and release readiness V09. [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
 

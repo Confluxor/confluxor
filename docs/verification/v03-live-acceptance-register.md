@@ -20,3 +20,7 @@ V03 used no live provider, entitlement, hosted publication, production database 
 ## V04 observability acceptance extension
 
 V08.1 must demonstrate the exact Mac build with authorized ChatGPT subscription and Bedrock receipts, current and stale qualification, real model revision coverage, unknown-use handling and paired overhead. V08.2 must independently verify remote CLI and portal authorization, process-to-process correlation, durable progress, incident delivery, disk pressure, restore, reconciliation and scale on the actual EC2 deployment. Both gates require independent reconciliation to the ledger. Live access, spending and external delivery each require explicit authority. V08.3 records defects and repeats regression before V09. No historical V02/V03 gap closes by becoming observable.
+
+## Scheduling, identity and recovery qualification
+
+V04.1 requires a local scaling envelope with synthetic history, shared capacity and independent workers before V05 integration. The target deployments still need their own capacity measurements. V05 local tokens, fake remotes and synthetic accounting receipts support the controls they exercise. Production issuer rollover and revocation, preventive containment on each advertised backend, externally enforced financial limits, hosted draft recovery and platform transport cryptography require their own authorization and target evidence. [Requirements and dependencies](../audit/v1-completion-plan.md)

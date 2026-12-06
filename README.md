@@ -99,7 +99,7 @@ its shared API, portal and engineer CLI are planned. Local onboarding above
 still uses the subscription-first macOS reference profile.
 
 <!-- orchestrix-team:operating-rules -->
-**Operational observability.** The V04 candidate adds durable workspace event history, scoped financial and quality dashboards, drift investigation and alert delivery to the management worker. The lightweight profile uses the existing PostgreSQL database. Native verification passed 57/58 suites before the idle CPU correction. The corrected worker awaits the paired native gate. [Configure the worker](deploy/observability/README.md) · [Verification status](docs/verification/v04-runtime-acceptance.md)
+**Operational observability.** The management worker records workspace events, serves scoped financial and quality dashboards, and delivers alerts. The lightweight profile uses the existing PostgreSQL database. V04 integrated after all 59 native suites and both benchmark orders passed. V04.1 addresses scheduling costs as history grows. [Worker configuration](deploy/observability/README.md) · [Local acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1](docs/implementation/milestone-v04-1.md)
 
 ## Rules everyone can rely on
 

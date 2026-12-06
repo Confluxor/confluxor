@@ -82,3 +82,7 @@ and [performance evidence](../verification/v04-performance.md).
 
 Production readiness, live-provider qualification and
 architectural scheduling scalability remain separate gates.
+
+## Private integration
+
+V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. The three verification workflows remain manually disabled. [Branch and receipt reconciliation](../verification/v04-runtime-acceptance.md#administrative-closure)

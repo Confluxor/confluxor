@@ -103,3 +103,7 @@ The installed-worker suite adds qualified funding profiles. The registered Workf
 The registered inventory preserves all 55 V03 applicable suites and adds `sdk-RuntimeTelemetry`, `v04-qualified-runtime-probe` and `v04-paired-runtime`. Existing authenticated API, CLI, portal, PostgreSQL, workflow and T08 fixtures extend their assertions. Six separately gated categories retain distinct status. [Exact local results and native verification](../verification/v04-runtime-acceptance.md)
 
 The independent V04 run at `ee0057e9f3002deda1023c6833b6d07fb6b7f4b9` passed 57 of 58 applicable suites. The corrective inventory retains those suite identities, adds a deterministic PostgreSQL prerequisite/lifecycle suite and exercises both installed benchmark orders. A shared prerequisite failure is recorded against every affected mandatory suite. [Current acceptance](../verification/v04-runtime-acceptance.md)
+
+## V04 closure and V04.1 extension
+
+V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. The new milestone adds growth and contention scenarios, bounded reads, multi-tenant invariant checks and sanitized partial startup evidence. New requirements remain open until the exact candidate receipts demonstrate their scenarios. [V04.1 scope](../implementation/milestone-v04-1.md)

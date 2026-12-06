@@ -31,7 +31,7 @@ Installation guidance still says a fresh database gets “both” migrations and
 
 ## Audit population and classifications
 
-218 requirement rows, including individually addressable acceptance scenarios. Related requirements can describe different boundaries of the same defect. These counts are not a completeness score.
+The V01 audit counted 218 requirement rows, including individually addressable acceptance scenarios. Related requirements can describe different boundaries of the same defect. These counts are not a completeness score.
 
 |Code|Primary implementation classification|Rows|
 |---|---|---:|
@@ -62,3 +62,7 @@ Sources include the root README, roadmap, changelog, contributor/security and ag
 Local checks used git status, rev-parse, branch, worktree list, log and diff; git fsck --full --no-dangling; Python csv parsing and identifier, source-path, local-document-link and milestone checks; git diff --check; and python3 -I -B governance/development.py check --base 31a1983e0129cfbbc1eea22dd165a013da769104 --worktree. Audit validation and integrity checks exited 0. The release guard's expected refusal was a separate negative check. Product suites were not repeated. The initial sandboxed GitHub metadata read could not reach the API. Authorized private GitHub metadata reads succeeded and showed private visibility and three manually disabled verification workflows; the separate Copilot workflow was active. Git transport and final integrated refs are recorded in the operator report.
 
 Exact historical editions outside reachable history, target-specific external account policy, production ingress, paid execution, live issuer behaviour, remote branch races, current cross-platform containment, artifact provenance and deploy-time operational overhead have no V01 live evidence. A reproducible source-tree audit cannot close those gates.
+
+## Post-audit scope
+
+The approved V04.1 extension adds nine rows to the 218 audited by V01. The current matrix contains **227 requirements**, including the original 29 V04 and 37 V05 rows. The V01 classification counts above describe the original audit revision. [Milestone dependencies](v1-completion-plan.md) · [Gap register](v1-gap-register.md)

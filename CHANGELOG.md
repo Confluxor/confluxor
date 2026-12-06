@@ -1,6 +1,12 @@
 # Changelog
 
-## V04 private candidate
+## V04.1 in development
+
+- Register nine scheduling and persistence scalability requirements between V04 and V05. [Scope and acceptance](docs/implementation/milestone-v04-1.md)
+
+## V04 integrated
+
+V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows.
 
 - Capture committed scheduler, financial and review evidence in both PostgreSQL migration lineages. Expose workspace-scoped engineering investigation and instance diagnostics through the management service.
 - Add BCL tracing, scoped OTLP export, bounded process history, financial and quality projections, versioned drift baselines and durable incident delivery. Preserve separate T08 outcome semantics.

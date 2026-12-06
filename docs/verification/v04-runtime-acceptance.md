@@ -164,3 +164,9 @@ Live provider qualification, hosted publication, production
 database verification, cross-platform acceptance, isolated
 Docker containment and target-deployment benchmarks remain
 separately gated.
+
+## Administrative closure
+
+Private main integrated the tested implementation at documentation commit `008cf2482a19a285f591667ead21a1d1c29afc4f`. At reconciliation on 6 December, both main checkouts were clean at that revision. Both local inventories and the live remote had no V04 milestone branch. The ownership receipt was absent in both clones, and the registered worktree in each clone was on main. The private remote reported zero open PRs and all three verification workflows manually disabled. The retained V04 task directory and diagnostics remain in place. Administrative reconciliation required no additional acceptance run, branch deletion or checkout synchronization.
+
+Final paired throughput-loss estimates were −7.7053266% off-first and −3.3590607% on-first. This comparison does not establish a causal throughput improvement. See the [historical failures, complete budgets and final receipts](v04-performance.md).

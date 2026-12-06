@@ -139,6 +139,22 @@ Decision and acceptance conditions apply to each row. Choose backend by measured
 | G-OBS-028 / R-OBS-028 | OBS / P1 / yes | Queue replay benchmark in benchmarks/ManagementQueue.cs — Pair telemetry on/off on reference Mac, measure idle/load, p50/p95, loss, disk growth, retention cost | Allowlisted attributes and scoped reads; depends on Trusted producers; scoped instrumentation; backend decision | Backend licence, topology and cost decision — demonstrate Pair telemetry on/off on reference Mac, measure idle/load, p50/p95, loss, disk growth, retention cost under the milestone gate above. |
 | G-TST-007 / R-TST-007 | Verification / P1 / yes | ManagementQueue in benchmarks/ManagementQueue.cs — Queue measurement does not cover representative workload or observability resource usage | False release assurances if omitted; depends on SDK/platform and suite prerequisites | Operational load measurement — demonstrate Current exact release-candidate run under the milestone gate above. |
 
+## V04.1 · Scheduling and persistence scalability
+
+V04.1 introduces nine operator-approved requirements after the original V01 census. Acceptance includes the complete registered regression, unchanged V04 thresholds and fixed growth and concurrency budgets. The [milestone record](../implementation/milestone-v04-1.md) tracks implementation and evidence independently.
+
+| Gap / requirement | Deliverable | Acceptance evidence | Blocks release |
+|---|---|---|---|
+| G-SCL-001 / R-SCL-001 | Operation-specific persistence contracts | Compare transaction results and full integrity checks against the reference domain across equivalent transition sequences. | Yes |
+| G-SCL-002 / R-SCL-002 | Eliminate unnecessary full-ledger reads | For each hot path count statements and returned rows with unrelated completed work present. | Yes |
+| G-SCL-003 / R-SCL-003 | Efficient scheduler polling and no-op handling | Measure empty and ineligible polls with unchanged freshness and verify durable writes occur only on real transitions or a documented contract. | Yes |
+| G-SCL-004 / R-SCL-004 | Targeted authorization and revocation checks | Change authority in each execution state across two workspaces and prove denial before new effects. | Yes |
+| G-SCL-005 / R-SCL-005 | Reduce global transactional lock contention | Exercise multiple connections and worker processes under conflicting and independent scopes. Record wait time and uncertain acknowledgements. | Yes |
+| G-SCL-006 / R-SCL-006 | Separate active scheduling state from historical evidence | Verify reconstruction and complete integrity against retained history. Exercise fresh and upgrade paths on both lineages if schema changes. | Yes |
+| G-SCL-007 / R-SCL-007 | Historical-state growth and concurrency benchmarks | Report per-transition SQL, retrieved rows, latency distribution, throughput, locks, allocations, memory and CPU where available. Retain both V04 benchmark orders. | Yes |
+| G-SCL-008 / R-SCL-008 | Multi-tenant accounting and execution correctness | Compare two independent tenant ledgers with expected amounts and events. Test conflict, stale tokens, uncertain exposure and attributable resolution. | Yes |
+| G-SCL-009 / R-SCL-009 | Sanitized diagnostic log preservation | Exercise partial startup failures. Verify sensitive values are absent and owned-process shutdown and IPC checks still apply. | Yes |
+
 ## V05 · Close security, accounting and recovery gaps
 
 Decision and acceptance conditions apply to each row. Approve trust policies, crypto profile and recovery procedures. P0 controls needed by V02 must pass before any live call. Run concurrent replay and restart at every external-effect boundary. Demonstrate denial before effects, no duplicate charge or overwrite, isolation across two tenants, and durable operator resolution for unknown outcomes. Test rotation, downgrade and unsupported-policy denial.
@@ -308,3 +324,5 @@ For G-RUN-010/011/023/024/055, native acceptance at `d13717b` identified a graph
 The 29 original P1 findings remain tracked. See the independent V04 status columns in the [matrix](v1-requirements-matrix.csv) and the [local acceptance ledger](../verification/v04-runtime-acceptance.md). Native infrastructure and target scale have distinct gates.
 
 At `ee0057e`, the native run closed the historical setup gaps on that revision and measured the two idle CPU overruns. The matrix preserves the revision-specific implementation receipt in `v04_actual_outcome` and the later native evidence in `v04_local_infrastructure` and `v04_native_performance`. R-OBS-026 and R-TST-007 still require a passing native corrective candidate. R-OBS-027 met its query and visibility targets in both historical pairs. [Measurements](../verification/v04-performance.md#completed-native-pairs)
+
+The final native V04 receipt supersedes the earlier failed local gates. All 29 rows retain their original release and external qualification obligations. [Per-requirement local and external disposition](v04-final-dispositions.md)
