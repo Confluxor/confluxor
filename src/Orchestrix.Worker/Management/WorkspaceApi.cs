@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -15,14 +16,14 @@ internal static class WorkspaceApi
     internal static void Map(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport)
     {
+        var memberships = new WorkspaceMembershipReads(storage);
         const string route = "/api/v1/workspaces/{workspace:guid}";
 
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>
         {
             var actor = Actor(context, "workspace:read");
             if (actor is null) return Results.Unauthorized();
-            var tx = new SchedulingTransaction(await storage.ReadAsync(context.RequestAborted), DateTimeOffset.UtcNow);
-            var member = tx.FindMembership(workspace, actor.PrincipalId);
+            var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
             return member is { Status: MembershipStatus.Active or MembershipStatus.Invited }
                 ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : Results.NotFound();
         });
@@ -31,9 +32,8 @@ internal static class WorkspaceApi
         {
             var actor = Actor(context, "workspace:admin");
             if (actor is null) return Results.Unauthorized();
-            var tx = new SchedulingTransaction(await storage.ReadAsync(context.RequestAborted), DateTimeOffset.UtcNow);
-            return tx.ReadMembershipHistory(workspace, actor.PrincipalId) is { } history
-                ? Results.Json(history) : Results.NotFound();
+            var history = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
+            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : Results.NotFound();
         });
 
         app.MapPost(route + "/invitations/accept", (HttpContext context, Guid workspace, long revision) =>
@@ -162,4 +162,5 @@ internal static class WorkspaceApi
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(MemberCreditCommand))]
 [JsonSerializable(typeof(WorkspaceMembership))]
+[JsonSerializable(typeof(ImmutableArray<MembershipEvent>))]
 internal partial class LegacyCreditJson : JsonSerializerContext;

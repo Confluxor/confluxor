@@ -1,0 +1,52 @@
+using System.Collections.Immutable;
+using System.Data;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader
+{
+    public Task<WorkspaceMembership?> ReadMembershipAsync(Guid workspace, Guid principal, CancellationToken token) =>
+        ReadAsync(async (db, ct) =>
+        {
+            await CheckSchedulingFormatAsync(db, false, ct);
+            return await CurrentMembershipAsync(db, workspace, principal, ct);
+        }, token);
+
+    private static async Task<WorkspaceMembership?> CurrentMembershipAsync(Session db, Guid workspace, Guid principal,
+        CancellationToken token)
+    {
+        using var command = db.Command("""
+            SELECT revision, member_role, member_status FROM orchestration.workspace_membership_events
+            WHERE workspace_id=$1 AND principal_id=$2 ORDER BY revision DESC LIMIT 1
+            """, Uuid(workspace), Uuid(principal));
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token) ? new(workspace, principal, reader.GetInt64(0),
+            (WorkspaceRole)reader.GetInt16(1), (MembershipStatus)reader.GetInt16(2)) : null;
+    }
+
+    public Task<ImmutableArray<MembershipEvent>?> ReadMembershipHistoryAsync(Guid workspace, Guid actor, CancellationToken token) =>
+        UseAsync<ImmutableArray<MembershipEvent>?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
+            await CheckSchedulingFormatAsync(db, false, ct);
+            if (await CurrentMembershipAsync(db, workspace, actor, ct) is not
+                { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active }) return null;
+            var history = ImmutableArray.CreateBuilder<MembershipEvent>();
+            using (var command = db.Command("""
+                SELECT principal_id, revision, member_role, member_status, actor_id, recorded_at
+                FROM orchestration.workspace_membership_events WHERE workspace_id=$1 ORDER BY recorded_at, principal_id, revision
+                """, Uuid(workspace)))
+            await using (var reader = await command.ExecuteReaderAsync(ct))
+                while (await reader.ReadAsync(ct))
+                    history.Add(new(new(workspace, reader.GetGuid(0), reader.GetInt64(1), (WorkspaceRole)reader.GetInt16(2),
+                        (MembershipStatus)reader.GetInt16(3)), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetFieldValue<DateTimeOffset>(5)));
+            // A complete single-workspace membership stream has independently verifiable bootstrap and revision invariants.
+            var view = new SchedulingTransaction(SchedulingSnapshot.Empty with { MembershipEvents = history.ToImmutable() }, DateTimeOffset.UnixEpoch);
+            var authorized = view.ReadMembershipHistory(workspace, actor);
+            await transaction.RollbackAsync(ct);
+            return authorized;
+        }, token);
+}
