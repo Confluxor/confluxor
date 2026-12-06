@@ -181,9 +181,38 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
-           AND EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('observability.operational_events')
-               AND conname='operational_security_decision' AND contype='c' AND convalidated) = $16
-           AND CASE WHEN $17 THEN EXISTS (
+           AND (NOT v05.stage_indexes OR v05.security_decisions)
+           AND (NOT v05.security_decisions OR $15)
+           AND (NOT $15 OR $14) AND (NOT $14 OR $13) AND (NOT $13 OR $12)
+           AND (NOT $12 OR $11) AND (NOT $11 OR $10) AND (NOT $10 OR $9)
+           AND (NOT $9 OR $8) AND (NOT $8 OR $7) AND (NOT $7 OR $6)
+           AND (NOT $6 OR $5) AND (NOT $5 OR $4) AND (NOT $4 OR $3)
+           AND (NOT $14 OR EXISTS (
+               SELECT FROM pg_constraint c WHERE c.conrelid=to_regclass('observability.operational_events')
+                 AND c.conname='operational_events_kind_check' AND c.contype='c' AND c.convalidated
+                 AND pg_get_constraintdef(c.oid,true) = (
+                     'CHECK (kind = ANY (ARRAY[''job''::text, ''clarification''::text, ''dispatch-input''::text, ''reservation''::text, ''settlement''::text, ''membership''::text, ''member-credit''::text, ''verification''::text, ''control-profile''::text, ''source-authority''::text, ''draft-approval''::text, ''draft-publication''::text, ''capacity''::text'
+                     || CASE WHEN v05.security_decisions THEN ', ''security-decision''::text' ELSE '' END || ']))')))
+           AND CASE WHEN v05.security_decisions THEN EXISTS (
+               SELECT FROM pg_constraint c WHERE c.conrelid=to_regclass('observability.operational_events')
+                 AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
+                 AND pg_get_constraintdef(c.oid,true) = 'CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND state >= 1 AND state <= 12 AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))')
+               ELSE NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('observability.operational_events')
+                 AND conname='operational_security_decision') END
+           AND NOT EXISTS (
+               SELECT FROM (VALUES
+                   ('orchestration.work_sources_task_identity', 'CREATE INDEX work_sources_task_identity ON orchestration.work_sources USING gin (((payload -> ''Tasks''::text)) jsonb_path_ops)'),
+                   ('accounting.member_credit_workspace_principal', 'CREATE INDEX member_credit_workspace_principal ON accounting.member_credit_events USING btree (((payload ->> ''Workspace''::text)), ((payload ->> ''Member''::text)), (((payload -> ''Command''::text) ->> ''Change''::text)))'),
+                   ('accounting.resource_reservations_by_account', 'CREATE INDEX resource_reservations_by_account ON accounting.resource_reservations USING btree (account_id, job_id)'),
+                   ('orchestration.scheduled_jobs_expiring_lease', 'CREATE INDEX scheduled_jobs_expiring_lease ON orchestration.scheduled_jobs USING btree (lease_expires_at) WHERE (state = ANY (ARRAY[2, 3]))')
+               ) expected(name, definition)
+               LEFT JOIN pg_class ix ON ix.oid=to_regclass(expected.name)
+               LEFT JOIN pg_index idx ON idx.indexrelid=ix.oid
+               WHERE CASE WHEN v05.security_decisions THEN idx.indexrelid IS NULL
+                    OR ix.relowner <> i.owner_oid OR NOT idx.indisvalid OR NOT idx.indislive OR NOT idx.indisready
+                    OR pg_get_indexdef(idx.indexrelid) <> expected.definition
+                    ELSE ix.oid IS NOT NULL END)
+           AND CASE WHEN v05.stage_indexes THEN EXISTS (
                SELECT FROM pg_index idx
                JOIN pg_class ix ON ix.oid=idx.indexrelid
                JOIN pg_am am ON am.oid=ix.relam
@@ -258,5 +287,9 @@ internal static class PortableBoundarySql
                     OR t.tgtype <> 19 OR t.tgfoid NOT IN (SELECT oid FROM application_functions))
            )
         FROM identities i
+        CROSS JOIN (SELECT
+            COALESCE($16::boolean, to_regclass('orchestration.work_sources_task_identity') IS NOT NULL) AS security_decisions,
+            COALESCE($17::boolean, to_regclass('orchestration.scheduled_jobs_work_reference') IS NOT NULL) AS stage_indexes
+        ) v05
         """;
 }

@@ -87,12 +87,13 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             await configure.ExecuteNonQueryAsync(token);
             var relations = await ReadRuntimeRelationsAsync(connection, transaction, token);
             if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
-                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true, token,
+                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true,
                     schedulingExists: relations.Scheduling, clarificationExists: relations.Scheduling,
                     membershipExists: relations.Scheduling, workSourcesExist: relations.WorkSources,
                     memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
                     draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
-                    operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents))
+                    operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
+                    securityDecisionsExist: null, stageReferenceIndexExists: null, token: token))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;

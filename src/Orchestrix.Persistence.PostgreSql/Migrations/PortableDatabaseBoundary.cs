@@ -34,13 +34,30 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         return await command.ExecuteScalarAsync(token) is true;
     }
 
+    internal Task<bool> VerifyMigrationSchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool metadataExists, long lastMigration, CancellationToken token) =>
+        VerifySchemaAsync(connection, transaction, metadataExists,
+            lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
+            lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
+            lastMigration >= 1009, lastMigration >= 1010, lastMigration >= 1011, lastMigration >= 1012,
+            lastMigration >= 1013, lastMigration >= 1014, token);
+
     internal async Task<bool> VerifySchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        bool metadataExists, bool schemasExist, bool tablesExist, CancellationToken token, bool schedulingExists = false, bool clarificationExists = false, bool membershipExists = false, bool workSourcesExist = false, bool memberCreditsExist = false, bool draftIntentsExist = false, bool draftEventsExist = false, bool reportingExists = false, bool operationalEventsExist = false, bool incidentsExist = false, bool securityDecisionsExist = false, bool stageReferenceIndexExists = false)
+        bool metadataExists, bool schemasExist, bool tablesExist, bool schedulingExists, bool clarificationExists,
+        bool membershipExists, bool workSourcesExist, bool memberCreditsExist, bool draftIntentsExist,
+        bool draftEventsExist, bool reportingExists, bool operationalEventsExist, bool incidentsExist,
+        bool? securityDecisionsExist, bool? stageReferenceIndexExists, CancellationToken token)
     {
         using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.Schema);
         AddText(command, Owner, Runtime);
-        foreach (var expected in new[] { metadataExists, schemasExist, tablesExist, schedulingExists, clarificationExists, membershipExists, workSourcesExist, memberCreditsExist, draftIntentsExist, draftEventsExist, reportingExists, operationalEventsExist, incidentsExist, securityDecisionsExist, stageReferenceIndexExists })
+        foreach (var expected in new[] { metadataExists, schemasExist, tablesExist, schedulingExists,
+            clarificationExists, membershipExists, workSourcesExist, memberCreditsExist, draftIntentsExist,
+            draftEventsExist, reportingExists, operationalEventsExist, incidentsExist })
             command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = expected });
+        // The migrator supplies an exact stage from the protected history. A runtime login
+        // cannot read that history and checks the supported V05 catalog signature instead.
+        foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists })
+            command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Boolean, Value = (object?)stage ?? DBNull.Value });
         return await command.ExecuteScalarAsync(token) is true;
     }
 

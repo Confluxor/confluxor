@@ -90,7 +90,7 @@ internal sealed class PostgreSqlMigrationTransaction(
             var state = await inspect.ExecuteScalarAsync(token);
             if (state is null)
             {
-                if (portable is not null && !await portable.VerifySchemaAsync(connection, transaction, false, false, false, token))
+                if (portable is not null && !await portable.VerifyMigrationSchemaAsync(connection, transaction, false, 0, token))
                     return new(MigrationInfrastructure.Unexpected, []);
                 return new(MigrationInfrastructure.Uninitialised, []);
             }
@@ -118,7 +118,8 @@ internal sealed class PostgreSqlMigrationTransaction(
         {
             // Preserve the runner's precise history drift errors before inspecting the matching schema stage.
             var applied = MigrationPlan.Create(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1), rows).Applied;
-            if (!await portable.VerifySchemaAsync(connection, transaction, true, applied.Length >= 1, applied.Length >= 2, token, applied.Length >= 3, applied.Any(m => m.Id == 1004), applied.Any(m => m.Id == 1005), applied.Any(m => m.Id == 1006), applied.Any(m => m.Id == 1007), applied.Any(m => m.Id == 1008), applied.Any(m => m.Id == 1009), applied.Any(m => m.Id == 1010), applied.Any(m => m.Id == 1011), applied.Any(m => m.Id == 1012), applied.Any(m => m.Id == 1013), applied.Any(m => m.Id == 1014)))
+            var lastMigration = applied.IsEmpty ? 0 : applied[^1].Id;
+            if (!await portable.VerifyMigrationSchemaAsync(connection, transaction, true, lastMigration, token))
                 return new(MigrationInfrastructure.Unexpected, []);
         }
         return new(rows.Count == 0 ? MigrationInfrastructure.Empty : MigrationInfrastructure.Existing, rows.ToImmutable());

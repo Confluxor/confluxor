@@ -47,6 +47,7 @@ tests/independent/governance/test_scheduling_growth.py
 tests/independent/governance/test_v05_native_receipt.py
 tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
+tests/independent/persistence/test_v05_checkout_postgresql.py
 tests/independent/persistence/test_v05_crash_postgresql.py
 tests/independent/pilot/test_issue_revision.py
 tests/independent/pilot/test_operational_controls.py
