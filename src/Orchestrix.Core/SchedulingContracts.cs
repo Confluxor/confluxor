@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 
@@ -203,8 +204,29 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
     {
         using var span = EngineTrace.Start(EngineOperation.Recovery);
         if (!await MayHaveWorkAsync(SchedulingProbe.Expired, token)) return 0;
-        if (storage is ISchedulingMutations operations) return await operations.RecoverExpiredAsync(token);
-        return await storage.TransactAsync(tx => tx.Recover(), token).ConfigureAwait(false);
+        return await RecoverDiscoveredAsync(token).ConfigureAwait(false);
     }
+
+    internal async Task<int> RecoverForEngineeringPollAsync(CancellationToken token)
+    {
+        var probeStarted = Stopwatch.GetTimestamp();
+        try
+        {
+            if (!await MayHaveWorkAsync(SchedulingProbe.Expired, token)) return 0;
+        }
+        catch
+        {
+            // Keep the diagnostic for an interrupted or failed probe and propagate its original exception.
+            using var failedProbe = EngineTrace.StartRecovery(probeStarted);
+            throw;
+        }
+
+        using var span = EngineTrace.StartRecovery(probeStarted);
+        return await RecoverDiscoveredAsync(token).ConfigureAwait(false);
+    }
+
+    private Task<int> RecoverDiscoveredAsync(CancellationToken token) =>
+        storage is ISchedulingMutations operations ? operations.RecoverExpiredAsync(token) :
+            storage.TransactAsync(tx => tx.Recover(), token);
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => storage.ReadAsync(token);
 }
