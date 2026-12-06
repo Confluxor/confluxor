@@ -424,3 +424,7 @@ When `initdb` reports `No space left on device`, inspect the failing system call
 An unexplained increase in the system-wide allocation after initialization or fixture teardown also stops further database verification. Compare before/after counts and inspect other activity on the host. A failed shared preflight leaves each dependent suite mandatory and unavailable. Independent suites can still supply evidence. The runner exits nonzero and records the reason and local diagnostic path. A product assertion or benchmark threshold failure appears against its own suite. [Original native failure and recovery](verification/v04-runtime-acceptance.md#independent-native-run-on-5-december-2026)
 
 For a stopped V04.1 or V05 native run, preserve its diagnostics and checkout-local verifier state. Run the same pinned launcher to resume eligible suites. A failed ordered throughput gate requires investigation. [Native recovery and evidence checks](verification/native-closure.md)
+
+### Native performance measurements
+
+On Darwin a disposable PostgreSQL bootstrap can fail at shared memory allocation even when the default port is free. If the IPC inventory itself reports “Operation not permitted”, retain the failed preflight and use the revision-pinned native verifier from an authorized terminal. Removing shared memory or increasing kernel limits does not resolve a sandbox access restriction. Separate worker CPU, database CPU, readiness and throughput before attributing a failed pair. [Diagnostic interpretation](verification/overnight-performance.md)

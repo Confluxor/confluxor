@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-V04.1 acceptance remains open after one failed ordered throughput comparison on the previous candidate. V05 is stacked and requires its own exact native regression. V06 has not started. [Closure gates](docs/verification/native-closure.md)
+V04.1 acceptance remains open after one failed ordered throughput comparison on the previous candidate. V05 is stacked and requires its own exact native regression. V06 has not started. [Closure gates](docs/verification/native-closure.md) · [Measured throughput and mandatory performance follow-up](docs/verification/overnight-performance.md)
 
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 

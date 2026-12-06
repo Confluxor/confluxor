@@ -48,3 +48,7 @@ The scoped backlog comparison covers 80 combinations of actor, workspace, task, 
 dotnet run -c Release --project tests/independent/clients/scoped-reads/ScopedReads.csproj
 node tests/independent/persistence/v041-workspace-run-reads.mjs /path/to/pglite/dist/index.js
 ```
+
+## Engineering poll discovery
+
+The PostgreSQL adapter now returns the expiry and engineering eligibility bits in one statement under one verified checkout. A positive expiry hint enters the original recovery transition and forces a fresh eligibility observation before dispatch selection. Empty polls leave no recovery span. Other adapters retain their prior discovery behavior. Four focused workflow cases and six SQL fixture cases covered empty, eligible, expired and mixed observations and missing format. The existing nine recovery tracing cases passed. The earlier registered native run measured the predecessor. Installed resource impact and correctness on this candidate require fresh native evidence. [Failure measurements and qualification](../verification/overnight-performance.md)
