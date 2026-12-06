@@ -57,6 +57,44 @@ class GrowthAttribution(unittest.TestCase):
             with self.subTest(extra=extra[13][:20]), self.assertRaises(AssertionError):
                 growth.check_structural({**observed, "empty":growth.summarize_plans(self.report()+[extra],"growth-empty-0")})
 
+    def test_hydration_requires_an_exact_job_or_explicit_job_array(self):
+        prefix = "SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount FROM accounting.resource_reservations"
+        for suffix, expected in ((" WHERE job_id=ANY($1)", True), (" WHERE job_id = $1", True), (" LIMIT 1", False)):
+            row = self.plan("resource_reservations", 1, schema="accounting")
+            row[13] = row[13].replace("SELECT payload FROM fixture", prefix + suffix)
+            report = growth.summarize_plans([self.row("statement: " + prefix), row], "growth-empty-0")
+            self.assertEqual(expected, report["dataQueries"][0]["identityBoundHydration"])
+
+    def test_mutation_attribution_compares_each_shape_and_preserves_read_only_replay(self):
+        import copy
+        def sample(action):
+            return {"explicitTransactions": 2, "commits": 1, "rollbacks": 1, "sqlStatements": 9, "plannedStatements": 5,
+                    "writeStatements": 0 if action == "replay" else 2, "dataQueries": [
+                        {"shape": "bounded-job", "returned": 1, "relations": ["scheduled_jobs"]},
+                        {"shape": "balance-totals", "returned": 3, "relations": ["resource_reservations"]}]}
+        baseline = {f"{op}-{tenant}":sample(op) for op in growth.MUTATIONS for tenant in (0,1)}
+        growth.check_mutations(baseline, baseline)
+        for fault in ("extra-roundtrip", "offsetting-rows", "write-on-replay", "wrong-shape", "missing-tenant", "unbounded-hydration", "over-budget"):
+            candidate = copy.deepcopy(baseline)
+            case = candidate["renew-1"]
+            if fault == "extra-roundtrip":
+                case["sqlStatements"] += 1
+            elif fault == "offsetting-rows":
+                case["dataQueries"][0]["returned"] += 1
+                case["dataQueries"][1]["returned"] -= 1
+            elif fault == "write-on-replay":
+                candidate["replay-0"]["writeStatements"] = 1
+            elif fault == "wrong-shape":
+                case["dataQueries"][0]["shape"] = "unbounded"
+            elif fault == "unbounded-hydration":
+                case["dataQueries"][0]["identityBoundHydration"] = False
+            elif fault == "missing-tenant":
+                del candidate["dispatch-1"]
+            else:
+                candidate["recover-0"]["dataQueries"][1]["returned"] = 7
+            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+                growth.check_mutations(candidate, candidate if fault=="over-budget" else baseline)
+
     def test_missing_runtime_profiles_never_pass_as_empty(self):
         with self.assertRaisesRegex(AssertionError, "no statement/plan"):
             growth.summarize_plans(self.report(), "missing-process")
