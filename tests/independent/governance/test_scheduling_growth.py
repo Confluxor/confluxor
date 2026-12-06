@@ -64,3 +64,27 @@ class GrowthAttribution(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExactNativeReceiptTests(unittest.TestCase):
+    def test_full_receipt_must_match_candidate_and_complete_ordered_inventory(self):
+        import runpy
+        from tempfile import TemporaryDirectory
+        gate = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts/verify-native-candidate.py"))
+        revision = "a" * 40
+        expected = ["offline", "browser", "excluded"]
+        with TemporaryDirectory() as directory:
+            def write(name, ids, source=revision):
+                target = Path(directory) / name
+                target.write_text(json.dumps({"suites": [{"id": item} for item in ids], "revision": source}))
+                return target
+            nested = write("nested", ["browser"])
+            wrong_order = write("reordered", list(reversed(expected)))
+            stale = write("stale", expected, "b" * 40)
+            full = write("full", expected)
+            others = [nested, wrong_order, stale]
+            self.assertEqual(gate["registered_receipt"]([*others, full], expected, revision)[0], full)
+            with self.assertRaises(ValueError):
+                gate["registered_receipt"](others, expected, revision)
+            with self.assertRaises(ValueError):
+                gate["registered_receipt"]([full, write("duplicate", expected)], expected, revision)
