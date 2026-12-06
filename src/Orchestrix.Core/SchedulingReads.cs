@@ -18,6 +18,12 @@ public interface ISchedulingReads
     Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token);
 }
 
+/// <summary>Discovery hints from one storage snapshot. Recovery may make additional work eligible.</summary>
+public interface IEngineeringPollReader
+{
+    Task<(bool Expired, bool Eligible)> ProbeEngineeringPollAsync(CancellationToken token);
+}
+
 public sealed record ReservedResource(CapacityScope Scope, string? ScopeId, ResourceKey Resource, decimal Held);
 public sealed record JobCheckpoint(ScheduledJob? Job, ClarificationEvent? Current,
     ClarificationEvent? Registration, ImmutableArray<ReservedResource> Reservations)

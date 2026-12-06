@@ -139,6 +139,8 @@ def inventory():
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
                     "local integration",("node",),"browser checks")
+    yield Suite("engineering-poll-discovery", ["dotnet", "run", "--project",
+                "tests/independent/engineering-poll/PollChecks.csproj"], {"discovery": CASES}, tools=("dotnet",))
     yield Suite("v04-qualified-runtime-probe", PYTHON+["benchmarks/observability_profile_probe.py"],
                 {"profiles": r"Four paired qualified workflow profiles passed\."}, "local integration",
                 ("dotnet","git","openssl"), unit="paired synthetic profiles")
