@@ -271,6 +271,8 @@ public static class ManagementHost
                         WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
+                    if (scheduling is IOrchestrationPersistence executionReceipts)
+                        ReconciliationApi.Map(app, new(scheduling, executionReceipts.GetExecutionAsync, clock), identity, Transport);
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
                 }
                 if (workflow is not null)

@@ -139,6 +139,7 @@ try
     new ClarificationApi(store, requireMembership: true).Map(app, _ => CryptoEvidence.VerifiedClassical, identity);
     BacklogApi.Map(app, store, new WorkSourceBacklog(store, [], new FixtureClock(store.Now)), identity,
         _ => CryptoEvidence.VerifiedClassical, new FixtureClock(store.Now));
+    var recoveryJourney = await ReceiptRecoveryJourney.MapAsync(app, identity, requester, workspace, store);
     await app.StartAsync();
     var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
     using var transport = new LocalTransport(new(address));
@@ -151,6 +152,7 @@ try
     using var portal = new HttpClient { BaseAddress = new(address), Timeout = TimeSpan.FromSeconds(15) };
     portal.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Bearer);
     string Root(Guid selected) => $"/api/v1/workspaces/{selected:D}";
+    await recoveryJourney.CheckAsync(cli, portal);
     var runPath = Root(workspace) + $"/backlog/{task.Id:D}/runs/{run:D}";
     Check((await portal.GetAsync(Root(workspace) + "/members")).StatusCode == HttpStatusCode.NotFound);
     Check((await portal.GetAsync(Root(Guid.NewGuid()) + "/questions")).StatusCode == HttpStatusCode.NotFound);

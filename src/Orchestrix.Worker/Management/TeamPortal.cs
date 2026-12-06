@@ -111,6 +111,10 @@ public static class TeamPortal
         <button id="outcome-save" disabled>Record reviewed outcome</button><p id="outcome-status" role="status"></p></details></section>
         <details><summary>Workspace administration</summary><p>These operations require current server-granted administrator authority.</p>
         <div class="actions"><button id="members">Members</button><button id="sources">Integrations and verified mappings</button><button id="admin-backlog">Backlog by owner and status</button><button id="admin-usage">Workspace usage and reconciliation</button></div>
+        <h3>Uncertain executions</h3>
+        <div class="actions"><button id="recovery-load">Load unresolved executions</button><button id="recovery-next" disabled>Next page</button></div>
+        <label for="recovery-case">Job and unresolved status</label><select id="recovery-case"></select>
+        <button id="recovery-apply" disabled>Apply recorded execution receipt</button>
         <label for="member">Member ID</label><input id="member" maxlength="36"><button id="member-usage">Member usage</button><button id="member-balance">Load credit and version</button>
         <label for="credit-change">Credit change</label><select id="credit-change"><option value="0">Enrol pilot</option><option value="1">Top up</option><option value="2">Revoke</option><option value="3">Set ceiling</option></select>
         <label for="usd">USD (up to six decimal places)</label><input id="usd" inputmode="decimal"><label for="reason">Reason</label><input id="reason" maxlength="240"><button id="credit" disabled>Apply versioned credit change</button>
@@ -141,7 +145,9 @@ public static class TeamPortal
         const guid=value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value);
         const id=name=>{const value=el(name).value.trim();if(!guid(value))throw new Error("Enter a valid "+name+" ID.");return value;};
         const text=value=>value===null?"Unknown":typeof value==="object"?JSON.stringify(value,null,2):String(value);
-        function clearScope(){generation++;reportGeneration++;clearObservations();clearOutcome();workspace=null;question=review=approved=credit=null;el("results").replaceChildren();el("report-results").replaceChildren();el("report-status").textContent="Reporting has not been requested.";el("question-fields").replaceChildren();for(const name of ["task","run","digest","member","connection","container","account","mapping-principal","mapping-version","reason","usd","report-member","report-task"])el(name).value="";el("approval").checked=false;for(const name of ["answer","approve","publish","credit"])el(name).disabled=true;}
+        let recoveryCases=[];
+        function clearRecovery(){recoveryCases=[];el("recovery-case").replaceChildren();el("recovery-next").disabled=el("recovery-apply").disabled=true;}
+        function clearScope(){clearRecovery();generation++;reportGeneration++;clearObservations();clearOutcome();workspace=null;question=review=approved=credit=null;el("results").replaceChildren();el("report-results").replaceChildren();el("report-status").textContent="Reporting has not been requested.";el("question-fields").replaceChildren();for(const name of ["task","run","digest","member","connection","container","account","mapping-principal","mapping-version","reason","usd","report-member","report-task"])el(name).value="";el("approval").checked=false;for(const name of ["answer","approve","publish","credit"])el(name).disabled=true;}
         function logout(){bearer=null;clearScope();el("workspace").value="";status("Signed out. Session data cleared.");}
         const fieldLabel=key=>({id:"ID",task:"Task ID",run:"Run ID",workspace:"Workspace ID",requester:"Requester",distinctRequested:"Requested tasks",distinctProduced:"Produced tasks",distinctCompleted:"Completed tasks",availableUsd:"Available USD",reservedUsd:"Reserved USD",settledUsd:"Settled USD",providerSettledUsd:"Provider settled USD",unresolvedUsd:"Unresolved USD",hardCeilingUsd:"Hard ceiling USD",fromUtc:"From (UTC)",toUtc:"Until (UTC)",balanceAsOfUtc:"Balance as of (UTC)",digest:"Manifest digest",spendingEstimate:"Spending estimate (USD)",estimatedUsd:"Estimated spend (USD, complete coverage)",coveredEstimatedUsd:"Estimated spend for covered dispatches (USD)",pairedActualUsd:"Actual spend with matched estimates (USD)",actualMinusEstimatedUsd:"Actual minus estimated spend for matched settlements (USD)","repository-base":"Repository and base revision"}[key]??key.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./,first=>first.toUpperCase()));
         const modeLabel=value=>({0:"Analyze",1:"Build",2:"Assist"}[value]??String(value));
@@ -383,6 +389,23 @@ public static class TeamPortal
         safeOn("publish",async()=>{if(!approved||approved.path!==runPath()||!confirm("Publish a draft for approved manifest "+approved.digest+"?"))return;const intent=approved;approved=null;el("publish").disabled=true;render(await api(intent.path+"/candidate/publication/"+intent.digest+"/publish","POST"),"Publication result");});
         for(const name of ["task","run"])el(name).addEventListener("input",()=>{question=null;el("question-fields").replaceChildren();el("answer").disabled=true;review=approved=null;el("digest").value="";el("approval").checked=false;el("approve").disabled=el("publish").disabled=true;});
         for(const [name,path,title] of [["usage",()=>"/activity/self","My usage"],["admin-usage",()=>"/activity","Workspace usage and unresolved reconciliation"],["member-usage",()=>"/members/"+id("member")+"/activity","Member usage"]])safeOn(name,async()=>{const value=await api(base()+path()+period());render(value,title);if(value.modes){render(value.modes,"Mode totals (same API values)",true);const heading=document.createElement("h3");heading.textContent="Completed tasks by mode";el("results").append(heading);const maximum=Math.max(1,...value.modes.map(row=>row.distinctCompleted));for(const row of value.modes){const label=document.createElement("p"),bar=document.createElement("meter");label.textContent=modeLabel(row.mode)+": "+row.distinctCompleted+" completed tasks";bar.min=0;bar.max=maximum;bar.value=row.distinctCompleted;bar.setAttribute("aria-label",label.textContent);el("results").append(label,bar);}}});
+        async function loadRecovery(after){
+          clearRecovery();
+          const rows=await api(base()+"/reconciliation?limit=50"+(after?"&after="+after:""));
+          recoveryCases=rows;
+          for(const item of rows){const option=document.createElement("option");option.value=item.job;option.textContent=item.job+" · "+item.reason;el("recovery-case").append(option);}
+          el("recovery-next").disabled=rows.length<50;el("recovery-apply").disabled=rows.length===0;
+          status(rows.length?"Select an execution to apply its recorded receipt.":"No unresolved executions on this page.");
+        }
+        safeOn("recovery-load",()=>loadRecovery(null));
+        safeOn("recovery-next",()=>loadRecovery(recoveryCases.at(-1)?.job));
+        safeOn("recovery-apply",async()=>{
+          const item=recoveryCases.find(c=>c.job===el("recovery-case").value);
+          if(!item||!guid(item.job)||!guid(item.dispatch)||!Number.isSafeInteger(item.version))throw new Error("Refresh the unresolved executions.");
+          clearRecovery();
+          const result=await api(base()+"/reconciliation/"+item.job+"/receipts/"+item.dispatch+"?version="+item.version,"POST");
+          render(result,"Recorded receipt resolution");
+        });
         safeOn("member-balance",async()=>{credit=null;const member=id("member");const value=await api(base()+"/members/"+member+"/balance");credit={member,version:value.version};el("credit").disabled=false;render(value,"Credit before change and version");});
         el("member").addEventListener("input",()=>{credit=null;el("credit").disabled=true;});
         safeOn("credit",async()=>{if(!credit||credit.member!==id("member"))throw new Error("Load the current member credit first.");const amount=el("usd").value.trim();if(amount&&!/^\d{1,13}(\.\d{1,6})?$/.test(amount))throw new Error("Use a non-negative USD amount with at most six decimals.");const normalize=s=>s.replace(/^0+(?=\d)/,"").replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,"");if(amount&&normalize(String(Number(amount)))!==normalize(amount))throw new Error("This amount cannot be represented exactly by this client. Use a smaller value.");const current=credit;credit=null;el("credit").disabled=true;const value=await api(base()+"/members/"+current.member+"/credit-adjustments","POST",{version:current.version,operation:crypto.randomUUID(),change:Number(el("credit-change").value),usd:amount?Number(amount):null,reason:el("reason").value});render(value,"Credit before and after (server result)");});

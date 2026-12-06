@@ -13,7 +13,7 @@ class JourneyChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="orchestrix-journey-project-") as temporary:
             folder = Path(temporary).resolve()
             (folder / "Program.cs").write_text(Path(__file__).with_name("T06JourneyChecks.cs").read_text())
-            include = ["tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"]
+            include = ["tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs", "tests/independent/clients/ReceiptRecoveryJourney.cs"]
             projects = ["src/Orchestrix.Worker/Orchestrix.Worker.csproj", "tools/OrchestrixCli/OrchestrixCli.csproj"]
             items = ''.join(f'<Compile Include="{escape(str(ROOT / item))}" />' for item in include)
             items += ''.join(f'<ProjectReference Include="{escape(str(ROOT / item))}" />' for item in projects)
@@ -24,6 +24,7 @@ class JourneyChecks(unittest.TestCase):
                                     cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
             print(result.stdout, end="")
             self.assertEqual(0, result.returncode, result.stdout)
+            self.assertIn("PASS receipt recovery API and CLI", result.stdout)
             self.assertIn("T06 journey checks: 37 passed, 0 failed, 0 skipped.", result.stdout)
 
 

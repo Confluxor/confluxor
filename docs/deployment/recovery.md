@@ -98,3 +98,5 @@ by this runbook. The T07 evidence records only executed disposable resources.
 ### V02 engineering stages
 
 After worker interruption, reopen the same private artifact store, catalog revision, Git objects and database. An acknowledged author or review result has a distinct dispatch ID, durable settlement and immutable response reference. Verify all three before reuse. An intent without an attributable terminal result retains its uncertain exposure and cannot authorize another invocation. Waiting human questions retain their revision across restart and hold no worker. Never recover a missing output by substituting an earlier run's bytes or approve a changed draft under an old digest.
+
+Workspace administrators can inspect uncertain team executions and apply a matching durable coordinator receipt from the portal, CLI or management API. Missing or conflicting evidence keeps the reservation unresolved. [Operator procedure](../verification/v05-recovery.md)

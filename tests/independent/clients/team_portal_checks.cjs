@@ -95,6 +95,18 @@ async function main(){
   await acknowledge.listeners.click();
   assert(requests.some(r=>r.options.method==='POST'&&r.url.endsWith('/incidents/'+rule+'/ack?revision=3')));
   assert(!elements.get('obs-results').children.some(c=>c.textContent==='Acknowledge '+rule));checks++;
+  session();
+  const unresolved={job:crypto.randomUUID(),dispatch:crypto.randomUUID(),version:7,reason:'UncertainDispatch'};
+  responder=async()=>response(200,[unresolved]);
+  await elements.get('recovery-load').listeners.click();
+  const select=elements.get('recovery-case');assert.equal(select.children[0].value,unresolved.job);select.value=unresolved.job;
+  responder=async()=>response(200,{status:'Applied',state:'Completed'});
+  await elements.get('recovery-apply').listeners.click();
+  assert(requests.at(-1).url.endsWith('/reconciliation/'+unresolved.job+'/receipts/'+unresolved.dispatch+'?version=7'));
+  assert.equal(requests.at(-1).options.method,'POST');assert.equal(requests.at(-1).options.body,undefined);checks++;
+  responder=()=>new Promise(resolve=>complete=resolve);const loading=elements.get('recovery-load').listeners.click();
+  run('clearScope()');complete(response(200,[unresolved]));await loading;
+  assert.equal(select.children.length,0);assert.equal(elements.get('recovery-apply').disabled,true);checks++;
   console.log(`${checks} portal contract checks passed`);
 }
 main().catch(()=>{console.error('Portal contract check failed');process.exitCode=1;});

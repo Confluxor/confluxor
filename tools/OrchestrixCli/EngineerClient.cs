@@ -79,10 +79,16 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (paging.Count > 0 && args is not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"])
+            if (paging.Count > 0 && args is not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
+                case ["recovery", "list"]:
+                    path = root + "/reconciliation"; break;
+                case ["recovery", "resolve", var job, var dispatch, var revision] when Id(job, out _) && Id(dispatch, out _) &&
+                    long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var receiptVersion) && receiptVersion > 0:
+                    path = root + $"/reconciliation/{job}/receipts/{dispatch}?version={receiptVersion}";
+                    method = HttpMethod.Post; break;
                 case ["observe", var view, var start, var end] when view is "execution" or "financial" or "self-financial" or "quality" or "providers" &&
                     Day(start, out var from) && Day(end, out var until) && until.DayNumber - from.DayNumber is > 0 and <= 31:
                     path = root + $"/observability/{view}?from={start}&until={end}"; break;

@@ -33,7 +33,7 @@ class TeamPortalChecks(unittest.TestCase):
         result = subprocess.run([node, str(root / "tests/independent/clients/team_portal_checks.cjs")],
                                 cwd=root, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("26 portal contract checks passed", result.stdout)
+        self.assertIn("28 portal contract checks passed", result.stdout)
         print(result.stdout.strip())
 
 

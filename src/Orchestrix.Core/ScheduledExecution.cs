@@ -267,7 +267,7 @@ public sealed class ScheduledExecution(
         return true;
     }
 
-    private static decimal? Observed(ResourceKey key, ObservedExecutionResources value) => key.Kind switch
+    internal static decimal? Observed(ResourceKey key, ObservedExecutionResources value) => key.Kind switch
     {
         ResourceKind.MonetarySpend => value.MeteredSpend is { Amount: <= SchedulingTransaction.MaximumQuantity } spend && spend.CurrencyCode == key.Currency ? spend.Amount : null,
         ResourceKind.PrepaidDebit => value.PrepaidCreditDebit is { Amount: <= SchedulingTransaction.MaximumQuantity } debit && debit.CurrencyCode == key.Currency ? debit.Amount : null,
