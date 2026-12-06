@@ -19,35 +19,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             if (job is not { State: ScheduledState.Dispatching, Governed: true } || job.Lease != lease || job.DispatchId != dispatch)
                 return null;
 
-            var registration = await AuthorityCheckpointAsync(db, job.Work.Id, true, ct);
-            var latest = await AuthorityCheckpointAsync(db, job.Work.Id, false, ct);
+            var registration = await ReadCheckpointEventAsync(db, job.Work.Id, true, ct);
+            var latest = await ReadCheckpointEventAsync(db, job.Work.Id, false, ct);
             if (latest is null || registration is null ||
                 !Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace))
                 return null;
             var principal = registration.Inputs.Authority.Requester;
-            ScheduledJob? parent = null;
-            ClarificationEvent? parentCheckpoint = null;
-            if (DispatchAuthorityEvidence.ReferencedParent(job.Work) is { } parentId)
-            {
-                parent = await ReadAuthorityJobAsync(db, parentId, ct);
-                parentCheckpoint = await AuthorityCheckpointAsync(db, parentId, false, ct);
-            }
-
-            var source = Guid.TryParse(job.Work.TaskId, out var task) ? await ReadAuthoritySourceAsync(db, task, ct) : null;
-            var principals = new HashSet<Guid> { principal };
-            if (source?.Tasks is [var imported])
-            {
-                foreach (var mapping in source.Mappings) principals.Add(mapping.Principal);
-                if (imported.Assignment is { } assignment)
-                {
-                    principals.Add(assignment.Owner);
-                    if (assignment.Delegate is { } delegated) principals.Add(delegated);
-                }
-            }
-            var members = await ReadCurrentMembersAsync(db, workspace, principals, ct);
+            var authority = await ReadJobAuthorityAsync(db, job, latest, ct);
             var (usesCredit, enrollment, account, hold) = await ReadAuthorityCreditAsync(db, lease, workspace, principal, ct);
             await transaction.RollbackAsync(ct);
-            return new(job, registration, latest, parent, parentCheckpoint, members, source, usesCredit, enrollment, account, hold);
+            return new(job, registration, latest, authority.Parent, authority.ParentCheckpoint, authority.Members,
+                authority.TaskSource, usesCredit, enrollment, account, hold);
         }, token);
 
     private static async Task<ScheduledJob?> ReadAuthorityJobAsync(Session db, Guid id, CancellationToken token)
@@ -55,26 +37,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         using var command = db.Command(JobSelect + " WHERE j.job_id=$1", Uuid(id));
         await using var reader = await command.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token) ? ReadJob(reader) : null;
-    }
-
-    private static async Task<ClarificationEvent?> AuthorityCheckpointAsync(Session db, Guid job, bool registration, CancellationToken token)
-    {
-        var sql = registration ? """
-            SELECT job_version,event_kind,event_id,payload::text FROM orchestration.clarification_events
-            WHERE job_id=$1 AND event_kind=$2 ORDER BY job_version LIMIT 1
-            """ : """
-            SELECT job_version,event_kind,event_id,payload::text FROM orchestration.clarification_events
-            WHERE job_id=$1 ORDER BY job_version DESC LIMIT 1
-            """;
-        using var command = registration ? db.Command(sql, Uuid(job), Small((short)ClarificationEventKind.Registered))
-            : db.Command(sql, Uuid(job));
-        await using var reader = await command.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token)) return null;
-        var checkpoint = JsonSerializer.Deserialize(reader.GetString(3), SchedulingTypes.ClarificationEvent);
-        if (checkpoint is null || checkpoint.JobId != job || checkpoint.Version != reader.GetInt64(0) ||
-            (short)checkpoint.Kind != reader.GetInt16(1) || checkpoint.Id != reader.GetGuid(2))
-            throw new InvalidOperationException("Invalid authority checkpoint.");
-        return checkpoint;
     }
 
     private static async Task<ImmutableArray<WorkspaceMembership>> ReadCurrentMembersAsync(Session db, Guid workspace,

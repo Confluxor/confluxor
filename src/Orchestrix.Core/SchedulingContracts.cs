@@ -171,7 +171,7 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
 
     public Task<SchedulingResult> CheckPrerequisitesAsync(ScheduledJob job, ScheduledStepInputs inputs,
         Workflows.WorkflowBoundary boundary, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.CheckPrerequisites(job.Work.Id, job.Version, inputs, boundary), token);
+        ApplyAsync(new SchedulingMutation.Prerequisites(job, inputs, boundary), token);
 
     public Task<SchedulingResult> ConfigureAsync(CapacityDefinition capacity, CancellationToken token = default) =>
         storage.TransactAsync(tx => tx.Configure(capacity), token);
@@ -181,17 +181,17 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         CancellationToken token = default)
     {
         using var span = EngineTrace.Start(EngineOperation.WorkerAcquisition, jobId);
-        return await storage.TransactAsync(tx => tx.Acquire(jobId, worker, leaseToken, leaseDuration), token).ConfigureAwait(false);
+        return await ApplyAsync(new SchedulingMutation.Acquire(jobId, worker, leaseToken, leaseDuration), token).ConfigureAwait(false);
     }
     public Task<SchedulingResult> RenewAsync(LeaseIdentity lease, TimeSpan duration, CancellationToken token = default) =>
         storage is IJobSchedulingTransitions jobs ? jobs.RenewAsync(lease, duration, token) :
             storage.TransactAsync(tx => tx.Renew(lease, duration), token);
     public Task<SchedulingResult> DispatchAsync(LeaseIdentity lease, Guid dispatchId, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Dispatch(lease, dispatchId), token);
+        ApplyAsync(new SchedulingMutation.Dispatch(lease, dispatchId), token);
     public Task<SchedulingResult> DispatchGovernedAsync(ScheduledJob job, Guid dispatchId, ScheduledStepInputs inputs,
-        CancellationToken token = default) => storage.TransactAsync(tx => tx.DispatchGoverned(job, dispatchId, inputs), token);
+        CancellationToken token = default) => ApplyAsync(new SchedulingMutation.GovernedDispatch(job, dispatchId, inputs), token);
     public Task<SchedulingResult> DeferAsync(LeaseIdentity lease, DateTimeOffset? until, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Defer(lease, until), token);
+        ApplyAsync(new SchedulingMutation.Defer(lease, until), token);
     public Task<SchedulingResult> WakeAsync(Guid jobId, DateTimeOffset eligibleAt, CancellationToken token = default) =>
         storage is IJobSchedulingTransitions jobs ? jobs.WakeAsync(jobId, eligibleAt, token) :
             storage.TransactAsync(tx => tx.Wake(jobId, eligibleAt), token);
@@ -200,26 +200,27 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
         if (!await MayHaveWorkAsync(SchedulingProbe.Eligible, token)) return [];
-        return await storage.TransactAsync(tx => tx.Eligible(limit), token);
+        return (await ReadEligibleCandidatesAsync(false, limit, token)).Select(c => c.Job).ToImmutableArray();
     }
     public Task<SchedulingResult> CancelAsync(Guid jobId, CancellationToken token = default) =>
-        storage.TransactAsync(tx => tx.Cancel(jobId), token);
+        ApplyAsync(new SchedulingMutation.Cancel(jobId), token);
     public async Task<SchedulingResult> SettleAsync(LeaseIdentity lease, SettlementEvidence evidence,
         CancellationToken token = default)
     {
         using var span = EngineTrace.Start(EngineOperation.Settlement, lease.JobId);
-        return await storage.TransactAsync(tx => tx.Settle(lease, evidence), token).ConfigureAwait(false);
+        return await ApplyAsync(new SchedulingMutation.Settle(lease, evidence), token).ConfigureAwait(false);
     }
     /// <summary>Trusted reconciliation requires attributable evidence; it never redispatches a job.</summary>
     public async Task<SchedulingResult> ReconcileAsync(SettlementEvidence evidence, CancellationToken token = default)
     {
         using var span = EngineTrace.Start(EngineOperation.Reconciliation, evidence.JobId);
-        return await storage.TransactAsync(tx => tx.Reconcile(evidence), token).ConfigureAwait(false);
+        return await ApplyAsync(new SchedulingMutation.Reconcile(evidence), token).ConfigureAwait(false);
     }
     public async Task<int> RecoverAsync(CancellationToken token = default)
     {
         using var span = EngineTrace.Start(EngineOperation.Recovery);
         if (!await MayHaveWorkAsync(SchedulingProbe.Expired, token)) return 0;
+        if (storage is ISchedulingMutations operations) return await operations.RecoverExpiredAsync(token);
         return await storage.TransactAsync(tx => tx.Recover(), token).ConfigureAwait(false);
     }
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => storage.ReadAsync(token);

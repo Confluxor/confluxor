@@ -50,13 +50,9 @@ public sealed partial class EngineeringWorkflowService
         if (!Controls.DispatchEnabled) return;
         await scheduler.RecoverAsync(token);
         if (!await scheduler.MayHaveWorkAsync(SchedulingProbe.Engineering, token)) return;
-        var eligible = await storage.TransactAsync(tx =>
-        {
-            var snapshot = tx.Snapshot;
-            return tx.EligibleEngineering().Select(job =>
-                (job.Work.Id, Inputs: snapshot.Clarifications.Last(c => c.JobId == job.Work.Id).Inputs,
-                    Provider: job.Work.ProviderId)).Where(item => Controls.MayDispatch(item.Provider)).ToArray();
-        }, token);
+        var eligible = (await scheduler.ReadEligibleCandidatesAsync(true, null, token))
+            .Where(c => Controls.MayDispatch(c.Job.Work.ProviderId))
+            .Select(c => (c.Job.Work.Id, Inputs: c.Checkpoint!.Inputs, Provider: c.Job.Work.ProviderId)).ToArray();
         if (eligible.Length == 0) return;
         (Guid Id, ScheduledStepInputs Inputs, string Provider) next;
         lock (pumpSelection)

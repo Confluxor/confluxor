@@ -34,7 +34,8 @@ public sealed partial class DurableScheduling
         var snapshot = await storage.ReadAsync(token).ConfigureAwait(false);
         var utc = clock.GetUtcNow();
         var tx = new SchedulingTransaction(snapshot, utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond)));
-        return snapshot.Jobs.SingleOrDefault(j => j.Work.Id == lease.JobId)?.Lease == lease &&
+        return snapshot.Jobs.SingleOrDefault(j => j.Work.Id == lease.JobId) is { Governed: true } job && job.Lease == lease &&
+            snapshot.Clarifications.LastOrDefault(c => c.JobId == lease.JobId)?.Inputs.MembershipRevision is not null &&
             tx.MayInvokeDispatched(lease.JobId, dispatch);
     }
 }
@@ -51,16 +52,12 @@ public sealed partial class SchedulingTransaction
         Validate(job.Work);
         var registered = evidence.Registered;
         var latest = evidence.Latest;
-        if (!Matches(job, latest) || !Matches(job, registered) || registered.Kind != ClarificationEventKind.Registered ||
+        if (!ValidCheckpoint(job, latest) || !ValidCheckpoint(job, registered) || registered.Kind != ClarificationEventKind.Registered ||
             latest.Kind != ClarificationEventKind.Dispatched || registered.Version > latest.Version ||
             latest.Inputs.Authority.Requester != registered.Inputs.Authority.Requester ||
-            latest.Inputs.Authority.Scope != registered.Inputs.Authority.Scope || !CurrentMember(latest.Inputs))
-            return false;
-
-        if (!GeneratedParentAllows(job, id => evidence.Parent?.Work.Id == id ? evidence.Parent : null,
-                id => id == job.Work.Id ? latest : evidence.ParentCheckpoint?.JobId == id ? evidence.ParentCheckpoint : null,
-                inputs => evidence.Parent is { } parent && evidence.ParentCheckpoint is { } checkpoint &&
-                    Matches(parent, checkpoint) && CurrentMember(inputs), now))
+            latest.Inputs.Authority.Scope != registered.Inputs.Authority.Scope || latest.Inputs.MembershipRevision is null ||
+            !MembershipAllows(new(job, latest, evidence.Parent, evidence.ParentCheckpoint, true,
+                evidence.Members, evidence.TaskSource), now))
             return false;
 
         if (!evidence.WorkspaceUsesCredit) return evidence.Enrollment is null && evidence.Allowance is null && evidence.AllowanceHold is null;
@@ -75,24 +72,5 @@ public sealed partial class SchedulingTransaction
             CurrentQuote(job, quote, now) && hold.Reserved == quote!.MaximumUsd &&
             hold.Held == hold.Reserved && hold.Actual is null;
 
-        static bool Matches(ScheduledJob job, ClarificationEvent checkpoint) =>
-            job.Governed && checkpoint.JobId == job.Work.Id && checkpoint.Id != Guid.Empty && checkpoint.Version >= 1 &&
-            checkpoint.Version <= job.Version && Enum.IsDefined(checkpoint.Kind) && MatchesScope(job.Work, checkpoint.Inputs);
-
-        bool CurrentMember(ScheduledStepInputs inputs)
-        {
-            var authority = inputs.Authority;
-            if (!TryWorkspace(authority.Scope.Workspace, out var workspace) ||
-                !CurrentMembershipAllows(inputs, evidence.Members.SingleOrDefault(m =>
-                    m.Workspace == workspace && m.Principal == authority.Requester))) return false;
-            if (evidence.TaskSource is not { } source) return true;
-            if (!Guid.TryParse(authority.Scope.Task, out var taskId) ||
-                source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
-                task.Id != taskId || task.Source != source.Registration.Key) return false;
-
-            var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
-                evidence.Members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
-            return MatchesImportedAuthority(authority, item);
-        }
     }
 }

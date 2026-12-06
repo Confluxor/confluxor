@@ -14,6 +14,11 @@ public sealed partial class SchedulingTransaction
     internal const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
 
     public SchedulingTransaction(SchedulingSnapshot snapshot, DateTimeOffset transactionTime)
+        : this(snapshot, transactionTime, ImmutableDictionary<Guid, ReservationTotals>.Empty) { }
+
+    /// <summary>Storage supplies independently aggregated sums for reservation rows outside a scoped transition.</summary>
+    public SchedulingTransaction(SchedulingSnapshot snapshot, DateTimeOffset transactionTime,
+        ImmutableDictionary<Guid, ReservationTotals> outside)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         now = Instant(transactionTime);
@@ -33,7 +38,7 @@ public sealed partial class SchedulingTransaction
         draftIntents = snapshot.DraftIntents.ToDictionary(intent => intent.Digest, StringComparer.Ordinal);
         memberCreditEvents = snapshot.MemberCreditEvents.ToList();
         ValidateMembershipHistory();
-        ValidateSnapshot();
+        ValidateSnapshot(outside);
         ValidateMemberCredits();
     }
 
@@ -452,7 +457,7 @@ public sealed partial class SchedulingTransaction
     private static bool SameEvidence(SettlementEvidence a, SettlementEvidence b) => a with { Observations = [] } == b with { Observations = [] }
         && a.Observations.SequenceEqual(b.Observations);
 
-    private void ValidateSnapshot()
+    private void ValidateSnapshot(ImmutableDictionary<Guid, ReservationTotals> outside)
     {
         if (clarifications.GroupBy(item => (item.JobId, item.Version)).Any(group => group.Count() != 1) ||
             clarifications.Any(item => !jobs.TryGetValue(item.JobId, out var job) || !job.Governed ||
@@ -464,12 +469,15 @@ public sealed partial class SchedulingTransaction
         var reservationsByAccount = reservations.Values.ToLookup(r => r.AccountId);
         var reservationsByJob = reservations.Values.ToLookup(r => r.JobId);
 
+        if (outside.Any(pair => !accounts.ContainsKey(pair.Key) || pair.Value.Held < 0 || pair.Value.Actual < 0))
+            throw new InvalidOperationException("Invalid out-of-scope reservation totals.");
         foreach (var account in accounts.Values)
         {
+            var prior = outside.GetValueOrDefault(account.Definition.Id);
             Validate(account.Definition);
             var rows = reservationsByAccount[account.Definition.Id].ToArray();
-            if (account.Reserved < 0 || account.Consumed < 0 || rows.Sum(r => r.Held) != account.Reserved ||
-                account.Definition.InitialConsumed + rows.Sum(r => r.Actual ?? 0) != account.Consumed)
+            if (account.Reserved < 0 || account.Consumed < 0 || prior.Held + rows.Sum(r => r.Held) != account.Reserved ||
+                account.Definition.InitialConsumed + prior.Actual + rows.Sum(r => r.Actual ?? 0) != account.Consumed)
                 throw new InvalidOperationException("Inconsistent durable resource accounting.");
         }
         foreach (var job in jobs.Values)

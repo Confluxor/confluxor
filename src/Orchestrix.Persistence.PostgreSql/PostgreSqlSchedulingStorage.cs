@@ -24,7 +24,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
     private static readonly SchedulingJsonContext SchedulingTypes = new(SchedulingJson);
 
-    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default)
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default) =>
+        TransactAsync(transition, null, cancellationToken);
+
+    private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -34,12 +38,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await CheckSchedulingFormatAsync(db, true, token);
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
-            var before = await LoadSchedulingAsync(db, token);
-            var changes = new SchedulingTransaction(before, new DateTimeOffset(now));
+            var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
+            var before = await LoadSchedulingAsync(db, token, selected);
+            var outside = selected is null ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
+                await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
+            var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
             var result = transition(changes);
             var after = changes.Snapshot;
-            // Revalidate the complete ledger before publishing any transition.
-            _ = new SchedulingTransaction(after, new DateTimeOffset(now));
+            // Recheck published rows and account conservation including independently summed omitted reservations.
+            _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
             if (!await SaveSchedulingAsync(db, before, after, token))
             {
                 await transaction.RollbackAsync(token);
@@ -105,13 +112,53 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             reader.IsDBNull(21) ? null : reader.GetGuid(21), reader.GetBoolean(22), (SchedulingReason)reader.GetInt16(23), reader.GetBoolean(24));
     }
 
-    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token)
+    private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null)
     {
+        NpgsqlCommand JobRows(string sql, string column, string order = "") => selected is null ?
+            db.Command(sql + order) : db.Command(sql + $" WHERE {column}=ANY($1)" + order, Ids(selected));
+        var jobs = ImmutableArray.CreateBuilder<ScheduledJob>();
+        using (var command = JobRows(JobSelect, "j.job_id"))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token)) jobs.Add(ReadJob(reader));
+
+        var reservations = ImmutableArray.CreateBuilder<ResourceReservation>();
+        using (var command = JobRows("""
+            SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount
+            FROM accounting.resource_reservations
+            """, "job_id"))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                reservations.Add(new(reader.GetGuid(0), reader.GetInt64(1), reader.GetGuid(2), reader.GetDecimal(3),
+                    reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5)));
+
+        var settlements = ImmutableArray.CreateBuilder<RecordedSettlement>();
+        using (var command = JobRows("""
+            SELECT event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at
+            FROM accounting.settlement_events
+            """, "job_id"))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
+                    JsonSerializer.Deserialize(reader.GetString(4), SchedulingTypes.ImmutableArrayResourceObservation),
+                    reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
+        var clarifications = ImmutableArray.CreateBuilder<ClarificationEvent>();
+        using (var command = JobRows("SELECT payload::text FROM orchestration.clarification_events", "job_id", " ORDER BY job_id, job_version"))
+        await using (var reader = await command.ExecuteReaderAsync(token))
+            while (await reader.ReadAsync(token))
+                clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
+                    ?? throw new InvalidOperationException("Invalid clarification event."));
+        var workspaces = clarifications.Select(c => c.Inputs.Authority.Scope.Workspace)
+            .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty).Distinct().ToArray();
+        NpgsqlCommand ScopeRows(string sql, string predicate, string[] values, string order = "") => selected is null ?
+            db.Command(sql + order) : db.Command(sql + " WHERE " + predicate + order, Param(NpgsqlDbType.Array | NpgsqlDbType.Text, values));
+
         var accounts = ImmutableArray.CreateBuilder<CapacityAccount>();
-        using (var command = db.Command("""
+        using (var command = ScopeRows("""
             SELECT account_id, scope, scope_id, task_project_id, resource_kind, currency, quota_window,
                 capacity, initial_consumed, consumed, reserved, starts_at, ends_at FROM accounting.capacity_accounts
-            """))
+            """, "resource_kind <> 11 OR split_part(scope_id, ':', 1) = ANY($1)",
+                workspaces.Select(id => id.ToString("N")).ToArray()))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 accounts.Add(new(new(reader.GetGuid(0), (CapacityScope)reader.GetInt16(1), OptionalText(reader, 2),
@@ -119,49 +166,34 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     reader.GetDecimal(7), reader.GetDecimal(8), OptionalTime(reader, 11), OptionalTime(reader, 12),
                     OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10)));
 
-        var jobs = ImmutableArray.CreateBuilder<ScheduledJob>();
-        using (var command = db.Command(JobSelect))
-        await using (var reader = await command.ExecuteReaderAsync(token))
-            while (await reader.ReadAsync(token)) jobs.Add(ReadJob(reader));
-
-        var reservations = ImmutableArray.CreateBuilder<ResourceReservation>();
-        using (var command = db.Command("""
-            SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount
-            FROM accounting.resource_reservations
-            """))
-        await using (var reader = await command.ExecuteReaderAsync(token))
-            while (await reader.ReadAsync(token))
-                reservations.Add(new(reader.GetGuid(0), reader.GetInt64(1), reader.GetGuid(2), reader.GetDecimal(3),
-                    reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5)));
-
-        var settlements = ImmutableArray.CreateBuilder<RecordedSettlement>();
-        using (var command = db.Command("""
-            SELECT event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at
-            FROM accounting.settlement_events
-            """))
-        await using (var reader = await command.ExecuteReaderAsync(token))
-            while (await reader.ReadAsync(token))
-                settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
-                    JsonSerializer.Deserialize(reader.GetString(4), SchedulingTypes.ImmutableArrayResourceObservation),
-                    reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
-        var clarifications = ImmutableArray.CreateBuilder<ClarificationEvent>();
-        using (var command = db.Command("SELECT payload::text FROM orchestration.clarification_events ORDER BY job_id, job_version"))
-        await using (var reader = await command.ExecuteReaderAsync(token))
-            while (await reader.ReadAsync(token))
-                clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
-                    ?? throw new InvalidOperationException("Invalid clarification event."));
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
-        using (var command = db.Command("""
+        using (var command = ScopeRows("""
             SELECT workspace_id, principal_id, revision, member_role, member_status, actor_id, recorded_at
-            FROM orchestration.workspace_membership_events ORDER BY recorded_at, workspace_id, principal_id, revision
-            """))
+            FROM orchestration.workspace_membership_events
+            """, "workspace_id = ANY($1::uuid[])", workspaces.Select(id => id.ToString("D")).ToArray(),
+                " ORDER BY recorded_at, workspace_id, principal_id, revision"))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 memberships.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
                     (WorkspaceRole)reader.GetInt16(3), (MembershipStatus)reader.GetInt16(4)),
                     reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)));
         var sources = ImmutableArray.CreateBuilder<WorkSourceState>();
-        if (await db.ScalarAsync("SELECT to_regclass('orchestration.work_sources') IS NOT NULL", token) is true)
+        if (selected is not null)
+        {
+            // Assemble the immutable current task registrations required by Core. Source audit
+            // history and unrelated imported tasks never enter these scheduling transitions.
+            var matched = new List<WorkSourceState>();
+            foreach (var task in jobs.Select(j => Guid.TryParse(j.Work.TaskId, out var id) ? id : Guid.Empty)
+                         .Where(id => id != Guid.Empty).Distinct())
+                if (await ReadAuthoritySourceAsync(db, task, token) is { } state) matched.Add(state);
+            foreach (var group in matched.GroupBy(s => s.Registration.Key))
+                sources.Add(group.First() with
+                {
+                    Tasks = group.SelectMany(s => s.Tasks).ToImmutableArray(),
+                    Mappings = group.SelectMany(s => s.Mappings).Distinct().ToImmutableArray()
+                });
+        }
+        else if (await db.ScalarAsync("SELECT to_regclass('orchestration.work_sources') IS NOT NULL", token) is true)
         {
             using (var command = db.Command("""
                 SELECT workspace_id, connection_id, container_id, payload::text
@@ -180,14 +212,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         var memberCredits = ImmutableArray.CreateBuilder<MemberCreditEvent>();
         if (await db.ScalarAsync("SELECT to_regclass('accounting.member_credit_events') IS NOT NULL", token) is true)
         {
-            using var command = db.Command("SELECT payload::text FROM accounting.member_credit_events ORDER BY event_order");
+            using var command = ScopeRows("SELECT payload::text FROM accounting.member_credit_events",
+                "payload->>'Workspace' = ANY($1)", workspaces.Select(id => id.ToString("D")).ToArray(), " ORDER BY event_order");
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
                 memberCredits.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.MemberCreditEvent)
                     ?? throw new InvalidOperationException("Invalid member credit event."));
         }
         var events = ImmutableArray.CreateBuilder<DraftPublicationEvent>();
-        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL", token) is true)
+        if (selected is null && await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_events') IS NOT NULL", token) is true)
         {
             using var command = db.Command("SELECT digest, has_receipt, payload::text FROM orchestration.draft_publication_events ORDER BY digest, has_receipt");
             await using var reader = await command.ExecuteReaderAsync(token);
@@ -200,7 +233,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             }
         }
         var intents = ImmutableArray.CreateBuilder<DraftPublicationIntent>();
-        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL", token) is true)
+        if (selected is null && await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_intents') IS NOT NULL", token) is true)
         {
             using var command = db.Command("SELECT digest, job_id, payload::text FROM orchestration.draft_publication_intents");
             await using var reader = await command.ExecuteReaderAsync(token);

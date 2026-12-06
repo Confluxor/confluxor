@@ -41,8 +41,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
                 job = await reader.ReadAsync(ct) ? ReadJob(reader) : null;
 
             var current = await ReadCheckpointEventAsync(db, id, false, ct);
-            var registration = current?.Kind == ClarificationEventKind.Registered ? current :
-                await ReadCheckpointEventAsync(db, id, true, ct);
+            var registration = await ReadCheckpointEventAsync(db, id, true, ct);
             var holds = ImmutableArray.CreateBuilder<ReservedResource>();
             if (epoch > 0)
             {
@@ -64,16 +63,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
 
     private static async Task<ClarificationEvent?> ReadCheckpointEventAsync(Session db, Guid id, bool registered, CancellationToken token)
     {
-        var predicate = registered ? " AND event_kind=5 ORDER BY job_version" : " ORDER BY job_version DESC";
+        var predicate = registered ? " AND event_kind=5 ORDER BY job_version LIMIT 2" : " ORDER BY job_version DESC LIMIT 1";
         using var command = db.Command("""
             SELECT event_id, job_version, event_kind, payload::text FROM orchestration.clarification_events WHERE job_id=$1
-            """ + predicate + " LIMIT 1", Uuid(id));
+            """ + predicate, Uuid(id));
         await using var reader = await command.ExecuteReaderAsync(token);
         if (!await reader.ReadAsync(token)) return null;
         var value = JsonSerializer.Deserialize(reader.GetString(3), SchedulingTypes.ClarificationEvent);
         if (value is null || value.JobId != id || value.Id != reader.GetGuid(0) ||
             value.Version != reader.GetInt64(1) || (short)value.Kind != reader.GetInt16(2))
             throw new InvalidOperationException("Inconsistent scheduling checkpoint.");
+        if (registered && await reader.ReadAsync(token))
+            throw new InvalidOperationException("Multiple scheduling registrations for one job.");
         return value;
     }
 }

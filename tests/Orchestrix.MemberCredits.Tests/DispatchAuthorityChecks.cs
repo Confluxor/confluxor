@@ -37,6 +37,8 @@ internal static class DispatchAuthorityChecks
             throw new InvalidOperationException("Reference ledger denied the admitted dispatch.");
         await Check(true, facts);
         await Check(false, null);
+        await Check(false, facts with { Latest = current with { JobId = Guid.NewGuid() } });
+        await Check(false, facts with { Registered = registration with { Kind = ClarificationEventKind.Answered } });
         await Check(false, facts, lease with { Token = Guid.NewGuid() });
         await Check(false, facts, lease with { Epoch = lease.Epoch + 1 });
         await Check(false, facts, invocation: Guid.NewGuid());
@@ -84,6 +86,44 @@ internal static class DispatchAuthorityChecks
             throw new InvalidOperationException("Reference ledger authorized the revoked dispatch.");
         if (count != store.Calls) throw new InvalidOperationException("Each fence must issue a new authority read.");
         Console.WriteLine($"Scoped dispatch authority: {count} cases passed; current full-ledger decisions agreed before and after revocation.");
+    }
+
+    public static async Task CheckEligibleAsync()
+    {
+        var fixture = await Fixture.CreateAsync();
+        var jobs = new[] { await fixture.Enqueue(1), await fixture.Enqueue(1, requester: fixture.Other) };
+        var snapshot = await fixture.Store.ReadAsync();
+        var candidates = new List<JobAuthorityEvidence>();
+        foreach (var work in jobs)
+        {
+            var job = snapshot.Jobs.Single(j => j.Work.Id == work.Id);
+            var latest = snapshot.Clarifications.Single(c => c.JobId == work.Id);
+            var member = snapshot.MembershipEvents.Last(m => m.Membership.Principal == latest.Inputs.Authority.Requester);
+            candidates.Add(new(job, latest, null, null, true, [member.Membership], null));
+        }
+
+        async Task Compare()
+        {
+            var expected = await fixture.Scheduler.EligibleAsync(2);
+            var actual = candidates.Where(c => SchedulingTransaction.IsDueAndAuthorized(c, fixture.Time))
+                .Select(c => c.Job).OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id);
+            if (!actual.Select(j => j.Work.Id).SequenceEqual(expected.Select(j => j.Work.Id)))
+                throw new InvalidOperationException("Scoped queue membership differs from the reference domain.");
+        }
+        await Compare();
+        var first = candidates[0];
+        await fixture.Store.TransactAsync(tx => tx.ChangeMembership(fixture.Workspace, fixture.Admin, fixture.Member,
+            first.Members[0].Revision, MembershipChange.Disable));
+        var disabled = (await fixture.Store.ReadAsync()).MembershipEvents.Last().Membership;
+        candidates[0] = first with { Members = [disabled] };
+        await Compare();
+
+        var legacy = first with { Job = first.Job with { Governed = false }, Latest = null, Members = [], WorkspaceExists = false };
+        if (!SchedulingTransaction.IsDueAndAuthorized(legacy, fixture.Time) ||
+            SchedulingTransaction.IsDueAndAuthorized(legacy with { Job = legacy.Job with { EligibleAt = fixture.Time.AddSeconds(1) } }, fixture.Time) ||
+            SchedulingTransaction.IsDueAndAuthorized(first with { Latest = null }, fixture.Time))
+            throw new InvalidOperationException("Queue due-time, legacy or missing-checkpoint contract changed.");
+        Console.WriteLine("PASS scoped discovery compared with the reference ledger before and after member revocation.");
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider

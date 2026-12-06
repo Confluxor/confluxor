@@ -1,0 +1,91 @@
+using System.Collections.Immutable;
+using System.Data;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedulingReader
+{
+    // The order includes a unique final key. Continue past denied candidates instead of limiting before authority.
+    private const string DueJobs = """
+         WHERE j.state IN (0,1) AND j.eligible_at <= $1 AND
+            ($2::integer IS NULL OR (-j.priority,j.enqueued_at,j.job_id) > (-$2,$3::timestamptz,$4::uuid))
+        """;
+    private const string EngineeringParents = """
+         AND j.governed AND j.work_reference NOT LIKE 'v02-stage:%' AND EXISTS (
+            SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
+                AND c.payload->'Inputs'->>'EngineeringPolicyDigest' IS NOT NULL)
+        """;
+    private const string QueueOrder = " ORDER BY j.priority DESC,j.enqueued_at,j.job_id LIMIT $5";
+
+    public Task<ImmutableArray<EligibleSchedulingCandidate>> ReadEligibleCandidatesAsync(bool engineering, int? limit,
+        CancellationToken token)
+    {
+        if (engineering ? limit is not null : limit is null or < 1 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(limit));
+        return UseAsync(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
+            var now = await db.ScalarAsync("""
+                SELECT transaction_timestamp() FROM orchestration.scheduler_state WHERE singleton AND format_version=1
+                """, ct) is DateTime timestamp ? new DateTimeOffset(timestamp) :
+                throw new InvalidOperationException("Unsupported scheduling storage format.");
+            var eligible = ImmutableArray.CreateBuilder<EligibleSchedulingCandidate>();
+            ScheduledJob? cursor = null;
+            var query = JobSelect + " " + DueJobs + (engineering ? " " + EngineeringParents : "") + QueueOrder;
+            while (true)
+            {
+                var size = Math.Min(32, limit - eligible.Count ?? 32);
+                var page = new List<ScheduledJob>(size);
+                using (var command = db.Command(query, Time(now), NullableInt(cursor?.Work.Priority), Time(cursor?.EnqueuedAt),
+                    Uuid(cursor?.Work.Id), Int(size)))
+                await using (var reader = await command.ExecuteReaderAsync(ct))
+                    while (await reader.ReadAsync(ct)) page.Add(ReadJob(reader));
+
+                foreach (var job in page)
+                {
+                    var checkpoint = job.Governed ? await ReadCheckpointEventAsync(db, job.Work.Id, false, ct) : null;
+                    var authority = await ReadJobAuthorityAsync(db, job, checkpoint, ct);
+                    if (SchedulingTransaction.IsDueAndAuthorized(authority, now)) eligible.Add(new(job, checkpoint));
+                }
+                if (page.Count < size || eligible.Count == limit) break;
+                cursor = page[^1];
+            }
+            await transaction.RollbackAsync(ct);
+            return eligible.ToImmutable();
+        }, token);
+    }
+
+    private static async Task<JobAuthorityEvidence> ReadJobAuthorityAsync(Session db, ScheduledJob job,
+        ClarificationEvent? checkpoint, CancellationToken token)
+    {
+        var source = Guid.TryParse(job.Work.TaskId, out var task) ? await ReadAuthoritySourceAsync(db, task, token) : null;
+        if (checkpoint is null) return new(job, null, null, null, false, [], source);
+        ScheduledJob? parent = null;
+        ClarificationEvent? parentCheckpoint = null;
+        if (DispatchAuthorityEvidence.ReferencedParent(job.Work) is { } parentId)
+        {
+            parent = await ReadAuthorityJobAsync(db, parentId, token);
+            parentCheckpoint = await ReadCheckpointEventAsync(db, parentId, false, token);
+        }
+        if (!Guid.TryParse(checkpoint.Inputs.Authority.Scope.Workspace, out var workspace))
+            return new(job, checkpoint, parent, parentCheckpoint, false, [], source);
+        var principals = new HashSet<Guid> { checkpoint.Inputs.Authority.Requester };
+        if (source?.Tasks is [var imported])
+        {
+            foreach (var mapping in source.Mappings) principals.Add(mapping.Principal);
+            if (imported.Assignment is { } assignment)
+            {
+                principals.Add(assignment.Owner);
+                if (assignment.Delegate is { } delegated) principals.Add(delegated);
+            }
+        }
+        var members = await ReadCurrentMembersAsync(db, workspace, principals, token);
+        var exists = !members.IsEmpty || await db.ScalarAsync("""
+            SELECT EXISTS(SELECT FROM orchestration.workspace_membership_events WHERE workspace_id=$1)
+            """, token, Uuid(workspace)) is true;
+        return new(job, checkpoint, parent, parentCheckpoint, exists, members, source);
+    }
+}

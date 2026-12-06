@@ -61,6 +61,45 @@ export async function checkDispatchAuthoritySql(db) {
         await db.query('INSERT INTO orchestration.work_sources VALUES($1,$2,$3,$4)',
             [foreign, connection, 'fixture', JSON.stringify({...state, Registration: {Key: {...key, Workspace: foreign}}})]);
         assert.equal((await query('SELECT s.workspace_id', [task])).length, 2);
+        const read = name => readFileSync('src/Orchestrix.Persistence.PostgreSql/' + name + '.cs', 'utf8');
+        const literal = (file, key) => {
+            const value = file.match(new RegExp('const string ' + key + ' = """([\\s\\S]*?)"""'));
+            assert.ok(value, key);
+            return value[1].trim();
+        };
+        const queue = read('PostgreSqlEligibleScheduling');
+        const queueOrder = queue.match(/const string QueueOrder = "([^"]+)"/)[1];
+        const candidates = async (engineering, cursor) => (await db.query(
+            [literal(read('PostgreSqlSchedulingStorage'), 'JobSelect'), literal(queue, 'DueJobs'),
+                engineering ? literal(queue, 'EngineeringParents') : '', queueOrder].join(' '),
+            ['2001-01-01T00:00:00Z', ...(cursor || [null,null,null]), 2], {rowMode:'array'})).rows.map(r => r[0]);
+        const stamp = '2000-01-01T00:00:00Z';
+        await db.query('INSERT INTO orchestration.tasks(task_key,task_id,registered_at) VALUES($1,$2,now())',[task,task]);
+        for (const [id,priority,reference] of [[principal,0,'regular'], [delegate,1,'v02-stage:child'], [connection,1,'parent']]) {
+            await db.query(`INSERT INTO orchestration.scheduled_jobs(job_id, task_key, provider_id, work_reference, work_version,
+                format_version, funding, resource_bounds, requested_eligible_at, priority, maximum_claims, enqueued_at,
+                eligible_at, state, claims, version, terminal_confirmed, reason, governed)
+                VALUES ($1,$2,'fixture',$3,'v1',1,4,'[]',$4,$5,3,$4,$4,0,0,3,false,0,true)`,
+                [id, task, reference, stamp, priority]);
+        }
+        const enqueueEvent = (id,job,version) => db.query(
+            'INSERT INTO orchestration.clarification_events VALUES($1,$2,$3,5,$4::jsonb)',
+            [id,job,version, JSON.stringify({Inputs:{EngineeringPolicyDigest:'fixture'}})]);
+        await enqueueEvent(connection, connection, 1);
+        await enqueueEvent(delegate, delegate, 1);
+        assert.deepEqual(await candidates(false), [delegate, connection]);
+        assert.deepEqual(await candidates(false, [1,stamp,connection]), [principal]);
+        assert.deepEqual(await candidates(true), [connection]);
+
+        const checkpointSource = read('PostgreSqlSchedulingReads');
+        const base = [...checkpointSource.matchAll(/"""\s*(SELECT event_id,[\s\S]*?)\s*"""/g)][0][1].trim();
+        const [,registeredClause,latestClause] = checkpointSource.match(/predicate = registered \? "([^"]+)" : "([^"]+)"/);
+        const checkpoints = async (job,clause) => (await db.query(base + clause,[job],{rowMode:'array'})).rows;
+        assert.deepEqual(await checkpoints(principal,registeredClause), []);
+        await enqueueEvent(unrelated, connection, 2);
+        assert.deepEqual((await checkpoints(connection, registeredClause)).map(r => r[0]), [connection, unrelated]);
+        assert.deepEqual((await checkpoints(connection, latestClause)).map(r => r[0]), [unrelated]);
+        console.log('PASS bounded queue SQL: ordered keyset pagination, engineering roots and missing/duplicate registration visibility.');
         console.log('PASS scoped dispatch SQL: current membership, tenant isolation, allowance enrollment, exact hold, source projection and identity collision.');
     } finally {
         await db.exec('ROLLBACK');

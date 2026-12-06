@@ -5,6 +5,7 @@ using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 
 await DispatchAuthorityChecks.RunAsync();
+await DispatchAuthorityChecks.CheckEligibleAsync();
 await Arithmetic();
 await ConcurrentRecovery();
 await PricingAndReports();
