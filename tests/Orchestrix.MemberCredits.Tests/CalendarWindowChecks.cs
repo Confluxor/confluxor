@@ -8,6 +8,7 @@ internal static class CalendarWindowChecks
 
     public static async Task RunAsync()
     {
+        await CheckNewPolicyBeforeFirstDispatch();
         var store = new Store(March.AddMicroseconds(-1));
         var scheduler = new DurableScheduling(store);
         var slots = new ResourceKey(ResourceKind.ConcurrentExecutions);
@@ -117,4 +118,27 @@ internal static class CalendarWindowChecks
     {
         if (!condition) throw new InvalidOperationException(contract);
     }
+    private static async Task CheckNewPolicyBeforeFirstDispatch()
+    {
+        foreach (var expired in new[] { false, true })
+        {
+            var f = await Fixture.CreateAsync();
+            var work = await f.Enqueue(4);
+            var lease = (await f.Acquire(work.Id)).Job!;
+            var definition = new CapacityDefinition(Guid.NewGuid(),
+                expired ? CapacityScope.Daily : CapacityScope.Task, expired ? null : work.TaskId,
+                Fixture.Money, 1, StartsAt: expired ? f.Time.AddDays(-1) : null,
+                EndsAt: expired ? f.Time : null, TaskProjectId: expired ? null : work.ProjectId);
+            if ((await f.Scheduler.ConfigureAsync(definition)).Status != SchedulingStatus.Applied)
+                throw new Exception("Could not install the new policy series.");
+            var result = await f.Dispatch(lease);
+            if (result.Status != SchedulingStatus.Deferred || result.Job?.DispatchId is not null ||
+                (await f.Balance()).ReservedUsd != 0)
+                throw new Exception("A newly configured capacity series did not fence the first dispatch.");
+            var next = await f.Acquire(work.Id);
+            if (next.Reason != (expired ? SchedulingReason.MissingCapacity : SchedulingReason.CapacityExhausted))
+                throw new Exception("Reacquisition did not enforce the new capacity policy.");
+        }
+    }
+
 }

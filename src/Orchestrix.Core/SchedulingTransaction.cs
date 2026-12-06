@@ -147,12 +147,9 @@ public sealed partial class SchedulingTransaction
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
 
         var workspace = RegisteredWorkspace(registered);
-        var scoped = accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd && MatchesScope(a.Definition, job.Work, workspace) &&
-            ApplicableFunding(a.Definition.Resource.Kind, job.Work.Funding)).ToArray();
-        // Expiration is not permission to discard a configured constraint. A new period must
-        // be explicitly supplied; no quota reset or calendar budget is invented here.
-        if (scoped.GroupBy(a => (a.Definition.Scope, a.Definition.ScopeId, a.Definition.TaskProjectId,
-                a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition))))
+        var scoped = ApplicableAccounts(job.Work, workspace);
+        // Every configured series requires an explicit current period.
+        if (MissingPeriod(scoped))
             return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
         var relevant = scoped.Where(a => Active(a.Definition)).ToArray();
         var quantities = job.Work.Resources.ToDictionary(q => q.Resource, q => q.Amount);
@@ -240,15 +237,11 @@ public sealed partial class SchedulingTransaction
         if (job!.State != ScheduledState.Leased || job.DispatchId is not null ||
             jobs.Values.Any(j => j.DispatchId == dispatchId))
             return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
-        var workspace = RegisteredWorkspace(job);
-        foreach (var account in accounts.Values)
+        var scoped = ApplicableAccounts(job.Work, RegisteredWorkspace(job));
+        if (MissingPeriod(scoped) || scoped.Any(account => Active(account.Definition) !=
+            reservations.ContainsKey((lease.JobId, lease.Epoch, account.Definition.Id))))
         {
-            var limit = account.Definition;
-            if (limit.StartsAt is null || !MatchesScope(limit, job.Work, workspace) ||
-                !ApplicableFunding(limit.Resource.Kind, job.Work.Funding)) continue;
-            if (Active(limit) == reservations.ContainsKey((lease.JobId, lease.Epoch, limit.Id))) continue;
-
-            // Admission must reserve the current period with a fresh, fenced lease before first intent.
+            // Current limits must be covered by this epoch before a first effect is authorized.
             ReleaseBeforeDispatch(job);
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = now, Lease = null, LeaseExpiresAt = null,
                 Reason = SchedulingReason.MissingCapacity, Version = job.Version + 1 }, SchedulingStatus.Deferred);
@@ -443,6 +436,13 @@ public sealed partial class SchedulingTransaction
         jobs[job.Work.Id] = job;
         return new(status, job.Reason, job);
     }
+
+    private CapacityAccount[] ApplicableAccounts(ScheduledWork work, Guid? workspace) =>
+        accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd &&
+            MatchesScope(a.Definition, work, workspace) && ApplicableFunding(a.Definition.Resource.Kind, work.Funding)).ToArray();
+
+    private bool MissingPeriod(CapacityAccount[] scoped) => scoped.GroupBy(a => (a.Definition.Scope,
+        a.Definition.ScopeId, a.Definition.TaskProjectId, a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition)));
 
     private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
     private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(clarifications.FirstOrDefault(
