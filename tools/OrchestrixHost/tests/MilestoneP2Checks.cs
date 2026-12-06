@@ -115,8 +115,8 @@ static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
 {
     var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
     var first = Row(catalog.Migrations[0]);
-    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L]));
-    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L]));
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L]));
     foreach (var row in new[]
     {
         Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
@@ -137,8 +137,35 @@ static Task PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime()
     Check(!MigrationHistorySql.Inspect.Contains(MigrationHistorySql.PortableMarker) &&
           !MigrationHistorySql.PortableInspect.Contains("engineering-orchestrator"));
     foreach (var migration in MigrationCatalog.LoadEmbedded(PortableV1).Migrations)
-        Check(migration.Sql.Contains("current_setting('orchestrix.runtime_role')") && migration.Sql.Contains("%I") &&
-              !migration.Sql.Contains("engineering_orchestrator"));
+    {
+        Check(!migration.Sql.Contains("engineering_orchestrator"));
+        if (migration.Id is not (1013 or 1014))
+        {
+            Check(migration.Sql.Contains("current_setting('orchestrix.runtime_role')") && migration.Sql.Contains("%I"));
+            continue;
+        }
+        // Pin the entire accepted SQL, including constraint predicates and index definitions.
+        // Grant-bearing migrations must continue to name the deployment-bound runtime role.
+        var statements = string.Join('\n', migration.Sql.Split('\n').Where(line => !line.StartsWith("--")))
+            .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (migration.Id == 1013)
+        {
+            Check(migration.Checksum == "2a733ed6d7d17df460340a3659bd851507d44fa56dbc50d69bdfc7d17602897f" &&
+                statements.Length == 5 && statements[0].StartsWith("ALTER TABLE observability.operational_events DROP CONSTRAINT operational_events_kind_check,") &&
+                statements[1].StartsWith("CREATE INDEX work_sources_task_identity ON orchestration.work_sources ") &&
+                statements[2].StartsWith("CREATE INDEX member_credit_workspace_principal ON accounting.member_credit_events") &&
+                statements[3].StartsWith("CREATE INDEX resource_reservations_by_account ON accounting.resource_reservations ") &&
+                statements[4].StartsWith("CREATE INDEX scheduled_jobs_expiring_lease ON orchestration.scheduled_jobs "));
+        }
+        else
+        {
+            Check(statements.SequenceEqual([
+                "CREATE INDEX scheduled_jobs_work_reference ON orchestration.scheduled_jobs USING btree (work_reference COLLATE \"C\")",
+                "CREATE INDEX clarification_fallback_from ON orchestration.clarification_events ((payload #>> '{Inputs,FallbackFrom}'))\n" +
+                "    WHERE (payload #>> '{Inputs,FallbackFrom}') IS NOT NULL"
+            ]));
+        }
+    }
     var map = PostgreSqlDeploymentIdentity.Orchestrix;
     var keyword = map with { Test = map.Test with { Owner = "select" } };
     Check(new PortableDatabaseBoundary(Options(TestMigration, keyword, PortableV1)).AssumeRole == "SET LOCAL ROLE \"select\"");
@@ -149,7 +176,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
 {
     var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
     var result = await Run(session);
-    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L]));
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L]));
     Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
         "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
         "write", "sql:1003", "record:1003", "commit", "write", "sql:1004", "record:1004", "commit",
@@ -159,7 +186,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
         "write", "sql:1008", "record:1008", "commit",
         "write", "sql:1009", "record:1009", "commit",
         "write", "sql:1010", "record:1010", "commit",
-        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "unlock"]));
+        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "write", "sql:1014", "record:1014", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

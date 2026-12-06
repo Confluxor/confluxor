@@ -183,6 +183,32 @@ internal static class PortableBoundarySql
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
            AND EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('observability.operational_events')
                AND conname='operational_security_decision' AND contype='c' AND convalidated) = $16
+           AND CASE WHEN $17 THEN EXISTS (
+               SELECT FROM pg_index idx
+               JOIN pg_class ix ON ix.oid=idx.indexrelid
+               JOIN pg_am am ON am.oid=ix.relam
+               JOIN pg_attribute a ON a.attrelid=idx.indrelid AND a.attnum=idx.indkey[0]
+               JOIN pg_opclass op ON op.oid=idx.indclass[0]
+               WHERE idx.indexrelid=to_regclass('orchestration.scheduled_jobs_work_reference')
+                 AND idx.indrelid=to_regclass('orchestration.scheduled_jobs') AND a.attname='work_reference'
+                 AND am.amname='btree' AND ix.relowner=i.owner_oid AND op.opcname='text_ops'
+                 AND op.opcnamespace='pg_catalog'::regnamespace AND idx.indcollation[0]='pg_catalog."C"'::regcollation
+                 AND idx.indisvalid AND idx.indisready AND idx.indislive AND NOT idx.indisunique
+                 AND idx.indnkeyatts=1 AND idx.indnatts=1 AND idx.indoption[0]=0
+                 AND idx.indexprs IS NULL AND idx.indpred IS NULL)
+               AND EXISTS (
+                   SELECT FROM pg_index idx JOIN pg_class ix ON ix.oid=idx.indexrelid
+                   JOIN pg_am am ON am.oid=ix.relam JOIN pg_opclass op ON op.oid=idx.indclass[0]
+                   WHERE idx.indexrelid=to_regclass('orchestration.clarification_fallback_from')
+                     AND idx.indrelid=to_regclass('orchestration.clarification_events')
+                     AND am.amname='btree' AND ix.relowner=i.owner_oid AND op.opcname='text_ops'
+                     AND op.opcnamespace='pg_catalog'::regnamespace AND idx.indisvalid AND idx.indisready
+                     AND idx.indislive AND NOT idx.indisunique AND idx.indoption[0]=0
+                     AND idx.indnkeyatts=1 AND idx.indnatts=1 AND idx.indkey[0]=0
+                     AND pg_get_expr(idx.indexprs,idx.indrelid)='(payload #>> ''{Inputs,FallbackFrom}''::text[])'
+                     AND pg_get_expr(idx.indpred,idx.indrelid)='((payload #>> ''{Inputs,FallbackFrom}''::text[]) IS NOT NULL)')
+               ELSE to_regclass('orchestration.scheduled_jobs_work_reference') IS NULL
+                    AND to_regclass('orchestration.clarification_fallback_from') IS NULL END
            AND (SELECT count(*) FROM tables) = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
