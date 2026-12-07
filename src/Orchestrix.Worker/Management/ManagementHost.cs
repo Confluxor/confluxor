@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Npgsql;
 using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Core.Scheduling;
@@ -205,7 +206,13 @@ public static class ManagementHost
             if (teamPortal is not null)
                 TeamPortal.Map(app, teamPortal);
             app.MapGet("/health/live", () => Results.Ok());
-            app.MapGet("/health/ready", () => api.Health());
+            using var readiness = new SemaphoreSlim(1);
+            app.MapGet("/health/ready", async (CancellationToken token) =>
+            {
+                if (!queue.Ready || database is not null && !await DatabaseReadyAsync(database, readiness, token))
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return api.Health();
+            });
             app.MapGet("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
             {
                 var result = api.Status(request.Headers.Authorization, id);
@@ -333,6 +340,29 @@ public static class ManagementHost
             };
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             return 1;
+        }
+    }
+
+    private static async Task<bool> DatabaseReadyAsync(PostgreSqlConnectionSource database,
+        SemaphoreSlim readiness, CancellationToken token)
+    {
+        if (!readiness.Wait(0))
+            return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            await using var connection = await database.OpenConnectionAsync(timeout.Token);
+            return true;
+        }
+        catch (Exception error) when (error is NpgsqlException or InvalidOperationException or
+            TimeoutException or OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            readiness.Release();
         }
     }
 
