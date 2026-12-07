@@ -4,6 +4,7 @@ import hashlib
 import json
 import shlex
 import unittest
+import uuid
 
 import test_v06_clients_postgresql as clients
 
@@ -14,6 +15,11 @@ class IntegratedPilot(clients.IntegratedClients):
     @classmethod
     def prepare_databases(cls):
         super().prepare_databases()
+        cls.pilot_connection = str(uuid.uuid4())
+        catalog = cls.root / "engineering.json"
+        settings = json.loads(catalog.read_bytes())
+        settings["connection"] = cls.pilot_connection
+        catalog.write_text(json.dumps(settings))
         project = clients.HERE.parent / "pilot/SyntheticPilot/SyntheticPilot.csproj"
         cls.command("dotnet", "publish", str(project), "-c", "Release",
                     "--no-self-contained", "--disable-build-servers", "-m:1",
@@ -42,6 +48,23 @@ class IntegratedPilot(clients.IntegratedClients):
         return super().api(method, path, body, subject)
 
     def test_integrated_pilot(self):
+        self.start_worker()
+        workspace = f"/api/v1/workspaces/{self.workspace}"
+        source = f"{workspace}/work-sources/{self.pilot_connection}"
+        query = "?container=team/release"
+        sync = source + "/sync" + query + "&reconcile=true"
+        self.assertEqual(401, self.api("POST", sync, subject="owner")[0])
+        self.assertEqual((200, {"more": False, "unavailable": False}), self.api("POST", sync, subject="admin"))
+        before = self.api("GET", workspace + "/backlog")[1]
+        self.assertFalse(any(task["source"]["connection"] == self.pilot_connection for task in before))
+        version = self.api("GET", source + query, subject="admin")[1]["version"]
+        mapping = source + "/mapping" + query + f"&account=17&verifiedPrincipal={self.owner}&version={version}"
+        self.assertEqual(204, self.api("PUT", mapping, subject="admin")[0])
+        imported = [task for task in self.api("GET", workspace + "/backlog")[1]
+                    if task["source"]["connection"] == self.pilot_connection]
+        self.assertEqual(["7001"], [task["issue"]["id"] for task in imported])
+        self.task = imported[0]["id"]
+        self.stop()
         super().test_shared_run_across_restart()
         publication = self.build + "/candidate/publication"
         manifest = self.api("GET", publication)[1]
@@ -69,7 +92,7 @@ class IntegratedPilot(clients.IntegratedClients):
         settled = self.state(self.build.rsplit("/", 1)[-1])
         self.assertIn("terminal=1", settled)
         self.assertIn("dispatches=2", settled)
-        self.assertFalse(self.title.encode() in (self.root / "worker.log").read_bytes())
+        self.assertFalse(b"Synthetic GitHub issue" in (self.root / "worker.log").read_bytes())
         self.assertFalse(self.password.encode() in (self.root / "worker.log").read_bytes())
 
 

@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Http.Headers;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Worker.WorkSources;
 using System.Text;
 using System.Text.Json;
 using Orchestrix.Worker.Management;
@@ -14,11 +17,19 @@ var target = new LocalGitReviewTarget(settings.GetProperty("workspace").GetGuid(
     config.GetProperty("repositoryId").GetString()!, config.GetProperty("repository").GetString()!,
     config.GetProperty("targetBranch").GetString()!, settings.GetProperty("bareRepository").GetString()!,
     config.GetProperty("reviewers").EnumerateArray().Select(value => value.GetGuid()).ToImmutableHashSet());
-var remote = new SyntheticDraftTransport(target, settings.GetProperty("baseRevision").GetString()!, state);
-return await ManagementHost.RunAsync(rehearsalPublisher: () =>
-    new GitHubDraftPublisher([new(target, _ => Task.FromResult<string?>("fixture-only"))], remote, remote));
+var remote = new SyntheticDraftTransport(target, settings.GetProperty("baseRevision").GetString()!, state,
+    settings.GetProperty("jsonCheckExpected").GetString()!);
+using var sourceTransport = new HttpClient(remote, disposeHandler: false);
+var repository = target.Repository.Split('/');
+var source = new GitHubIssueSource(sourceTransport, new AuthenticationHeaderValue("Bearer", "fixture-read-only"),
+    TimeProvider.System, repository[0], repository[1], target.RepositoryId);
+var registration = new WorkSourceRegistration(new(target.Workspace, settings.GetProperty("connection").GetGuid(),
+    settings.GetProperty("container").GetString()!), "{\"Kind\":\"github\"}", TimeSpan.FromHours(1), target.Reviewers.ToImmutableArray());
+Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES", null);
+return await ManagementHost.RunAsync(workSources: [new(registration, source)], rehearsalPublisher: () =>
+    new GitHubDraftPublisher([new(target, _ => Task.FromResult<string?>("fixture-publication"))], remote, remote));
 
-sealed class SyntheticDraftTransport(LocalGitReviewTarget target, string baseCommit, string state)
+sealed class SyntheticDraftTransport(LocalGitReviewTarget target, string baseCommit, string state, string expected)
     : HttpMessageHandler, ICreateDraftBranch
 {
     private string BranchFile => Path.Combine(state, "branch.json");
@@ -28,7 +39,7 @@ sealed class SyntheticDraftTransport(LocalGitReviewTarget target, string baseCom
 
     public Task CreateAsync(LocalGitReviewTarget selected, string commit, string name, string credential, CancellationToken token)
     {
-        if (selected != target || credential != "fixture-only" || !name.StartsWith("orchestrix/draft/") ||
+        if (selected != target || credential != "fixture-publication" || !name.StartsWith("orchestrix/draft/") ||
             commit.Length != 40 || !commit.All(char.IsAsciiHexDigit))
             throw new InvalidOperationException("Unqualified synthetic branch.");
         WriteOnce(BranchFile, new Branch(name, commit));
@@ -39,11 +50,28 @@ sealed class SyntheticDraftTransport(LocalGitReviewTarget target, string baseCom
     {
         var uri = request.RequestUri!;
         var path = "/repos/" + target.Repository;
-        if (uri.Host != "api.github.com" || request.Headers.Authorization?.Parameter != "fixture-only")
+        if (uri.Host != "api.github.com")
             throw new InvalidOperationException("Unexpected synthetic recipient.");
+        var credential = request.Headers.Authorization?.Parameter;
+        var id = long.Parse(target.RepositoryId, System.Globalization.CultureInfo.InvariantCulture);
+        if (credential == "fixture-read-only" && request.Method == HttpMethod.Get)
+        {
+            if (uri.AbsolutePath == path) return Reply(new { id });
+            if (uri.AbsolutePath != path + "/issues")
+                throw new InvalidOperationException("Unexpected synthetic issue request.");
+            var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60);
+            return Reply(new[] { new
+            {
+                repository_url = "https://api.github.com" + path, id = 7001, number = 1,
+                created_at = now, updated_at = now, title = "Synthetic GitHub issue",
+                body = JsonSerializer.Serialize(new { path = "src/settings.json", property = "mode", value = expected }),
+                state = "open", assignees = new[] { new { id = 17 } }
+            } });
+        }
+        if (credential != "fixture-publication")
+            throw new InvalidOperationException("Unexpected synthetic publication identity.");
         var branch = File.Exists(BranchFile) ? JsonSerializer.Deserialize<Branch>(await File.ReadAllBytesAsync(BranchFile, token)) : null;
         var current = uri.AbsolutePath;
-        var id = long.Parse(target.RepositoryId, System.Globalization.CultureInfo.InvariantCulture);
         if (current == path + "/pulls" && request.Method == HttpMethod.Post && branch is not null)
         {
             using var post = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
