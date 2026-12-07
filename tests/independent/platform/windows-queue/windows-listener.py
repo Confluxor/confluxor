@@ -39,6 +39,48 @@ def require(check, detail):
         raise RuntimeError(detail)
 
 
+def establish_private_acl(directory, env):
+    pwsh = shutil.which("pwsh.exe")
+    require(pwsh, "PowerShell 7 is required to set the private NTFS fixture ACL")
+    # Python may use OWNER RIGHTS for a private temporary directory. Give the
+    # verified owner an explicit ACE before creating any grants or queue files.
+    command = r"""
+    $ErrorActionPreference = 'Stop'
+    $directory = [IO.DirectoryInfo]::new($env:ORCHESTRIX_FIXTURE_DIRECTORY)
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $sid = [Security.Principal.SecurityIdentifier]
+    $trusted = @($user, $sid::new('S-1-5-18'), $sid::new('S-1-5-32-544'))
+    $inheritance = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
+    $original = [IO.FileSystemAclExtensions]::GetAccessControl($directory)
+    if (($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $original.GetOwner($sid) -ne $user) {
+        throw 'Expected an owned, unlinked fixture directory.'
+    }
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($principal in $trusted) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $principal, 'FullControl', $inheritance, 'None', 'Allow'))
+    }
+    [IO.FileSystemAclExtensions]::SetAccessControl($directory, $acl)
+    $actual = [IO.FileSystemAclExtensions]::GetAccessControl($directory)
+    $rules = $actual.GetAccessRules($true, $true, $sid)
+    if (!$actual.AreAccessRulesProtected -or $actual.GetOwner($sid) -ne $user -or
+        $rules.Count -ne $trusted.Count -or
+        @($rules.IdentityReference.Value | Sort-Object -Unique).Count -ne $trusted.Count -or
+        @($rules | Where-Object {
+            $_.IdentityReference -notin $trusted -or $_.AccessControlType -ne 'Allow' -or
+            $_.FileSystemRights -ne 'FullControl' -or $_.InheritanceFlags -ne $inheritance -or
+            $_.PropagationFlags -ne 'None' -or $_.IsInherited
+        }).Count) {
+        throw 'Expected an explicit private fixture ACL.'
+    }
+    """
+    result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+                            env={**env, "ORCHESTRIX_FIXTURE_DIRECTORY": directory}, timeout=15,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    require(result.returncode == 0, "Could not establish the private NTFS fixture ACL")
+
+
 def run(args):
     require(sys.platform == "win32", "A designated native Windows test host is required")
     require(native_architecture() == args.arch, "Unexpected Windows architecture")
@@ -60,6 +102,8 @@ def run(args):
     ctx.load_verify_locations(cafile=str(anchor))
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     with tempfile.TemporaryDirectory(dir=parent, prefix="v06-listener-") as state:
+        establish_private_acl(state, env)
+
         def free_port():
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))

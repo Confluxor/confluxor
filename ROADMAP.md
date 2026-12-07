@@ -2,6 +2,8 @@
 
 V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 
+Native Windows x64 management checks passed with explicit test-environment adapters. The stock Windows harness and broader workspace and recovery capability gates remain open. [Windows x64 evidence](docs/verification/v06-windows-x64.md)
+
 ## Approved V06–V10 sequence
 
 The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and final release acceptance. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)

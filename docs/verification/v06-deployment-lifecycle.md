@@ -13,6 +13,8 @@ The isolated cluster creation, archive recovery, credential checks and restored 
 
 The host's container profile was rootlesskit/unconfined with builtin seccomp; a per-container AppArmor policy was absent. No host protection was disabled. Host, service and database administrators remain in the trusted computing base. The archive tests use separately located synthetic keys under the test user and do not prove separate people or service principals have custody in a real deployment. The publication collaborator was synthetic. Native Intel macOS and Windows, deployed secret distribution, actual remote publication and hosted acceptance remain open.
 
+The subsequent Windows x64 run verified installed SCM management lifecycle and private grants on a separate exact candidate. Native Windows database recovery and the stock Windows harness still have open gates. [Windows x64 lifecycle evidence](v06-windows-x64.md)
+
 [Recovery procedures](../deployment/recovery.md) · [Platform and launcher requirements](../deployment/portable-hosting.md) · [EC2 pilot topology](../../deploy/pilot/README.md)
 
 ## Management service in native Linux containers

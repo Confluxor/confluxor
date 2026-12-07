@@ -2,6 +2,8 @@
 
 ## V06 in development
 
+Recorded native Windows x64 management lifecycle, loopback TLS, ACL denial, queue recovery and standalone CLI evidence at the pinned candidate. The stock verifier remains open on its WMI and Python fixture prerequisites. [Windows x64 evidence](docs/verification/v06-windows-x64.md)
+
 Added governance decision retention, purpose-bound database mounts, transport policy, protected cryptographic discovery, authenticated archive recovery and installed cross-client verification. Scoped member listing reduced SQL rows at 10,000 historical jobs from 70,198 to 179. [V06 development evidence](docs/implementation/milestone-v06.md)
 
 Added a private TLS ingress overlay, durable workspace access-denial records, and a redacted PostgreSQL governance export for independent encrypted custody. The Linux P.2 verifier recognizes the single macOS-only ACL skip by exact test name.

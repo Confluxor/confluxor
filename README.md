@@ -212,7 +212,7 @@ is disabled by default and never authorizes execution or spending.
 | Area | Current scope |
 | --- | --- |
 | Providers | Codex discovery and delegated execution. Optional loopback chat is drafted and awaits execution evidence. |
-| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
+| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Windows x64 has [scoped V06 management evidence](docs/verification/v06-windows-x64.md). Linux ARM64/x64 containers have separate scoped evidence with x64 under emulation. |
 | Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
 | Persistence | Existing deployments retain their applied SQL. B adds immutable 3/1003 migrations, verified only in disposable local test databases. P accepted legacy and portable identities, TLS/isolation and migration recovery in its recorded scope. External target-network acceptance is unverified. |
 

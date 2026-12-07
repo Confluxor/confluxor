@@ -43,7 +43,8 @@ try {
     Write-Output "revision=$actual host=$Architecture sdk=$sdk"
     Invoke-Checked dotnet @('--info')
     Invoke-Checked python @('--version')
-    Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber
+    $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    Write-Output "os=$($os.ProductName) version=$([Environment]::OSVersion.Version) build=$($os.CurrentBuildNumber).$($os.UBR)"
 
     $fixture = 'tests/independent/platform/windows-queue'
     Invoke-Checked dotnet @('build', "$fixture/WindowsQueueChecks.csproj", '-m:1', '-c', 'Release',
@@ -56,12 +57,12 @@ try {
         '--client-only',$ClientOnly,'--key-denied',$KeyDenied)
     # The supervisor provisions this disposable service with admission, dispatch and publication disabled.
     $name = 'OrchestrixV06Verification'
-    $service = Get-CimInstance Win32_Service -Filter "Name='$name'"
+    $service = Get-Service -Name $name
     $serviceWorkerPath = (Resolve-Path -LiteralPath $ServiceWorker).Path
     $serviceDotnetPath = (Resolve-Path -LiteralPath $ServiceDotnet).Path
     $binding = '"{0}" "{1}" manage' -f $serviceDotnetPath, $serviceWorkerPath
-    if (!$service -or $service.PathName -ne $binding -or $service.State -ne 'Stopped' -or
-        $service.StartName -ne $ServiceAccount -or $ServiceAccount -match '^(LocalSystem|NT AUTHORITY\\)') {
+    if (!$service -or $service.BinaryPathName -ne $binding -or $service.Status -ne 'Stopped' -or
+        $service.UserName -ne $ServiceAccount -or $ServiceAccount -match '^(LocalSystem|NT AUTHORITY\\)') {
         throw 'The pinned and stopped disposable service under the designated separate account is required.'
     }
     $artifactHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $worker).Hash

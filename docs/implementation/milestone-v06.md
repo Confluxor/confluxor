@@ -75,3 +75,9 @@ The ARM64 encrypted recovery, upgrade and isolated rollback fixture at `ed337853
 ## Continuation after cce9b1b
 
 The owner approved the exact protected fixture updates and designated a fixture-only diagnostic for positive exception qualification. The current work adds a durable owner-scoped exception journal, bounded Unix listener key access and a joined synthetic pilot harness. Verification and outstanding gates are recorded by exact tested revision. [Continuation evidence](../verification/v06-continuation.md)
+
+## Native Windows x64 management evidence
+
+At `351b04aefcbf21fa998be2b227ce2388c7609537`, native queue checks passed 3/3 and the supplemented listener passed 1/1 under the restricted verifier. The installed SCM service under its separate identity passed TLS readiness, state recovery, stopped and revoked-key cases, and credential replacement. The CLI refused unattended approval with exit 5. The stock qualification remains open on WMI access and the Python temporary-directory ACL. Windows database, engineering and authenticated workspace journeys retain their own gates. [Commands, failures and exact artifact hashes](../verification/v06-windows-x64.md)
+
+This evidence update adds no provider, platform or product dependency. Deployment still explicitly selects the Windows service configuration and the original subscription-first reference behavior is preserved. The targeted Windows management checks used no provider or PostgreSQL. Windows ACLs, the machine certificate store and SCM remain deployment/Worker concerns. Global independence still needs cumulative verification. Documentation review covered ADRs 0016, 0018, 0020 and 0033, the native matrix, configuration, deployment runbook, portability diagrams and canonical context. No ADR decision changed.

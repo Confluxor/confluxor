@@ -295,10 +295,12 @@ their original entry points.
 
 | Environment setting | Value |
 | --- | --- |
-| `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Choose `environment` or `stdin`. |
+| `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Foreground processes support `environment` or `stdin`, and native Windows can also use `windows-file`. SCM requires `windows-file`. |
+| `ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE` | Absolute path to a private NTFS file for `windows-file`. It contains the read and submit frames in the same format as `stdin`. |
+| `ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256` | Exact SHA-256 digest of the Windows listener certificate DER in `LocalMachine\My`. Choose this source alone and allow the service identity to use the machine key. |
 | `ORCHESTRIX_MANAGEMENT_READ_TOKEN` and `ORCHESTRIX_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
 | `ORCHESTRIX_MANAGEMENT_CERT_PEM` and `ORCHESTRIX_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
-| `ORCHESTRIX_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing 0700 local directory with no symlinks in its path. Use a separate directory per service instance and trust domain. |
+| `ORCHESTRIX_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing private local directory without links or reparse points. POSIX requires mode 0700. Windows requires fixed local NTFS and the restricted service ACL. Use a separate directory per instance and trust domain. |
 | `ORCHESTRIX_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
 | `ORCHESTRIX_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
 | `ORCHESTRIX_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
@@ -312,7 +314,7 @@ configuration. Use a dedicated account to avoid sharing process environment
 access with an unrelated service. Changes to credentials and certificate require
 a deliberate restart. The service does not change stored credentials.
 
-[Management implementation](implementation/milestone-g.md)
+[Management implementation](implementation/milestone-g.md) · [Windows SCM installation and verification](deployment/windows-native-qualification.md)
 
 ## CORE management draft
 

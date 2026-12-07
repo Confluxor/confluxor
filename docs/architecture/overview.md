@@ -195,7 +195,7 @@ flowchart LR
 | Codex subscription integration | **Implemented · limited live evidence** | App-server discovery and earlier direct delegated execution have live evidence. Strict coordinated execution currently stops before acquisition. |
 | Native inference | **C draft · P synthetic evidence** | Native requests can omit agent fields. Explicit loopback chat awaits verification. |
 | Local inference | **Planned · optional** | A local CPU or accelerator runtime may be integrated behind the same provider contracts. |
-| Cross-platform deployment | **Six native targets verified in portable scope** | Portable probe/policy suites passed on macOS, Linux and Windows ARM64/x64. Container evidence is separate; service hosting and optional deployment targets retain their own gates. |
+| Cross-platform deployment | **Six native targets verified in portable scope** | Portable probe/policy suites passed on macOS, Linux and Windows ARM64/x64. Windows x64 has separate scoped SCM management evidence. Container and full target deployment retain their own gates. [Windows evidence](../verification/v06-windows-x64.md) |
 | Profile-driven composition | **Offline verified on six native targets** | A standalone probe validates settings and composes the registry. The heartbeat worker remains separate. |
 | Execution coordination | **Implemented · offline verified** | Evaluates one explicitly selected provider and can dispatch once after the gates pass. |
 | Execution policies | **Implemented · offline verified** | Checks caller grants, access scope and confirmed preventive capabilities. |
