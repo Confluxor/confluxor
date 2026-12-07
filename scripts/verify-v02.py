@@ -37,6 +37,7 @@ tests/independent/crypto/test_gateway_transport.py
 tests/independent/engineering/test_installed_runtime.py
 tests/independent/engineering/test_qualified_tls.py
 tests/independent/engineering/test_v06_clients_postgresql.py
+tests/independent/engineering/test_v06_pilot_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
@@ -89,7 +90,8 @@ class Suite:
 
 
 def uses_browser(suite):
-    return suite.name.startswith("browser-") or suite.name == "tests-independent-engineering-test_v06_clients_postgresql"
+    return suite.name.startswith("browser-") or suite.name in {"tests-independent-engineering-test_v06_clients_postgresql",
+        "tests-independent-engineering-test_v06_pilot_postgresql"}
 
 
 def check_registration(glob, expected):

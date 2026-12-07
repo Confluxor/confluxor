@@ -24,8 +24,10 @@ public static class ManagementHost
 {
     public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null,
         IEnumerable<WorkSourceAdapter>? workSources = null,
-        Func<IAtomicSchedulingStorage, EngineeringWorkflowService>? workflowComposition = null)
+        Func<IAtomicSchedulingStorage, EngineeringWorkflowService>? workflowComposition = null,
+        Func<IDraftPublisher>? rehearsalPublisher = null)
     {
+        IDisposable? publisherLifetime = null;
         try
         {
             var operationConfiguration = ManagementOperationalConfiguration.Read(Environment.GetEnvironmentVariable);
@@ -79,6 +81,8 @@ public static class ManagementHost
             await using var engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
+            if (rehearsalPublisher is not null && (!rehearsalDatabase || engineeringFile is null))
+                throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
             if (engineeringFile is not null)
             {
                 catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
@@ -90,9 +94,13 @@ public static class ManagementHost
                 catalog.Register(engineeringProviders!);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
+                if (rehearsalPublisher is not null && !catalog.IsOfflineRehearsal)
+                    throw new InvalidOperationException("A synthetic publisher requires the offline provider profile.");
+                var publisher = rehearsalPublisher?.Invoke();
+                publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
-                    backend: catalog.Verifier, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
+                    backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
             }
             var reportingPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Orchestrix.Core.Observability.IReportingEvidenceStore evidence &&
@@ -347,6 +355,10 @@ public static class ManagementHost
             };
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             return 1;
+        }
+        finally
+        {
+            publisherLifetime?.Dispose();
         }
     }
 
