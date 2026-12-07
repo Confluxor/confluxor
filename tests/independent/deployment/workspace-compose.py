@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 import base64
+import hashlib
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -190,6 +192,42 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         if any(out("port", container) for container in out("ps", "-q").splitlines()):
             raise RuntimeError("A private fixture service published a host port.")
         probe("ready", workspace, data=token("owner") + token("outsider"))
+        # The fixture supervisor alone can reach the database custodian UNIX socket and archive key.
+        archive = ROOT / "scripts/postgresql/backup_archive.py"
+        export = ROOT / "scripts/postgresql/export-governance.sql"
+        snapshot = docker("exec", "-i", pg, "psql", "-Xqw", "-U", "postgres", "-d", "orchestrix", "-f", "-",
+                          input=export.read_bytes(), stdout=subprocess.PIPE).stdout
+        rows = [json.loads(line) for line in snapshot.splitlines()]
+        if not any(row.get("kind") == "security-decision" for row in rows):
+            raise RuntimeError("Independent export missed the actual access denial.")
+        if any(value in snapshot for value in (runtime.encode(), migrator.encode(), worker_key)):
+            raise RuntimeError("Independent export disclosed credential material.")
+        plain, encrypted, restored = (work / n for n in ("evidence.jsonl", "evidence.cms", "restored.jsonl"))
+        plain.write_bytes(snapshot)
+        certificate("custody", "DNS:custody.workspace.internal")
+        custody_cert, custody_key = work / "custody.pem", work / "custody.key"
+        custody_key.chmod(0o600)
+
+        def protect(action, source, dest, key, digest, expected=0):
+            result = subprocess.run([sys.executable, "-I", "-B", archive, action,
+                "--profile", "cms-rsa-oaep-sha256-aes256gcm-v1", "--input", source, "--output", dest,
+                "--key-material", key, "--approved-sha256", digest], capture_output=True)
+            if result.returncode != expected:
+                raise RuntimeError(f"Independent custody {action} returned {result.returncode}.")
+
+        protect("protect", plain, encrypted, custody_cert, hashlib.sha256(custody_cert.read_bytes()).hexdigest())
+        approved = hashlib.sha256(encrypted.read_bytes()).hexdigest()
+        protect("recover", encrypted, restored, custody_key, approved)
+        if restored.read_bytes() != snapshot:
+            raise RuntimeError("Recovered evidence differs from the typed export.")
+        modified = work / "modified.cms"
+        ciphertext = bytearray(encrypted.read_bytes())
+        ciphertext[-1] ^= 1
+        modified.write_bytes(ciphertext)
+        rejected = work / "rejected.jsonl"
+        protect("recover", modified, rejected, custody_key, approved, expected=1)
+        if rejected.exists():
+            raise RuntimeError("Modified custody archive exposed recovered evidence.")
         docker("stop", pg, stdout=subprocess.DEVNULL)
         probe("outage", workspace)
         docker("start", pg, stdout=subprocess.DEVNULL)
