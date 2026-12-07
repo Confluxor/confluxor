@@ -14,7 +14,7 @@ class IntegratedPilot(clients.IntegratedClients):
     @classmethod
     def prepare_databases(cls):
         super().prepare_databases()
-        project = clients.HERE / "SyntheticPilot/SyntheticPilot.csproj"
+        project = clients.HERE.parent / "pilot/SyntheticPilot/SyntheticPilot.csproj"
         cls.command("dotnet", "publish", str(project), "-c", "Release",
                     "--no-self-contained", "--disable-build-servers", "-m:1",
                     "-o", str(cls.root / "pilot"))
