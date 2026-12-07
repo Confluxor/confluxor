@@ -91,4 +91,6 @@ The revised policy and draft fixtures initially failed at startup because the co
 
 At `336f505542b2e7a6939b3d386c40cf5a496bc8d2`, Linux ARM64 ran one native synthetic invocation case with exit 0. It recorded separate acquisition and pre-invocation evaluations under the actual dispatch ID. Injecting an archive write failure resulted in a terminal zero-attempt outcome. An earlier fixture invocation used an existing positive-run helper that deliberately rejects terminal zero-consumption results. The new fixture reads the terminal flag directly and independently verifies the exact attempt count. The original positive-run assertion was preserved.
 
+At `453759452f8788cbb573fcb2483b6884592ba0fc`, the native x64 membership case exited 0. It verified actor attribution, old and new roles and states, and a stale-revision refusal.
+
 Two offline custody cases passed, including version/retention and modified-ciphertext denial, and optional S3 adapter argument binding against a synthetic CLI. No AWS request or resource change was made. The launchd control reproduced exit 5 for a minimal job before service startup, independently of the Worker. The local sandbox rejected unified log access. The lifecycle fixture and host security were preserved.
