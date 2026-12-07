@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Data.Common;
 using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Core.Workflows;
@@ -32,8 +34,18 @@ public sealed partial class EngineeringWorkflowService
     public async Task RunNextEngineeringAsync(CancellationToken token)
     {
         if (!Controls.DispatchEnabled) return;
-        if (!await scheduler.PrepareEngineeringPollAsync(token)) return;
-        var eligible = (await scheduler.ReadEligibleCandidatesAsync(true, null, token))
+        ImmutableArray<EligibleSchedulingCandidate> candidates;
+        try
+        {
+            if (!await scheduler.PrepareEngineeringPollAsync(token)) return;
+            candidates = await scheduler.ReadEligibleCandidatesAsync(true, null, token);
+        }
+        catch (DbException error) when (error.IsTransient && !token.IsCancellationRequested)
+        {
+            // Admission stays closed until the next successful storage probe. No work has been selected.
+            return;
+        }
+        var eligible = candidates
             .Where(c => Controls.MayDispatch(c.Job.Work.ProviderId))
             .Select(c => (c.Job.Work.Id, Inputs: c.Checkpoint!.Inputs, Provider: c.Job.Work.ProviderId)).ToArray();
         if (eligible.Length == 0) return;
