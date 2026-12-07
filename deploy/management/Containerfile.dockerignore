@@ -1,0 +1,8 @@
+**
+!/*.dll
+!/Orchestrix.Worker.deps.json
+!/Orchestrix.Worker.runtimeconfig.json
+!/LICENSE
+!/NOTICE
+!/COPYRIGHT
+!/THIRD-PARTY-NOTICES.md

@@ -1,0 +1,8 @@
+# Build context is an independently verified framework-dependent publish directory.
+ARG ASPNET_BASE
+FROM ${ASPNET_BASE}
+WORKDIR /app
+COPY --chown=0:0 *.dll Orchestrix.Worker.deps.json Orchestrix.Worker.runtimeconfig.json ./
+COPY --chown=0:0 LICENSE NOTICE COPYRIGHT THIRD-PARTY-NOTICES.md ./
+USER $APP_UID
+ENTRYPOINT ["/bin/sh", "-ec", "exec dotnet /app/Orchestrix.Worker.dll manage < /run/orchestrix-private/management.frames"]
