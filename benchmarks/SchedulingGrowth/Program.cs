@@ -363,6 +363,17 @@ async Task Once()
             await workflow.RunNextEngineeringAsync(default);
             break;
 #if !V04_REFERENCE
+        case "members-scoped":
+        case "members-snapshot":
+            var workspace = Key(5,worker);
+            var administrator = Key(6,worker);
+            var events = action == "members-scoped"
+                ? await new WorkspaceMembershipReads(store).ReadMembershipHistoryAsync(workspace,administrator,default)
+                : new SchedulingTransaction(await store.ReadAsync(default), DateTimeOffset.UtcNow)
+                    .ReadMembershipHistory(workspace,administrator);
+            Require(events is { Length: 1 } && events.Value[0].Membership.Principal == administrator,
+                "workspace member list must contain only its bootstrap administrator");
+            break;
         case "authority":
             Require(await durable.MayInvokeTeamDispatchAsync(Lease(activeId),Key(3,activeId),TimeProvider.System), "active dispatch denied");
             break;

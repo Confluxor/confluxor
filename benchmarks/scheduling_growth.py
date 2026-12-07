@@ -178,9 +178,14 @@ def summarize_plans(logs, application):
             "resultRows": 0, "catalogRelationVisits": 0})
         cost["calls"] += 1
         cost["resultRows"] += transfers
-        cost["catalogRelationVisits"] += sum(node["Actual Loops"] * (node["Actual Rows"] +
-            node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
-            for node in nodes if node.get("Schema") == "pg_catalog" and "Relation Name" in node)
+        for node in nodes:
+            if node.get("Schema") != "pg_catalog" or "Relation Name" not in node:
+                continue
+            if "Actual Loops" not in node or "Actual Rows" not in node:
+                cost["catalogRelationVisits"] = None
+            elif cost["catalogRelationVisits"] is not None:
+                cost["catalogRelationVisits"] += node["Actual Loops"] * (node["Actual Rows"] +
+                    node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
         if not relations:
             continue
         probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
@@ -206,16 +211,16 @@ def summarize_plans(logs, application):
             "serverCpuMs": counts.get("serverCpuMs"), "writeTargets": write_targets, "dataQueries": per_query}
 
 
-def structural(case, dll, size, mutation_times=None):
+def structural(case, dll, size, mutation_times=None, operations=OPERATIONS):
     # Enable tracing after all fixture credentials and seed records have been created.
     # Changes are confined to this disposable data directory. No extension/role/schema changes.
     case.stop_database()
     with (case.data / "postgresql.conf").open("a") as conf:
         conf.write(PROFILING)
     case.start()
-    applications = {op: "growth-"+op+"-0" for op in OPERATIONS}
+    applications = {op: "growth-"+op+"-0" for op in operations}
     if mutation_times is None:
-        for operation in OPERATIONS:
+        for operation in operations:
             invoke(case, dll, operation, size)
     else:
         applications = {}
@@ -425,6 +430,15 @@ def run_growth(progress):
                     arm["structural"] = structural(Growth, dll, size)
                     require(version(Growth) == before, "Read-only workloads changed scheduler version")
                     check_structural(arm["structural"])
+                    members = structural(Growth, dll, size, operations=("members-snapshot", "members-scoped"))
+                    arm["memberListing"] = members
+                    scoped = members["members-scoped"]
+                    require(scoped["verifiedSessionChecks"] == 1, "member listing must verify one logical checkout")
+                    require(scoped["rowsReturned"] <= members["members-snapshot"]["rowsReturned"],
+                            "scoped member listing transferred more rows than full snapshot")
+                    require(all(set(q["relations"]) <= {"scheduler_state", "workspace_membership_events"}
+                                for q in scoped["dataQueries"]), "member listing read unrelated application tables")
+                    write_receipt(receipt, report)
                     progress.update(phase="projection")
                     invoke(Growth, dll, "finish", size)
                     projection(Growth,size)
