@@ -39,3 +39,9 @@ On native Ubuntu ARM64, PostgreSQL 17.12 and .NET SDK 10.0.404, revision `ed3378
 The overall result was one passed, zero failed, zero skipped, exit 0 in 611.449 seconds. Isolated creation, upgrade, restore and current-version verification took 10.202 seconds on this small fixture. Earlier ARM64 attempts at `b4c421b0` and `2f351364` timed out during clean build preparation, exit 5 with zero cases run. The revised build-only timeout allowed the current journey, V05 journey and database CLI to prepare in 230.9, 222.7 and 122.1 seconds respectively. The current protected T07 clean-initialization expectation remains an independent open obligation.
 
 At `dd71ad56` all four standalone archive CLI cases passed independently on macOS ARM64 and Ubuntu x64. These include denial of a mutable credential ancestor. The Linux x64 case used OpenSSL 3.5.5.
+
+## Unix management listener path
+
+At `b667f4d5b18fc10c3129fe83ec4dbfed8af95bff`, the Worker loads the PEM key through the checked POSIX descriptor used by the mounted-secret adapter. It verifies each ancestor and the opened leaf, rejects links and broad permissions, limits the private input to 64 KiB, and clears temporary key buffers. A root-owned sticky ancestor is allowed for listener keys when each child is independently verified. The PostgreSQL mounted credential retains its original stricter ancestry rules. Use a canonical absolute key path, including `/private/tmp` for a macOS fixture using that hierarchy.
+
+The descriptor fixture passed six checks on the Mac and both Linux hosts. Actual rootless ARM64 management Compose passed TLS readiness and restart. Rootless x64 passed launcher interruption and orphan recovery. Both native hosts finished with zero leftover fixture containers.
