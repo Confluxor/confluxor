@@ -71,11 +71,10 @@ function check() {
   }
   const shellRoot = path.join(path.dirname(directory), 'chromium_headless_shell-' + shell.revision);
   const reference = require('./browser-trees.json')[process.platform + '-' + process.arch];
-  if (reference) {
-    for (const artifact of [directory, shellRoot]) {
-      if (treeDigest(artifact, true) !== reference[path.basename(artifact)])
-        throw new Error('Browser artifact integrity mismatch for ' + path.basename(artifact));
-    }
+  if (!reference) throw new Error('Missing browser artifact reference for ' + process.platform + '-' + process.arch);
+  for (const artifact of [directory, shellRoot]) {
+    if (treeDigest(artifact, true) !== reference[path.basename(artifact)])
+      throw new Error('Browser artifact integrity mismatch for ' + path.basename(artifact));
   }
   const names = fs.readdirSync(shellRoot, {recursive: true}).filter(name =>
     ['chrome-headless-shell', 'chrome-headless-shell.exe'].includes(path.basename(name)));
