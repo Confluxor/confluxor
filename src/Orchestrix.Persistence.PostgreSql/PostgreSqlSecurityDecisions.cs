@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
@@ -55,6 +57,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
             return new OperationalEvent(0, 1, "job", cancellation.Workspace, cancellation.Task,
                 job.Work.Id, job.Work.Id, job.Lease?.Epoch, job.DispatchId, cancellation.Principal, job.Version,
                 (int)job.State, (int)SchedulingReason.Cancelled, now, default, null, null) { Governance = attribution };
+        }
+
+        if (operation is SchedulingMutation.ConfigureWorkspaceFunding funding)
+        {
+            var actor = funding.Actor == Guid.Empty ? (Guid?)null : funding.Actor;
+            var authorized = result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Conflict;
+            // This is normalized public policy material, not a provider price claim or secret.
+            var seal = authorized ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                FormattableString.Invariant($"orchestrix-workspace-funding-v1\n{funding.Workspace:D}\n{funding.Definition.Id:D}\n{funding.Definition.Resource.Kind}\n{funding.Definition.Limit:G29}\n{funding.Definition.InitialConsumed:G29}")))) : null;
+            return new OperationalEvent(0, 1, "capacity", authorized ? funding.Workspace : null, null,
+                null, null, null, null, authorized ? funding.Definition.Id : null, null,
+                null, (int)result.Reason, now, default, null, null)
+            {
+                Governance = new(GovernanceRule.FinancialAuthority, outcome, Guid.NewGuid(), actor,
+                    PolicyDigest: seal, After: (int)result.Status)
+            };
         }
 
         if (operation is SchedulingMutation.ApproveDraft approval)

@@ -9,7 +9,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
 {
     public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         // The engineering cancellation visits all child stages and requester authority.
-        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
+        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering or SchedulingMutation.ConfigureWorkspaceFunding ? null :
             MutationDependencies.For(mutation), token, mutation);
 
     public Task<int> RecoverExpiredAsync(CancellationToken token) =>

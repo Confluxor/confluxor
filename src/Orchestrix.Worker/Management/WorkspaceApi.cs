@@ -17,6 +17,7 @@ internal static class WorkspaceApi
         Func<HttpContext, CryptoEvidence> transport)
     {
         var memberships = new WorkspaceMembershipReads(storage);
+        var scheduling = new DurableScheduling(storage);
         const string route = "/api/v1/workspaces/{workspace:guid}";
 
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>
@@ -68,10 +69,9 @@ internal static class WorkspaceApi
                 context.Request.Headers.ContainsKey("Transfer-Encoding") ||
                 context.Request.Query.Any(p => p.Value.Count != 1))
                 return Results.BadRequest();
-            var result = await storage.TransactAsync(tx => tx.FindMembership(workspace, actor.PrincipalId) is
-                { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }
-                ? tx.Configure(CapacityDefinition.WorkspaceFunding(operation, workspace, new(kind.Value, "USD"), limitUsd, openingConsumedUsd))
-                : new SchedulingResult(SchedulingStatus.NotFound), context.RequestAborted);
+            var definition = CapacityDefinition.WorkspaceFunding(operation, workspace, new(kind.Value, "USD"), limitUsd, openingConsumedUsd);
+            var result = await scheduling.ConfigureWorkspaceFundingAsync(workspace, actor.PrincipalId, definition,
+                context.RequestAborted);
             return result.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),

@@ -67,6 +67,7 @@ public abstract record SchedulingMutation
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
     public sealed record Cancel(Guid Job) : SchedulingMutation;
+    public sealed record ConfigureWorkspaceFunding(Guid Workspace, Guid Actor, CapacityDefinition Definition) : SchedulingMutation;
     public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation;
     public sealed record Settle(LeaseIdentity Lease, SettlementEvidence Evidence) : SchedulingMutation;
     public sealed record Reconcile(SettlementEvidence Evidence) : SchedulingMutation;
@@ -88,6 +89,10 @@ public abstract record SchedulingMutation
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
         Cancel c => tx.Cancel(c.Job),
+        ConfigureWorkspaceFunding c => tx.FindMembership(c.Workspace, c.Actor) is
+            { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator } &&
+            c.Definition.WorkspaceFundingOwner == c.Workspace
+                ? tx.Configure(c.Definition) : new(SchedulingStatus.NotFound),
         CancelEngineering c => tx.CancelEngineering(c.Workspace, c.Task, c.Principal, c.Run),
         Settle s => tx.Settle(s.Lease, s.Evidence),
         Reconcile r => tx.Reconcile(r.Evidence),
@@ -103,6 +108,9 @@ public interface ISchedulingMutations
 
 public sealed partial class DurableScheduling
 {
+    public Task<SchedulingResult> ConfigureWorkspaceFundingAsync(Guid workspace, Guid actor, CapacityDefinition definition,
+        CancellationToken token) => ApplyAsync(new SchedulingMutation.ConfigureWorkspaceFunding(workspace, actor, definition), token);
+
     internal Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         storage is ISchedulingMutations operations ? operations.ApplyAsync(mutation, token) :
             storage.TransactAsync(mutation.Apply, token);

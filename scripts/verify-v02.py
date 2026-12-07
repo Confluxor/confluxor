@@ -42,6 +42,7 @@ tests/independent/engineering/test_v06_pilot_postgresql.py
 tests/independent/engineering/test_v06_governance_effect_postgresql.py
 tests/independent/engineering/test_v06_governance_cancellation_postgresql.py
 tests/independent/engineering/test_v06_policy_attribution_postgresql.py
+tests/independent/engineering/test_v06_operator_attribution_postgresql.py
 tests/independent/engineering/test_v06_draft_attribution_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
