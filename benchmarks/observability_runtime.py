@@ -160,6 +160,29 @@ def database_activity(case):
         FROM pg_stat_database WHERE datname='orchestrix_test'""").stdout)
 
 
+def database_process_sample(case):
+    # Sample only fixture backends that are currently connected to the workload database.
+    pids = case.sql("postgres", """
+        SELECT pid FROM pg_stat_activity WHERE datname='orchestrix_test' ORDER BY pid
+        """).stdout.split()
+    sample = {}
+    for pid in map(int, pids):
+        try:
+            sample[pid] = cpu_rss(pid)
+        except (subprocess.CalledProcessError, IndexError, ValueError):
+            # A backend may exit between discovery and the OS sample.
+            continue
+    return sample
+
+
+def database_process_window(before, after):
+    surviving = before.keys() & after.keys()
+    return {"backendsAtStart": len(before), "backendsAtEnd": len(after),
+            "survivingBackends": len(surviving),
+            "survivingCpuSeconds": sum(max(0, after[p][0] - before[p][0]) for p in surviving),
+            "sumBackendRssAtEndBytes": sum(rss for _, rss in after.values())}
+
+
 def sample_waits(case):
     row = case.sql("postgres", """
         SELECT count(*) FILTER (WHERE wait_event_type='Lock'),
@@ -200,7 +223,9 @@ def run_arm(enabled, count, idle_seconds, progress):
 
         case = BenchmarkWorker("test_installed_modes_recovery_and_authority")
         case.addCleanup = cleanup.callback
+        initialization = time.monotonic()
         BenchmarkWorker.setUpClass()
+        initialization_seconds = time.monotonic() - initialization
         profile = json.loads((ROOT / "deploy/observability/lightweight.json").read_text())
         profile["sampleSeconds"] = 1
         path = case.root / "observability.json"
@@ -212,7 +237,10 @@ def run_arm(enabled, count, idle_seconds, progress):
         if enabled:
             env["ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE"] = str(path)
             env["ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN"] = receiver.key
+        startup = time.monotonic()
         case.start_worker(engineering_env=env)
+        readiness_seconds = time.monotonic() - startup
+        db_ready = database_process_sample(case)
         pid = case.worker.pid
         host_before = host_sample()
         progress.update(phase="idle", state="waiting")
@@ -221,6 +249,7 @@ def run_arm(enabled, count, idle_seconds, progress):
         time.sleep(idle_seconds)
         next_cpu, next_rss = cpu_rss(pid)
         idle_cores = (next_cpu - cpu) / (time.monotonic() - start)
+        db_idle = database_process_sample(case)
         # Warm caches and verifier outside measured load.
         progress.update(phase="warmup", state="executing")
         warmup_started = time.monotonic()
@@ -229,6 +258,7 @@ def run_arm(enabled, count, idle_seconds, progress):
         before = fetch_bytes(case)
         size_file = case.root / "state/operations-v1.json"
         disk_start = size_file.stat().st_size if size_file.is_file() else 0
+        db_load_start = database_process_sample(case)
         db_before = database_activity(case)
         observations, wait_samples, observer_errors = [], [], []
         progress.update(phase="load")
@@ -281,6 +311,7 @@ def run_arm(enabled, count, idle_seconds, progress):
         load_cpu = (final_cpu - cpu) / elapsed
         progress.update(phase="reconcile")
         db_after = database_activity(case)
+        db_load_end = database_process_sample(case)
         host_after = host_sample()
         case.assertEqual(db_before["reset"], db_after["reset"])
         deltas = {key: value - db_before["counters"][key] for key, value in db_after["counters"].items()}
@@ -374,6 +405,9 @@ def run_arm(enabled, count, idle_seconds, progress):
         fault = replay_after_outage(case, receiver, env) if receiver else None
         progress.update(phase="cleanup")
         return {"workloadByMode": attributed_work(observations), "loadSeconds": elapsed, "warmupSeconds": warmup_seconds,
+                "fixtureInitializationSeconds": initialization_seconds, "startToReadinessSeconds": readiness_seconds,
+                "databaseBackendIdle": database_process_window(db_ready, db_idle),
+                "databaseBackendLoad": database_process_window(db_load_start, db_load_end),
                 "hostBeforeIdle": host_before, "hostAfterLoad": host_after,
                 "databaseCounterDeltas": deltas, "databaseWaitSamples": wait_samples,
                 "databaseSettings": {k: db_after[k] for k in ("ioTiming", "fsync", "synchronousCommit", "sharedBuffers")},
