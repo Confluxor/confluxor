@@ -325,7 +325,7 @@ try {
     await healthAndReviewSql(db);
     await checkOperationalQuerySql(db);
     await measureOutboxSql(db);
-    console.log('SQL-only PostgreSQL ' + version + ' passed 15 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
+    console.log('SQL-only PostgreSQL ' + version + ' passed 17 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
 } finally {
     await db.close();
 }
