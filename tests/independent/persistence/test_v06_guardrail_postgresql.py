@@ -33,6 +33,13 @@ class GuardrailLifecycle(retention.GovernanceRetention):
             """).stdout.splitlines()
         self.assertEqual(["1|1", "2|1", "3|2", "4|4", "5|1"], counts)
         login, _ = self.configs[db]
+        self.sql(db, "SET ROLE orchestrix_test_owner; REVOKE INSERT ON "
+                 "observability.guardrail_exception_events FROM orchestrix_test")
+        try:
+            run("journal-unavailable")
+        finally:
+            self.sql(db, "SET ROLE orchestrix_test_owner; GRANT INSERT ON "
+                     "observability.guardrail_exception_events TO orchestrix_test")
         for verb in ("DELETE FROM", "TRUNCATE"):
             result = self.sql(db, f"{verb} observability.guardrail_exception_events", login, expected=None)
             self.assertNotEqual(0, result.returncode)

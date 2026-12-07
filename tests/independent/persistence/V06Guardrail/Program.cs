@@ -73,6 +73,9 @@ switch (phase)
         await Expect("use", HttpStatusCode.Conflict, grant: state.Grant);
         await Expect("activate", HttpStatusCode.Conflict, state.Preview, state.Preview);
         break;
+    case "journal-unavailable":
+        await Expect("use", HttpStatusCode.InternalServerError, grant: state.Grant);
+        break;
     default:
         return 2;
 }
