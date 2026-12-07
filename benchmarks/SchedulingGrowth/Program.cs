@@ -369,7 +369,7 @@ async Task Once()
             var administrator = Key(6,worker);
             var events = action == "members-scoped"
                 ? await new WorkspaceMembershipReads(store).ReadMembershipHistoryAsync(workspace,administrator,default)
-                : new SchedulingTransaction(await store.ReadAsync(default), DateTimeOffset.UtcNow)
+                : SchedulingTransaction.ReadAtCurrentTime(await store.ReadAsync(default), TimeProvider.System)
                     .ReadMembershipHistory(workspace,administrator);
             Require(events is { Length: 1 } && events.Value[0].Membership.Principal == administrator,
                 "workspace member list must contain only its bootstrap administrator");

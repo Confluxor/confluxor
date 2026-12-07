@@ -32,7 +32,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
         if (!inFlight.TryAdd(key, 0)) return new(SchedulingStatus.Conflict);
         try
         {
-            var tx = new SchedulingTransaction(await storage.ReadAsync(token), clock.GetUtcNow());
+            var tx = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock);
             if (tx.ReadWorkSource(key, actor) is not { } checkpoint) return new(SchedulingStatus.Denied);
             if (checkpoint.RetryAt is { } retry && retry > clock.GetUtcNow()) return new(SchedulingStatus.Deferred, retry);
 
@@ -53,7 +53,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             }, token);
             if (status != SchedulingStatus.Applied) return new(status);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
-            var committed = new SchedulingTransaction(await storage.ReadAsync(token), clock.GetUtcNow())
+            var committed = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
                 .ReadWorkSource(key, actor);
             return committed is null ? new(SchedulingStatus.Denied) :
                 new(status, More: committed.Cursor is not null,

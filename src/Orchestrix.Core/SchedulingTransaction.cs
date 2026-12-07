@@ -13,6 +13,13 @@ public sealed partial class SchedulingTransaction
     public const int FormatVersion = 1;
     internal const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
 
+    /// <summary>Use storage timestamp precision when projecting a snapshot at the current clock time.</summary>
+    public static SchedulingTransaction ReadAtCurrentTime(SchedulingSnapshot snapshot, TimeProvider clock)
+    {
+        var utc = clock.GetUtcNow();
+        return new(snapshot, utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond)));
+    }
+
     public SchedulingTransaction(SchedulingSnapshot snapshot, DateTimeOffset transactionTime)
         : this(snapshot, transactionTime, ImmutableDictionary<Guid, ReservationTotals>.Empty) { }
 

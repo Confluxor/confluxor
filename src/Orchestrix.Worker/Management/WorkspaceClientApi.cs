@@ -154,7 +154,7 @@ public static class WorkspaceClientApi
             return identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
         }
         async Task<SchedulingTransaction> Read(HttpContext context) =>
-            new(await storage.ReadAsync(context.RequestAborted), DateTimeOffset.UtcNow);
+            SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(context.RequestAborted), TimeProvider.System);
         async Task<IResult> Runs(HttpContext context, Guid workspace, Guid? task, Guid? after, int? limit)
         {
             if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();

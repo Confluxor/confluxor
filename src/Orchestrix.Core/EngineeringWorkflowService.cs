@@ -118,7 +118,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         if (build is null && generatedCandidates is null) return null;
         var snapshot = maximumRows.HasValue && maximumBytes.HasValue && storage is IOperationalSnapshotReader bounded
-            ? Authorized(new SchedulingTransaction(await bounded.ReadOperationalSnapshotAsync(maximumRows.Value, maximumBytes.Value, token), clock.GetUtcNow()))
+            ? Authorized(SchedulingTransaction.ReadAtCurrentTime(await bounded.ReadOperationalSnapshotAsync(maximumRows.Value, maximumBytes.Value, token), clock))
             : await storage.TransactAsync(Authorized, token);
 
         SchedulingSnapshot? Authorized(SchedulingTransaction tx)

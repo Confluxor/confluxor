@@ -61,7 +61,7 @@ public static class WorkspaceObservabilityApi
                 cohort is not null && (cohort.Length != 64 || !cohort.All(char.IsAsciiHexDigit))) return Results.BadRequest();
             if (!await Granted(workspace, actor.PrincipalId, false, context.RequestAborted)) return Results.NotFound();
             var snapshot = await Snapshot(context.RequestAborted);
-            var tx = new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow);
+            var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
             if (!tx.IsActiveMember(workspace, actor.PrincipalId)) return Results.NotFound();
             var admissions = snapshot.Clarifications.Where(e => e.Kind == ClarificationEventKind.Registered &&
                 e.Inputs.MembershipRevision.HasValue && e.Inputs.EngineeringPolicyDigest is not null &&
@@ -112,7 +112,7 @@ public static class WorkspaceObservabilityApi
                 recipient.Length > 128) return Results.BadRequest();
             if (!await Granted(workspace, actor.PrincipalId, !personal, context.RequestAborted)) return Results.NotFound();
             var snapshot = await Snapshot(context.RequestAborted);
-            if (personal ? !new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow).IsActiveMember(workspace, actor.PrincipalId)
+            if (personal ? !SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System).IsActiveMember(workspace, actor.PrincipalId)
                 : !IsAdministrator(snapshot, workspace, actor.PrincipalId)) return Results.NotFound();
             object data;
             var coverage = "Workspace-bound jobs with a registered admission receipt";
@@ -163,7 +163,7 @@ public static class WorkspaceObservabilityApi
                 entry.Inputs.MembershipRevision.HasValue && entry.Inputs.Authority.Requester == actor.PrincipalId &&
                 entry.Inputs.Authority.Scope.Workspace == workspace.ToString("D") && entry.Inputs.Authority.Scope.Task == task.ToString("D")))
                 return Results.NotFound();
-            var graph = workflow.DescribeGraph(new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow), workspace, task, actor.PrincipalId, run);
+            var graph = workflow.DescribeGraph(SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System), workspace, task, actor.PrincipalId, run);
             if (graph is null) return Results.NotFound();
             const int pageSize = 50;
             var events = await evidence.ReadRunEventsAsync(workspace, task, run, after ?? 0, pageSize + 1, DateTimeOffset.UnixEpoch, token);
@@ -182,7 +182,7 @@ public static class WorkspaceObservabilityApi
             // Re-check exact resource authority after the independent event and artifact reads.
             var current = storage is IBacklogAuthorityReader scoped
                 ? await scoped.ReadBacklogAuthorityAsync(workspace, task, actor.PrincipalId, token)
-                : new SchedulingTransaction(await Snapshot(token), DateTimeOffset.UtcNow)
+                : SchedulingTransaction.ReadAtCurrentTime(await Snapshot(token), TimeProvider.System)
                     .ResolveBacklogAuthority(workspace, task, actor.PrincipalId);
             if (current is null || current.Scope.Revision != graph.Revision || current.Requester != actor.PrincipalId) return Results.NotFound();
             var spans = readSpans?.Invoke(workspace, task, graph.Stages.Where(stage => stage.Job.HasValue)
@@ -225,7 +225,7 @@ public static class WorkspaceObservabilityApi
         {
             if (storage is PostgreSqlOrchestrationPersistence database)
                 return await database.HasOperationalGrantAsync(workspace, actor, administrator, token);
-            var membership = new SchedulingTransaction(await storage.ReadAsync(token), DateTimeOffset.UtcNow).FindMembership(workspace, actor);
+            var membership = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), TimeProvider.System).FindMembership(workspace, actor);
             return membership is { Status: MembershipStatus.Active } && (!administrator || membership.Role == WorkspaceRole.Administrator);
         }
 
@@ -243,7 +243,7 @@ public static class WorkspaceObservabilityApi
     }
 
     private static bool IsAdministrator(SchedulingSnapshot snapshot, Guid workspace, Guid actor) =>
-        new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow).FindMembership(workspace, actor) is
+        SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System).FindMembership(workspace, actor) is
             { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator };
 
     private static bool Window(IQueryCollection query, out DateTimeOffset from, out DateTimeOffset until,

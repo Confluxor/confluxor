@@ -18,7 +18,7 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             var actor = Actor(context, "question:read");
             if (actor is null) return Results.Unauthorized();
             var snapshot = await storage.ReadAsync(context.RequestAborted);
-            var tx = new SchedulingTransaction(snapshot, DateTimeOffset.UtcNow);
+            var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
             if (!Member(tx, workspace, actor.PrincipalId)) return Results.NotFound();
             var question = tx.ReadQuestion(id, new(workspace, task, revision), actor.PrincipalId);
             return question is null ? Results.NotFound() : Results.Json(new { question.Id, question.Version, question.Gaps });

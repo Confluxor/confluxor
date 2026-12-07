@@ -57,7 +57,7 @@ public static class BacklogApi
         async Task<IResult> Read(HttpContext context, string scope, Func<SchedulingTransaction, Guid, object?> query)
         {
             if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
-            var tx = new SchedulingTransaction(await storage.ReadAsync(context.RequestAborted), clock.GetUtcNow());
+            var tx = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(context.RequestAborted), clock);
             return query(tx, actor.PrincipalId) is { } data ? Results.Json(data) : Results.NotFound();
         }
 
