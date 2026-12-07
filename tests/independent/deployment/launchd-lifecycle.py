@@ -21,7 +21,11 @@ ROOT = Path(__file__).resolve().parents[3]
 def verify():
     if sys.platform != "darwin" or os.getuid() == 0:
         raise RuntimeError("The designated unprivileged macOS identity is required.")
-    domain = f"user/{os.getuid()}"
+    user = os.getuid()
+    configured = os.environ.get("ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN", "user")
+    if configured not in ("user", "gui"):
+        raise RuntimeError("Use the verifier's user or GUI launchd domain.")
+    domain = f"{configured}/{user}"
     subprocess.run(["launchctl", "print", domain], check=True, stdout=subprocess.DEVNULL)
     dotnet = Path(shutil.which("dotnet")).resolve()
     project = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
@@ -65,8 +69,9 @@ def verify():
                     EnvironmentVariables={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()},
                     RunAtLoad=True, Umask=0o077, StandardInPath=str(grants),
                     StandardOutPath=str(private / "service.log"), StandardErrorPath=str(private / "service.log")), output)
-            subprocess.run(["launchctl", "bootstrap", domain, plan], check=True)
+            subprocess.run(["plutil", "-lint", plan], check=True, stdout=subprocess.DEVNULL)
             try:
+                subprocess.run(["launchctl", "bootstrap", domain, plan], check=True)
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
                     try:
@@ -79,7 +84,10 @@ def verify():
                     raise RuntimeError("The qualified TLS readiness probe did not succeed.")
                 yield job, reader, submitter
             finally:
-                subprocess.run(["launchctl", "bootout", job], check=True)
+                loaded = subprocess.run(["launchctl", "print", job], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+                if loaded.returncode == 0:
+                    subprocess.run(["launchctl", "bootout", job], check=True)
 
         task = "/api/v1/tasks/" + str(uuid.uuid4())
         with service("enabled", "disabled") as (job, old_reader, submitter):
