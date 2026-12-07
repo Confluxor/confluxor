@@ -43,7 +43,48 @@ def verified(revision):
             "Source checkout does not match the clean required revision")
 
 
-def serve(kind):
+def listener_transport(case):
+    openssl = shutil.which("openssl")
+    require(openssl, "OpenSSL is unavailable")
+    address = f"127.0.0.1:{case.web_port}"
+    request = f"GET /health/live HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+
+    def handshake(tls, anchor, groups=None, identity="127.0.0.1"):
+        cmd = [openssl, "s_client", "-connect", address, tls, "-CAfile", str(anchor),
+               "-verify_return_error", "-verify_ip", identity, "-brief", "-ign_eof"]
+        if groups:
+            cmd += ["-groups", groups]
+        return subprocess.run(cmd, input=request, capture_output=True, text=True, timeout=10)
+
+    allowed = handshake("-tls1_3", case.tls_cert, "X25519")
+    require(allowed.returncode == 0 and "HTTP/1.1 200" in allowed.stdout and
+            "Verification: OK" in allowed.stderr, "Verified classical TLS 1.3 listener probe failed")
+    for result in (handshake("-tls1_2", case.tls_cert), handshake("-tls1_3", case.wrong_ca),
+                   handshake("-tls1_3", case.tls_cert, identity="127.0.0.2")):
+        require(result.returncode != 0 and "HTTP/1.1 200" not in result.stdout,
+                "Listener accepted a downgraded, untrusted or wrong-name session")
+    listed = subprocess.run([openssl, "list", "-tls1_3", "-tls-groups"],
+                            capture_output=True, text=True, timeout=5)
+    hybrid = "client-unavailable"
+    if listed.returncode == 0 and "X25519MLKEM768" in listed.stdout.split():
+        # OpenSSL uses a colon-delimited line in some supported builds.
+        hybrid = "peer-unavailable"
+    elif listed.returncode == 0 and "X25519MLKEM768" in listed.stdout.strip().split(":"):
+        hybrid = "peer-unavailable"
+    if hybrid == "peer-unavailable":
+        result = handshake("-tls1_3", case.tls_cert, "X25519MLKEM768")
+        if result.returncode == 0:
+            require("HTTP/1.1 200" in result.stdout and "Verification: OK" in result.stderr and
+                    re.search(r"(?:Negotiated TLS1\.3 group|Server Temp Key): X25519MLKEM768\b", result.stderr),
+                    "Hybrid-only offer lacks verified negotiation evidence")
+            hybrid = "X25519MLKEM768"
+        else:
+            require("HTTP/1.1 200" not in result.stdout, "Failed hybrid session returned application data")
+    return {"classicalTls13": True, "tls12Denied": True, "wrongCaDenied": True,
+            "wrongHostnameDenied": True, "hybrid": hybrid}
+
+
+def serve(kind, prove_tls=False):
     sys.path[:0] = [str(ROOT / "tests/independent/engineering"), str(ROOT / "tests/independent/persistence")]
     from test_installed_runtime import InstalledEngineeringWorker, ISSUER, RESOURCE
     from test_v06_governance_postgresql import GovernanceRetention
@@ -92,8 +133,12 @@ def serve(kind):
     case = suite()
     try:
         if kind == "cli":
-            case.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
-                                               "ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner})
+            settings = {"ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
+                        "ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner}
+            if prove_tls:
+                settings["ORCHESTRIX_MANAGEMENT_MIN_TLS"] = "1.3"
+            case.start_worker(engineering_env=settings)
+            proof = listener_transport(case) if prove_tls else None
             def status(path):
                 return case.api("GET", path, subject=None)[0]
             before = status("/health/ready")
@@ -126,7 +171,7 @@ def serve(kind):
         with grant.open("x") as output:
             json.dump(payload, output)
         grant.chmod(0o600)
-        print(json.dumps({"port": port, "file": str(grant)}), flush=True)
+        print(json.dumps({"port": port, "file": str(grant), "listener": proof if kind == "cli" else None}), flush=True)
         # EOF on supervisor failure or timeout also tears down the dedicated fixture.
         if select.select([sys.stdin], [], [], 90)[0]:
             sys.stdin.readline()
@@ -213,8 +258,9 @@ def coordinate(args):
                 try:
                     subprocess.run([*client_ssh, args.client, remote_command(args.client_source, args.revision,
                         "prepare", kind, target)], check=True, timeout=240)
+                    probe = ["--prove-tls"] if kind == "cli" and args.prove_tls else []
                     with subprocess.Popen([*server, args.server, remote_command(args.server_source, args.revision,
-                            "serve", kind)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as svc:
+                            "serve", kind, *probe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as svc:
                         try:
                             require(select.select([svc.stdout], [], [], 240)[0], "Server fixture timed out")
                             ready = json.loads(svc.stdout.readline(8192))
@@ -241,6 +287,14 @@ def coordinate(args):
                                 args.client_source, args.revision, "client", kind, target, str(forwarded))], timeout=70))
                             require(report.get("suite") == kind and report.get("passed") == (4 if kind == "pg" else 3)
                                 and re.fullmatch(r"[0-9a-f]{64}", report.get("binarySha256", "")), "Missing client evidence")
+                            if probe:
+                                listener = ready.get("listener")
+                                require(isinstance(listener, dict) and listener.get("classicalTls13") is True
+                                        and listener.get("tls12Denied") is True and listener.get("wrongCaDenied") is True
+                                        and listener.get("wrongHostnameDenied") is True
+                                        and listener.get("hybrid") in ("client-unavailable", "peer-unavailable", "X25519MLKEM768"),
+                                        "Missing authenticated listener evidence")
+                                report["listener"] = listener
                             evidence.append(report)
                         finally:
                             svc.stdin.close()
@@ -266,12 +320,15 @@ def main():
     subs = parser.add_subparsers(dest="action", required=True)
     run = subs.add_parser("run")
     run.add_argument("--suite", choices=("all", "pg", "cli"), default="all")
+    run.add_argument("--prove-tls", action="store_true", help="prove the actual management listener handshake")
     run.add_argument("--report", type=Path, help="create an explicit client evidence file after remote cleanup")
     for name in ("server", "client", "server-source", "client-source"):
         run.add_argument("--" + name, required=True)
     for name in ("serve", "prepare", "client"):
         sub = subs.add_parser(name)
         sub.add_argument("kind", choices=tuple(PROJECTS))
+        if name == "serve":
+            sub.add_argument("--prove-tls", action="store_true")
         if name != "serve":
             sub.add_argument("directory", type=Path)
         if name == "client":
@@ -281,7 +338,7 @@ def main():
     if args.action == "run":
         coordinate(args)
     elif args.action == "serve":
-        serve(args.kind)
+        serve(args.kind, args.prove_tls)
     elif args.action == "prepare":
         prepare(args.kind, args.directory)
     else:
