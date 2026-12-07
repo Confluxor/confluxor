@@ -21,4 +21,23 @@ COPY (
     FROM observability.guardrail_exception_events
     ORDER BY workspace_id,recorded_at,request_id,kind
 ) TO STDOUT WITH (FORMAT CSV, DELIMITER E'\x1f', QUOTE E'\x1e', ESCAPE E'\x1e');
+-- The existing claim and receipt tables are authoritative for external effect fencing.
+-- Export only validated fields. Repository names, URLs, ticket data and raw payloads stay at source.
+COPY (
+    SELECT jsonb_build_object('type','draft-effect','digest',lower(intent.digest),'job',intent.job_id,
+        'workspace',(intent.payload #>> '{Manifest,Workspace}')::uuid,
+        'task',(intent.payload #>> '{Manifest,Task}')::uuid,
+        'reviewer',(intent.payload #>> '{Manifest,Reviewer}')::uuid,
+        'policyDigest',CASE WHEN (intent.payload #>> '{Manifest,PolicyDigest}') ~ '^[A-Fa-f0-9]{64}$'
+            THEN lower(intent.payload #>> '{Manifest,PolicyDigest}') END,
+        'candidateDigest',CASE WHEN (intent.payload #>> '{Manifest,DiffDigest}') ~ '^[A-Fa-f0-9]{64}$'
+            THEN lower(intent.payload #>> '{Manifest,DiffDigest}') END,
+        'approvedAt',(intent.payload ->> 'ApprovedAt')::timestamptz,
+        'state',CASE WHEN receipt.digest IS NOT NULL THEN 'receipt-recorded'
+                     WHEN claim.digest IS NOT NULL THEN 'effect-unconfirmed' ELSE 'approved' END)::text
+    FROM orchestration.draft_publication_intents intent
+    LEFT JOIN orchestration.draft_publication_events claim ON claim.digest=intent.digest AND NOT claim.has_receipt
+    LEFT JOIN orchestration.draft_publication_events receipt ON receipt.digest=intent.digest AND receipt.has_receipt
+    ORDER BY intent.digest
+) TO STDOUT WITH (FORMAT CSV, DELIMITER E'\x1f', QUOTE E'\x1e', ESCAPE E'\x1e');
 COMMIT;

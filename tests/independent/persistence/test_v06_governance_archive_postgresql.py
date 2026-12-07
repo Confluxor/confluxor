@@ -61,3 +61,37 @@ class GovernanceArchive(DisposablePostgreSqlFixture, unittest.TestCase):
                                       login).stdout.strip(), "0")
         finally:
             self.sql(database, "ALTER TABLE observability.governance_archive DROP CONSTRAINT governance_archive_workspace_id_check")
+
+    def test_draft_export_retains_exact_approval_and_unconfirmed_effect(self):
+        database = "orchestrix_test"
+        login, _ = self.configs[database]
+        identity = "7a9b7700-a303-4b61-a581-e6d000000003"
+        digest = "A" * 64
+        policy, candidate = "b" * 64, "c" * 64
+        secret = "fixture-excluded-payload"
+        self.sql(database, f"""
+            INSERT INTO orchestration.tasks VALUES ('{identity}',NULL,'draft-test',now());
+            INSERT INTO orchestration.scheduled_jobs
+                (job_id,task_key,provider_id,work_reference,work_version,format_version,funding,resource_bounds,
+                 requested_eligible_at,priority,maximum_claims,enqueued_at,state,claims,version,terminal_confirmed,reason)
+                VALUES ('{identity}','{identity}','fixture','fixture','1',1,1,'[]',now(),1,1,now(),0,0,1,false,0);
+            INSERT INTO orchestration.draft_publication_intents VALUES ('{digest}','{identity}',
+                jsonb_build_object('ApprovedAt',now(),'Manifest',jsonb_build_object(
+                  'Workspace','{identity}','Task','{identity}','Reviewer','{identity}',
+                  'DiffDigest','{candidate}','PolicyDigest','{policy}','Git','{secret}')));
+        """, login)
+
+        def effect():
+            raw = self.sql(database, (ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
+            self.assertNotIn(secret, raw)
+            (result,) = [json.loads(line) for line in raw.splitlines() if '"draft-effect"' in line]
+            self.assertEqual((result["digest"], result["reviewer"], result["policyDigest"], result["candidateDigest"]),
+                             (digest.lower(), identity, policy, candidate))
+            return result["state"]
+
+        self.assertEqual(effect(), "approved")
+        self.sql(database, f"INSERT INTO orchestration.draft_publication_events VALUES ('{digest}',false,'{{}}')", login)
+        self.assertEqual(effect(), "effect-unconfirmed")
+        self.sql(database, f"INSERT INTO orchestration.draft_publication_events VALUES ('{digest}',true,"
+                           f"jsonb_build_object('Url','{secret}'))", login)
+        self.assertEqual(effect(), "receipt-recorded")
