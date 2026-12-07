@@ -68,4 +68,4 @@ class AdapterRefusals(installed.InstalledEngineeringWorker):
 
 
 def load_tests(loader, tests, pattern):
-    return loader.loadTestsFromTestCase(AdapterRefusals)
+    return unittest.TestSuite([AdapterRefusals("test_adapter_refusals")])
