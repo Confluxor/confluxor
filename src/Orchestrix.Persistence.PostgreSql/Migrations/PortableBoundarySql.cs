@@ -181,6 +181,18 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM aclexplode(d.defaclacl) a WHERE a.grantee <> i.owner_oid)
            )
            AND (SELECT count(*) FROM pg_default_acl) = CASE WHEN $4 THEN 2 ELSE 0 END
+           AND (NOT retention.enabled OR v05.stage_indexes)
+           AND NOT EXISTS (
+               SELECT FROM pg_policy p JOIN tables t ON t.oid=p.polrelid
+               WHERE NOT retention.enabled OR t.oid<>to_regclass('observability.operational_events')
+                  OR NOT p.polpermissive OR p.polroles<>ARRAY[i.runtime_oid]
+                  OR NOT CASE p.polname
+                      WHEN 'operational_read' THEN p.polcmd='r' AND pg_get_expr(p.polqual,p.polrelid) IS NOT DISTINCT FROM 'true' AND p.polwithcheck IS NULL
+                      WHEN 'operational_append' THEN p.polcmd='a' AND p.polqual IS NULL AND pg_get_expr(p.polwithcheck,p.polrelid) IS NOT DISTINCT FROM 'true'
+                      WHEN 'operational_expire' THEN p.polcmd='d' AND pg_get_expr(p.polqual,p.polrelid) IS NOT DISTINCT FROM '(kind <> ''security-decision''::text)' AND p.polwithcheck IS NULL
+                      ELSE false END)
+           AND (SELECT count(*) FROM pg_policy WHERE polrelid=to_regclass('observability.operational_events')) =
+               CASE WHEN retention.enabled THEN 3 ELSE 0 END
            AND (NOT v05.stage_indexes OR v05.security_decisions)
            AND (NOT v05.security_decisions OR $15)
            AND (NOT $15 OR $14) AND (NOT $14 OR $13) AND (NOT $13 OR $12)
@@ -254,7 +266,7 @@ internal static class PortableBoundarySql
                SELECT FROM tables t JOIN app n ON n.oid = t.relnamespace
                WHERE (n.nspname::text, t.relname::text) NOT IN (SELECT namespace, name FROM expected_tables)
                   OR t.relowner <> i.owner_oid OR t.relkind <> 'r' OR t.relpersistence <> 'p'
-                  OR t.relrowsecurity OR t.relforcerowsecurity OR t.relispartition
+                  OR t.relrowsecurity <> (retention.enabled AND t.relname='operational_events') OR t.relforcerowsecurity OR t.relispartition
                   OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
                   OR (t.relname IN ('reporting_events','operational_events','incident_transitions') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'DELETE'))
                   OR (t.relname NOT IN ('executions', 'scheduler_state') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
@@ -291,5 +303,9 @@ internal static class PortableBoundarySql
             COALESCE($16::boolean, to_regclass('orchestration.work_sources_task_identity') IS NOT NULL) AS security_decisions,
             COALESCE($17::boolean, to_regclass('orchestration.scheduled_jobs_work_reference') IS NOT NULL) AS stage_indexes
         ) v05
+        CROSS JOIN (SELECT COALESCE($18::boolean,
+            EXISTS (SELECT FROM pg_policy WHERE polrelid=to_regclass('observability.operational_events'))
+            OR EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('observability.operational_events') AND relrowsecurity)) AS enabled
+        ) retention
         """;
 }

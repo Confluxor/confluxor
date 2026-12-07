@@ -40,13 +40,13 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
             lastMigration >= 1009, lastMigration >= 1010, lastMigration >= 1011, lastMigration >= 1012,
-            lastMigration >= 1013, lastMigration >= 1014, token);
+            lastMigration >= 1013, lastMigration >= 1014, lastMigration >= 1015, token);
 
     internal async Task<bool> VerifySchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         bool metadataExists, bool schemasExist, bool tablesExist, bool schedulingExists, bool clarificationExists,
         bool membershipExists, bool workSourcesExist, bool memberCreditsExist, bool draftIntentsExist,
         bool draftEventsExist, bool reportingExists, bool operationalEventsExist, bool incidentsExist,
-        bool? securityDecisionsExist, bool? stageReferenceIndexExists, CancellationToken token)
+        bool? securityDecisionsExist, bool? stageReferenceIndexExists, bool? decisionRetentionExists, CancellationToken token)
     {
         using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.Schema);
         AddText(command, Owner, Runtime);
@@ -56,7 +56,7 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = expected });
         // The migrator supplies an exact stage from the protected history. A runtime login
         // cannot read that history and checks the supported V05 catalog signature instead.
-        foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists })
+        foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists, decisionRetentionExists })
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Boolean, Value = (object?)stage ?? DBNull.Value });
         return await command.ExecuteScalarAsync(token) is true;
     }

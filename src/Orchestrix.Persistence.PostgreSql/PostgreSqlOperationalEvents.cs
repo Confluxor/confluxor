@@ -208,7 +208,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
             var count = (long)(await db.ScalarAsync("""
                 WITH candidate AS (
                     SELECT workspace_id,sequence FROM observability.operational_events
-                    WHERE persisted_at < LEAST($1,clock_timestamp() - interval '1 hour')
+                    WHERE kind <> 'security-decision' AND persisted_at < LEAST($1,clock_timestamp() - interval '1 hour')
                     ORDER BY persisted_at,workspace_id,sequence LIMIT $2
                 ), removed AS (
                     DELETE FROM observability.operational_events e USING candidate c

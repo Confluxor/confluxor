@@ -3,6 +3,7 @@ using Npgsql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 using System.Data;
 using System.Data.Common;
+using System.Security.Authentication;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
@@ -47,6 +48,8 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             IncludeErrorDetail = false,
             LogParameters = false
         };
+        if (options.RootCertificateFile is { } rootCertificateFile)
+            settings.RootCertificate = rootCertificateFile;
         if (PortableBoundary is not null)
         {
             settings.SearchPath = "pg_catalog, pg_temp";
@@ -54,6 +57,10 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         }
 
         var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString) { Name = options.Purpose.ToString() };
+        if (options.TlsMode == PostgreSqlTlsMode.VerifyFull)
+            builder.UseSslClientAuthenticationOptionsCallback(ssl => ssl.EnabledSslProtocols =
+                options.TransportPolicy == PostgreSqlTransportPolicy.Tls13
+                    ? SslProtocols.Tls13 : SslProtocols.Tls12 | SslProtocols.Tls13);
         // Keep the credential outside the connection string for the entire lifetime of the pool.
         _dataSource = builder
             .UseLoggerFactory(NullLoggerFactory.Instance)
@@ -93,7 +100,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
                     memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
                     draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
                     operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
-                    securityDecisionsExist: null, stageReferenceIndexExists: null, token: token))
+                    securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, token: token))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;
