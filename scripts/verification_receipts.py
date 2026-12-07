@@ -348,7 +348,13 @@ def artifact_files(root, suite, output, prior, revision):
         require(not references, "Unexpected benchmark artifact registration")
     fixtures = [match[1] for line in output.splitlines() if (match := FIXTURE.fullmatch(line))]
     if suite.postgres:
-        expected = 4 if suite.name in PERFORMANCE else 1
+        if suite.name == "tests-independent-persistence-test_v05_crash_postgresql":
+            parents = {Path(fixture).parent.as_posix() for fixture in fixtures}
+            require(parents == {"diagnostics/v05/runtime-checkouts", "diagnostics/v05/crash-database"},
+                    "V05 requires separate pooled checkout and crash recovery fixtures")
+            expected = 2
+        else:
+            expected = 4 if suite.name in PERFORMANCE else 1
         require(len(fixtures) == len(set(fixtures)) == expected and not (prior & set(fixtures)),
                 "Missing database lifecycle evidence or duplicated or reused fixture")
     for fixture in fixtures:
