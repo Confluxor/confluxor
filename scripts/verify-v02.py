@@ -22,6 +22,7 @@ import postgres_fixture
 
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
+LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
             "Providers.Codex Routing RuntimeTelemetry WorkSources Workflows").split()
 PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepInput MilestoneB "
@@ -136,6 +137,11 @@ def inventory():
             "T05ExactApproval": r"PASS exact Git binding, reviewer, stale approval, unreviewed path, concurrent replay, and expired authority\.",
         }.get(name, f"PASS {source} scenario")
         summaries = {name:summary}
+        if name == "MilestoneP2" and sys.platform == "linux":
+            summaries = {
+                name: r"Milestone P\.2 independent \.NET tests: (14) passed, 0 failed, 1 skipped\.",
+                "expected_platform_skip": re.escape(LINUX_P2_ACL_SKIP),
+            }
         if name == "T05DraftPublisher" and os.name == "posix":
             for fmt in ("sha1","sha256"):
                 summaries[fmt] = f"PASS {fmt} exact Git object transfer, source configuration isolation and rejection of an existing fast-forwardable ref\\."
@@ -226,8 +232,11 @@ def corroborate(suite, output):
         matches = list(re.finditer(r"^[ \t]*(?:"+pattern+r")[ \t]*$",output,re.M))
         if len(matches)!=1:
             raise ValueError(f"expected exactly one successful {label} summary, found {len(matches)}")
-        if label != "result":
+        if label not in ("result", "expected_platform_skip"):
             counts[label]=int(matches[0][1]) if matches[0].lastindex else 1
+    if suite.name == "portable-MilestoneP2" and sys.platform == "linux":
+        allowed = (LINUX_P2_ACL_SKIP, "Milestone P.2 independent .NET tests: 14 passed, 0 failed, 1 skipped.")
+        output = "\n".join(line for line in output.splitlines() if line.strip() not in allowed)
     if re.search(r"^(?:[\w-]+ )?SKIP\b|\b[1-9][0-9]* skipped\b", output,re.M):
         raise ValueError("unexpected skip")
     return counts
