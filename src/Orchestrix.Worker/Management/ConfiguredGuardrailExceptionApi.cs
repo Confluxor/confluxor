@@ -11,13 +11,15 @@ namespace Orchestrix.Worker.Management;
 internal static class ConfiguredGuardrailExceptionApi
 {
     internal static void Map(WebApplication app, ManagementIdentity identity, IOperationalSecurityStore audit,
-        Func<HttpContext, CryptoEvidence> transport, GuardrailExceptionPolicy? policy = null)
+        Func<HttpContext, CryptoEvidence> transport, GuardrailExceptionPolicy? policy = null, Func<string>? diagnostic = null)
     {
         if (policy is null)
         {
             GuardrailExceptionApi.Map(app, identity, audit, transport);
             return;
         }
+        if (diagnostic is null)
+            throw new InvalidOperationException("The trusted diagnostic must be configured with its exception policy.");
         app.MapPost("/api/v1/governance/guardrails/{rule}/exception", async (HttpContext context, string rule) =>
         {
             if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is not { } actor)
@@ -35,7 +37,12 @@ internal static class ConfiguredGuardrailExceptionApi
                     var input = await context.Request.ReadFromJsonAsync(GuardrailRequestJson.Default.GuardrailExceptionInput,
                         context.RequestAborted);
                     if (input is not null && await policy.DecideAsync(actor, rule, input, context.RequestAborted) is { } decision)
-                        return decision.Allowed ? Results.Json(decision, GuardrailRequestJson.Default.GuardrailDecision) : Results.Conflict();
+                    {
+                        if (!decision.Allowed) return Results.Conflict();
+                        if (input.Action == "use")
+                            context.Response.Headers["X-Orchestrix-Diagnostic"] = diagnostic();
+                        return Results.Json(decision, GuardrailRequestJson.Default.GuardrailDecision);
+                    }
                 }
                 catch (System.Text.Json.JsonException)
                 {

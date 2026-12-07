@@ -42,7 +42,7 @@ var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args
 builder.Services.AddRouting();
 builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
 await using var app = builder.Build();
-ConfiguredGuardrailExceptionApi.Map(app, management, store, _ => CryptoEvidence.VerifiedClassical, policy);
+ConfiguredGuardrailExceptionApi.Map(app, management, store, _ => CryptoEvidence.VerifiedClassical, policy, () => "ready");
 await app.StartAsync();
 using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -108,6 +108,9 @@ async Task<(HttpStatusCode Code, GuardrailDecision? Decision)> Request(string ac
     message.Content = new ByteArrayContent(bytes);
     message.Content.Headers.ContentType = new("application/json");
     using var response = await client.SendAsync(message);
+    var diagnostic = response.Headers.TryGetValues("X-Orchestrix-Diagnostic", out var markers) &&
+        markers.SequenceEqual(["ready"]);
+    Require(diagnostic == (action == "use" && response.IsSuccessStatusCode));
     return (response.StatusCode, response.IsSuccessStatusCode ?
         await response.Content.ReadFromJsonAsync(GuardrailRequestJson.Default.GuardrailDecision) : null);
 }

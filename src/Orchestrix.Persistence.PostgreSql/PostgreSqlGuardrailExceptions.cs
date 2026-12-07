@@ -59,9 +59,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         break;
                     case GuardrailRequestKind.Use:
                         var until = await db.ScalarAsync("""
-                            SELECT expires_at FROM observability.guardrail_exception_events
+                            SELECT active.expires_at FROM observability.guardrail_exception_events active
                             WHERE workspace_id=$1 AND grant_id=$2 AND actor_id=$3 AND policy_version=$4
                               AND rule_id=$5 AND operation_id=$6 AND binding=$7 AND kind=2 AND expires_at>$8
+                              AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events expired
+                                WHERE expired.workspace_id=active.workspace_id AND expired.grant_id=active.grant_id AND expired.kind=5)
                             """, ct, Uuid(request.Workspace), Uuid(request.Grant), Uuid(request.Actor),
                             Int(request.PolicyVersion), Text(request.Rule), Text(request.Operation),
                             Text(request.Binding), Time(now));
