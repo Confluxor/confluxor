@@ -14,15 +14,15 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         db = "orchestrix_test"
         ws = f"/api/v1/workspaces/{self.workspace}"
         deployment = str(uuid.uuid4())
-        settings = {"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment,
-                    "ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled"}
+        settings = {"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.start_worker(engineering_env=settings)
         run = f"{ws}/backlog/{self.task}/runs/{uuid.uuid4()}"
         self.assertEqual(202, self.api("POST", run + "?mode=Analyze")[0])
-        self.assertEqual(422, self.api("POST", run + "/continue")[0])
         self.assertEqual(400, self.api("POST", run + "?mode=unsupported")[0])
         self.stop()
-        self.start_worker(engineering_env={**settings, "ORCHESTRIX_MANAGEMENT_ADMISSION": "disabled"})
+        self.start_worker(engineering_env={**settings, "ORCHESTRIX_MANAGEMENT_ADMISSION": "disabled",
+                                         "ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled"})
+        self.assertEqual(422, self.api("POST", run + "/continue")[0])
         blocked = f"{ws}/backlog/{self.task}/runs/{uuid.uuid4()}"
         self.assertEqual(422, self.api("POST", blocked + "?mode=Analyze")[0])
 
