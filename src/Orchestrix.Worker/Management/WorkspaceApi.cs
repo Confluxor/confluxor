@@ -161,6 +161,10 @@ internal static class WorkspaceApi
             var status = await storage.TransactAsync(
                 tx => tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role),
                 context.RequestAborted);
+            if (status == SchedulingStatus.Conflict && storage is IGovernanceDecisionJournal journal)
+                await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.MembershipAuthority,
+                    GovernanceOutcome.Conflict, Guid.NewGuid(), actor.PrincipalId, After: (int)status),
+                    SecurityDecision.AuthorizationDenied, app.Lifetime.ApplicationStopping);
             return status switch
             {
                 SchedulingStatus.Applied => Results.NoContent(),

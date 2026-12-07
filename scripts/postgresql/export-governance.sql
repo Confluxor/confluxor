@@ -13,7 +13,8 @@ COPY (
             'version',(governance->>'version')::integer,'rule',(governance->>'rule')::integer,
             'outcome',(governance->>'outcome')::integer,'request',(governance->>'request')::uuid,
             'actor',(governance->>'actor')::uuid,'before',(governance->>'before')::integer,
-            'after',(governance->>'after')::integer,'warningVersion',(governance->>'warningVersion')::integer,
+            'after',(governance->>'after')::integer,'beforeRole',(governance->>'beforeRole')::integer,
+            'afterRole',(governance->>'afterRole')::integer,'warningVersion',(governance->>'warningVersion')::integer,
             'acknowledged',(governance->>'acknowledged')::boolean,
             'artifactDigest',CASE WHEN governance->>'artifactDigest' ~ '^[A-Fa-f0-9]{64}$'
                 THEN lower(governance->>'artifactDigest') END,

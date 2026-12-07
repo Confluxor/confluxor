@@ -12,7 +12,7 @@ public enum GovernanceOutcome { Allowed = 1, Denied, Conflict, Unconfirmed, Reso
 /// <summary>Versioned audit attribution. Only trusted code, identifiers, enums and exact SHA-256 seals.</summary>
 public sealed record GovernanceAttribution(GovernanceRule Rule, GovernanceOutcome Outcome, Guid Request,
     Guid? Actor = null, string? ArtifactDigest = null, string? PolicyDigest = null, int? Before = null, int? After = null,
-    int? WarningVersion = null, bool? Acknowledged = null)
+    int? WarningVersion = null, bool? Acknowledged = null, int? BeforeRole = null, int? AfterRole = null)
 {
     public int Version => 1;
 }

@@ -118,14 +118,18 @@ internal static class SchedulingEventProjection
             }
 
         foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
+        {
+            var prior = before.MembershipEvents.LastOrDefault(m => m.Membership.Workspace == item.Membership.Workspace &&
+                m.Membership.Principal == item.Membership.Principal)?.Membership;
             yield return Event("membership", sourceId: item.Membership.Principal, version: item.Membership.Revision,
                 state: (int)item.Membership.Status, reason: (int)item.Membership.Role, observed: item.RecordedAt,
                 workspace: item.Membership.Workspace) with
             {
                 Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Changed, Guid.NewGuid(), item.Actor,
-                    Before: (int?)before.MembershipEvents.LastOrDefault(m => m.Membership.Workspace == item.Membership.Workspace &&
-                        m.Membership.Principal == item.Membership.Principal)?.Membership.Status, After: (int)item.Membership.Status)
+                    Before: (int?)prior?.Status, After: (int)item.Membership.Status,
+                    BeforeRole: (int?)prior?.Role, AfterRole: (int)item.Membership.Role)
             };
+        }
 
         foreach (var item in after.MemberCreditEvents.Skip(before.MemberCreditEvents.Length))
             yield return Event("member-credit", sourceId: item.Command.Operation, state: (int)item.Command.Change,
