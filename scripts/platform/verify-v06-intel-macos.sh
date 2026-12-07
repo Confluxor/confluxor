@@ -12,7 +12,7 @@ cd -- "$(dirname "$0")/../.."
 [[ -z "$(git status --porcelain=v1)" ]]
 [[ "$(dotnet --version)" == 10.0.404 ]]
 dotnet --info | grep -Eq 'RID:[[:space:]]+osx-x64'
-[[ "$(postgres --version)" == 'postgres (PostgreSQL) 17.12' ]]
+postgres --version | grep -Eq '^postgres \(PostgreSQL\) 17\.12($|[[:space:]])'
 printf 'revision=%s\n' "$revision"
 sw_vers
 dotnet --info

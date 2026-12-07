@@ -72,9 +72,10 @@ try {
 import ssl, sys, time, urllib.request
 url = f"https://127.0.0.1:{int(sys.argv[1])}/health/ready"
 context = ssl.create_default_context(cafile=sys.argv[2])
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
 for _ in range(30):
     try:
-        with urllib.request.urlopen(url, context=context, timeout=2) as status:
+        with client.open(url, timeout=2) as status:
             if status.status == 200:
                 sys.exit(0)
     except OSError:
