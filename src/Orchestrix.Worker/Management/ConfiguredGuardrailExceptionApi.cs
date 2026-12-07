@@ -49,7 +49,7 @@ internal static class ConfiguredGuardrailExceptionApi
                     // Record a classified denial without persisting an untrusted body.
                 }
             }
-            await audit.RecordSystemDecisionAsync(SecurityDecision.AuthorityDenied, context.RequestAborted);
+            await GuardrailExceptionApi.RecordDenialAsync(audit, actor.PrincipalId, rule, context.RequestAborted);
             return Results.UnprocessableEntity();
         });
     }

@@ -41,6 +41,8 @@ tests/independent/engineering/test_v06_clients_postgresql.py
 tests/independent/engineering/test_v06_pilot_postgresql.py
 tests/independent/engineering/test_v06_governance_effect_postgresql.py
 tests/independent/engineering/test_v06_governance_cancellation_postgresql.py
+tests/independent/engineering/test_v06_policy_attribution_postgresql.py
+tests/independent/engineering/test_v06_draft_attribution_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
@@ -66,6 +68,7 @@ tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
 tests/independent/pilot/test_t07_postgresql.py
 tests/independent/pilot/test_v06_archive.py
+tests/independent/pilot/test_governance_custody.py
 tests/independent/pilot/test_archive_recipient_rotation.py
 tests/independent/pilot/test_v06_archive_postgresql.py
 tests/independent/portable/test_runner_source_preservation.py

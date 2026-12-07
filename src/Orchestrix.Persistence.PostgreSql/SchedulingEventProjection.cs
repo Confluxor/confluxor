@@ -71,8 +71,21 @@ internal static class SchedulingEventProjection
         var oldQuestions = before.Clarifications.Select(e => e.Id).ToHashSet();
         foreach (var item in after.Clarifications)
             if (!oldQuestions.Contains(item.Id))
+            {
+                var rule = item.Kind switch
+                {
+                    ClarificationEventKind.Registered => GovernanceRule.EngineeringAdmission,
+                    ClarificationEventKind.Dispatched => GovernanceRule.DispatchAuthority,
+                    _ => GovernanceRule.ClarificationAuthority
+                };
                 yield return Event(item.Kind == ClarificationEventKind.Dispatched ? "dispatch-input" : "clarification",
-                    item.JobId, item.Id, item.Version, (int)item.Kind, observed: item.RecordedAt);
+                    item.JobId, item.Id, item.Version, (int)item.Kind, observed: item.RecordedAt) with
+                {
+                    Governance = new(rule, GovernanceOutcome.Allowed, item.Id,
+                        item.Actor ?? (item.Kind == ClarificationEventKind.Dispatched ? item.Inputs.Authority.Requester : null),
+                        PolicyDigest: item.Inputs.EngineeringPolicyDigest, After: (int)item.Kind)
+                };
+            }
 
         var oldReservations = before.Reservations.ToDictionary(r => (r.JobId, r.Epoch, r.AccountId));
         foreach (var row in after.Reservations)
@@ -96,11 +109,20 @@ internal static class SchedulingEventProjection
         foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
             yield return Event("membership", sourceId: item.Membership.Principal, version: item.Membership.Revision,
                 state: (int)item.Membership.Status, reason: (int)item.Membership.Role, observed: item.RecordedAt,
-                workspace: item.Membership.Workspace);
+                workspace: item.Membership.Workspace) with
+            {
+                Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Changed, Guid.NewGuid(), item.Actor,
+                    Before: (int?)before.MembershipEvents.LastOrDefault(m => m.Membership.Workspace == item.Membership.Workspace &&
+                        m.Membership.Principal == item.Membership.Principal)?.Membership.Status, After: (int)item.Membership.Status)
+            };
 
         foreach (var item in after.MemberCreditEvents.Skip(before.MemberCreditEvents.Length))
             yield return Event("member-credit", sourceId: item.Command.Operation, state: (int)item.Command.Change,
-                observed: item.RecordedAt, workspace: item.Workspace);
+                observed: item.RecordedAt, workspace: item.Workspace) with
+            {
+                Governance = new(GovernanceRule.FinancialAuthority, GovernanceOutcome.Changed, item.Command.Operation,
+                    item.Actor, After: (int)item.Command.Change)
+            };
 
         var oldAccounts = before.Accounts.Select(a => a.Definition.Id).ToHashSet();
         foreach (var account in after.Accounts)
@@ -112,8 +134,23 @@ internal static class SchedulingEventProjection
         foreach (var source in after.WorkSources)
             if (!sources.TryGetValue(source.Registration.Key, out var prior) || prior.Enabled != source.Enabled ||
                 prior.MappingVersion != source.MappingVersion || prior.Registration != source.Registration || prior.History.Length != source.History.Length)
-                yield return Event("source-authority", sourceId: source.Registration.Key.Connection,
-                    version: source.MappingVersion, state: source.Enabled ? 1 : 0, workspace: source.Registration.Key.Workspace);
+            {
+                var changes = source.History.Skip(prior?.History.Length ?? 0).ToArray();
+                var previous = prior is null ? (int?)null : prior.Enabled ? 1 : 0;
+                var current = source.Enabled ? 1 : 0;
+                if (changes.Length == 0)
+                    yield return SourceDecision(null, null);
+                foreach (var change in changes)
+                    yield return SourceDecision(change.Actor == Guid.Empty ? null : change.Actor, change.Task);
+
+                OperationalEvent SourceDecision(Guid? actor, Guid? task) =>
+                    Event("source-authority", sourceId: source.Registration.Key.Connection, version: source.MappingVersion,
+                        state: current, workspace: source.Registration.Key.Workspace, task: task) with
+                    {
+                        Governance = new(GovernanceRule.SourceAuthority, GovernanceOutcome.Changed, Guid.NewGuid(),
+                            actor, Before: previous, After: current)
+                    };
+            }
 
         var intents = before.DraftIntents.Select(i => i.Digest).ToHashSet(StringComparer.Ordinal);
         foreach (var intent in after.DraftIntents)

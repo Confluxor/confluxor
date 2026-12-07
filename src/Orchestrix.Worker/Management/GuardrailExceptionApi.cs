@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -26,23 +28,37 @@ internal static class GuardrailExceptionApi
         Func<HttpContext, CryptoEvidence> transport)
     {
         const string route = "/api/v1/governance/guardrails/{rule}/exception";
-        app.MapGet(route, (HttpContext context, string rule) =>
+        app.MapGet(route, async (HttpContext context, string rule) =>
         {
-            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is null)
+            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is not { } actor)
                 return Results.Unauthorized();
             var consequence = Consequence(rule);
+            if (audit is IGovernanceDecisionJournal)
+                await RecordDenialAsync(audit, actor.PrincipalId, rule, context.RequestAborted);
             return consequence is null ? Results.NotFound() : Results.Json(
                 new GuardrailInfo(rule, PolicyVersion, false, consequence), GuardrailJson.Default.GuardrailInfo);
         });
         app.MapPost(route, async (HttpContext context, string rule) =>
         {
-            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is null)
+            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is not { } actor)
                 return Results.Unauthorized();
             // No policy version currently designates an exception-eligible guardrail.
             // Persist the denial before replying; ignore all caller-supplied claims of authority.
-            await audit.RecordSystemDecisionAsync(SecurityDecision.AuthorityDenied, context.RequestAborted);
+            await RecordDenialAsync(audit, actor.PrincipalId, rule, context.RequestAborted);
             return Consequence(rule) is null ? Results.NotFound() : Results.UnprocessableEntity();
         });
+    }
+
+    internal static Task RecordDenialAsync(IOperationalSecurityStore audit, Guid actor, string rule, CancellationToken token)
+    {
+        if (audit is not IGovernanceDecisionJournal journal)
+            return audit.RecordSystemDecisionAsync(SecurityDecision.AuthorityDenied, token);
+        var warning = Consequence(rule);
+        var policy = warning is null ? null : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            FormattableString.Invariant($"orchestrix-guardrail-policy-v{PolicyVersion}\n{rule}\n{warning}"))));
+        return journal.RecordGovernanceDecisionAsync(new(GovernanceRule.GuardrailEligibility, GovernanceOutcome.Denied,
+            Guid.NewGuid(), actor, PolicyDigest: policy, WarningVersion: warning is null ? null : PolicyVersion,
+            Acknowledged: warning is null ? null : false), SecurityDecision.AuthorityDenied, token);
     }
 }
 

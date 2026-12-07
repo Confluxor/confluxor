@@ -343,7 +343,8 @@ public static class ManagementHost
                 await durableControl.RecordExpiredGuardrailsAsync(deadline.Token);
                 await durableControl.RecordControlProfileAsync(runtimeTelemetry?.ProcessInstance ?? Guid.NewGuid(),
                     operationConfiguration.AdmissionEnabled, operationConfiguration.DispatchEnabled,
-                    operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length, deadline.Token);
+                    operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length,
+                    operationConfiguration.PolicyDigest(), deadline.Token);
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();

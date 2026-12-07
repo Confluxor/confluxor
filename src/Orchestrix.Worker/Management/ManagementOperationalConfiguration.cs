@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Management;
@@ -34,6 +36,10 @@ public sealed class ManagementOperationalConfiguration
             throw new InvalidOperationException("Invalid disabled provider identifiers.");
         return new(admission, dispatch, publication, providers);
     }
+
+    internal string PolicyDigest() => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+        string.Join('\n', "orchestrix-management-controls-v1", AdmissionEnabled.ToString(), DispatchEnabled.ToString(),
+            PublicationEnabled.ToString(), string.Join(',', DisabledProviders.Order(StringComparer.Ordinal))))));
 
     public void Apply(EngineeringOperationalControls controls)
     {

@@ -25,7 +25,8 @@ COPY (
 COPY (
     SELECT jsonb_build_object('type','privileged-exception','workspace',workspace_id,
         'request',request_id,'actor',actor_id,'rule',rule_id,'operation',operation_id,
-        'policyVersion',policy_version,'kind',kind,'grant',grant_id,'binding',binding,
+        'policyVersion',policy_version,'warningVersion',policy_version,
+        'acknowledged',CASE WHEN kind IN (2,3) THEN true WHEN kind=1 THEN false END,'kind',kind,'grant',grant_id,'binding',binding,
         'at',recorded_at,'expiresAt',expires_at)::text
     FROM observability.guardrail_exception_events
     ORDER BY workspace_id,recorded_at,request_id,kind

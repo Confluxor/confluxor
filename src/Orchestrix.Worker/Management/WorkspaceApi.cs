@@ -25,7 +25,7 @@ internal static class WorkspaceApi
             if (actor is null) return Results.Unauthorized();
             var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
             return member is { Status: MembershipStatus.Active or MembershipStatus.Invited }
-                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : await HiddenDenial();
+                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : await HiddenDenial(actor.PrincipalId);
         });
 
         app.MapGet(route + "/membership-history", async (HttpContext context, Guid workspace) =>
@@ -33,7 +33,7 @@ internal static class WorkspaceApi
             var actor = Actor(context, "workspace:admin");
             if (actor is null) return Results.Unauthorized();
             var history = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
-            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : await HiddenDenial();
+            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : await HiddenDenial(actor.PrincipalId);
         });
 
         app.MapPost(route + "/invitations/accept", (HttpContext context, Guid workspace, long revision) =>
@@ -75,7 +75,7 @@ internal static class WorkspaceApi
             return result.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
-                SchedulingStatus.NotFound => await HiddenDenial(),
+                SchedulingStatus.NotFound => await HiddenDenial(actor.PrincipalId),
                 _ => Results.Conflict()
             };
         });
@@ -111,7 +111,7 @@ internal static class WorkspaceApi
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
                     SchedulingStatus.Conflict => Results.Conflict(),
-                    _ => await HiddenDenial()
+                    _ => await HiddenDenial(actor.PrincipalId)
                 };
             });
         app.MapGet(route + "/activity/self", (HttpContext context, Guid workspace, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>
@@ -134,12 +134,15 @@ internal static class WorkspaceApi
             return report is null ? Results.NotFound() : Results.Json(report);
         }
 
-        async Task<IResult> HiddenDenial()
+        async Task<IResult> HiddenDenial(Guid actor)
         {
-            // A privacy-preserving 404 still represents an authorization decision.
-            // Do not attribute unchecked caller-chosen IDs to a workspace's audit stream.
-            if (storage is IOperationalSecurityStore journal)
-                await journal.RecordSystemDecisionAsync(SecurityDecision.AuthorizationDenied, app.Lifetime.ApplicationStopping);
+            // Keep authenticated actor attribution without trusting a requested tenant.
+            if (storage is IGovernanceDecisionJournal journal)
+                await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.WorkspaceAuthorization,
+                    GovernanceOutcome.Denied, Guid.NewGuid(), actor), SecurityDecision.AuthorizationDenied,
+                    app.Lifetime.ApplicationStopping);
+            else if (storage is IOperationalSecurityStore audit)
+                await audit.RecordSystemDecisionAsync(SecurityDecision.AuthorizationDenied, app.Lifetime.ApplicationStopping);
             return Results.NotFound();
         }
 
@@ -154,7 +157,7 @@ internal static class WorkspaceApi
             if (context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
             var target = principal ?? actor.PrincipalId;
-            if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return await HiddenDenial();
+            if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return await HiddenDenial(actor.PrincipalId);
             var status = await storage.TransactAsync(
                 tx => tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role),
                 context.RequestAborted);
@@ -162,7 +165,7 @@ internal static class WorkspaceApi
             {
                 SchedulingStatus.Applied => Results.NoContent(),
                 SchedulingStatus.Conflict => Results.Conflict(),
-                _ => await HiddenDenial()
+                _ => await HiddenDenial(actor.PrincipalId)
             };
         }
     }

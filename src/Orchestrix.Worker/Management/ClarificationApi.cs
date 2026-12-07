@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -71,6 +72,12 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
                 Member(tx, command.Scope.Workspace, actor.PrincipalId)
                     ? operation(tx, command, actor.PrincipalId)
                     : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), context.RequestAborted);
+            if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.Deferred) &&
+                storage is IGovernanceDecisionJournal journal)
+                await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.ClarificationAuthority,
+                    result.Status == SchedulingStatus.Conflict ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied,
+                    Guid.NewGuid(), actor.PrincipalId, After: (int)result.Reason),
+                    SecurityDecision.AuthorityDenied, app.Lifetime.ApplicationStopping);
             return result.Status switch
             {
                 SchedulingStatus.Applied => Results.NoContent(),
