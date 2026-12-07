@@ -51,6 +51,9 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
                          (withdrawal["actor"], withdrawal["request"], effect["dispatch"], withdrawal["after"]))
         self.assertEqual((member, gate["dispatch"]), (unknown["actor"], unknown["request"]))
         self.assertEqual(0, effect["state"])
+        (pending, retained) = [(r, g) for r, g in scoped[5] if r["kind"] == "security-decision" and g["outcome"] == 4]
+        self.assertEqual((member, pending["dispatch"], 3, 4),
+                         (retained["actor"], retained["request"], retained["before"], retained["after"]))
         (resolved, attribution) = [(r, g) for r, g in scoped[5] if r["kind"] == "settlement" and g["outcome"] == 5]
         self.assertEqual((13, 4, 5), (attribution["rule"], attribution["before"], attribution["after"]))
         self.assertNotEqual(member, attribution["actor"])

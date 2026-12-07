@@ -59,8 +59,18 @@ internal static class SchedulingEventProjection
             if (!oldJobs.TryGetValue(job.Work.Id, out var old) || old != job)
             {
                 if (old is not null && job.State != old.State && job.State == ScheduledState.ReconciliationRequired)
-                    yield return Event("security-decision", job.Work.Id, state: (int)SecurityDecision.ReconciliationRequired,
+                {
+                    var unresolved = Event("security-decision", job.Work.Id, state: (int)SecurityDecision.ReconciliationRequired,
                         reason: (int)job.Reason);
+                    if (job.DispatchId is { } dispatch && TeamRegistration(inputs[job.Work.Id], job.Work.Id) is { } registered)
+                        unresolved = unresolved with
+                        {
+                            Governance = new(GovernanceRule.DispatchAuthority, GovernanceOutcome.Unconfirmed, dispatch,
+                                registered.Inputs.Authority.Requester, PolicyDigest: registered.Inputs.EngineeringPolicyDigest,
+                                Before: (int)old.State, After: (int)job.State)
+                        };
+                    yield return unresolved;
+                }
                 if (old?.State == ScheduledState.Leased && job.Reason is SchedulingReason.LeaseExpired or SchedulingReason.AttemptLimit)
                     yield return Event("security-decision", job.Work.Id, epoch: old.Lease?.Epoch, state: (int)SecurityDecision.RecoveredLease,
                         reason: (int)job.Reason);
