@@ -24,7 +24,7 @@ if (args[0] == "initial")
     await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    if (result.Error != MigrationError.None || result.Committed.Length != 14) throw new Exception("Migration failed");
+    if (result.Error != MigrationError.None || result.Committed.Length != 15) throw new Exception("Migration failed");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);

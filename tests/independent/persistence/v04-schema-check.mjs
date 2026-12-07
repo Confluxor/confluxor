@@ -240,7 +240,7 @@ async function healthAndReviewSql(db) {
 }
 
 const stages = readdirSync(directory + '/Sql').filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 14);
+assert.equal(stages.length, 15);
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;
@@ -268,19 +268,19 @@ try {
     assert.equal(Number(historical.reserved), 1.50);
     assert.equal((await db.query('SELECT count(*) FROM observability.operational_events')).rows[0].count, 0);
     await db.exec('ALTER INDEX orchestration.scheduled_jobs_work_reference RENAME TO fixture_saved_index');
-    assert.equal(await inspectStage(14), false, 'Missing stage index accepted');
+    assert.equal(await inspectStage(15), false, 'Missing stage index accepted');
     await db.exec('CREATE UNIQUE INDEX scheduled_jobs_work_reference ON orchestration.scheduled_jobs(work_reference)');
-    assert.equal(await inspectStage(14), false, 'Unique replacement stage index accepted');
+    assert.equal(await inspectStage(15), false, 'Unique replacement stage index accepted');
     await db.exec('DROP INDEX orchestration.scheduled_jobs_work_reference; ALTER INDEX orchestration.fixture_saved_index RENAME TO scheduled_jobs_work_reference');
-    assert.equal(await inspectStage(14), true, 'Restored stage index rejected');
+    assert.equal(await inspectStage(15), true, 'Restored stage index rejected');
     await db.exec('ALTER INDEX orchestration.clarification_fallback_from RENAME TO fixture_fallback');
-    assert.equal(await inspectStage(14), false, 'Missing fallback index accepted');
+    assert.equal(await inspectStage(15), false, 'Missing fallback index accepted');
     await db.exec("CREATE INDEX clarification_fallback_from ON orchestration.clarification_events ((payload->>'Other'))");
-    assert.equal(await inspectStage(14), false, 'Wrong fallback expression accepted');
+    assert.equal(await inspectStage(15), false, 'Wrong fallback expression accepted');
     await db.exec('DROP INDEX orchestration.clarification_fallback_from; ALTER INDEX orchestration.fixture_fallback RENAME TO clarification_fallback_from');
-    assert.equal(await inspectStage(14), true, 'Restored fallback index rejected');
+    assert.equal(await inspectStage(15), true, 'Restored fallback index rejected');
     await db.exec('GRANT UPDATE ON observability.operational_events TO fixture_runtime');
-    assert.equal(await inspectStage(14), false, 'Unauthorised update grant accepted');
+    assert.equal(await inspectStage(15), false, 'Unauthorised update grant accepted');
     await db.exec('REVOKE UPDATE ON observability.operational_events FROM fixture_runtime; SET ROLE fixture_runtime;');
     await db.exec(readFileSync('tests/independent/persistence/v04_operational_schema.sql','utf8'));
     // Runtime can append only the classified V05 vocabulary. Scope and payload restrictions

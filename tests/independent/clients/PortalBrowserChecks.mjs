@@ -1,9 +1,13 @@
 // Synthetic HTTPS issuer/API transport; renders the exact production portal assets.
 // Run with PLAYWRIGHT_MODULE=/absolute/path/to/playwright and PLAYWRIGHT_BROWSERS_PATH.
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync } from 'node:fs';
 import { randomUUID, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const screenshots = mkdtempSync(join(tmpdir(), 'orchestrix-t06-browser-'));
+console.log('Screenshot directory: ' + screenshots);
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const source = readFileSync(new URL('../../../src/Orchestrix.Worker/Management/TeamPortal.cs', import.meta.url), 'utf8');
@@ -128,11 +132,11 @@ try {
   check((await page.getByRole('table',{name:'Stage execution and funding',exact:true}).textContent()).includes('NotRun') &&
     (await page.getByRole('table',{name:'Committed run events',exact:true}).textContent()).includes('JobTransition'),
     'investigation shows materialization and committed event evidence');
-  await page.screenshot({path:'/private/tmp/orchestrix-t06-browser/desktop.png',fullPage:true});
+  await page.screenshot({path:join(screenshots, 'desktop.png'),fullPage:true});
   stale=true;await page.getByRole('button',{name:'Review candidate and publication manifest',exact:true}).click();await page.getByRole('heading',{name:'Exact publication manifest',exact:true}).waitFor();await page.getByLabel('I reviewed this exact manifest and approve draft publication.',{exact:true}).check();await page.getByRole('button',{name:'Approve exact manifest',exact:true}).click();await page.getByRole('status').filter({hasText:'Stale revision'}).waitFor();check(await page.getByRole('button',{name:'Publish approved draft',exact:true}).isDisabled(),'stale approval clears publication state');
   delayTasks=true;await page.getByRole('button',{name:'Assigned work',exact:true}).click();while(!delayed)await new Promise(resolve=>setTimeout(resolve,10));await page.getByLabel('Workspace ID',{exact:true}).fill(other);await page.getByRole('button',{name:'Select workspace',exact:true}).click();await page.getByRole('heading',{name:'Current membership',exact:true}).waitFor();delayed();await page.getByRole('status').filter({hasText:'response discarded'}).waitFor();check(await page.getByText('Synthetic assigned work',{exact:true}).count()===0,'late previous-workspace response discarded');
   revoked=true;await page.getByRole('button',{name:'Remaining credit',exact:true}).click();await page.getByRole('status').filter({hasText:'Session expired'}).waitFor();check((await page.getByLabel('Workspace ID',{exact:true}).inputValue())==='' && (await page.locator('#results').textContent())==='','revoked response clears session and cached workspace');
-  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/private/tmp/orchestrix-t06-browser/mobile.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(screenshots, 'mobile.png'),fullPage:true});
   check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile viewport has no horizontal page overflow');
   check(await page.evaluate(()=>localStorage.length===0&&sessionStorage.length===0),'no persistent browser token or workspace cache');
   check(errors.length===0,'no browser runtime errors');

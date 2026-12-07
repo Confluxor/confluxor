@@ -24,7 +24,7 @@ const bootstrap = literal('MigrationHistorySql', 'const string BootstrapSchema')
 const owner = 'fixture_owner', runtime = 'fixture_runtime', migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'other_database', 'postgres', 10];
 const stages = readdirSync(directory + 'Sql').filter(n => n.startsWith('portable.')).sort();
-assert.equal(stages.length, 14);
+assert.equal(stages.length, 15);
 
 await test('portable runtime catalog compatibility and isolation', async t => {
     const db = new PGlite();
@@ -46,7 +46,7 @@ await test('portable runtime catalog compatibility and isolation', async t => {
         await db.exec(bootstrap);
         // Use the frozen pre-V05 runtime stage groups (scheduling includes clarification and membership).
         const bounds = [1,2,3,3,3,6,6,8,9,10,11,12];
-        const runtimeArgs = stage => [owner,runtime,true,true,true,...bounds.slice(2).map(i => stage >= i),null,null];
+        const runtimeArgs = stage => [owner,runtime,true,true,true,...bounds.slice(2).map(i => stage >= i),null,null,stage >= 15 ? true : null];
         for (const [index,file] of stages.entries()) {
             await db.exec('SET ROLE fixture_owner');
             await db.exec(readFileSync(directory + 'Sql/' + file, 'utf8'));
@@ -57,6 +57,19 @@ await test('portable runtime catalog compatibility and isolation', async t => {
             await t.test('runtime at ' + (1000 + stage), async () => {
                 assert.equal(await scalar(schema, runtimeArgs(stage)), ![1,3,4,6].includes(stage));
             });
+            if (stage === 14) {
+                await t.test('fully reverted 1014 catalog requires trusted history to distinguish it from 1013', async () => {
+                    await db.exec('BEGIN; DROP INDEX orchestration.scheduled_jobs_work_reference, orchestration.clarification_fallback_from');
+                    try {
+                        assert.equal(await scalar(schema, runtimeArgs(14)), true);
+                        assert.equal(await scalar(schema, [...runtimeArgs(14).slice(0,-3),true,true,false]), false);
+                    } finally { await db.exec('ROLLBACK'); }
+                });
+                await t.test('migration history and catalog mismatch', async () => {
+                    const expected13 = [...runtimeArgs(14).slice(0,-3),true,false,false];
+                    assert.equal(await scalar(schema, expected13), false);
+                });
+            }
         }
         await db.exec('RESET ROLE');
         await t.test('session identity and exact owner membership', async () => {
@@ -71,7 +84,7 @@ await test('portable runtime catalog compatibility and isolation', async t => {
             await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ');
             try {
                 await db.exec(change);
-                assert.equal(await scalar(schema, runtimeArgs(14)), false);
+                assert.equal(await scalar(schema, runtimeArgs(15)), false);
             } finally { await db.exec('ROLLBACK'); }
         });
         for (const index of ['orchestration.scheduled_jobs_expiring_lease','accounting.member_credit_workspace_principal',
@@ -85,16 +98,5 @@ await test('portable runtime catalog compatibility and isolation', async t => {
         await deny('unexpected table', 'CREATE TABLE orchestration.unexpected(id int)');
         await deny('weak replacement security constraint', 'ALTER TABLE observability.operational_events DROP CONSTRAINT operational_security_decision, ADD CONSTRAINT operational_security_decision CHECK (sequence > 0)');
         await deny('missing kind constraint', 'ALTER TABLE observability.operational_events DROP CONSTRAINT operational_events_kind_check');
-        await t.test('fully reverted 1014 catalog requires trusted history to distinguish it from 1013', async () => {
-            await db.exec('BEGIN; DROP INDEX orchestration.scheduled_jobs_work_reference, orchestration.clarification_fallback_from');
-            try {
-                assert.equal(await scalar(schema, runtimeArgs(14)), true);
-                assert.equal(await scalar(schema, [...runtimeArgs(14).slice(0,-2),true,true]), false);
-            } finally { await db.exec('ROLLBACK'); }
-        });
-        await t.test('migration history and catalog mismatch', async () => {
-            const expected13 = [...runtimeArgs(14).slice(0,-2),true,false];
-            assert.equal(await scalar(schema, expected13), false);
-        });
     } finally { await db.close(); }
 });

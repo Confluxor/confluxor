@@ -133,6 +133,10 @@ class Fixture(unittest.TestCase):
             "tests-independent-engineering-test_installed_runtime",
             "tests-independent-pilot-test_t07_postgresql",
             "tests-independent-reporting-postgres-test_reporting_postgresql",
+            "tests-independent-engineering-test_v06_clients_postgresql",
+            "tests-independent-persistence-test_v06_governance_postgresql",
+            "tests-independent-persistence-test_v06_transport_postgresql",
+            "tests-independent-pilot-test_v06_archive_postgresql",
             "v04-paired-runtime",
             "v04-1-scheduling-growth",
         }, dependent)
