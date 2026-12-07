@@ -34,7 +34,7 @@ networks:
 volumes:
   workspace-policy:
     external: true
-    name: ${ORCHESTRIX_POLICY_VOLUME:?qualified issuer and catalog volume required}
+    name: ${ORCHESTRIX_POLICY_VOLUME:?qualified issuer policy volume required}
   db-runtime:
     external: true
     name: ${ORCHESTRIX_DB_RUNTIME_VOLUME:?dedicated runtime secret volume required}

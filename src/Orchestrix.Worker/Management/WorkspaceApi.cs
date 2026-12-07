@@ -25,7 +25,7 @@ internal static class WorkspaceApi
             if (actor is null) return Results.Unauthorized();
             var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
             return member is { Status: MembershipStatus.Active or MembershipStatus.Invited }
-                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : Results.NotFound();
+                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : await HiddenDenial();
         });
 
         app.MapGet(route + "/membership-history", async (HttpContext context, Guid workspace) =>
@@ -33,7 +33,7 @@ internal static class WorkspaceApi
             var actor = Actor(context, "workspace:admin");
             if (actor is null) return Results.Unauthorized();
             var history = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
-            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : Results.NotFound();
+            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : await HiddenDenial();
         });
 
         app.MapPost(route + "/invitations/accept", (HttpContext context, Guid workspace, long revision) =>
@@ -75,7 +75,7 @@ internal static class WorkspaceApi
             return result.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
-                SchedulingStatus.NotFound => Results.NotFound(),
+                SchedulingStatus.NotFound => await HiddenDenial(),
                 _ => Results.Conflict()
             };
         });
@@ -111,7 +111,7 @@ internal static class WorkspaceApi
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
                     SchedulingStatus.Conflict => Results.Conflict(),
-                    _ => Results.NotFound()
+                    _ => await HiddenDenial()
                 };
             });
         app.MapGet(route + "/activity/self", (HttpContext context, Guid workspace, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>
@@ -134,6 +134,15 @@ internal static class WorkspaceApi
             return report is null ? Results.NotFound() : Results.Json(report);
         }
 
+        async Task<IResult> HiddenDenial()
+        {
+            // A privacy-preserving 404 still represents an authorization decision.
+            // Do not attribute unchecked caller-chosen IDs to a workspace's audit stream.
+            if (storage is IOperationalSecurityStore journal)
+                await journal.RecordSystemDecisionAsync(SecurityDecision.AuthorizationDenied, app.Lifetime.ApplicationStopping);
+            return Results.NotFound();
+        }
+
         ApiActor? Actor(HttpContext context, string scope) =>
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
 
@@ -145,7 +154,7 @@ internal static class WorkspaceApi
             if (context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
             var target = principal ?? actor.PrincipalId;
-            if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return Results.NotFound();
+            if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return await HiddenDenial();
             var status = await storage.TransactAsync(
                 tx => tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role),
                 context.RequestAborted);
@@ -153,7 +162,7 @@ internal static class WorkspaceApi
             {
                 SchedulingStatus.Applied => Results.NoContent(),
                 SchedulingStatus.Conflict => Results.Conflict(),
-                _ => Results.NotFound()
+                _ => await HiddenDenial()
             };
         }
     }

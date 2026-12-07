@@ -17,9 +17,10 @@ if (args is ["migrate"])
         TransportPolicy = PostgreSqlTransportPolicy.Tls13
     }, password);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
-        .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
+        .RunAsync(migration, // A production-shaped role is required to exercise the shipped Compose overlay.
+        new(MigrationAction.Apply, AllowMigration: true, AllowProduction: true));
     if (result.Error != MigrationError.None || result.Committed.LastOrDefault()?.Id != 1016)
-        throw new InvalidOperationException("The disposable workspace migration did not commit the exact catalog tip.");
+        throw new InvalidOperationException($"Disposable workspace migration failed ({result.Error}, stage {result.FailedMigrationId}).");
     Console.WriteLine("Workspace PostgreSQL migration passed.");
     return 0;
 }
