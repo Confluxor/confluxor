@@ -34,6 +34,21 @@ public sealed partial class ManagementIdentity
         return actor;
     }
 
+    internal ApiActor? AuthenticateForAudit(string? header, CryptoEvidence transport)
+    {
+        if (header is null || header.Length > 8192 || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return null;
+        ApiActor? actor = null;
+        foreach (var issuer in issuers)
+        {
+            var candidate = boundary.AuthenticateForAudit(issuer, header[7..], resource, transport);
+            if (candidate is null) continue;
+            if (actor is not null) return null;
+            actor = candidate;
+        }
+        return actor;
+    }
+
     internal OwnerReauthentication? Owner { get; private init; }
 
     internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport)

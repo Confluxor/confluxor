@@ -56,8 +56,19 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
     internal ApiActor? Authorize(IApiIssuerAdapter adapter, string bearer, string resource, string scope,
         ApiIdentityKind kind, CryptoEvidence transport, OwnerReauthentication? owner)
     {
-        if (!policy.IsSupported || !Meets(policy.Transport, transport) ||
-            string.IsNullOrWhiteSpace(resource) || string.IsNullOrWhiteSpace(scope) || !Enum.IsDefined(kind) ||
+        if (string.IsNullOrWhiteSpace(scope) || !Enum.IsDefined(kind)) return null;
+        return Verify(adapter, bearer, resource, transport, scope, kind, owner);
+    }
+
+    // This weaker check only supplies an authenticated identity to the refusal journal.
+    // It never grants permission or changes an authorization result.
+    internal ApiActor? AuthenticateForAudit(IApiIssuerAdapter adapter, string bearer, string resource, CryptoEvidence transport) =>
+        Verify(adapter, bearer, resource, transport, null, null, null);
+
+    private ApiActor? Verify(IApiIssuerAdapter adapter, string bearer, string resource, CryptoEvidence transport,
+        string? scope, ApiIdentityKind? kind, OwnerReauthentication? owner)
+    {
+        if (!policy.IsSupported || !Meets(policy.Transport, transport) || string.IsNullOrWhiteSpace(resource) ||
             string.IsNullOrWhiteSpace(adapter.Issuer) || string.IsNullOrWhiteSpace(bearer))
             return null;
 
@@ -65,14 +76,14 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         var token = adapter.VerifyAccessToken(bearer);
         if (token is null || !Meets(policy.Signature, token.Signature) || token.Issuer != adapter.Issuer ||
             string.IsNullOrWhiteSpace(token.Subject) || token.Resource != resource || token.Scopes.IsDefaultOrEmpty ||
-            !token.Scopes.Contains(scope, StringComparer.Ordinal) || token.IssuedAt - now > policy.ClockSkew ||
+            scope is not null && !token.Scopes.Contains(scope, StringComparer.Ordinal) || token.IssuedAt - now > policy.ClockSkew ||
             token.NotBefore - now > policy.ClockSkew || token.ExpiresAt <= now ||
             token.ExpiresAt <= token.IssuedAt || token.ExpiresAt <= token.NotBefore ||
             token.ExpiresAt - token.IssuedAt > policy.MaximumLifetime)
             return null;
 
         return links.FindVerified(token.Issuer, token.Subject) is { } link &&
-            link.PrincipalId != Guid.Empty && link.Kind == kind && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
+            link.PrincipalId != Guid.Empty && (kind is null || link.Kind == kind) && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
                 && (owner is null || owner.Accepts(link, token, now))
                 ? new(link.PrincipalId, link.Kind) : null;
     }

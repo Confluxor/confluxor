@@ -29,7 +29,7 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
         if (initial.Status != SchedulingStatus.Applied) return initial;
         // Only trusted storage selects the immutable completion. The client supplies identifiers and an expected version.
         var record = await readExecution(dispatch, token);
-        var result = await storage.TransactAsync(tx => tx.ApplyReceipt(workspace, actor, job, dispatch, version, record), token);
+        var result = await storage.TransactAsync(tx => tx.ApplyReceipt(workspace, actor, job, dispatch, version, record, request), token);
         if (result.Status != SchedulingStatus.Applied)
             await RecordEvaluation(result);
         return result;
@@ -87,7 +87,7 @@ public sealed partial class SchedulingTransaction
             ? new(SchedulingStatus.Applied, job.State) : new(SchedulingStatus.Conflict);
     }
 
-    internal ReceiptResolution ApplyReceipt(Guid workspace, Guid actor, Guid id, Guid dispatch, long version, ExecutionRecord? record)
+    internal ReceiptResolution ApplyReceipt(Guid workspace, Guid actor, Guid id, Guid dispatch, long version, ExecutionRecord? record, Guid request)
     {
         var check = CheckResolution(workspace, actor, id, dispatch, version);
         if (check.Status != SchedulingStatus.Applied) return check;
@@ -109,7 +109,10 @@ public sealed partial class SchedulingTransaction
             observed = observed.Add(new(MemberAllowanceUsd, zero ? 0 : credit.Quote?.MaximumUsd));
 
         // A receipt can settle accounting; its reference cannot authorize a result, a candidate or a publication.
-        var result = Reconcile(new(dispatch, id, true, observed, ResolutionReference(dispatch, version) + actor.ToString("N")));
+        var result = Reconcile(new SettlementEvidence(dispatch, id, true, observed, ResolutionReference(dispatch, version) + actor.ToString("N"))
+        {
+            Governance = new(GovernanceRule.FinancialAuthority, GovernanceOutcome.Resolved, request, actor)
+        });
         return new(result.Status, result.Job?.State);
     }
     private static string ResolutionReference(Guid dispatch, long version) =>

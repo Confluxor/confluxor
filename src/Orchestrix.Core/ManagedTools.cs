@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Core;
 
@@ -71,6 +72,30 @@ public sealed class ManagedToolSession
         this.clock = clock ?? TimeProvider.System;
         repository = files.ToImmutable();
         grants = permissions.ToImmutable();
+    }
+
+    /// <summary>Return a governed tool result only after recording the decision in the trusted journal.</summary>
+    public async Task<ManagedToolResult> InvokeGovernedAsync(ManagedToolRequest request, IScopedGovernanceJournal journal,
+        Guid run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(journal);
+        if (run == Guid.Empty) throw new ArgumentException("A run identity is required.", nameof(run));
+        if (stepInputs is null) throw new InvalidOperationException("Trusted tool inputs are required.");
+
+        var result = Invoke(request, cancellationToken);
+        var scope = stepInputs.Authority.Scope;
+        var entry = new OperationalEvent(0, 1, "job",
+            Guid.TryParse(scope.Workspace, out var workspace) ? workspace : null,
+            Guid.TryParse(scope.Task, out var task) ? task : null,
+            run, run, null, null, null, null, null, null, clock.GetUtcNow(), default, null, null)
+        {
+            Governance = new(GovernanceRule.ManagedTool,
+                result.Status == ManagedToolStatus.Succeeded ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied,
+                Guid.NewGuid(), stepInputs.Authority.Requester, PolicyDigest: stepInputs.EngineeringPolicyDigest,
+                Before: Enum.IsDefined(request.Operation) ? (int)request.Operation : null, After: (int)result.Status)
+        };
+        await journal.AppendGovernanceAsync(entry, cancellationToken);
+        return result;
     }
 
     public ManagedToolResult Invoke(ManagedToolRequest request, CancellationToken cancellationToken = default)

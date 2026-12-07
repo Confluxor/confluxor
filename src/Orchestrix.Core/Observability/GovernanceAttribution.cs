@@ -4,7 +4,8 @@ public enum GovernanceRule
 {
     EngineeringAdmission = 1, EngineeringContinuation, DraftReview, DraftApproval, DraftPublication,
     DraftReconciliation, Cancellation, WorkspaceAuthorization, GuardrailEligibility, DeploymentControls,
-    SourceAuthority, MembershipAuthority, FinancialAuthority, DispatchAuthority, ClarificationAuthority
+    SourceAuthority, MembershipAuthority, FinancialAuthority, DispatchAuthority, ClarificationAuthority,
+    RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority
 }
 
 public enum GovernanceOutcome { Allowed = 1, Denied, Conflict, Unconfirmed, Resolved, Changed, Replayed }
@@ -28,4 +29,10 @@ public interface IGovernanceDecisionJournal
 public interface IDispatchGovernanceJournal
 {
     Task RecordDispatchEvaluationAsync(OperationalEvent evaluation, CancellationToken token);
+}
+
+
+public interface IScopedGovernanceJournal
+{
+    Task AppendGovernanceAsync(OperationalEvent entry, CancellationToken token);
 }

@@ -4,7 +4,7 @@ using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IGovernanceDecisionJournal, IDispatchGovernanceJournal
+public sealed partial class PostgreSqlOrchestrationPersistence : IGovernanceDecisionJournal, IDispatchGovernanceJournal, IScopedGovernanceJournal
 {
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision, SecurityDecision classification,
         CancellationToken token) =>
@@ -16,13 +16,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IGovernanceDeci
             evaluation.Dispatch is null)
             throw new ArgumentException("A scoped dispatch evaluation is required.", nameof(evaluation));
 
+        return AppendGovernanceAsync(evaluation, token);
+    }
+
+    public Task AppendGovernanceAsync(OperationalEvent entry, CancellationToken token)
+    {
+        if (entry.Governance is null) throw new ArgumentException("Typed governance evidence is required.", nameof(entry));
         return UseAsync(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, transaction);
             var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
-            await AppendOperationalEventsAsync(db, [evaluation with { ObservedAt = new DateTimeOffset(now) }], ct);
+            await AppendOperationalEventsAsync(db, [entry with { ObservedAt = new DateTimeOffset(now) }], ct);
             committing();
             await transaction.CommitAsync(ct);
             return true;

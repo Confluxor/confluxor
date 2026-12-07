@@ -98,15 +98,14 @@ internal static class SchedulingEventProjection
             {
                 var settlement = Event("settlement", row.Evidence.JobId, row.Evidence.Id, state: row.Evidence.TerminalConfirmed ? 1 : 0,
                     observed: row.RecordedAt);
-                // Only the verified receipt transition emits a resolution reference with an operator.
-                if (row.Evidence.EvidenceReference.Split(':') is ["resolution", var dispatch, _, var operatorId] &&
-                    Guid.TryParseExact(dispatch, "N", out var dispatchId) && dispatchId == row.Evidence.Id &&
-                    Guid.TryParseExact(operatorId, "N", out var actor) && actor != Guid.Empty)
+                if (row.Evidence.Governance is { } resolution)
                     settlement = settlement with
                     {
-                        Governance = new(GovernanceRule.FinancialAuthority, GovernanceOutcome.Resolved, dispatchId, actor,
-                            Before: (int?)oldJobs.GetValueOrDefault(row.Evidence.JobId)?.State,
-                            After: (int?)jobs.GetValueOrDefault(row.Evidence.JobId)?.State)
+                        Governance = resolution with
+                        {
+                            Before = (int?)oldJobs.GetValueOrDefault(row.Evidence.JobId)?.State,
+                            After = (int?)jobs.GetValueOrDefault(row.Evidence.JobId)?.State
+                        }
                     };
                 yield return settlement;
                 if (inputs[row.Evidence.JobId].Any(c => c.Inputs.EngineeringPolicyDigest is not null &&

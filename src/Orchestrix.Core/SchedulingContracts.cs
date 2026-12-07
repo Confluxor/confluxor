@@ -67,7 +67,11 @@ public sealed record ResourceReservation(Guid JobId, long Epoch, Guid AccountId,
 
 /// <summary>Versioned, append-only numerical evidence. Unknown amounts retain their reservations.</summary>
 public sealed record SettlementEvidence(Guid Id, Guid JobId, bool TerminalConfirmed,
-    ImmutableArray<ResourceObservation> Observations, string EvidenceReference, int FormatVersion = 1);
+    ImmutableArray<ResourceObservation> Observations, string EvidenceReference, int FormatVersion = 1)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Observability.GovernanceAttribution? Governance { get; internal init; }
+}
 public sealed record RecordedSettlement(SettlementEvidence Evidence, DateTimeOffset RecordedAt);
 
 public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts,
