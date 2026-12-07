@@ -6,6 +6,8 @@ The custodian approves the exact ciphertext digest through a channel outside the
 
 ## Minimum additional environment
 
+The [synthetic S3 verification configuration](v06-s3-custody-verification.md) specifies the exact optional bucket, IAM permissions, acceptance steps and cleanup.
+
 No additional compute instance is required. Use a custodian-controlled existing workstation or controlled operator session, an independently administered immutable versioned object store, and the CMS recovery key held under separate authority. The two Linux EC2 hosts provide product-side synthetic evidence. Neither should hold custody administration or recovery credentials while the product administrator can administer both.
 
 A suitable optional backend is a private versioned S3 bucket in a custody-controlled AWS account. Use Object Lock **Compliance** mode with a default retention period chosen by the owner. The custodian pins the returned version ID. Separate AWS accounts alone are insufficient if application administrators can assume the custody roles, change bucket or key policy, or administer the containing custody organization account. [S3 retention modes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) · [Object Lock version and encryption considerations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html)

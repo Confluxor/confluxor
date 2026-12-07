@@ -8,6 +8,36 @@ A standalone installation can keep the append-only PostgreSQL archive, export it
 
 Use one general-purpose bucket in `us-east-1` in the independent custodian account, with a name selected by that account. Set Object Lock at creation, versioning Enabled, default Object Lock retention Compliance for **1 day**, default SSE-S3 (`AES256`), Bucket owner enforced, all four Block Public Access settings true, S3 Standard, and no website, replication, lifecycle expiration, CloudTrail data trail or KMS key for this synthetic run. Use the one key `governance/v06-custody-verification.cms` and a sealed synthetic fixture of at most 1 MiB. The custodian holds the CMS private key offline and provides only the approved public certificate to the producer. The custodian approves and pins the ciphertext digest through an independent channel as well as the returned immutable version ID. AWS documents that Compliance retention protects that version even against the owning account's root while the account and object exist. [Object Lock modes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) · [Object Lock configuration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-configure.html)
 
+After separate owner authorization, the existing custodian administrator can create the disposable bucket with the following settings. Set `CUSTODY_BUCKET` to the designated globally unique bucket name and `CUSTODY_ACCOUNT` to the independently confirmed owning account. Use only an existing custodian admin profile.
+
+```bash
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api create-bucket \
+  --bucket "$CUSTODY_BUCKET" --object-lock-enabled-for-bucket
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-bucket-versioning \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --versioning-configuration Status=Enabled
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-object-lock-configuration \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":1}}}'
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-public-access-block \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-bucket-ownership-controls \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-bucket-encryption \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+```
+
+Save the bucket policy below with the same bucket name in a private local JSON file. Set `CUSTODY_BUCKET_POLICY` to its absolute path and apply it with the same administrator profile.
+
+```bash
+aws --profile "$CUSTODY_ADMIN_PROFILE" --region us-east-1 s3api put-bucket-policy \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --policy "file://$CUSTODY_BUCKET_POLICY"
+```
+
 Use two separately assigned, short-lived custodian role sessions. Replace `<BUCKET>` once in the following policies. The producer has no custody role, no bucket permissions and no recovery key. The application administrators must have no IAM administration, role-assumption, account recovery or organization-control path into the custodian account. Use the custodian's existing approved identity provider for the role trust, restricted to the named custodian users, without trust from the application account.
 
 Uploader identity policy
@@ -68,7 +98,7 @@ Grant no other application or test session access. In particular, do not add res
 
 ## Operator verification after approval
 
-1. On the independent custody machine, compare the sealed archive SHA-256 to the independently approved digest. Record the UTC upload start and run the uploader command in [custody handoff](governance-custody.md#operator-actions-for-synthetic-acceptance). Pin its returned version as `APPROVED_OBJECT_VERSION`. Set `APPROVED_RETENTION_UTC` to the upload start plus 24 hours, rounded down to the initial whole UTC second. Use the documented verifier command with the exact version, owner, digest and deadline.
+1. Set `CUSTODY_REGION=us-east-1` and `APPROVED_OBJECT_KEY=governance/v06-custody-verification.cms` for the uploader and verifier commands. On the independent custody machine, compare the sealed archive SHA-256 to the independently approved digest. Record the UTC upload start and run the uploader command in [custody handoff](governance-custody.md#operator-actions-for-synthetic-acceptance). Pin its returned version as `APPROVED_OBJECT_VERSION`. Set `APPROVED_RETENTION_UTC` to the upload start plus 24 hours, rounded down to the initial whole UTC second. Use the documented verifier command with the exact version, owner, digest and deadline.
 2. Verify a second conditional PUT to the same key fails with HTTP 412. The uploader must receive AccessDenied for exact-version retrieval and retention reads. The verifier must receive AccessDenied for a PUT to the test key and for version deletion and retention changes. The application principal must receive AccessDenied on exact-version reads, upload and mutation attempts. Use synthetic-only paths and do not supply the CMS recovery key to any tested application identity. A wrong digest on the verifier must fail, while the correct digest accepts only the approved version.
 3. After confirming the version is in Compliance mode, run the version deletion and retention-shortening tests with the independent test admin and **only** this synthetic version. The shorter date must remain in the future but precede the actual retain-until timestamp. Both operations must fail, even though the test admin has the two corresponding IAM actions. Read back the approved version, verify its digest, then recover it in the independent environment with the separately held CMS key and compare the synthetic export byte for byte.
 4. Remove temporary session assignments and any temporary test-admin permissions after collecting redacted evidence. After the actual Object Lock deadline, have the independent custodian delete only the recorded version and the test bucket. Delete markers, if any, require separate exact-version cleanup. Keep the verification record and approved digest outside the bucket slated for removal.

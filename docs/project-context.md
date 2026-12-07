@@ -2,6 +2,8 @@
 
 ## V06 development handoff
 
+The focused [governance event matrix](audit/v06-governance-event-coverage.md) records exact route, policy, receipt and effect attribution with revision-pinned checks. Independent custody remains open despite product-role archive protection. The [optional synthetic S3 verification](deployment/v06-s3-custody-verification.md) requires separate owner-designated storage and recovery authority.
+
 Native x64 and ARM64 private workspace Compose passed with actual PostgreSQL, authenticated ingress, encrypted governance export and database restart. The [continuation evidence](verification/v06-continuation.md) records exact revisions. The [39 dispositions](audit/v06-requirement-dispositions.md) retain governance lifecycle gaps, independent deployment custody and release blockers. The [one-batch platform request](verification/v06-native-platforms.md) covers Intel macOS and both Windows architectures.
 
 After cce9b1b the owner authorized the exact fixture changes and one isolated positive diagnostic exception. V06 now has focused native evidence for append-only exception activation and expiry, the hardened Unix listener, installed cross-host workspace access and the synthetic import-to-draft pilot. Complete journal coverage, private ingress and remaining native targets still gate cumulative verification and private integration. [Continuation evidence](verification/v06-continuation.md)

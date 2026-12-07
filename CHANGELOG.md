@@ -6,6 +6,8 @@ Added governance decision retention, purpose-bound database mounts, transport po
 
 Added a private TLS ingress overlay, durable workspace access-denial records, and a redacted PostgreSQL governance export for independent encrypted custody. The Linux P.2 verifier recognizes the single macOS-only ACL skip by exact test name.
 
+Added shared route refusal attribution and scoped evidence for provisioning controls, connector reads, prerequisites, provider preparation, financial conflicts and operator reconciliation. Kept the optional immutable custody configuration outside the runtime. [Governance event coverage](docs/audit/v06-governance-event-coverage.md) · [Synthetic custody setup](docs/deployment/v06-s3-custody-verification.md)
+
 ## V1 qualification planning
 
 Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)
