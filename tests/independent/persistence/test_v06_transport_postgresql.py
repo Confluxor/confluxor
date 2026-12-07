@@ -1,5 +1,8 @@
 """Real Npgsql TLS, endpoint authentication and rotation against one disposable SCRAM cluster."""
+import os
 import secrets
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,3 +71,43 @@ class PostgreSqlTransport(DisposablePostgreSqlFixture, unittest.TestCase):
         self.serve("server.pem")
         self.connect(4)
         self.connect(0, password=rotated)
+
+    def test_private_runtime_mount_reopens_rotated_file_and_denies_invalid_links(self):
+        # The Unix adapter verifies every ancestor. Standard shared Linux /tmp is intentionally unsuitable.
+        parent = Path(tempfile.gettempdir()).resolve()
+        if sys.platform == "linux" and parent == Path("/tmp"):
+            parent = Path.home()
+        with tempfile.TemporaryDirectory(dir=parent) as directory:
+            mount = Path(directory).resolve()
+            leaf = mount / "test-runtime"
+            credential = secrets.token_hex(32)
+            def replace(value):
+                staged = mount / "next"
+                staged.write_text(value + "\n")
+                staged.chmod(0o600)
+                staged.replace(leaf)
+            def check(exit_code):
+                self.command("dotnet", str(self.dll), str(self.port), "127.0.0.1", str(self.root / "root.pem"),
+                             "mounted", str(mount), expected=exit_code)
+            self.serve("server.pem")
+            self.sql("postgres", f"ALTER ROLE orchestrator_test PASSWORD '{credential}'")
+            replace(credential)
+            check(0)
+            replacement = secrets.token_hex(32)
+            self.sql("postgres", f"ALTER ROLE orchestrator_test PASSWORD '{replacement}'")
+            check(4)
+            replace(replacement)
+            check(0)
+            unrelated = mount / "production-runtime"
+            leaf.rename(unrelated)
+            check(6)
+            leaf.symlink_to(unrelated)
+            check(6)
+            leaf.unlink()
+            os.link(unrelated, leaf)
+            check(6)
+            unrelated.unlink()
+            leaf.chmod(0o644)
+            check(6)
+            replace("x" * 4097)
+            check(6)

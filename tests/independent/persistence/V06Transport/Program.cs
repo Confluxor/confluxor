@@ -1,9 +1,13 @@
 using Npgsql;
 using Orchestrix.Persistence.PostgreSql;
 
+var mount = args is [_, _, _, "mounted", var directory] ? directory : null;
+if (mount is not null) args = args[..4];
 if (args is not [var portText, "localhost" or "127.0.0.1", var trust, var mode] ||
     !int.TryParse(portText, out var port) || port is < 1024 or > 65535) return 2;
-var password = Console.ReadLine();
+string? password;
+try { password = mount is null ? Console.ReadLine() : PostgreSqlMountedCredential.Read(mount, "test-runtime"); }
+catch (InvalidOperationException) when (mount is not null) { return 6; }
 if (password is null || password.Length != 64) return 2;
 var identity = PostgreSqlDeploymentIdentity.Legacy;
 var settings = new PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose.TestRuntime, PostgreSqlTlsMode.VerifyFull)
