@@ -123,7 +123,7 @@ await provider.Entered.Task.WaitAsync(token);
 Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, member, 2, MembershipChange.Disable), token)
     == SchedulingStatus.Applied, "Active membership withdrawal failed.");
 var revoked = await active;
-Check(provider.Stopped && revoked.Scheduling.Job is { State: ScheduledState.ReconciliationRequired, DispatchId: not null },
+Check(provider.Stopped && revoked.Execution?.Reason == CoordinationReason.CallerCancelled && revoked.Scheduling.Job is { State: ScheduledState.ReconciliationRequired, DispatchId: not null },
     $"Active revocation did not preserve uncertainty ({revoked.Scheduling.Status}, {revoked.Execution?.Reason}).");
 await using var reopened = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var recovered = new PostgreSqlOrchestrationPersistence(reopened);

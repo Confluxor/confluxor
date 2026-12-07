@@ -39,8 +39,13 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
             self.assertEqual(1, len(matching))
             (row, refused), = matching
             self.assertEqual((member, 4, row["dispatch"]), (refused["actor"], refused["outcome"], refused["request"]))
-        (gate, withdrawal) = [(r, g) for r, g in scoped[4] if r["kind"] == "dispatch-input"
-                              and g["rule"] == 14 and g["outcome"] == 2]
+        gates = [(r, g) for r, g in scoped[4] if r["kind"] == "dispatch-input"
+                 and g["rule"] == 14 and g["outcome"] == 2]
+        if len(gates) != 1:
+            print("Revocation evidence types:", [(r["kind"], g["rule"], g["outcome"], g.get("after"))
+                                                  for r, g in scoped[4]], flush=True)
+        self.assertEqual(1, len(gates))
+        (gate, withdrawal), = gates
         (effect, unknown) = [(r, g) for r, g in scoped[4] if r["kind"] == "settlement" and g["outcome"] == 4]
         self.assertEqual((member, gate["dispatch"], gate["dispatch"], 12),
                          (withdrawal["actor"], withdrawal["request"], effect["dispatch"], withdrawal["after"]))
