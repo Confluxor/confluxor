@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import secrets
+import subprocess
 import tarfile
 import time
 import unittest
@@ -29,6 +30,18 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
     prior_revision = "c4088d84b8ce9f28846b138abba3ae5d2a51d727"
 
     @classmethod
+    def build_artifact(cls, label, *arguments):
+        # The previous version is built from a clean tree on native two-vCPU hosts.
+        # Only artifact preparation gets this limit; product and SQL timeouts are unchanged.
+        started = time.monotonic()
+        print("Preparing " + label, flush=True)
+        result = subprocess.run([cls.tools["dotnet"], *arguments], env=cls.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, timeout=360)
+        print(f"{label} preparation exit {result.returncode} after {time.monotonic()-started:.1f}s", flush=True)
+        if result.returncode:
+            raise pilot.HELPERS.diag.FixtureCommandFailure("dotnet", 0, result.returncode, result.stdout)
+
+    @classmethod
     def prepare_databases(cls):
         super().prepare_databases()
         # Build the previous artifact from Git objects independently of the current
@@ -53,10 +66,10 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
 </PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(worker))}" />
 <Compile Include="{escape(str(previous / fixture))}" /><Compile Include="{escape(str(previous / journey))}" />
 </ItemGroup></Project>''')
-        cls.command("dotnet", "build", str(project), "--disable-build-servers", "-m:1")
+        cls.build_artifact("pinned V05 journey", "build", str(project), "--disable-build-servers", "-m:1")
         cls.prior_dll = driver / "bin/Debug/net10.0/PriorJourney.dll"
         operations = cls.root / "database-operations"
-        cls.command("dotnet", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
+        cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
                     "-c", "Release", "--no-self-contained", "--disable-build-servers",
                     "-o", str(operations))
         cls.database_operations = operations / "DatabaseOperations.dll"
