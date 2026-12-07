@@ -20,7 +20,12 @@ public sealed record ApiTokenPolicy(TimeSpan MaximumLifetime, CryptoRequirement 
 /// <summary>Produced only after a configured adapter verifies an access token with trusted issuer metadata.</summary>
 public sealed record VerifiedApiToken(string Issuer, string Subject, string Resource,
     ImmutableArray<string> Scopes, DateTimeOffset IssuedAt, DateTimeOffset NotBefore,
-    DateTimeOffset ExpiresAt, CryptoEvidence Signature, string? SigningKeyId = null);
+    DateTimeOffset ExpiresAt, CryptoEvidence Signature, string? SigningKeyId = null)
+{
+    public string? ClientId { get; init; }
+    public string? AuthenticationContext { get; init; }
+    public DateTimeOffset? AuthenticatedAt { get; init; }
+}
 
 public interface IApiIssuerAdapter
 {
@@ -45,7 +50,11 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
     Func<VerifiedApiToken, Guid, bool>? currentTrust = null)
 {
     public ApiActor? Authorize(IApiIssuerAdapter adapter, string bearer, string resource, string scope,
-        ApiIdentityKind kind, CryptoEvidence transport)
+        ApiIdentityKind kind, CryptoEvidence transport) =>
+        Authorize(adapter, bearer, resource, scope, kind, transport, null);
+
+    internal ApiActor? Authorize(IApiIssuerAdapter adapter, string bearer, string resource, string scope,
+        ApiIdentityKind kind, CryptoEvidence transport, OwnerReauthentication? owner)
     {
         if (!policy.IsSupported || !Meets(policy.Transport, transport) ||
             string.IsNullOrWhiteSpace(resource) || string.IsNullOrWhiteSpace(scope) || !Enum.IsDefined(kind) ||
@@ -64,6 +73,7 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
 
         return links.FindVerified(token.Issuer, token.Subject) is { } link &&
             link.PrincipalId != Guid.Empty && link.Kind == kind && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
+                && (owner is null || owner.Accepts(link, token, now))
                 ? new(link.PrincipalId, link.Kind) : null;
     }
 
@@ -87,4 +97,20 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         CryptoRequirement.HybridRequired => evidence == CryptoEvidence.VerifiedHybrid,
         _ => false
     };
+}
+
+/// <summary>Claims from the deployment-pinned issuer for its separately enrolled, interactive owner client.</summary>
+internal sealed record OwnerReauthentication(Guid Principal, string Issuer, string Client, string Resource,
+    string AuthenticationContext, int MaximumAgeSeconds)
+{
+    internal bool Valid(string ordinaryResource) =>
+        Principal != Guid.Empty && Resource != ordinaryResource && MaximumAgeSeconds is >= 1 and <= 300 &&
+        new[] { Issuer, Client, Resource, AuthenticationContext }.All(v =>
+            !string.IsNullOrWhiteSpace(v) && v.Length <= 512 && !v.Any(char.IsControl));
+
+    internal bool Accepts(ApiIdentityLink link, VerifiedApiToken token, DateTimeOffset now) =>
+        link.Kind == ApiIdentityKind.User && link.PrincipalId == Principal && token.Issuer == Issuer &&
+        token.Resource == Resource && token.ClientId == Client && token.AuthenticationContext == AuthenticationContext &&
+        token.AuthenticatedAt is { } authenticated && authenticated <= token.IssuedAt && authenticated <= now &&
+        now - authenticated <= TimeSpan.FromSeconds(MaximumAgeSeconds);
 }

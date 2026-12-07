@@ -265,6 +265,8 @@ public static class ManagementHost
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
+                if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
+                    GuardrailExceptionApi.Map(app, identity, governanceAudit, transport: Transport);
                 if (workspaceEnabled)
                 {
                     if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)

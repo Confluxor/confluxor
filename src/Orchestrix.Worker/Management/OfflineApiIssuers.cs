@@ -78,7 +78,12 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             var issued = Timestamp(claims.GetProperty("iat"));
             var starts = claims.TryGetProperty("nbf", out var nbf) ? Timestamp(nbf) : issued;
             return new(Issuer, subject, resource, scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray(),
-                issued, starts, Timestamp(claims.GetProperty("exp")), CryptoEvidence.VerifiedClassical, kid);
+                issued, starts, Timestamp(claims.GetProperty("exp")), CryptoEvidence.VerifiedClassical, kid)
+            {
+                ClientId = Client(claims),
+                AuthenticationContext = Read(claims, "acr"),
+                AuthenticatedAt = AuthenticationTime(claims)
+            };
         }
         catch (Exception error) when (error is JsonException or FormatException or ArgumentException or
             CryptographicException or InvalidOperationException or KeyNotFoundException)
@@ -106,6 +111,13 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
         value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
 
     private static DateTimeOffset Timestamp(JsonElement value) => DateTimeOffset.FromUnixTimeSeconds(value.GetInt64());
+
+    private static DateTimeOffset? AuthenticationTime(JsonElement claims)
+    {
+        if (!claims.TryGetProperty("auth_time", out var time) || time.ValueKind != JsonValueKind.Number ||
+            !time.TryGetInt64(out var seconds) || seconds is < -62135596800 or > 253402300799) return null;
+        return DateTimeOffset.FromUnixTimeSeconds(seconds);
+    }
 
     private static bool UniqueObject(JsonElement element)
     {

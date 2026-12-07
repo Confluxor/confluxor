@@ -34,6 +34,17 @@ public sealed partial class ManagementIdentity
         return actor;
     }
 
+    internal OwnerReauthentication? Owner { get; private init; }
+
+    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport)
+    {
+        if (Owner is not { } owner || header is null || header.Length > 8192 ||
+            !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var issuer = issuers.Single(a => a.Issuer == owner.Issuer);
+        return boundary.Authorize(issuer, header[7..], owner.Resource, "governance:exception",
+            ApiIdentityKind.User, transport, owner);
+    }
+
     internal int PolicyVersion => boundary.PolicyVersion;
 
     internal ApiCryptoStatus DescribeCrypto(CryptoEvidence transport) =>
@@ -102,7 +113,13 @@ public sealed partial class ManagementIdentity
         var links = new IdentityLinks(config.Links, currentRevocations);
         var boundary = new ScopedApiIdentity(links, policy, TimeProvider.System,
             currentRevocations is null ? null : (token, principal) => currentRevocations()?.Allows(token, principal) == true);
-        return new(boundary, adapters, config.Resource);
+        if (config.Owner is { } owner && (currentRevocations is null ||
+            !owner.Valid(config.Resource) || !config.Links.Any(link => link.Issuer == owner.Issuer &&
+                link.Kind == ApiIdentityKind.User && link.PrincipalId == owner.Principal) ||
+            !config.Issuers.Any(issuer => issuer.Issuer == owner.Issuer &&
+                issuer.Clients?.Contains(owner.Client, StringComparer.Ordinal) == true)))
+            throw new InvalidOperationException("Invalid privileged owner authentication policy.");
+        return new(boundary, adapters, config.Resource) { Owner = config.Owner };
     }
 
     private static Revocations ReadRevocations(string path, ConfigurationJsonContext context)
@@ -141,7 +158,7 @@ public sealed partial class ManagementIdentity
     private sealed record IdentityConfiguration(string Resource, int MaximumLifetimeSeconds,
         [property: JsonRequired] CryptoRequirement Transport, [property: JsonRequired] CryptoRequirement Signature,
         IssuerConfiguration[] Issuers, IdentityMapping[] Links, int PolicyVersion = 1, int ClockSkewSeconds = 0,
-        string? RevocationFile = null);
+        string? RevocationFile = null, OwnerReauthentication? Owner = null);
     private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider, string[]? Clients);
     private sealed record IdentityMapping(string Issuer, string Subject, Guid PrincipalId, ApiIdentityKind Kind);
 
