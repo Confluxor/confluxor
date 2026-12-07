@@ -19,6 +19,17 @@ The minimum Amazon configuration can use SSE-S3 plus **client-side CMS encryptio
 3. From the custodian session accept a synthetic export, verify the approved ciphertext digest over a separate channel and upload it to a fresh key. Supply the owner-pinned region, bucket, bucket account, exact version ID, approved digest and retention deadline to the verification command below. Do not place credentials or a recovery key on either application host.
 4. Run the verifier with a known incorrect digest and require rejection. Verify that the application identity cannot read the retained version, shorten its retention, replace it, delete its version, or obtain the CMS recovery key. A real negative object-mutation test requires explicitly designated synthetic objects and approval for its possible effects if authorization is misconfigured. Verify authorized recovery with the existing `backup_archive.py recover` against the separately retained digest, then preserve the redacted evidence.
 
+The custody uploader can record the exact version with this one authorized synthetic PUT, after comparing the local ciphertext digest with the independently approved digest. Bucket-default Compliance retention remains authoritative.
+
+```bash
+aws --profile "$CUSTODY_UPLOAD_PROFILE" --region "$CUSTODY_REGION" s3api put-object \
+  --bucket "$CUSTODY_BUCKET" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --key "$APPROVED_OBJECT_KEY" --body "$SEALED_ARCHIVE" \
+  --if-none-match '*' --checksum-algorithm SHA256 --query VersionId --output text
+```
+
+Pin the returned version ID as `APPROVED_OBJECT_VERSION` under custody authority. Then use the separate verifier profile.
+
 ```bash
 python3 -I -B scripts/postgresql/governance_custody.py \
   --bucket "$CUSTODY_BUCKET" --owner "$CUSTODY_ACCOUNT" \
