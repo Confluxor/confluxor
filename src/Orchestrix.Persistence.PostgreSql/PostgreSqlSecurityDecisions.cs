@@ -1,11 +1,16 @@
 using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSecurityStore
 {
     public Task RecordSystemDecisionAsync(SecurityDecision decision, CancellationToken token)
+        => RecordSecurityDecisionAsync(decision, null, token);
+
+    private Task RecordSecurityDecisionAsync(SecurityDecision decision, GovernanceAttribution? attribution,
+        CancellationToken token)
     {
         if (!Enum.IsDefined(decision)) throw new ArgumentOutOfRangeException(nameof(decision));
         return UseAsync(async (connection, committing, ct) =>
@@ -14,7 +19,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
             var db = new Session(connection, transaction);
             var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
-            await AppendOperationalEventsAsync(db, [SecurityEvent(decision, null, null, null, null, null, new DateTimeOffset(now))], ct);
+            await AppendOperationalEventsAsync(db, [SecurityEvent(decision, null, null, null, null, null, new DateTimeOffset(now))
+                with { Governance = attribution }], ct);
             committing();
             await transaction.CommitAsync(ct);
             return true;
@@ -29,16 +35,49 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
     private static OperationalEvent? AuditSchedulingDecision(SchedulingMutation? operation, SchedulingResult result,
         SchedulingSnapshot stored, DateTimeOffset now)
     {
-        if (operation is not SchedulingMutation.CancelEngineering cancellation)
-            return DeniedTransition(operation, result, stored, now);
+        var outcome = result.Status switch
+        {
+            SchedulingStatus.Applied => GovernanceOutcome.Allowed,
+            SchedulingStatus.AlreadyApplied => GovernanceOutcome.Replayed,
+            SchedulingStatus.Conflict => GovernanceOutcome.Conflict,
+            _ => GovernanceOutcome.Denied
+        };
+        if (operation is SchedulingMutation.CancelEngineering cancellation)
+        {
+            // A masked denial cannot assign caller-selected identifiers to a tenant's archive.
+            var actor = cancellation.Principal == Guid.Empty ? (Guid?)null : cancellation.Principal;
+            var prior = stored.Jobs.SingleOrDefault(j => j.Work.Id == result.Job?.Work.Id);
+            var attribution = new GovernanceAttribution(GovernanceRule.Cancellation, outcome, Guid.NewGuid(),
+                actor, Before: (int?)prior?.State, After: (int?)result.Job?.State);
+            if (result.Job is not { } job)
+                return SecurityEvent(SecurityDecision.AuthorizationDenied, null, null, null, null, SchedulingReason.PolicyDenied, now)
+                    with { Governance = attribution };
+            return new OperationalEvent(0, 1, "job", cancellation.Workspace, cancellation.Task,
+                job.Work.Id, job.Work.Id, job.Lease?.Epoch, job.DispatchId, cancellation.Principal, job.Version,
+                (int)job.State, (int)SchedulingReason.Cancelled, now, default, null, null) { Governance = attribution };
+        }
 
-        // Resolve the actor and scope from the authorized run. A masked denial cannot
-        // assign caller-selected identifiers to another tenant's journal.
-        if (result.Job is not { } job)
-            return SecurityEvent(SecurityDecision.AuthorizationDenied, null, null, null, null, SchedulingReason.PolicyDenied, now);
-        return new OperationalEvent(0, 1, "job", cancellation.Workspace, cancellation.Task,
-            job.Work.Id, job.Work.Id, job.Lease?.Epoch, job.DispatchId, cancellation.Principal, job.Version,
-            (int)job.State, (int)SchedulingReason.Cancelled, now, default, null, null);
+        if (operation is SchedulingMutation.ApproveDraft approval)
+            return Draft(approval.Manifest, approval.Request, GovernanceRule.DraftApproval, outcome, "draft-approval");
+
+        if (operation is SchedulingMutation.ClaimDraft claim &&
+            stored.DraftIntents.SingleOrDefault(i => i.Digest == claim.Digest && i.Manifest.Run == claim.Run) is { } claimIntent)
+            return Draft(claimIntent.Manifest, claim.Request, GovernanceRule.DraftPublication, outcome, "draft-publication");
+
+        if (operation is SchedulingMutation.DraftReceipt receipt &&
+            stored.DraftIntents.SingleOrDefault(i => i.Digest == receipt.Digest && i.Manifest.Run == receipt.Run) is { } receiptIntent)
+            return Draft(receiptIntent.Manifest, receipt.Request, GovernanceRule.DraftPublication,
+                result.Status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : outcome, "draft-publication");
+
+        return DeniedTransition(operation, result, stored, now);
+
+        OperationalEvent Draft(DraftReviewManifest manifest, Guid request, GovernanceRule rule, GovernanceOutcome outcome, string kind) =>
+            new OperationalEvent(0, 1, kind, manifest.Workspace, manifest.Task, manifest.Run, manifest.Run, null, null, manifest.Reviewer,
+                null, null, (int)result.Reason, now, default, null, null)
+            {
+                Governance = new(rule, outcome, request == Guid.Empty ? Guid.NewGuid() : request, manifest.Reviewer,
+                    manifest.Seal(), manifest.PolicyDigest)
+            };
     }
 
     internal static OperationalEvent? DeniedTransition(SchedulingMutation? operation, SchedulingResult result,

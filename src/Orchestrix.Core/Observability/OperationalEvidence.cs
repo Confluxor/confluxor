@@ -11,6 +11,7 @@ public sealed record OperationalEvent(long Sequence, int SchemaVersion, string K
     public decimal? Reserved { get; init; }
     public decimal? Held { get; init; }
     public decimal? Actual { get; init; }
+    public GovernanceAttribution? Governance { get; init; }
 }
 
 /// <summary>Trusted read adapter. Callers must authorize current workspace, task and run access before use.</summary>

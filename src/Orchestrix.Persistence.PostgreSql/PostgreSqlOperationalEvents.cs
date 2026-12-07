@@ -23,16 +23,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
             await using var batch = db.Batch();
             foreach (var row in group)
             {
-                var insert = new NpgsqlBatchCommand("""
+                var insert = new NpgsqlBatchCommand(row.Governance is null ? """
                     INSERT INTO observability.operational_events
                         (workspace_id, sequence, schema_version, kind, task_id, run_id, job_id, lease_epoch,
                          dispatch_id, source_id, source_version, state, reason, observed_at, trace_id, span_id, reserved, held, actual)
                     VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                    """ : """
+                    INSERT INTO observability.operational_events
+                        (workspace_id, sequence, schema_version, kind, task_id, run_id, job_id, lease_epoch,
+                         dispatch_id, source_id, source_version, state, reason, observed_at, trace_id, span_id,
+                         reserved, held, actual, governance)
+                    VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                     """);
                 insert.Parameters.AddRange(new NpgsqlParameter[] { Uuid(group.Key), Big(++sequence), Text(row.Kind), Uuid(row.TaskId), Uuid(row.Run),
                     Uuid(row.Job), Big(row.LeaseEpoch), Uuid(row.Dispatch), Uuid(row.SourceId), Big(row.SourceVersion),
                     NullableInt(row.State), NullableInt(row.Reason), Time(row.ObservedAt), Text(row.TraceId), Text(row.SpanId),
                     Number(row.Reserved), Number(row.Held), Number(row.Actual) });
+                if (row.Governance is { } attribution)
+                    insert.Parameters.Add(Json(SerializeAttribution(attribution)));
                 batch.BatchCommands.Add(insert);
             }
             if (await batch.ExecuteNonQueryAsync(token) != group.Count())

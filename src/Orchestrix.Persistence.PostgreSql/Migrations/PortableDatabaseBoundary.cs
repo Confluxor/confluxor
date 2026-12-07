@@ -40,13 +40,13 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
             lastMigration >= 1009, lastMigration >= 1010, lastMigration >= 1011, lastMigration >= 1012,
-            lastMigration >= 1013, lastMigration >= 1014, lastMigration >= 1015, lastMigration >= 1016, lastMigration >= 1017, token);
+            lastMigration >= 1013, lastMigration >= 1014, lastMigration >= 1015, lastMigration >= 1016, lastMigration >= 1017, lastMigration >= 1018, token);
 
     internal async Task<bool> VerifySchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         bool metadataExists, bool schemasExist, bool tablesExist, bool schedulingExists, bool clarificationExists,
         bool membershipExists, bool workSourcesExist, bool memberCreditsExist, bool draftIntentsExist,
         bool draftEventsExist, bool reportingExists, bool operationalEventsExist, bool incidentsExist,
-        bool? securityDecisionsExist, bool? stageReferenceIndexExists, bool? decisionRetentionExists, bool? guardrailJournalExists, bool? governanceArchiveExists, CancellationToken token)
+        bool? securityDecisionsExist, bool? stageReferenceIndexExists, bool? decisionRetentionExists, bool? guardrailJournalExists, bool? governanceArchiveExists, bool? governanceAttributionExists, CancellationToken token)
     {
         using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.Schema);
         AddText(command, Owner, Runtime);
@@ -62,8 +62,10 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             decisionRetentionExists = true;
         if (governanceArchiveExists is null && options.RequireGovernanceArchive)
             governanceArchiveExists = true;
+        if (governanceAttributionExists is null && options.RequireGovernanceArchive)
+            governanceAttributionExists = true;
         foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists, decisionRetentionExists,
-            guardrailJournalExists, governanceArchiveExists })
+            guardrailJournalExists, governanceArchiveExists, governanceAttributionExists })
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Boolean, Value = (object?)stage ?? DBNull.Value });
         return await command.ExecuteScalarAsync(token) is true;
     }

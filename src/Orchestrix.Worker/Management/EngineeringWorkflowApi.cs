@@ -80,7 +80,8 @@ internal static class EngineeringWorkflowApi
         {
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
-            var manifest = await workflows.PrepareDraftAsync(workspace, task, reviewer.PrincipalId, run, context.RequestAborted);
+            var manifest = await workflows.PresentDraftReviewAsync(workspace, task, reviewer.PrincipalId, run,
+                () => PublicationActor(context) == reviewer, context.RequestAborted);
             if (PublicationActor(context) != reviewer) return Results.Unauthorized();
             return manifest is null ? Results.NotFound() : Results.Json(new { Manifest = manifest, Digest = manifest.Seal() });
         });

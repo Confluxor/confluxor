@@ -57,9 +57,9 @@ public abstract record SchedulingMutation
         }
     }
 
-    public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
-    public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity) : SchedulingMutation;
-    public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt) : SchedulingMutation;
+    public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
+    public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
+    public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt, Guid Request = default) : SchedulingMutation;
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation;

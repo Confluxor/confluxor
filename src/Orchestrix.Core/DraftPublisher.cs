@@ -1,3 +1,5 @@
+using Orchestrix.Core.Observability;
+
 namespace Orchestrix.Core.Workflows;
 
 public sealed record DraftPublicationEvent(string Digest, PublishedDraft? Receipt);
@@ -8,13 +10,14 @@ public enum DraftPublishState { Published, Conflict, Retry, Unavailable }
 public enum DraftGovernanceStage
 {
     ApprovalRejected = 2, PublicationDenied, PublicationUnconfirmed,
-    ReconciliationRequested, ReconciliationUnresolved, ReconciliationCompleted
+    ReconciliationRequested, ReconciliationUnresolved, ReconciliationCompleted,
+    ReviewPresented, ReviewDenied, PublicationRequested, PublicationReplayed
 }
 
 public interface IDraftGovernanceJournal
 {
-    Task RecordDraftDecisionAsync(DraftGovernanceStage stage, DraftPublicationIntent? intent,
-        DraftPublishState? outcome, CancellationToken token);
+    Task RecordDraftDecisionAsync(DraftGovernanceStage stage, DraftReviewManifest? manifest,
+        DraftPublishState? outcome, GovernanceAttribution attribution, CancellationToken token);
 }
 
 public sealed record PublishedDraft(long Id, int Number, string Url, string Status);

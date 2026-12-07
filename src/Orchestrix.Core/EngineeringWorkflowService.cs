@@ -48,41 +48,53 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
         WorkflowMode mode, CancellationToken token)
     {
-        if (!Controls.AdmissionEnabled) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+        var request = Guid.NewGuid();
+        if (!Controls.AdmissionEnabled) return await Deny(SchedulingReason.PolicyDeferred);
         if (run == Guid.Empty || !Enum.IsDefined(mode))
-            return new(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+            return await Deny(SchedulingReason.InvalidInput);
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (authority is null) return await Deny(SchedulingReason.PolicyDenied);
         using var admissionSpan = EngineTrace.Start(EngineOperation.Admission, run, workspace, task);
         var proposal = await plans.PrepareAsync(authority, mode, run, token);
         if (proposal is null || proposal.Action.Mode != mode || proposal.Work.Id != run ||
             (mode == WorkflowMode.Build && build is null && !(plans is IGeneratedEngineeringCatalog &&
                 outputs is not null && generatedCandidates is not null && backend is not null)))
-            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+            return await Deny(SchedulingReason.WorkUnavailable);
 
         if (!Controls.AdmissionEnabled || !Controls.MayDispatch(proposal.Work.ProviderId))
-            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+            return await Deny(SchedulingReason.PolicyDeferred);
         var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend, Controls);
-        return await admission.EnqueueAsync(workspace, task, principal, proposal.Work, proposal.Step,
+        var result = await admission.EnqueueAsync(workspace, task, principal, proposal.Work, proposal.Step,
             proposal.Action, proposal.Evidence, token);
+        if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred))
+            await RecordDenialAsync(GovernanceRule.EngineeringAdmission, principal, request, result.Reason, token);
+        return result;
+
+        async Task<SchedulingResult> Deny(SchedulingReason reason)
+        {
+            await RecordDenialAsync(GovernanceRule.EngineeringAdmission, principal, request, reason, token);
+            return new(SchedulingStatus.Denied, reason);
+        }
     }
 
     public async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueAsync(Guid workspace,
         Guid task, Guid principal, Guid run, CancellationToken token)
     {
+        var request = Guid.NewGuid();
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null) return (new(SchedulingStatus.NotFound), null);
+        if (authority is null) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
         if (context.Job is not { Governed: true } job ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
-            return (new(SchedulingStatus.NotFound), null);
+            return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        if (!Controls.MayDispatch(job.Work.ProviderId)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred), null);
+        if (!Controls.MayDispatch(job.Work.ProviderId))
+            return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         if (definition.Mode == WorkflowMode.Build)
         {
             if (plans is IGeneratedEngineeringCatalog)
@@ -105,7 +117,20 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             resultInference.Scheduling.Status == SchedulingStatus.Applied
                 ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, resultInference.Scheduling.Job)
                 : resultInference.Scheduling, output);
+
+        async Task<(SchedulingResult, EngineeringModeOutput?)> Refuse(SchedulingStatus status, SchedulingReason reason)
+        {
+            await RecordDenialAsync(GovernanceRule.EngineeringContinuation, principal, request, reason, token);
+            return (new(status, status == SchedulingStatus.NotFound ? SchedulingReason.None : reason), null);
+        }
     }
+
+    private Task RecordDenialAsync(GovernanceRule rule, Guid actor, Guid request, SchedulingReason reason,
+        CancellationToken token) => storage is IGovernanceDecisionJournal journal
+        ? journal.RecordGovernanceDecisionAsync(new(rule, GovernanceOutcome.Denied, request, Actor: Actor(actor), After: (int)reason),
+            SecurityDecision.AuthorityDenied, token) : Task.CompletedTask;
+
+    private static Guid? Actor(Guid actor) => actor == Guid.Empty ? null : actor;
 
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
         scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run), token);
@@ -182,6 +207,17 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }, token);
     }
 
+    public async Task<DraftReviewManifest?> PresentDraftReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Func<bool> hasCurrentIdentity, CancellationToken token)
+    {
+        var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
+        if (!hasCurrentIdentity()) manifest = null;
+        await JournalDraftAsync(manifest is null ? DraftGovernanceStage.ReviewDenied : DraftGovernanceStage.ReviewPresented,
+            manifest, null, GovernanceRule.DraftReview, manifest is null ? GovernanceOutcome.Denied : GovernanceOutcome.Allowed,
+            principal, Guid.NewGuid(), token);
+        return manifest;
+    }
+
     public Task<SchedulingResult> ApproveDraftAsync(Guid workspace, Guid task, Guid principal, Guid run,
         string reviewedDigest, CancellationToken token) =>
         ApproveDraftAsync(workspace, task, principal, run, reviewedDigest, () => true, token);
@@ -189,13 +225,15 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<SchedulingResult> ApproveDraftAsync(Guid workspace, Guid task, Guid principal, Guid run,
         string reviewedDigest, Func<bool> hasCurrentIdentity, CancellationToken token)
     {
+        var request = Guid.NewGuid();
         var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
         if (manifest is null || manifest.Seal() != reviewedDigest)
         {
-            await JournalDraftAsync(DraftGovernanceStage.ApprovalRejected, null, DraftPublishState.Conflict, token);
+            await JournalDraftAsync(DraftGovernanceStage.ApprovalRejected, hasCurrentIdentity() ? manifest : null,
+                DraftPublishState.Conflict, GovernanceRule.DraftApproval, GovernanceOutcome.Conflict, principal, request, token);
             return new(SchedulingStatus.Conflict);
         }
-        return await scheduler.ApplyAsync(new SchedulingMutation.ApproveDraft(manifest, reviewedDigest, hasCurrentIdentity), token);
+        return await scheduler.ApplyAsync(new SchedulingMutation.ApproveDraft(manifest, reviewedDigest, hasCurrentIdentity, request), token);
     }
 
     public Task<DraftPublishResult> PublishApprovedAsync(Guid workspace, Guid task, Guid principal,
@@ -205,9 +243,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<DraftPublishResult> PublishApprovedAsync(Guid workspace, Guid task, Guid principal,
         Guid run, string digest, Func<bool> hasCurrentIdentity, CancellationToken token)
     {
+        var request = Guid.NewGuid();
         if (!Controls.PublicationEnabled || publisher is null)
         {
-            await JournalDraftAsync(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Unavailable, token);
+            await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Unavailable, GovernanceOutcome.Denied);
             return new(DraftPublishState.Unavailable);
         }
         var draft = await scheduler.ReadDraftHistoryAsync(digest, token);
@@ -215,15 +254,20 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
             intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !await StillApproved(token))
         {
-            await JournalDraftAsync(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, token);
+            await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
         var prior = draft.Events.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
-        if (prior is not null) return new(DraftPublishState.Published, prior.Receipt);
+        if (prior is not null)
+        {
+            await PublicationDecision(DraftGovernanceStage.PublicationReplayed, intent.Manifest, DraftPublishState.Published, GovernanceOutcome.Replayed);
+            return new(DraftPublishState.Published, prior.Receipt);
+        }
+        await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
         var result = await publisher.PublishAsync(intent, StillApproved, async ct =>
         {
-            claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest, hasCurrentIdentity), ct))
+            claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest, hasCurrentIdentity, request), ct))
                 .Status == SchedulingStatus.Applied;
             return claimed;
         }, token, claimed);
@@ -231,14 +275,19 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         {
             // A claim can survive both a lost acknowledgement and process interruption.
             // The persisted claim, rather than a retryable adapter result, remains authoritative.
-            await JournalDraftAsync(claimed ? DraftGovernanceStage.PublicationUnconfirmed :
-                DraftGovernanceStage.PublicationDenied, intent, result.State, token);
+            await PublicationDecision(claimed ? DraftGovernanceStage.PublicationUnconfirmed :
+                DraftGovernanceStage.PublicationDenied, intent.Manifest, result.State,
+                claimed ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied);
             return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
         }
         if (result.PullRequest is not { } receipt ||
-            (await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt), token)).Status != SchedulingStatus.Applied)
+            (await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request), token)).Status != SchedulingStatus.Applied)
             return new(DraftPublishState.Conflict);
         return result;
+
+        Task PublicationDecision(DraftGovernanceStage stage, DraftReviewManifest? manifest,
+            DraftPublishState? state, GovernanceOutcome outcome) =>
+            JournalDraftAsync(stage, manifest, state, GovernanceRule.DraftPublication, outcome, principal, request, token);
 
         async Task<bool> StillApproved(CancellationToken ct) =>
             Controls.PublicationEnabled && hasCurrentIdentity() &&
@@ -253,44 +302,55 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<DraftPublishResult> ReconcilePublicationAsync(Guid workspace, Guid task, Guid principal,
         Guid run, string digest, Func<bool> hasCurrentIdentity, CancellationToken token)
     {
+        var request = Guid.NewGuid();
         var claim = await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest), token);
         if (claim is null || !hasCurrentIdentity())
         {
-            await JournalDraftAsync(DraftGovernanceStage.ReconciliationUnresolved, null, DraftPublishState.Conflict, token);
+            await ReconciliationDecision(DraftGovernanceStage.ReconciliationUnresolved, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
-        if (claim.Value.Receipt is { } recorded) return new(DraftPublishState.Published, recorded);
+        if (claim.Value.Receipt is { } recorded)
+        {
+            await ReconciliationDecision(DraftGovernanceStage.ReconciliationCompleted, claim.Value.Intent.Manifest,
+                DraftPublishState.Published, GovernanceOutcome.Replayed);
+            return new(DraftPublishState.Published, recorded);
+        }
         if (!Controls.PublicationEnabled || publisher is not IDraftPublicationLookup lookup)
         {
-            await JournalDraftAsync(DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent,
-                DraftPublishState.Unavailable, token);
+            await ReconciliationDecision(DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent.Manifest,
+                DraftPublishState.Unavailable, GovernanceOutcome.Unconfirmed);
             return new(DraftPublishState.Unavailable);
         }
-        await JournalDraftAsync(DraftGovernanceStage.ReconciliationRequested, claim.Value.Intent, null, token);
+        await ReconciliationDecision(DraftGovernanceStage.ReconciliationRequested, claim.Value.Intent.Manifest, null, GovernanceOutcome.Allowed);
         var result = await lookup.LookupAsync(claim.Value.Intent, StillAuthorized, token);
         if (result.State != DraftPublishState.Published)
         {
-            await JournalDraftAsync(DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent, result.State, token);
+            await ReconciliationDecision(DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent.Manifest, result.State, GovernanceOutcome.Unconfirmed);
             return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
         }
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
         var saved = await storage.TransactAsync(tx =>
             tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue &&
             tx.RecordDraftReceipt(digest, receipt), token);
-        await JournalDraftAsync(saved ? DraftGovernanceStage.ReconciliationCompleted :
-            DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent,
-            saved ? DraftPublishState.Published : DraftPublishState.Conflict, token);
+        await ReconciliationDecision(saved ? DraftGovernanceStage.ReconciliationCompleted :
+            DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent.Manifest,
+            saved ? DraftPublishState.Published : DraftPublishState.Conflict,
+            saved ? GovernanceOutcome.Resolved : GovernanceOutcome.Unconfirmed);
         return saved ? result : new(DraftPublishState.Conflict);
+
+        Task ReconciliationDecision(DraftGovernanceStage stage, DraftReviewManifest? manifest,
+            DraftPublishState? state, GovernanceOutcome outcome) =>
+            JournalDraftAsync(stage, manifest, state, GovernanceRule.DraftReconciliation, outcome, principal, request, token);
 
         async Task<bool> StillAuthorized(CancellationToken ct) => Controls.PublicationEnabled && hasCurrentIdentity() &&
             await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue, ct) &&
             Controls.PublicationEnabled && hasCurrentIdentity();
     }
 
-    private Task JournalDraftAsync(DraftGovernanceStage stage, DraftPublicationIntent? intent,
-        DraftPublishState? outcome, CancellationToken token) =>
-        storage is IDraftGovernanceJournal journal ? journal.RecordDraftDecisionAsync(stage, intent, outcome, token) :
-            Task.CompletedTask;
+    private Task JournalDraftAsync(DraftGovernanceStage stage, DraftReviewManifest? manifest,
+        DraftPublishState? state, GovernanceRule rule, GovernanceOutcome outcome, Guid actor, Guid request, CancellationToken token) =>
+        storage is IDraftGovernanceJournal journal ? journal.RecordDraftDecisionAsync(stage, manifest, state,
+            new(rule, outcome, request, Actor(actor), manifest?.Seal(), manifest?.PolicyDigest), token) : Task.CompletedTask;
 
     private sealed class InferenceResolver(IEngineeringWorkflowPlans plans, ProviderRegistry registry,
         ScheduledStepInputs registered, TimeProvider clock, Guid? parentRun = null, string? role = null) : IGovernedScheduledExecutionResolver

@@ -254,6 +254,10 @@ internal static class PortableBoundarySql
                ELSE to_regclass('orchestration.scheduled_jobs_work_reference') IS NULL
                     AND to_regclass('orchestration.clarification_fallback_from') IS NULL END
            AND (NOT journal.enabled OR retention.enabled)
+           AND CASE WHEN COALESCE($21::boolean, attribution.installed) THEN custody.enabled AND attribution.installed
+               ELSE NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attname='governance' AND NOT a.attisdropped
+                   AND a.attrelid IN (to_regclass('observability.governance_archive'),
+                                     to_regclass('observability.operational_events'))) END
            AND CASE WHEN custody.enabled THEN journal.enabled AND EXISTS (
                SELECT FROM pg_class a
                JOIN pg_proc f ON f.oid=to_regprocedure('observability.archive_governance_event()')
@@ -348,5 +352,14 @@ internal static class PortableBoundarySql
         CROSS JOIN (SELECT COALESCE($20::boolean,
             to_regclass('observability.governance_archive') IS NOT NULL OR
             to_regprocedure('observability.archive_governance_event()') IS NOT NULL) AS enabled) custody
+        CROSS JOIN (SELECT (SELECT count(*) FROM pg_constraint c JOIN pg_attribute a
+            ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]
+            WHERE a.attrelid IN (to_regclass('observability.governance_archive'),
+                                to_regclass('observability.operational_events'))
+              AND a.attname='governance' AND NOT a.attisdropped AND a.atttypid='jsonb'::regtype
+              AND NOT a.attnotnull AND NOT a.atthasdef AND c.contype='c' AND c.convalidated
+              AND pg_get_constraintdef(c.oid,true) =
+                 'CHECK (governance IS NULL OR jsonb_typeof(governance) = ''object''::text AND octet_length(governance::text) <= 2048)')
+            = 2 AS installed) attribution
         """;
 }
