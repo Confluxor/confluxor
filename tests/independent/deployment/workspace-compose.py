@@ -169,7 +169,7 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         client = staged("client", {**{f.name: f.read_bytes() for f in client_dist.iterdir() if f.is_file()},
                         "postgres.pem": postgres_cert, "ingress.pem": ingress_cert}, worker_uid)
         def probe(*arguments, data=b""):
-            docker("run", "--rm", "-i", "--network", name, "--read-only", "--cap-drop=ALL",
+            docker("run", "--rm", "-i", "--network", name, "--read-only", "--user", worker_uid + ":" + worker_uid, "--cap-drop=ALL",
                    "--security-opt=no-new-privileges", "-v", client + ":/fixture:ro", "--entrypoint=dotnet",
                    args.base, "/fixture/WorkspaceCompose.dll", *arguments, input=data)
         probe("migrate", data=(migrator + "\n").encode())
@@ -206,7 +206,8 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         plain.write_bytes(snapshot)
         certificate("custody", "DNS:custody.workspace.internal")
         custody_cert, custody_key = work / "custody.pem", work / "custody.key"
-        custody_key.chmod(0o600)
+        for path in (plain, custody_cert, custody_key):
+            path.chmod(0o600)
 
         def protect(action, source, dest, key, digest, expected=0):
             result = subprocess.run([sys.executable, "-I", "-B", archive, action,
@@ -224,6 +225,7 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         ciphertext = bytearray(encrypted.read_bytes())
         ciphertext[-1] ^= 1
         modified.write_bytes(ciphertext)
+        modified.chmod(0o600)
         rejected = work / "rejected.jsonl"
         protect("recover", modified, rejected, custody_key, approved, expected=1)
         if rejected.exists():
