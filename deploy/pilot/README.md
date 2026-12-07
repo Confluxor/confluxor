@@ -190,3 +190,30 @@ credentials, model/region capability and price, IAM resource restrictions, metad
 denial, IdP revocation and crypto, encrypted restore and one authorized disposable
 draft. Each unrun gate stays open. No SLA, compliance or production readiness claim
 is made from a passing plan validator or a synthetic rehearsal.
+
+## Remote engineer and recovery topology
+
+The review plan places the management listener behind private ingress. The worker's trusted scheduling and management functions share the installed service where configured. Keep user job processes outside its service identity. The engineer CLI runs on a separate client and needs the management origin, IdP registration and workspace authority. The portal is optional.
+
+```mermaid
+flowchart LR
+    Engineer[Engineer CLI or portal] -->|Private HTTPS| Ingress[Private ingress]
+    Engineer -->|Authorization code and PKCE| Issuer[Identity provider]
+    Ingress -->|Verified loopback HTTPS| API[Management API and scheduler]
+    API -->|Issuer validation| Issuer
+    API -->|Purpose-bound runtime login| DB[(PostgreSQL)]
+    Migrator[Maintenance-only migrator] -->|Separate login| DB
+    API --> Launcher[Trusted job launcher]
+    Launcher --> Job[Network-isolated job workspace]
+    DB -->|Quiesced dump| Backup[Backup identity with recipient certificate]
+    Assets[Candidate artifacts] --> Backup
+    Backup --> Vault[(Restricted encrypted archive)]
+    Vault --> Recovery[Isolated recovery identity]
+    Custodian[Independent key custodian] --> Recovery
+```
+
+Keep ingress private to the authorized engineer network. Qualify remote API calls with a real hostname and a trusted issuer, valid certificate chain and hostname checks on every TLS hop. The proxy must discard caller-supplied forwarding identities. Restrict database ingress to the authorized service, migration and maintenance identities' network paths. Remote PostgreSQL requires VerifyFull and server-required SCRAM. Prove that a job on the same host cannot reach PostgreSQL, metadata, mounted secrets, the launcher socket or the archive authority. The shipped loopback-only unit needs a scoped network policy for any accepted remote database or issuer. Giving all service processes the host instance profile would defeat identity separation.
+
+For secret injection from AWS, allow the trusted delivery identity to retrieve only the named purpose-specific secret. Where encryption uses a customer-managed KMS key, scope decryption to that key and service use. Keep migration, recovery and publisher credentials off the management identity. Use private service-owned files or supervised stdin frames according to the component's supported backend. Use IAM or SSH access for designated host administration only. The independently installed engineer CLI authenticates to Orchestrix through its normal registration and HTTPS origin. Session Manager port forwarding may provide a private transport under scoped operator authority. Its SSH and port-forwarded sessions do not record application payloads, so product authorization and governance journaling remain required. [AWS secret policies](https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html) · [AWS session connections](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) · [CLI configuration](../../tools/OrchestrixCli/README.md)
+
+Probe both `/health/live` and `/health/ready` through the private TLS origin. Exercise authenticated API calls from the engineer machine independently of health probes. During maintenance, suspend admission, reconcile in-flight effects, drain or explicitly hold outstanding questions, stop dispatch/publication and quiesce writes for the backup cutoff. Verify an encrypted restore to a fresh isolated environment under new login credentials. Re-enable admission following catalog, role, grant, membership and receipt checks. Artifact rollback requires a known compatible schema. The owner sets operational RPO/RTO after rehearsal. EC2 platform verification with synthetic collaborators is separate from V08.2 hosted acceptance. [Recovery procedure](../../docs/deployment/recovery.md)

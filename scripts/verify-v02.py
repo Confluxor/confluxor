@@ -32,8 +32,10 @@ tests/independent/clients/test_cli.py
 tests/independent/clients/test_t06_journey.py
 tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
+tests/independent/crypto/test_inventory.py
 tests/independent/engineering/test_installed_runtime.py
 tests/independent/engineering/test_qualified_tls.py
+tests/independent/engineering/test_v06_clients_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
@@ -49,10 +51,14 @@ tests/independent/persistence/test_b_postgresql.py
 tests/independent/persistence/test_t05_postgresql.py
 tests/independent/persistence/test_v05_checkout_postgresql.py
 tests/independent/persistence/test_v05_crash_postgresql.py
+tests/independent/persistence/test_v06_governance_postgresql.py
+tests/independent/persistence/test_v06_transport_postgresql.py
 tests/independent/pilot/test_issue_revision.py
 tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
 tests/independent/pilot/test_t07_postgresql.py
+tests/independent/pilot/test_v06_archive.py
+tests/independent/pilot/test_v06_archive_postgresql.py
 tests/independent/portable/test_runner_source_preservation.py
 tests/independent/portable/test_schema_contract.py
 tests/independent/publication/test_t05_boundaries.py
@@ -77,6 +83,10 @@ class Suite:
     unit: str = "cases"
     prerequisite: str = ""
     postgres: bool = False
+
+
+def uses_browser(suite):
+    return suite.name.startswith("browser-") or suite.name == "tests-independent-engineering-test_v06_clients_postgresql"
 
 
 def check_registration(glob, expected):
@@ -141,7 +151,8 @@ def inventory():
         if file.endswith("/test_issuer_lifecycle.py"): tools += ("openssl",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "independent/engineering/" in file: tools += ("openssl",)
-        if file.endswith("/test_t07_postgresql.py"): tools += ("pg_dump","pg_restore")
+        if file.endswith(("/test_t07_postgresql.py", "/test_v06_archive_postgresql.py")): tools += ("pg_dump","pg_restore")
+        if file.endswith(("/test_v06_transport_postgresql.py", "/test_v06_archive_postgresql.py", "/test_v06_archive.py")): tools += ("openssl",)
         if file.endswith("/test_postgres_fixture.py"): tools = ()
         runner = ["scripts/run-postgres-tests.py"] if database else ["-m", "unittest"]
         yield Suite(file.removesuffix(".py").replace("/", "-"),
@@ -238,7 +249,7 @@ def missing_prerequisites(suite):
     missing = [tool for tool in suite.tools if tool not in extra_pg and shutil.which(tool) is None]
     if missing:
         return "missing executables: " + ", ".join(missing)
-    if suite.name.startswith("browser-"):
+    if uses_browser(suite):
         try:
             browser_tools.inspect(browser_tools.environment())
         except (ValueError, OSError, subprocess.SubprocessError) as error:
@@ -347,7 +358,7 @@ def main():
         else:
             path=out/(s.name+".log")
             announce("executing", time.time())
-            env = browser_tools.environment() if s.name.startswith("browser-") else None
+            env = browser_tools.environment() if uses_browser(s) else None
             result["exit"] = observed_command(s, path, env, announce)
             output=path.read_text(errors="replace")
             try:

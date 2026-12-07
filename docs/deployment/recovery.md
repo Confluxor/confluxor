@@ -105,3 +105,27 @@ by this runbook. The T07 evidence records only executed disposable resources.
 After worker interruption, reopen the same private artifact store, catalog revision, Git objects and database. An acknowledged author or review result has a distinct dispatch ID, durable settlement and immutable response reference. Verify all three before reuse. An intent without an attributable terminal result retains its uncertain exposure and cannot authorize another invocation. Waiting human questions retain their revision across restart and hold no worker. Never recover a missing output by substituting an earlier run's bytes or approve a changed draft under an old digest.
 
 Workspace administrators can inspect uncertain team executions and apply a matching durable coordinator receipt from the portal, CLI or management API. Missing or conflicting evidence keeps the reservation unresolved. [Operator procedure](../verification/v05-recovery.md)
+
+### Encrypted database and artifact archives
+
+The POSIX archive adapter uses OpenSSL CMS AuthEnvelopedData with AES-256-GCM and RSA-OAEP/SHA-256. Its versioned classical profile requires a separately approved recipient certificate. A strict post-quantum deployment needs another qualified recovery profile. Identifier, ciphertext hash, recipient certificate hash, archive purpose, database lineage, source commit and backup cutoff belong together in the recovery authority's protected inventory. Anyone with the public certificate can encrypt data, so an independently approved ciphertext digest is required to authenticate which backup to restore.
+
+1. Quiesce the worker and record unresolved reservations, dispatch and publication claims. Run PostgreSQL 17 `pg_dump --format=custom` for the selected database with a scoped backup identity. Archive the corresponding quiesced artifact store separately. A database-only logical dump excludes cluster roles and passwords. Check both producer exit codes before protecting their output.
+2. Use encrypted scratch storage, a private directory, restrictive umask and owner-only regular files. Keep the recovery private key under separate custody. The backup producer needs access only to the pinned public PEM certificate. The adapter requires Python 3.11+, OpenSSL CMS with the named algorithms, POSIX descriptor passing and a filesystem supporting hard links and directory sync. Absolute input and output paths must resolve through unredirected parent directories. The producing account must trust its own process, executable search path, OpenSSL configuration and working directory.
+3. Run the first command for each input. Record the returned SHA-256 against its purpose in the independent inventory. Use a new destination for every archive generation. The plaintext staging files require the same retention and access controls as the source until removed. Inspect private staging after an abrupt host stop.
+4. On an isolated recovery machine with provider and publication egress denied, obtain the exact ciphertext digest and recovery grant from the trusted authority. Release the corresponding private key only to the recovery identity, as a bounded owner-only PEM file in a private directory, using the approved mounted-secret facility. The file adapter expects the key to be unsealed for the duration of the operation. Its availability does not prove hardware-backed custody or administrator separation.
+5. Run the second command against each encrypted input. Retrieval of the private key requires independent authorization. Authentication failure leaves the final destination absent. A successful command emits a plaintext digest for comparison with the backup inventory. Generate fresh database login credentials and recreate the approved database owner, runtime and migrator grants in a new cluster. Restore into a newly provisioned empty database with `pg_restore --single-transaction --exit-on-error`. Materialize approved artifacts under a fresh private root with path containment. Recheck revocations and all uncertain effects before dispatch, and retire the recovery mount after use.
+
+```sh
+python3 -I -B scripts/postgresql/backup_archive.py protect \
+  --profile cms-rsa-oaep-sha256-aes256gcm-v1 \
+  --input "$private_dump" --output "$new_ciphertext" \
+  --key-material "$recovery_certificate" --approved-sha256 "$approved_certificate_digest"
+
+python3 -I -B scripts/postgresql/backup_archive.py recover \
+  --profile cms-rsa-oaep-sha256-aes256gcm-v1 \
+  --input "$ciphertext" --output "$new_private_dump" \
+  --key-material "$mounted_recovery_key" --approved-sha256 "$approved_ciphertext_digest"
+```
+
+For recipient rotation, direct new backups to the newly approved certificate. Preserve authorized old-key recovery for retained archives until they have been independently recovered, re-encrypted, inventoried and verified. Loss of every authorized copy of a recovery key makes its archives unrecoverable. The deployment owner sets retention, recovery time and recovery point commitments using measurements from the actual topology.
