@@ -180,8 +180,10 @@ public static class WorkspaceObservabilityApi
             var reviews = storage is IOperationalReviewStore reviewStore
                 ? await reviewStore.ReadReviewsAsync(workspace, [run], token) : [];
             // Re-check exact resource authority after the independent event and artifact reads.
-            var tx = new SchedulingTransaction(await Snapshot(token), DateTimeOffset.UtcNow);
-            var current = tx.ResolveBacklogAuthority(workspace, task, actor.PrincipalId);
+            var current = storage is IBacklogAuthorityReader scoped
+                ? await scoped.ReadBacklogAuthorityAsync(workspace, task, actor.PrincipalId, token)
+                : new SchedulingTransaction(await Snapshot(token), DateTimeOffset.UtcNow)
+                    .ResolveBacklogAuthority(workspace, task, actor.PrincipalId);
             if (current is null || current.Scope.Revision != graph.Revision || current.Requester != actor.PrincipalId) return Results.NotFound();
             var spans = readSpans?.Invoke(workspace, task, graph.Stages.Where(stage => stage.Job.HasValue)
                 .Select(stage => stage.Job!.Value).Append(run).ToHashSet());

@@ -16,12 +16,13 @@ public static class WorkspaceClientApi
         Func<HttpContext, CryptoEvidence> transport)
     {
         const string root = "/api/v1/workspaces/{workspace:guid}";
+        var memberships = new WorkspaceMembershipReads(storage);
         app.MapGet(root + "/members", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
-            var tx = await Read(context);
             if (!ValidPage(limit)) return Results.BadRequest();
-            return tx.ReadMembershipHistory(workspace, actor.PrincipalId) is { } history
+            var events = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
+            return events is { } history
                 ? Results.Json(history.GroupBy(e => e.Membership.Principal).Select(g => g.MaxBy(e => e.Membership.Revision)!.Membership)
                     .Where(m => m.Principal.CompareTo(after ?? Guid.Empty) > 0).OrderBy(m => m.Principal)
                     .Take(limit ?? 50).ToImmutableArray(), ClientApiJson.Default.ImmutableArrayWorkspaceMembership)
