@@ -198,8 +198,9 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         snapshot = docker("exec", "-i", pg, "psql", "-Xqw", "-U", "postgres", "-d", "orchestrix", "-f", "-",
                           input=export.read_bytes(), stdout=subprocess.PIPE).stdout
         rows = [json.loads(line) for line in snapshot.splitlines()]
-        if not any(row.get("kind") == "security-decision" for row in rows):
-            raise RuntimeError("Independent export missed the actual access denial.")
+        decisions = {row.get("state") for row in rows if row.get("kind") == "security-decision"}
+        if not {1, 2} <= decisions:
+            raise RuntimeError("Independent export missed an authentication or privacy-preserving authorization denial.")
         if any(value in snapshot for value in (runtime.encode(), migrator.encode(), worker_key)):
             raise RuntimeError("Independent export disclosed credential material.")
         plain, encrypted, restored = (work / n for n in ("evidence.jsonl", "evidence.cms", "restored.jsonl"))
