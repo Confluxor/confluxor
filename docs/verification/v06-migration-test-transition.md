@@ -4,6 +4,7 @@ Migrations 15 and 1015 protect the existing security-decision stream on legacy a
 
 | Protected path | Exact proposed change |
 | --- | --- |
+| `tests/Orchestrix.Persistence.Tests/PostgreSqlRepositoryTests.cs` | In `MigrationTwoEmbedsRelationalAndPrivilegeBoundaries`, append `15L` to the exact legacy ID list. Keep the first two SHA-256 assertions and every relational and privilege assertion. The native macOS offline persistence run at 8604583 passed 93 of 94 cases and failed this exact catalog sequence. |
 | `tools/OrchestrixHost/tests/MilestoneP2Checks.cs` | Append 1015 to both expected pending-ID lists in `PortablePlanRejectsUnknownLegacyAndChangedRows` and the committed IDs in `PortableApplyRecordsRealResourcesInTheSameTransaction`. Insert the expected sequence `write, sql:1015, record:1015, commit` ahead of `unlock`. The migration uses the deployment-bound runtime role, preserving `PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime` unchanged. |
 | `tools/OrchestrixHost/tests/MilestoneBDatabaseChecks.cs` | Append 15 / 1015 to the two complete lineage sequences. Expect 15 pending, committed and replay-applied rows. Preserve the empty second-commit assertion. |
 | `tools/OrchestrixHost/tests/T01MembershipChecks.cs` | Extend both exact ID/name lists with 15 / 1015 named `security_decision_retention`. |
