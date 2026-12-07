@@ -93,7 +93,11 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 }
 
 public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason Reason = SchedulingReason.None,
-    ScheduledJob? Job = null);
+    ScheduledJob? Job = null)
+{
+    public ResourceKey? RefusedResource { get; init; }
+    public CapacityScope? RefusalScope { get; init; }
+}
 
 /// <summary>
 /// Serializes a pure state transition and commits all resulting reservations, queue and settlement

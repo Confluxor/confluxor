@@ -1,0 +1,38 @@
+"""Leave real PostgreSQL in charge of limit decisions, revocation and uncertain effects."""
+import json
+import unittest
+import uuid
+
+from test_t05_postgresql import DisposablePostgreSqlFixture, ROOT
+
+
+class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
+    log_directory = "v06/invocation-boundaries"
+
+    @classmethod
+    def prepare_databases(cls):
+        cls.create_database("orchestrix_test", "orchestrix_test_owner", "orchestrix_test_migrator", "orchestrix_test")
+        project = ROOT / "tests/independent/governance/InvocationBoundaries/InvocationBoundaries.csproj"
+        cls.command("dotnet", "build", str(project), "--disable-build-servers", "-m:1")
+        cls.program = project.parent / "bin/Debug/net10.0/InvocationBoundaries.dll"
+
+    def test_limits_revocation_and_uncertainty(self):
+        jobs = [str(uuid.uuid4()) for _ in range(5)]
+        member = self.command("dotnet", str(self.program), str(self.port), *jobs, data=self.password + "\n").stdout.strip()
+        uuid.UUID(member)
+        rows = self.sql("orchestrix_test", (ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
+        rows = [json.loads(line) for line in rows.splitlines() if line.startswith("{")]
+        scoped = [[(r, r["governance"]) for r in rows if r.get("job") == job and r.get("governance")] for job in jobs]
+        for events, rule, resource in ((scoped[0], 14, 5), (scoped[1], 13, 11)):
+            (row, limit) = [(r, g) for r, g in events if g["rule"] == rule and g.get("resource") == resource]
+            self.assertEqual((member, 2, 4, None), (limit["actor"], limit["outcome"], limit["after"], row["dispatch"]))
+        for events, adapter in ((scoped[2], 4), (scoped[3], 3)):
+            (row, refused) = [(r, g) for r, g in events if r["kind"] == "settlement" and g.get("adapter") == adapter]
+            self.assertEqual((member, 4, row["dispatch"]), (refused["actor"], refused["outcome"], refused["request"]))
+        (gate, withdrawal) = [(r, g) for r, g in scoped[4] if r["kind"] == "dispatch-input"
+                              and g["rule"] == 14 and g["outcome"] == 2]
+        (effect, unknown) = [(r, g) for r, g in scoped[4] if r["kind"] == "settlement" and g["outcome"] == 4]
+        self.assertEqual((member, gate["dispatch"], gate["dispatch"], 12),
+                         (withdrawal["actor"], withdrawal["request"], effect["dispatch"], withdrawal["after"]))
+        self.assertEqual((member, gate["dispatch"]), (unknown["actor"], unknown["request"]))
+        self.assertEqual(0, effect["state"])

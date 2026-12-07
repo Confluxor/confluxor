@@ -170,6 +170,7 @@ public sealed record CoordinatedExecutionResult(
     public CoordinatedQuotaEvidence? QuotaAfter { get; init; }
     public decimal? UsageCreditBalanceDelta { get; init; }
     public bool? ExpectedResponseMatched { get; init; }
+    internal Observability.GovernanceAdapter? UnavailableAdapter { get; init; }
     public ExecutionStatus? ProviderStatus { get; init; }
     public int? ProviderExitCode { get; init; }
     public ToolActivity? ToolActivity { get; init; }

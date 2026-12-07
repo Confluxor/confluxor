@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Providers.Codex;
 using Orchestrix.Worker.Inference;
@@ -263,7 +264,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         EngineeringStageGraph? existingGraph = null;
         if (gateways?.RanksAlternatives == true)
         {
-            var files = await ReadSourcesAsync(token);
+            var files = await ReadSourcesAsync(requester, run, parent, null, token);
             if (files.IsDefaultOrEmpty) return null;
             // Necessary lower bound before selection. Dispatch checks the entire serialized envelope, including stage handoffs.
             var checkpoint = await storage.TransactAsync(tx =>
@@ -382,7 +383,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             work.ProjectId is not null || !work.Resources.SequenceEqual(plan.Work.Resources)) return null;
         var granted = gateways?.Bound(current.Authority, mode, work.Id, parent, role, work.ProviderId, clock.GetUtcNow());
         if (!IsOfflineRehearsal && granted is null) return null;
-        var files = await ReadSourcesAsync(token);
+        var files = await ReadSourcesAsync(current.Authority, work.Id, parent, current.EngineeringPolicyDigest, token);
         if (files.IsDefaultOrEmpty) return null;
         var evaluation = StepInputGate.Evaluate(plan.Step.Inputs, current.Authority,
             new(revision, mode.ToString(), mode, WorkflowBoundary.Dispatch), current.Evidence, clock.GetUtcNow());
@@ -397,7 +398,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             granted?.Service.OutputTokens ?? OutputLimit, granted is null ? 0 : 256);
         var assembled = await AssembleContextAsync(plan, current.Authority, issue, evaluation, files, priorDrafts,
             responseContract, granted?.Service.Route.Model ?? OfflineEngineeringProvider.Model,
-            granted?.Service.Recipient ?? ProviderId, role ?? mode.ToString(), budgetLimit, token);
+            granted?.Service.Recipient ?? ProviderId, role ?? mode.ToString(), budgetLimit, parent, token);
         if (assembled is null) return null;
         var prompt = assembled.Prompt;
         if (granted is not null)
@@ -451,7 +452,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     public async Task<GeneratedBuildPolicy?> ResolveBuildPolicyAsync(StepInputAuthority authority, Guid run, CancellationToken token)
     {
         if ((!IsOfflineRehearsal && gateways?.Resolve(authority, WorkflowMode.Build, run, null, clock.GetUtcNow()) is null) || Verifier is null || run == Guid.Empty || await CurrentItemAsync(authority, token) is null) return null;
-        var sources = await ReadSourcesAsync(token);
+        var sources = await ReadSourcesAsync(authority, run, null, null, token);
         if (sources.IsDefaultOrEmpty) return null;
         var files = sources.ToImmutableDictionary(f => f.Path, f => Encoding.UTF8.GetBytes(f.Text).ToImmutableArray(),
             StringComparer.Ordinal);
@@ -465,21 +466,35 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     // Read committed regular blobs only. A working tree, symbolic link, gitlink, or local repository config
     // never participates in selecting the bytes. The configured bare object store must be engine-owned.
-    private async Task<ImmutableArray<EngineeringSourceText>> ReadSourcesAsync(CancellationToken token, string[]? paths = null)
+    private async Task<ImmutableArray<EngineeringSourceText>> ReadSourcesAsync(StepInputAuthority authority, Guid job,
+        Guid? parent, string? policyDigest, CancellationToken token, string[]? paths = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(Duration);
         var ct = deadline.Token;
-        try
+        (ImmutableArray<EngineeringSourceText> Files, GovernanceAdapter? Adapter, GovernanceOutcome Outcome) result;
+        try { result = await ReadAsync(); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { result = Refused(GovernanceAdapter.Git, GovernanceOutcome.Unavailable); }
+        catch (System.ComponentModel.Win32Exception)
+        { result = Refused(GovernanceAdapter.Process, GovernanceOutcome.Unavailable); }
+        catch (UnauthorizedAccessException)
+        { result = Refused(GovernanceAdapter.Filesystem); }
+        catch (IOException)
+        { result = Refused(GovernanceAdapter.Git, GovernanceOutcome.Unavailable); }
+        if (result.Adapter is { } adapter) await RecordRefusalAsync(adapter, result.Outcome);
+        return result.Files;
+
+        async Task<(ImmutableArray<EngineeringSourceText>, GovernanceAdapter?, GovernanceOutcome)> ReadAsync()
         {
-            if (!TrustedParents(settings.BareRepository)) return [];
+            if (!TrustedParents(settings.BareRepository)) return Refused(GovernanceAdapter.Filesystem);
             var info = Path.Combine(settings.BareRepository, "objects", "info");
             if (!TrustedParents(info) || File.Exists(Path.Combine(info, "alternates")) ||
-                File.Exists(Path.Combine(info, "http-alternates"))) return [];
+                File.Exists(Path.Combine(info, "http-alternates"))) return Refused(GovernanceAdapter.Git);
             using var git = await IsolatedGitRepository.OpenAsync(settings.GitExecutable, settings.BareRepository,
                 settings.BaseRevision.Length, ct);
             if (!await git.SourceIsBareAsync(ct) || await git.RunAsync(ct, "cat-file", "-t", settings.BaseRevision) != "commit\n")
-                return [];
+                return Refused(GovernanceAdapter.Git);
             var result = ImmutableArray.CreateBuilder<EngineeringSourceText>();
             var total = 0;
             foreach (var path in (paths ?? settings.ReadPaths).Order(StringComparer.Ordinal))
@@ -488,22 +503,36 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
                 var prefix = "100644 blob ";
                 if (entry is null || !entry.StartsWith(prefix, StringComparison.Ordinal) ||
                     entry.Length != prefix.Length + settings.BaseRevision.Length + path.Length + 2 ||
-                    !entry.EndsWith("\t" + path + "\0", StringComparison.Ordinal)) return [];
+                    !entry.EndsWith("\t" + path + "\0", StringComparison.Ordinal)) return Refused(GovernanceAdapter.Git);
                 var oid = entry.Substring(prefix.Length, settings.BaseRevision.Length);
                 if (!oid.All(char.IsAsciiHexDigit) || !int.TryParse(await git.RunAsync(ct, "cat-file", "-s", oid), out var size) ||
-                    size is <= 0 or > 32768 || (total += size) > 65536) return [];
+                    size is <= 0 or > 32768 || (total += size) > 65536) return Refused(GovernanceAdapter.Git);
                 var text = await git.RunAsync(ct, "cat-file", "blob", oid);
                 if (text is null || text.Contains('\uFFFD') || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-                    Encoding.UTF8.GetByteCount(text) != size) return [];
+                    Encoding.UTF8.GetByteCount(text) != size) return Refused(GovernanceAdapter.Git);
                 var blob = Encoding.UTF8.GetBytes("blob " + size.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" + text);
                 var computed = Convert.ToHexString(oid.Length == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
-                if (!string.Equals(computed, oid, StringComparison.OrdinalIgnoreCase)) return [];
+                if (!string.Equals(computed, oid, StringComparison.OrdinalIgnoreCase)) return Refused(GovernanceAdapter.Git);
                 result.Add(new(path, oid, text));
             }
-            return result.ToImmutable();
+            return (result.ToImmutable(), null, GovernanceOutcome.Allowed);
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        { return []; }
+        static (ImmutableArray<EngineeringSourceText>, GovernanceAdapter?, GovernanceOutcome) Refused(
+            GovernanceAdapter adapter, GovernanceOutcome outcome = GovernanceOutcome.Denied) => ([], adapter, outcome);
+
+        async Task RecordRefusalAsync(GovernanceAdapter adapter, GovernanceOutcome outcome)
+        {
+            if (storage is IScopedGovernanceJournal journal)
+            {
+                Guid? task = Guid.TryParse(authority.Scope.Task, out var id) ? id : null;
+                await journal.AppendGovernanceAsync(new OperationalEvent(0, 1, "security-decision", settings.Workspace,
+                    task, parent ?? job, job, null, null, null, null, (int)SecurityDecision.ContainmentDenied,
+                    null, clock.GetUtcNow(), default, null, null)
+                {
+                    Governance = new(GovernanceRule.ManagedTool, outcome, Guid.NewGuid(), authority.Requester,
+                        PolicyDigest: policyDigest, Adapter: adapter)
+                }, token);
+            }
+        }
     }
 }

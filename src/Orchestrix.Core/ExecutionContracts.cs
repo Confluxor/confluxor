@@ -99,6 +99,7 @@ public sealed record ExecutionResult(
     TimeSpan Duration,
     int? ExitCode)
 {
+    public Observability.GovernanceAdapter? UnavailableAdapter { get; init; }
     public UsageCreditReceipt? UsageCreditReceipt { get; init; }
     public MonetaryChargeReceipt? ChargeReceipt { get; init; }
     public decimal? AdditionalUsageCreditsConsumed { get; init; }

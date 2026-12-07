@@ -541,6 +541,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 QuotaObservedAt = QuotaObservedAt, QuotaBefore = Summarize(Before), QuotaAfter = Summarize(After),
                 UsageCreditBalanceDelta = CreditDelta(Before, After), ExpectedResponseMatched = ExpectedResponseMatched,
                 ProviderStatus = providerResult is { } report && Enum.IsDefined(report.Status) ? report.Status : null,
+                UnavailableAdapter = providerResult?.UnavailableAdapter,
                 ProviderExitCode = providerResult?.ExitCode,
                 ToolActivity = ExecutionResultValidation.ValidTelemetry(providerResult?.ToolActivity) ? providerResult?.ToolActivity : null,
                 ObservedResourceLimitExceeded = resourceOverrun,

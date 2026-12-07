@@ -58,7 +58,7 @@ public sealed partial class StockEngineeringCatalog
     private async Task<AssembledContext?> AssembleContextAsync(EngineeringSubmissionPlan plan, StepInputAuthority authority,
         SourceIssue issue, StepInputEvaluation decisions, ImmutableArray<EngineeringSourceText> files,
         PriorDraftEvidence[] prior, string? contract, string model, string recipient, string stage, ExecutionContextBudget budget,
-        CancellationToken token)
+        Guid? parent, CancellationToken token)
     {
         using var assemblySpan = Orchestrix.Core.Observability.EngineTrace.Start(Orchestrix.Core.Observability.EngineOperation.ContextAssembly, plan.Work.Id);
         var scope = new ContextScope(authority.Scope.Workspace, settings.Repository, settings.BaseRevision, authority.Scope.Task);
@@ -78,7 +78,7 @@ public sealed partial class StockEngineeringCatalog
 
         var paths = options.DocumentPaths;
         using var retrievalSpan = Orchestrix.Core.Observability.EngineTrace.Start(Orchestrix.Core.Observability.EngineOperation.ContextRetrieval, plan.Work.Id);
-        var documents = paths.Length == 0 ? [] : await ReadSourcesAsync(token, paths);
+        var documents = paths.Length == 0 ? [] : await ReadSourcesAsync(authority, plan.Work.Id, parent, plan.ComputePolicyDigest(), token, paths);
         // A missing or substituted configured object is a configuration error. No partial snapshot.
         if (documents.Length != paths.Length) return null;
         var byPath = documents.ToDictionary(f => f.Path, StringComparer.Ordinal);

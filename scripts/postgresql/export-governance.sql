@@ -21,6 +21,8 @@ COPY (
             'version',(governance->>'version')::integer,'rule',(governance->>'rule')::integer,
             'outcome',(governance->>'outcome')::integer,'request',(governance->>'request')::uuid,
             'actor',(governance->>'actor')::uuid,'deployment',(governance->>'deployment')::uuid,
+            'resource',(governance->>'resource')::integer,'capacityScope',(governance->>'capacityScope')::integer,
+            'adapter',(governance->>'adapter')::integer,
             'before',COALESCE((governance->>'before')::integer,previous_control.previous_state),
             'after',(governance->>'after')::integer,'beforeRole',(governance->>'beforeRole')::integer,
             'afterRole',(governance->>'afterRole')::integer,'warningVersion',(governance->>'warningVersion')::integer,

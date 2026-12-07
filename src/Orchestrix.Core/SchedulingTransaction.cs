@@ -148,10 +148,12 @@ public sealed partial class SchedulingTransaction
         var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
         if (RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
-                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
+                with { RefusalScope = CapacityScope.Provider };
         if (!EngineeringCapacityAvailable(job))
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
-                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
+                with { RefusalScope = CapacityScope.Provider };
 
         var workspace = RegisteredWorkspace(registered);
         var scoped = ApplicableAccounts(job.Work, workspace);
@@ -164,20 +166,22 @@ public sealed partial class SchedulingTransaction
         quantities[concurrency] = 1;
         if (!relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Global) ||
             !relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Provider))
-            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = concurrency };
         foreach (var demand in quantities)
             if (!relevant.Any(a => a.Definition.Resource == demand.Key))
-                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = demand.Key };
         foreach (var account in relevant)
         {
             // Every applicable configured limit is mandatory, including incompatible currencies/windows.
             if (!quantities.TryGetValue(account.Definition.Resource, out var amount))
-                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job);
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job)
+                    { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
             if (amount > account.Definition.Limit - account.Consumed - account.Reserved)
             {
                 DateTimeOffset? reset = account.Definition.EndsAt;
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,
-                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
+                    with { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
             }
         }
         if (job.Work.Funding is ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit)
@@ -189,23 +193,23 @@ public sealed partial class SchedulingTransaction
                 if (!matching.Any(a => a.Definition.Scope == CapacityScope.Global) ||
                     !matching.Any(a => a.Definition.Scope == CapacityScope.Provider) ||
                     registered?.RequireWorkspaceFundingAllowance == true && !matching.Any(a => a.Definition.WorkspaceFundingOwner.HasValue))
-                    return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+                    return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = currency };
             }
         }
         var credit = CreditFor(job);
         if (credit.Required)
         {
             if (credit.Account is not { } member)
-                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = MemberAllowanceUsd };
             if (!CurrentQuote(job, credit.Quote))
-                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job);
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job) { RefusedResource = MemberAllowanceUsd };
             var amount = credit.Quote!.MaximumUsd;
             var balance = CreditBalance(member, credit.History);
             if (amount > balance.AvailableUsd || balance.HardCeilingUsd is { } ceiling &&
                 amount > ceiling - member.Consumed - member.Reserved ||
                 member.Consumed + member.Reserved > CreditLimit(member, credit.History))
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
-                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
+                    Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred) with { RefusedResource = MemberAllowanceUsd };
             relevant = [.. relevant, member];
             quantities.Add(MemberAllowanceUsd, amount);
         }

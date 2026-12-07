@@ -143,7 +143,8 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
             Orchestrix.Core.Observability.EngineTrace.TransportFailed();
-            return Result(ExecutionStatus.UnknownProviderOutcome);
+            return Result(ExecutionStatus.UnknownProviderOutcome) with
+                { UnavailableAdapter = Orchestrix.Core.Observability.GovernanceAdapter.Network };
         }
     }
 

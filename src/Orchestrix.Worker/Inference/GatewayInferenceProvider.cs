@@ -164,7 +164,12 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         catch (OperationCanceledException) { return Failure(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or InvalidOperationException or CryptographicException)
         {
-            if (e is HttpRequestException or IOException) Orchestrix.Core.Observability.EngineTrace.TransportFailed();
+            if (e is HttpRequestException or IOException)
+            {
+                Orchestrix.Core.Observability.EngineTrace.TransportFailed();
+                return Failure(ExecutionStatus.InvalidOutput) with
+                    { UnavailableAdapter = Orchestrix.Core.Observability.GovernanceAdapter.Network };
+            }
             return Failure(ExecutionStatus.InvalidOutput);
         }
     }

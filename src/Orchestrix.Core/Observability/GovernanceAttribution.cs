@@ -1,3 +1,5 @@
+using Orchestrix.Core.Scheduling;
+
 namespace Orchestrix.Core.Observability;
 
 public enum GovernanceRule
@@ -8,12 +10,15 @@ public enum GovernanceRule
     RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority
 }
 
-public enum GovernanceOutcome { Allowed = 1, Denied, Conflict, Unconfirmed, Resolved, Changed, Replayed }
+public enum GovernanceAdapter { Filesystem = 1, Process, Network, Credentials, Git }
+
+public enum GovernanceOutcome { Allowed = 1, Denied, Conflict, Unconfirmed, Resolved, Changed, Replayed, Unavailable }
 
 /// <summary>Versioned audit attribution. Only trusted code, identifiers, enums and exact SHA-256 seals.</summary>
 public sealed record GovernanceAttribution(GovernanceRule Rule, GovernanceOutcome Outcome, Guid Request,
     Guid? Actor = null, string? ArtifactDigest = null, string? PolicyDigest = null, int? Before = null, int? After = null,
-    int? WarningVersion = null, bool? Acknowledged = null, int? BeforeRole = null, int? AfterRole = null, Guid? Deployment = null)
+    int? WarningVersion = null, bool? Acknowledged = null, int? BeforeRole = null, int? AfterRole = null, Guid? Deployment = null,
+    ResourceKind? Resource = null, CapacityScope? CapacityScope = null, GovernanceAdapter? Adapter = null)
 {
     public int Version => 1;
 }

@@ -44,6 +44,26 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
             SchedulingStatus.Conflict => GovernanceOutcome.Conflict,
             _ => GovernanceOutcome.Denied
         };
+        if (operation is SchedulingMutation.Acquire acquire && result.Job is { Governed: true } limitJob &&
+            result.Reason is SchedulingReason.MissingCapacity or SchedulingReason.MissingEstimate or
+                SchedulingReason.CapacityExhausted or SchedulingReason.AttemptLimit &&
+            SchedulingEventProjection.TeamRegistration(stored.Clarifications, acquire.Job) is { } registration)
+        {
+            var scope = registration.Inputs.Authority.Scope;
+            var run = SchedulingEventProjection.RunFor(acquire.Job, limitJob, registration,
+                parent => SchedulingEventProjection.TeamRegistration(stored.Clarifications, parent));
+            var rule = result.RefusedResource?.Kind is ResourceKind.MonetarySpend or ResourceKind.PrepaidDebit or
+                ResourceKind.MemberAllowanceUsd or ResourceKind.UsageCredits
+                ? GovernanceRule.FinancialAuthority : GovernanceRule.DispatchAuthority;
+            return SecurityEvent(SecurityDecision.AuthorityDenied,
+                Guid.TryParse(scope.Workspace, out var workspace) ? workspace : null,
+                Guid.TryParse(scope.Task, out var task) ? task : null, acquire.Job, null, result.Reason, now, run) with
+            {
+                Governance = new(rule, GovernanceOutcome.Denied, Guid.NewGuid(), registration.Inputs.Authority.Requester,
+                    PolicyDigest: registration.Inputs.EngineeringPolicyDigest, After: (int)result.Reason,
+                    Resource: result.RefusedResource?.Kind, CapacityScope: result.RefusalScope)
+            };
+        }
         if (operation is SchedulingMutation.Prerequisites prerequisites)
         {
             var registered = SchedulingEventProjection.TeamRegistration(stored.Clarifications, prerequisites.Job.Work.Id);

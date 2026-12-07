@@ -101,7 +101,7 @@ internal static class SchedulingEventProjection
                 if (row.Evidence.Governance is { } resolution)
                     settlement = settlement with
                     {
-                        Governance = resolution.Rule == GovernanceRule.FinancialAuthority
+                        Governance = resolution is { Rule: GovernanceRule.FinancialAuthority, Outcome: GovernanceOutcome.Resolved }
                             ? resolution with
                             {
                                 Before = (int?)oldJobs.GetValueOrDefault(row.Evidence.JobId)?.State,

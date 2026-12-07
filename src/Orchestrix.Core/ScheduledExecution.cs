@@ -154,7 +154,7 @@ public sealed class ScheduledExecution(
         using (var invocation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         using (var finished = new CancellationTokenSource())
         {
-            var watcher = scope is null ? Task.CompletedTask : WatchAuthorityAsync(invocation, finished.Token);
+            var watcher = inputs?.MembershipRevision is null ? Task.CompletedTask : WatchAuthorityAsync(invocation, finished.Token);
             try
             {
                 result = await coordinator.ExecuteAsync(
@@ -185,11 +185,16 @@ public sealed class ScheduledExecution(
                 noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
         var outputValid = acceptsOutput?.Invoke(result) ?? true;
         var reference = outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
+        var adapter = result.ProviderStatus == ExecutionStatus.AuthenticationUnavailable
+            ? GovernanceAdapter.Credentials : result.UnavailableAdapter;
         var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, reference)
         {
-            Governance = noDispatch && result.Outcome != CoordinatedExecutionOutcome.Succeeded
-                ? new(GovernanceRule.DispatchAuthority, GovernanceOutcome.Denied, dispatchId,
-                    inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest, After: (int)result.Reason) : null
+            Governance = noDispatch && result.Outcome != CoordinatedExecutionOutcome.Succeeded || !terminal
+                ? new(result.Outcome == CoordinatedExecutionOutcome.BudgetDenied || result.ProviderStatus == ExecutionStatus.FundingUnavailable
+                        ? GovernanceRule.FinancialAuthority : GovernanceRule.DispatchAuthority,
+                    terminal ? GovernanceOutcome.Denied : GovernanceOutcome.Unconfirmed, dispatchId,
+                    inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest,
+                    Before: (int?)result.ProviderStatus, After: (int)result.Reason, Adapter: adapter) : null
         };
         using var settlement = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         // Reconciliation is deliberate here: the worker may have completed after its lease expired.
