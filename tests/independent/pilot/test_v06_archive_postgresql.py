@@ -41,33 +41,40 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         if result.returncode:
             raise pilot.HELPERS.diag.FixtureCommandFailure("dotnet", 0, result.returncode, result.stdout)
 
+    fixture_source = "tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"
+    journey_source = "tests/independent/pilot/T07PostgreSqlJourney.cs"
+
     @classmethod
-    def prepare_databases(cls):
-        super().prepare_databases()
-        # Build the previous artifact from Git objects independently of the current
-        # product. Its protected migration-count assertion is valid for that catalog.
-        previous = cls.root / "previous"
-        previous.mkdir(mode=0o700)
-        source = previous / "source.tar"
-        fixture = "tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"
-        journey = "tests/independent/pilot/T07PostgreSqlJourney.cs"
-        cls.command("git", "-C", str(pilot.ROOT), "archive", "--output", str(source), cls.prior_revision,
-                    "src", "global.json", "Directory.Build.targets", fixture, journey)
-        with tarfile.open(source, "r") as tar:
-            tar.extractall(previous, filter="data")
-        driver = previous / "driver"
+    def build_journey(cls, source_root, driver, label):
         driver.mkdir(mode=0o700)
-        project = driver / "PriorJourney.csproj"
-        worker = previous / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+        project = driver / "Journey.csproj"
+        worker = source_root / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
         project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 </PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(worker))}" />
-<Compile Include="{escape(str(previous / fixture))}" /><Compile Include="{escape(str(previous / journey))}" />
+<Compile Include="{escape(str(source_root / cls.fixture_source))}" /><Compile Include="{escape(str(source_root / cls.journey_source))}" />
 </ItemGroup></Project>''')
-        cls.build_artifact("pinned V05 journey", "build", str(project), "--disable-build-servers", "-m:1")
-        cls.prior_dll = driver / "bin/Debug/net10.0/PriorJourney.dll"
+        cls.build_artifact(label, "build", str(project), "--disable-build-servers", "-m:1")
+        return driver / "bin/Debug/net10.0/Journey.dll"
+
+    @classmethod
+    def prepare_databases(cls):
+        cls.create_database("t07_pilot_test", "t07_pilot_owner", "t07_pilot_migrator", "t07_pilot_runtime")
+        cls.artifacts = cls.root / "artifacts"
+        cls.artifacts.mkdir(mode=0o700)
+        cls.dll = cls.build_journey(pilot.ROOT, cls.root / "current-driver", "current V06 journey")
+        # Build the previous artifact from Git objects independently of the current
+        # product. Its protected migration-count assertion is valid for that catalog.
+        previous = cls.root / "previous"
+        previous.mkdir(mode=0o700)
+        source = previous / "source.tar"
+        cls.command("git", "-C", str(pilot.ROOT), "archive", "--output", str(source), cls.prior_revision,
+                    "src", "global.json", "Directory.Build.targets", cls.fixture_source, cls.journey_source)
+        with tarfile.open(source, "r") as tar:
+            tar.extractall(previous, filter="data")
+        cls.prior_dll = cls.build_journey(previous, cls.root / "prior-driver", "pinned V05 journey")
         operations = cls.root / "database-operations"
         cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
                     "-c", "Release", "--no-self-contained", "--disable-build-servers",
