@@ -8,6 +8,8 @@ Added a private TLS ingress overlay, durable workspace access-denial records, an
 
 Added shared route refusal attribution and scoped evidence for provisioning controls, connector reads, prerequisites, provider preparation, financial conflicts and operator reconciliation. Kept the optional immutable custody configuration outside the runtime. [Governance event coverage](docs/audit/v06-governance-event-coverage.md) · [Synthetic custody setup](docs/deployment/v06-s3-custody-verification.md)
 
+Recorded provider and financial limit refusals, invocation withdrawal and uncertain effects against the trusted dispatch. Added scoped refusal evidence for the enabled repository read guards and provider credential and transport outcomes. [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
+
 ## V1 qualification planning
 
 Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)

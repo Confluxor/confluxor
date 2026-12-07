@@ -52,4 +52,24 @@ On Windows, use the same [revision-pinned PowerShell script](../deployment/windo
 
 The original service bootstrap returned exit 5 in both local macOS user and GUI domains. A separate minimal property list for `/usr/bin/true` passed `plutil -lint`, returned the same bootstrap error in both domains, and left neither job loaded. The system log command refused execution under the current sandbox. This isolates the failure to registration in the execution environment before the Orchestrix service starts. The underlying launchd denial still needs a native log from the designated account outside this sandbox.
 
-After Intel macOS provisioning, run the unchanged `scripts/platform/verify-v06-intel-macos.sh <full-revision>` from an eligible unprivileged launchd domain. If registration fails, record the generated `org.orchestrix.fixture.*` label and have the operator run `/usr/bin/log show --last 5m --style compact --predicate '(process == "launchd" OR process == "sandboxd") AND eventMessage CONTAINS "<exact fixture label>"'` from an authorized local terminal. Preserve the bootstrap exit and the exact-label log excerpt. Keep host protections in effect.
+From the candidate checkout on the designated Mac, run the unchanged launchd fixture and automatically collect its exact-label log if bootstrap fails. The wrapper preserves the fixture exit and runs under the authorized unprivileged terminal user.
+
+```bash
+python3 -I -B - <<'PYTHON'
+from pathlib import Path
+import re, runpy, subprocess
+
+try:
+    runpy.run_path("tests/independent/deployment/launchd-lifecycle.py", run_name="__main__")
+except subprocess.CalledProcessError as error:
+    command = error.cmd
+    if len(command) == 4 and command[:2] == ["launchctl", "bootstrap"]:
+        label = Path(command[3]).stem
+        if re.fullmatch(r"org\.orchestrix\.fixture\.[0-9a-f]{32}", label):
+            print(f"bootstrap exit {error.returncode} for {label}", flush=True)
+            subprocess.run(["/usr/bin/log", "show", "--last", "5m", "--style", "compact",
+                            "--predicate", f'(process == "launchd" OR process == "sandboxd") AND eventMessage CONTAINS "{label}"'])
+            raise SystemExit(error.returncode)
+    raise
+PYTHON
+```
