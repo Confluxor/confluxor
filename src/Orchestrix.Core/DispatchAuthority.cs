@@ -35,7 +35,7 @@ public sealed partial class DurableScheduling
     internal Task RecordDispatchPreparationRefusalAsync(ScheduledJob job, ScheduledStepInputs? inputs,
         CoordinationReason reason, DateTimeOffset now, CancellationToken token) =>
         storage is IScopedGovernanceJournal journal
-            ? journal.AppendGovernanceAsync(DispatchDecision(job, inputs, "dispatch-preparation", Guid.NewGuid(),
+            ? journal.AppendGovernanceAsync(DispatchDecision(job, inputs, "security-decision", Guid.NewGuid(),
                 null, false, now, (int)reason), token)
             : Task.CompletedTask;
 
@@ -47,7 +47,8 @@ public sealed partial class DurableScheduling
         Guid? task = Guid.TryParse(scope?.Task, out var workItem) ? workItem : null;
         var run = DispatchAuthorityEvidence.ReferencedParent(job.Work) ?? job.Work.Id;
         return new OperationalEvent(0, 1, kind, workspace, task, run, job.Work.Id,
-            job.Lease?.Epoch, dispatch, null, null, null, null, now, default, null, null)
+            job.Lease?.Epoch, dispatch, null, null,
+            dispatch is null ? (int)SecurityDecision.AuthorityDenied : null, null, now, default, null, null)
         {
             Governance = new(GovernanceRule.DispatchAuthority, allowed ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied,
                 request, inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest, After: reason)
