@@ -200,16 +200,23 @@ public static class ManagementHost
                     : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (scheduling is IOperationalSecurityStore audit)
+                {
+                    // Persist classified authentication and authorization denials before
+                    // the response starts. This remains mandatory with telemetry disabled.
+                    context.Response.OnStarting(async () =>
+                    {
+                        if (context.Response.StatusCode is not (401 or 403)) return;
+                        var decision = context.Response.StatusCode == 401
+                            ? SecurityDecision.AuthenticationDenied : SecurityDecision.AuthorizationDenied;
+                        if (identity?.DescribeCrypto(Transport(context)).TransportKeyEstablishment is
+                            CryptoPolicyStatus.Degraded or CryptoPolicyStatus.UnsupportedPolicy)
+                            decision = SecurityDecision.CryptoPolicyIncompatible;
+                        await audit.RecordSystemDecisionAsync(decision, app.Lifetime.ApplicationStopping);
+                    });
+                }
                 await next(context);
                 runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
-                if (context.Response.StatusCode is 401 or 403 && scheduling is IOperationalSecurityStore audit)
-                {
-                    var decision = context.Response.StatusCode == 401 ? SecurityDecision.AuthenticationDenied : SecurityDecision.AuthorizationDenied;
-                    if (identity?.DescribeCrypto(Transport(context)).TransportKeyEstablishment is
-                        CryptoPolicyStatus.Degraded or CryptoPolicyStatus.UnsupportedPolicy)
-                        decision = SecurityDecision.CryptoPolicyIncompatible;
-                    await audit.RecordSystemDecisionAsync(decision, app.Lifetime.ApplicationStopping);
-                }
             });
 
             if (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null)
