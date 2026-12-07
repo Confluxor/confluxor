@@ -26,13 +26,16 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         blocked = f"{ws}/backlog/{self.task}/runs/{uuid.uuid4()}"
         self.assertEqual(422, self.api("POST", blocked + "?mode=Analyze")[0])
 
-        source = f"{ws}/work-sources/{self.source}"
-        self.assertEqual(200, self.api("POST", source + "/sync?container=team/release", subject="admin")[0])
         task = f"{ws}/backlog/{self.task}"
         status, item = self.api("GET", task)
         self.assertEqual(200, status)
         selection = urlencode({"revision": item["revision"], "owner": self.owner})
         self.assertEqual(204, self.api("PUT", task + "/assignment?" + selection, subject="admin")[0])
+        self.assertEqual("1", self.sql(db, f"""SELECT count(*) FROM observability.governance_archive
+            WHERE kind='source-authority' AND task_id='{self.task}' AND governance->>'actor'='{self.admin}'
+              AND governance->>'outcome'='6'""").stdout.strip())
+        source = f"{ws}/work-sources/{self.source}"
+        self.assertEqual(200, self.api("POST", source + "/sync?container=team/release", subject="admin")[0])
         export = self.sql(db, (installed.ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
         rows = [json.loads(line) for line in export.splitlines() if line.startswith("{")]
         controls = [r["governance"] for r in rows if r.get("kind") == "control-profile"]
@@ -48,9 +51,6 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         self.assertEqual([1, 5], [entry["outcome"] for entry in sync])
         self.assertEqual(sync[0]["request"], sync[1]["request"])
         self.assertEqual(sync[0]["policyDigest"], sync[1]["policyDigest"])
-        self.assertEqual([self.admin], [r["governance"]["actor"] for r in rows
-            if r.get("kind") == "source-authority" and r.get("task") == self.task
-            and (r.get("governance") or {}).get("outcome") == 6])
         denied = [(g["rule"], g["after"]) for r in rows if (g := r.get("governance")) and
                   g.get("actor") == self.owner and g.get("outcome") == 2]
         self.assertTrue({(1, 13), (2, 13), (16, 400)}.issubset(set(denied)), denied)
