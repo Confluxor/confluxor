@@ -21,6 +21,8 @@ class OperatorAttribution(installed.InstalledEngineeringWorker):
         status, checkpoint = self.api("GET", source + "?container=" + container, subject="admin")
         self.assertEqual(200, status)
         version = checkpoint["version"]
+        before = int(self.sql("orchestrix_test", f"""SELECT COALESCE(max(sequence),0) FROM observability.governance_archive
+            WHERE workspace_id='{self.workspace}' AND source_id='{self.source}'""").stdout.strip())
         mapping = f"{source}/mapping?container={container}&account=17&verifiedPrincipal={self.owner}&version="
         self.assertEqual(409, self.api("PUT", mapping + str(version + 10), subject="admin")[0])
         self.assertEqual(204, self.api("PUT", mapping + str(version), subject="admin")[0])
@@ -35,7 +37,8 @@ class OperatorAttribution(installed.InstalledEngineeringWorker):
         (funding,) = read(f"source_id='{operation}' AND governance->>'rule'='13'")
         self.assertEqual((funding["actor"], funding["outcome"]), (self.admin, 1))
         self.assertRegex(funding["policyDigest"], r"^[a-f0-9]{64}$")
-        (mapping_decision,) = read("kind='source-authority' AND governance->>'actor' IS NOT NULL")
+        (mapping_decision,) = read(f"""kind='source-authority' AND workspace_id='{self.workspace}'
+            AND source_id='{self.source}' AND sequence>{before} AND governance->>'actor' IS NOT NULL""")
         self.assertEqual((mapping_decision["actor"], mapping_decision["rule"]), (self.admin, 11))
         decisions = read("kind='security-decision' AND governance->>'actor' IS NOT NULL")
         self.assertTrue({(11, 3), (13, 2)}.issubset({(row["rule"], row["outcome"]) for row in decisions}))
