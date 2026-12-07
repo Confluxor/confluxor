@@ -28,7 +28,14 @@ class GovernanceEffect(pilot.IntegratedPilot):
         return super().api(method, path, body, subject)
 
     def test_governance_effect(self):
+        db = "orchestrix_test"
+        grant = "7a9b7700-a303-4b61-a581-e6d000000004"
+        self.sql(db, f"""INSERT INTO observability.guardrail_exception_events
+            VALUES ('{grant}','{grant}','{grant}','fixture-diagnostic','read-diagnostic',1,2,
+                    '{grant}',repeat('a',64),now()-interval '2 minutes',now()-interval '1 minute')""")
         super().test_integrated_pilot()
+        self.assertEqual("1", self.sql(db, f"""SELECT count(*) FROM observability.guardrail_exception_events
+            WHERE grant_id='{grant}' AND kind=5""").stdout.strip())
         self.assertTrue(self.injected)
         run = self.build.rsplit("/", 1)[-1]
         states = self.sql("orchestrix_test", f"""SELECT DISTINCT state FROM observability.governance_archive

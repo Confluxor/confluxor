@@ -21,14 +21,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 ct, Uuid(request.Workspace));
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable.")));
-            await db.ExecuteAsync("""
-                INSERT INTO observability.guardrail_exception_events
-                SELECT workspace_id, grant_id, actor_id, rule_id, operation_id, policy_version, 5,
-                    grant_id, binding, $2, expires_at
-                FROM observability.guardrail_exception_events
-                WHERE workspace_id=$1 AND kind=2 AND expires_at<=$2
-                ON CONFLICT DO NOTHING
-                """, ct, Uuid(request.Workspace), Time(now));
+            await RecordExpiredGuardrailsAsync(db, request.Workspace, now, ct);
             var alreadySeen = await db.ScalarAsync("""
                 SELECT EXISTS (SELECT FROM observability.guardrail_exception_events
                     WHERE workspace_id=$1 AND request_id=$2 AND kind IN (1,2,3,4))
@@ -92,4 +85,32 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             await transaction.CommitAsync(ct);
             return new GuardrailDecision(allowed, allowed ? grant : Guid.Empty, allowed ? expiry : now);
         }, token);
+
+    public Task<int> RecordExpiredGuardrailsAsync(CancellationToken token) =>
+        UseAsync(async (connection, committing, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            var db = new Session(connection, transaction);
+            var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                ?? throw new InvalidOperationException("The database clock is unavailable."));
+            var count = await RecordExpiredGuardrailsAsync(db, null, new DateTimeOffset(now), ct);
+            committing();
+            await transaction.CommitAsync(ct);
+            return count;
+        }, token);
+
+    private static Task<int> RecordExpiredGuardrailsAsync(Session db, Guid? workspace, DateTimeOffset now,
+        CancellationToken token) =>
+        db.ExecuteAsync("""
+            INSERT INTO observability.guardrail_exception_events
+            SELECT active.workspace_id, active.grant_id, active.actor_id, active.rule_id, active.operation_id, active.policy_version,
+                5, active.grant_id, active.binding, $2, active.expires_at
+            FROM observability.guardrail_exception_events active
+            WHERE ($1::uuid IS NULL OR active.workspace_id=$1) AND active.kind=2 AND active.expires_at<=$2
+              AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events restored
+                  WHERE restored.workspace_id=active.workspace_id AND restored.request_id=active.grant_id AND restored.kind=5)
+            ORDER BY active.expires_at,active.workspace_id,active.grant_id
+            LIMIT 128
+            ON CONFLICT DO NOTHING
+            """, token, Uuid(workspace), Time(now));
 }

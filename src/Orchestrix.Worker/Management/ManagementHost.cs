@@ -155,6 +155,8 @@ public static class ManagementHost
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
+            if (identity?.Owner is not null && scheduling is PostgreSqlOrchestrationPersistence guardrails)
+                builder.Services.AddHostedService(_ => new GuardrailRestoration(guardrails));
             builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry, operationConfiguration.DispatchEnabled));
             if (engineeringFile is not null && workflow is not null)
                 builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry));
@@ -338,6 +340,7 @@ public static class ManagementHost
             if (scheduling is PostgreSqlOrchestrationPersistence durableControl)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await durableControl.RecordExpiredGuardrailsAsync(deadline.Token);
                 await durableControl.RecordControlProfileAsync(runtimeTelemetry?.ProcessInstance ?? Guid.NewGuid(),
                     operationConfiguration.AdmissionEnabled, operationConfiguration.DispatchEnabled,
                     operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length, deadline.Token);
@@ -517,6 +520,20 @@ public static class ManagementHost
         return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
             parsed >= minimum && parsed <= maximum ? parsed :
             throw new InvalidOperationException("Management setting outside its allowed range.");
+    }
+}
+
+internal sealed class GuardrailRestoration(PostgreSqlOrchestrationPersistence persistence) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await persistence.RecordExpiredGuardrailsAsync(deadline.Token);
+        }
     }
 }
 

@@ -67,6 +67,15 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLoo
             if (reconcileOnly) return new(DraftPublishState.Retry);
 
             var remote = await Ref(branch);
+            if (remote is not null && remote != git.CandidateCommit)
+                return new(DraftPublishState.Conflict);
+            if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
+
+            // The same durable claim fences both external mutations. A lost branch or draft
+            // acknowledgement leaves the claim outstanding and forbids blind replay.
+            if (!await claimCreate(token)) return new(DraftPublishState.Retry);
+            if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
+            remote = await Ref(branch);
             if (remote is null)
             {
                 if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
@@ -79,11 +88,6 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLoo
 
             prior = await FindPull();
             if (prior is not null) return prior;
-            if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
-                return new(DraftPublishState.Conflict);
-            if (!await claimCreate(token)) return new(DraftPublishState.Retry);
-            // Claim acquisition can wait for storage. Recheck after that wait before the effect;
-            // a claimed but now-stale request stays unresolved and must never be blindly retried.
             if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
                 return new(DraftPublishState.Conflict);
             using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
