@@ -92,13 +92,17 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
 
     private async Task<int?> RunCheckAsync(EngineeringBuildJob job, ImmutableArray<string> command, CancellationToken token)
     {
-        var container = "orchestrix-check-" + Guid.NewGuid().ToString("N");
         // The host-side receipt is private to this attempt. A name collision or a lost
         // creation acknowledgement does not grant authority to remove a named container.
         DirectoryInfo receiptDirectory;
         try { receiptDirectory = Directory.CreateTempSubdirectory("orchestrix-build-"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        var container = "orchestrix-check-" + receiptDirectory.Name["orchestrix-build-".Length..];
         var receipt = Path.Combine(receiptDirectory.FullName, "container.id");
+        var marker = Path.Combine(receiptDirectory.FullName, "launcher.lock");
+        FileStream activity;
+        try { activity = new FileStream(marker, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
         using var process = Create(LaunchArguments(image, container, (int)job.Timeout.TotalSeconds, command, receipt), stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         var started = false;
@@ -141,14 +145,21 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
                     try { process.Kill(entireProcessTree: true); }
                     catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 }
-                if (ReadContainerId(receipt) is { } id) await RemoveAsync(id);
+                if (ReadContainerId(receipt) is { } id) finished = await RemoveAsync(id);
             }
             try
             {
-                File.Delete(receipt);
-                receiptDirectory.Delete();
+                // The supervisor reconciles ambiguous launches against this exact daemon.
+                // An unacknowledged or failed removal cannot erase the only ownership evidence.
+                if (!started || finished)
+                {
+                    File.Delete(receipt);
+                    File.Delete(marker);
+                    receiptDirectory.Delete();
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            finally { activity.Dispose(); }
         }
     }
 
@@ -222,7 +233,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         }
     }
 
-    private async Task RemoveAsync(string container)
+    private async Task<bool> RemoveAsync(string container)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var cleanup = Create(["rm", "--force", container], stdin: false);
@@ -230,8 +241,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         try
         {
             started = cleanup.Start();
-            if (!started) return;
+            if (!started) return false;
             await Task.WhenAll(cleanup.WaitForExitAsync(deadline.Token), Drain(cleanup, deadline.Token));
+            return cleanup.ExitCode == 0;
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or
             System.ComponentModel.Win32Exception or OperationCanceledException)
@@ -241,6 +253,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
                 try { cleanup.Kill(entireProcessTree: true); }
                 catch (Exception failure) when (failure is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
+            return false;
         }
     }
 
