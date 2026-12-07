@@ -49,3 +49,12 @@ The earlier x64 attempts identified incorrect client volume ownership, the fixtu
 The `905783c674e8f0a30d0f46593b93c56bd08bc0a3` ARM64 P.2 command exited 0 with 14 passing cases and the exact macOS ACL case skipped. A focused corroboration check passed five cases, rejecting a missing, unexpected or repeated skip. The verifier change preserved the existing assertions. At `beaf87a60289e0ed9e804b1c3d39776989e4fbec`, both Linux hosts independently passed one real rootless launcher interruption and orphan-cleanup case, with zero failures, skips and remaining containers. Scheduler lease expiry used separate synthetic workflow evidence.
 
 The Linux ARM64 management listener at `eb31026ba7d3d725d383fcfe2f4717b6ca8eef58` negotiated X25519 over authenticated TLS 1.3 and rejected TLS 1.2, a wrong trust anchor and a wrong IP. Exit 0. OpenSSL 3.0.13 did not qualify a hybrid client offer. The initial probe failed because the client's connection-close handling invalidated an otherwise complete application exchange. The corrected probe independently requires a valid chain, exact group and HTTP success.
+
+At the same transport revision, Linux x64 with OpenSSL 3.5.5 negotiated both authenticated X25519 TLS 1.3 and, on a fresh connection restricted to a single offer, authenticated X25519MLKEM768 TLS 1.3. Both returned HTTP 200 from the actual management listener. The TLS 1.2, wrong trust anchor and wrong IP probes failed before HTTP success. Exit 0. The shipped strict transport policy remains closed where the adapter lacks trusted enforcement of the negotiated group. This result qualifies this local listener, runtime and OpenSSL build only.
+
+The native workspace fixtures selected these Docker Hub architecture-specific manifest digests. The existing pinned ASP.NET base references remain in [deployment lifecycle evidence](v06-deployment-lifecycle.md).
+
+| Host | PostgreSQL 17.12 Bookworm SHA-256 | NGINX Unprivileged stable SHA-256 |
+| --- | --- | --- |
+| Linux x64 | `c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03` | `7434e3643daaca0229b58d481a58dbda6ec4f4d425c216905fe24530a3d20ce9` |
+| Linux ARM64 | `f3f92abad8b8105cb7e2bb5d76433640025be3221ce9758ba0ebcf0e115a73a9` | `9827f5394733243c4480cd38e6c0037cbbf7b3d82dbc7fb906a095790849eff7` |
