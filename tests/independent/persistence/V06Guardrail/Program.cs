@@ -37,7 +37,7 @@ var config = JsonSerializer.SerializeToUtf8Bytes(new
         new { Issuer = issuer, Subject = "agent", PrincipalId = Guid.NewGuid(), Kind = "Service" } }
 });
 var management = ManagementIdentity.Load(new MemoryStream(config));
-var policy = new GuardrailExceptionPolicy(state.Workspace, rule, operation, 1, 15, store);
+var policy = new GuardrailExceptionPolicy(state.Workspace, rule, operation, 1, 30, store);
 var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
 builder.Services.AddRouting();
 builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
@@ -59,7 +59,7 @@ switch (phase)
         Require(attempts.Count(a => a.Code == HttpStatusCode.OK) == 1);
         Require(attempts.Count(a => a.Code == HttpStatusCode.Conflict) == 3);
         var grant = attempts.Single(a => a.Code == HttpStatusCode.OK).Decision!;
-        Require(grant.ExpiresAt > DateTimeOffset.UtcNow && grant.ExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(15));
+        Require(grant.ExpiresAt > DateTimeOffset.UtcNow && grant.ExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30));
         await Expect("use", HttpStatusCode.Conflict, grant: preview.Grant);
         var request = Guid.NewGuid();
         await Expect("use", HttpStatusCode.OK, request, grant.Grant);

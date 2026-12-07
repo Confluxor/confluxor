@@ -22,17 +22,8 @@ class GuardrailLifecycle(retention.GovernanceRetention):
                                   str(self.root / "synthetic-state.json"), data=self.password + "\n")
             self.assertIn("PASS guardrail " + stage, output.stdout)
 
-        run("activate")
-        run("restart")
-        time.sleep(16)
-        run("expired")
         db = "orchestrix_test"
-        counts = self.sql(db, """
-            SELECT kind, count(*) FROM observability.guardrail_exception_events
-            GROUP BY kind ORDER BY kind
-            """).stdout.splitlines()
-        self.assertEqual(["1|1", "2|1", "3|2", "4|4", "5|1"], counts)
-        login, _ = self.configs[db]
+        run("activate")
         self.sql(db, "SET ROLE orchestrix_test_owner; REVOKE INSERT ON "
                  "observability.guardrail_exception_events FROM orchestrix_test")
         try:
@@ -40,6 +31,15 @@ class GuardrailLifecycle(retention.GovernanceRetention):
         finally:
             self.sql(db, "SET ROLE orchestrix_test_owner; GRANT INSERT ON "
                      "observability.guardrail_exception_events TO orchestrix_test")
+        run("restart")
+        time.sleep(31)
+        run("expired")
+        counts = self.sql(db, """
+            SELECT kind, count(*) FROM observability.guardrail_exception_events
+            GROUP BY kind ORDER BY kind
+            """).stdout.splitlines()
+        self.assertEqual(["1|1", "2|1", "3|2", "4|4", "5|1"], counts)
+        login, _ = self.configs[db]
         for verb in ("DELETE FROM", "TRUNCATE"):
             result = self.sql(db, f"{verb} observability.guardrail_exception_events", login, expected=None)
             self.assertNotEqual(0, result.returncode)
