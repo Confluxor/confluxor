@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Core.Workflows;
 
@@ -120,10 +121,10 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
     {
         token.ThrowIfCancellationRequested();
         if (!StageGraphAllows(step, action))
-            return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+            return scheduling.DenyAdmissionAsync(SecurityDecision.AuthorityDenied, SchedulingReason.PolicyDenied, token);
         if (action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
             !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0)))
-            return scheduling.DenyContainmentAsync(token);
+            return scheduling.DenyAdmissionAsync(SecurityDecision.ContainmentDenied, SchedulingReason.PolicyDenied, token);
         if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||
@@ -137,11 +138,11 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
              (step.Inputs.Requirements.IsDefaultOrEmpty || !step.Inputs.Requirements.Any(r =>
                 r.Key == "engineer-direction" && r.AcceptedSources.SequenceEqual(
                     [new(Context.ContextOrigin.OwnerDecision, "question-answer")])))))
-            return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+            return scheduling.DenyAdmissionAsync(SecurityDecision.AuthorityDenied, SchedulingReason.PolicyDenied, token);
 
         var quote = estimates.Find(work);
         if (quote is not { Enforceable: true } || quote.MaximumUsd > step.MaximumAllowanceUsd)
-            return Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingEstimate));
+            return scheduling.DenyAdmissionAsync(SecurityDecision.AuthorityDenied, SchedulingReason.MissingEstimate, token);
 
         return scheduling.EnqueueEngineeringAsync(work, workspace, task, authenticatedRequester,
             step.Inputs, evidence, quote, step.Bind(action), token, controls, step.StageGraph, step.Capacity, step.FallbackFrom, step.RoutingEvidence);

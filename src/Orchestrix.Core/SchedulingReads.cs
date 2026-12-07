@@ -40,11 +40,11 @@ public sealed record JobCheckpoint(ScheduledJob? Job, ClarificationEvent? Curren
 
 public sealed partial class DurableScheduling
 {
-    internal async Task<SchedulingResult> DenyContainmentAsync(CancellationToken token)
+    internal async Task<SchedulingResult> DenyAdmissionAsync(Observability.SecurityDecision decision, SchedulingReason reason, CancellationToken token)
     {
         if (storage is Observability.IOperationalSecurityStore store)
-            await store.RecordSystemDecisionAsync(Observability.SecurityDecision.ContainmentDenied, token);
-        return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            await store.RecordSystemDecisionAsync(decision, token);
+        return new(SchedulingStatus.Denied, reason);
     }
 
     internal Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token) =>
