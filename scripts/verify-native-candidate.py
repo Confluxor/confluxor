@@ -19,6 +19,13 @@ import browser_tools
 import postgres_fixture
 
 BASE = "008cf2482a19a285f591667ead21a1d1c29afc4f"
+V06_BASE = "c4088d84b8ce9f28846b138abba3ae5d2a51d727"
+
+
+def milestone_base(branch):
+    return V06_BASE if branch == "milestone/v06" else BASE
+
+
 TARGETS = {"throughput","idleCpu","idleRss","loadRss","eventVisibility","queryLatency","eventDelivery","healthyOptionalDelivery"}
 
 
@@ -37,7 +44,7 @@ def check_revision(branch, revision, retired=False):
     require((current == branch or (retired and current == "main")) and git("rev-parse","HEAD") == revision,
             "Checkout or candidate revision differs")
     require(not git("status","--porcelain=v1","--untracked-files=all"), "Checkout contains changes")
-    git("merge-base","--is-ancestor",BASE,revision)
+    git("merge-base","--is-ancestor",milestone_base(branch),revision)
 
 
 def fresh(pattern, before):
@@ -154,17 +161,32 @@ def child_evidence(branch, revision, run):
             and [a["seededTerminalJobs"] for a in measured["arms"]] == measured["historySizes"],
             "Missing historical scalability acceptance")
     details = {"evidenceSha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}}
-    if branch == "candidate/v05":
+    if branch == "milestone/v06":
+        for arm in measured["arms"]:
+            pair = arm["memberListing"]
+            scoped = pair["members-scoped"]
+            require(scoped["verifiedSessionChecks"] == pair["members-snapshot"]["verifiedSessionChecks"] == 1 and
+                    scoped["rowsReturned"] <= pair["members-snapshot"]["rowsReturned"] and scoped["dataQueries"] and
+                    all(set(q["relations"]) <= {"scheduler_state", "workspace_membership_events"}
+                        for q in scoped["dataQueries"]), "Scoped member projection or verified checkout evidence differs")
+    if branch in ("candidate/v05", "milestone/v06"):
         faults = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v05"]
         details["faultEvidence"] = verify_fault_receipt(ROOT, faults, run, revision)
     return details
 
 
-def migrations():
+def migrations(base=BASE):
     directory = "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
-    protected = git("ls-tree", "-r", "--name-only", BASE, "--", directory).splitlines()
-    require(protected and not git("diff", "--name-only", BASE, "HEAD", "--", *protected),
+    protected = git("ls-tree", "-r", "--name-only", base, "--", directory).splitlines()
+    require(protected and not git("diff", "--name-only", base, "HEAD", "--", *protected),
             "Accepted migrations changed")
+
+
+def verify_milestone_migrations(branch):
+    if branch == "milestone/v06":
+        migrations(V06_BASE)
+    else:
+        migrations()
 
 
 def verify_sealed(path, branch, revision, evaluation=None):
@@ -180,7 +202,7 @@ def verify_sealed(path, branch, revision, evaluation=None):
             record["registeredReceipt"] == str(full.relative_to(ROOT)) and
             record["registeredSha256"] == hashlib.sha256(full.read_bytes()).hexdigest(),
             "Native acceptance evidence changed")
-    migrations()
+    verify_milestone_migrations(branch)
 
 
 def verify(args):
@@ -238,9 +260,9 @@ def verify(args):
         record["registeredReceipt"] = str(full.relative_to(ROOT))
         record["registeredSha256"] = hashlib.sha256(full.read_bytes()).hexdigest()
         record["suiteCounts"] = dict(Counter(row["status"] for row in run["suites"]))
-        migrations()
+        verify_milestone_migrations(args.branch)
         record["governanceExit"] = subprocess.run([sys.executable, "-I", "-B", "governance/development.py",
-                                                   "check", "--base", BASE, "--worktree"]).returncode
+                                                   "check", "--base", milestone_base(args.branch), "--worktree"]).returncode
         require(record["governanceExit"] == 0, "Development integrity failed")
         check_revision(args.branch, args.revision)
         record["accepted"] = True
@@ -261,7 +283,7 @@ def verify(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05"))
+    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05", "milestone/v06"))
     parser.add_argument("revision")
     parser.add_argument("--check", action="store_true", help="Revalidate retained evidence, including after branch retirement")
     parser.add_argument("--postgres-bin", type=Path, default=os.environ.get("ORCHESTRIX_POSTGRES_BIN",
