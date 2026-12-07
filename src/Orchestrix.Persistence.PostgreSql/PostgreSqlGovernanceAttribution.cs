@@ -39,6 +39,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IGovernanceDeci
     {
         if (decision.Request == Guid.Empty || decision.Actor == Guid.Empty ||
             !Enum.IsDefined(decision.Rule) || !Enum.IsDefined(decision.Outcome) ||
+            (decision.Resource is { } resource && !Enum.IsDefined(resource)) ||
+            (decision.CapacityScope is { } scope && !Enum.IsDefined(scope)) ||
+            (decision.Adapter is { } adapter && !Enum.IsDefined(adapter)) ||
             !Digest(decision.ArtifactDigest) || !Digest(decision.PolicyDigest) ||
             decision.WarningVersion is < 1 || decision.Acknowledged.HasValue && !decision.WarningVersion.HasValue)
             throw new ArgumentException("Invalid governance attribution.", nameof(decision));

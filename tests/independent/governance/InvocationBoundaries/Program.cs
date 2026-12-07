@@ -91,15 +91,29 @@ Check((await Run(jobIds[1])).Scheduling.Reason == SchedulingReason.CapacityExhau
 Check(provider.Invocations == 0, "Limit denials invoked the provider.");
 await SetCeiling(20);
 await Queue(jobIds[2], 4);
-provider.Refusal = new(ExecutionStatus.AuthenticationUnavailable, null, null, null, TimeSpan.Zero, null);
+provider.ImmediateResult = new(ExecutionStatus.AuthenticationUnavailable, null, null, null, TimeSpan.Zero, null);
 Check((await Run(jobIds[2])).Execution?.ProviderStatus == ExecutionStatus.AuthenticationUnavailable, "Credential refusal was not retained.");
 await Queue(jobIds[3], 4);
-provider.Refusal = new(ExecutionStatus.UnknownProviderOutcome, null, null, null, TimeSpan.Zero, null)
+provider.ImmediateResult = new(ExecutionStatus.UnknownProviderOutcome, null, null, null, TimeSpan.Zero, null)
     { UnavailableAdapter = GovernanceAdapter.Network };
 Check((await Run(jobIds[3])).Execution?.ProviderStatus == ExecutionStatus.UnknownProviderOutcome, "Network outcome was not retained.");
 
+await Queue(jobIds[5], 4);
+provider.ImmediateResult = new(ExecutionStatus.Succeeded, null, "synthetic", new(0, 0, null, 1, null), TimeSpan.Zero, 0)
+    { LocalComputeSlotsUsed = 1 };
+var interrupted = new ScheduledExecution(scheduler, store, registry, new Resolver(request), clock,
+    stageOutput: (_, _, _) => throw new IOException("Synthetic interruption after persisted provider completion."));
+try
+{
+    await interrupted.RunAsync(jobIds[5], "fixture-interrupted", TimeSpan.FromSeconds(30), token);
+    throw new InvalidOperationException("The post-effect interruption was not exercised.");
+}
+catch (IOException error) when (error.Message.StartsWith("Synthetic interruption", StringComparison.Ordinal)) { }
+Check((await scheduler.CancelAsync(jobIds[5], token)).Job?.State == ScheduledState.ReconciliationRequired,
+    "Interruption did not require reconciliation.");
+
 await Queue(jobIds[4], 4);
-provider.Refusal = null;
+provider.ImmediateResult = null;
 var active = Run(jobIds[4]);
 await provider.Entered.Task.WaitAsync(token);
 Check(await store.TransactAsync(tx => tx.ChangeMembership(workspace, admin, member, 2, MembershipChange.Disable), token)
@@ -112,13 +126,20 @@ var recovered = new PostgreSqlOrchestrationPersistence(reopened);
 var recoveredScheduler = new DurableScheduling(recovered);
 await recoveredScheduler.RecoverAsync(token);
 var stuck = (await recovered.ReadAsync(token)).Jobs.Single(j => j.Work.Id == jobIds[4]);
-Check(stuck.State == ScheduledState.ReconciliationRequired, "Restart cleared an uncertain effect.");
+Check(stuck.State == ScheduledState.ReconciliationRequired &&
+      (await recovered.ReadAsync(token)).Reservations.Any(r => r.JobId == stuck.Work.Id && r.Held > 0 && r.Actual is null),
+      "Restart released an uncertain exposure.");
+var confirmed = (await recovered.ReadAsync(token)).Jobs.Single(j => j.Work.Id == jobIds[5]);
 var reconcile = new WorkspaceReconciliation(recovered, recovered.GetExecutionAsync, clock);
 Check((await reconcile.ResolveAsync(workspace, admin, stuck.Work.Id, stuck.DispatchId!.Value, stuck.Version, token)).Status
     == SchedulingStatus.Conflict, "An uncertain completion was accepted as a terminal receipt.");
+Check((await reconcile.ResolveAsync(workspace, admin, confirmed.Work.Id, confirmed.DispatchId!.Value, confirmed.Version, token)).Status
+    == SchedulingStatus.Applied, "The authenticated terminal receipt did not reconcile.");
+Check((await reconcile.ResolveAsync(workspace, admin, confirmed.Work.Id, confirmed.DispatchId.Value, confirmed.Version, token)).Status
+    == SchedulingStatus.AlreadyApplied, "Reconciliation replay changed the outcome.");
 await new ScheduledExecution(recoveredScheduler, recovered, registry, new Resolver(request), clock)
     .RunAsync(jobIds[4], "fixture-restart", TimeSpan.FromSeconds(30), token);
-Check(provider.Invocations == 3, "The uncertain external effect was invoked twice.");
+Check(provider.Invocations == 4, "The uncertain external effect was invoked twice.");
 Console.WriteLine(member.ToString("D"));
 
 static void Check(bool condition, string error)
@@ -148,14 +169,14 @@ sealed class GatedProvider : IProviderCapabilitySource, IExecutionProvider, IPro
             .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, Yes).Add(ToolIsolationGuarantee.BlocksExternalSideEffects, Yes))
         { Funding = ExecutionFunding.Local, InferenceLocation = InferenceLocation.InsideDeployment, PreventsAdditionalUsageCredits = Yes };
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public ExecutionResult? Refusal { get; set; }
+    public ExecutionResult? ImmediateResult { get; set; }
     public int Invocations { get; private set; }
     public bool Stopped { get; private set; }
     public Task<ProviderHealth> CheckHealthAsync(CancellationToken token) => Task.FromResult(new ProviderHealth(ProviderHealthStatus.Healthy));
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token)
     {
         Invocations++;
-        if (Refusal is { } refusal) return refusal;
+        if (ImmediateResult is { } result) return result;
         Entered.TrySetResult();
         try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
         finally { Stopped = token.IsCancellationRequested; }

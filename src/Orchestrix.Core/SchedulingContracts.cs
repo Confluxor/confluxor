@@ -95,7 +95,9 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason Reason = SchedulingReason.None,
     ScheduledJob? Job = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public ResourceKey? RefusedResource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public CapacityScope? RefusalScope { get; init; }
 }
 

@@ -17,7 +17,7 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
         cls.program = project.parent / "bin/Debug/net10.0/InvocationBoundaries.dll"
 
     def test_limits_revocation_and_uncertainty(self):
-        jobs = [str(uuid.uuid4()) for _ in range(5)]
+        jobs = [str(uuid.uuid4()) for _ in range(6)]
         member = self.command("dotnet", str(self.program), str(self.port), *jobs, data=self.password + "\n").stdout.strip()
         uuid.UUID(member)
         rows = self.sql("orchestrix_test", (ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
@@ -36,3 +36,8 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
                          (withdrawal["actor"], withdrawal["request"], effect["dispatch"], withdrawal["after"]))
         self.assertEqual((member, gate["dispatch"]), (unknown["actor"], unknown["request"]))
         self.assertEqual(0, effect["state"])
+        (resolved, attribution) = [(r, g) for r, g in scoped[5] if r["kind"] == "settlement" and g["outcome"] == 5]
+        self.assertEqual((13, 4, 5), (attribution["rule"], attribution["before"], attribution["after"]))
+        self.assertNotEqual(member, attribution["actor"])
+        self.assertEqual(1, sum(1 for row in rows if (decision := row.get("governance")) and
+                                decision["request"] == attribution["request"] and decision["outcome"] == 1))
