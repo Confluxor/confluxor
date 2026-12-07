@@ -131,7 +131,7 @@ def main():
 
         def wait_database():
             for _ in range(60):
-                result = subprocess.run(["docker", "exec", pg, "pg_isready", "-q", "-U", "postgres"],
+                result = subprocess.run(["docker", "exec", pg, "pg_isready", "-q", "-h", "postgres.workspace.internal", "-U", "postgres"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if result.returncode == 0:
                     return
