@@ -30,3 +30,16 @@ V04.1 requires a local scaling envelope with synthetic history, shared capacity 
 ## V04.1 and V05 carry-forward
 
 Native local gates cover PostgreSQL 17 concurrent workers, graceful and interrupted shutdown, both V04 benchmark orders, four history sizes, Chromium and the stock HTTPS host. External V05 gates cover issuer registration/revocation, target trust and key custody, negotiated crypto, independent provider charge and prepaid debit enforcement, containment on qualified hosts, and publication under a real hosted draft identity. These require evidence on the selected deployment and separate authority before effects. The private candidate introduces no payable routing default. [Per-requirement gates](../audit/v05-requirement-dispositions.md)
+
+## V06 pilot handoff
+
+Every external check below is open. The deployment owner records exact target, authority, revision, result and reconciled exposure for the applicable acceptance phase.
+
+| Open check | Evidence needed |
+| --- | --- |
+| Provider, region, model and funding | Actual model/revision availability in the authorized region, qualified identity, verified prices, attributable final usage and enforced maximum cost or eligible prepaid/subscription balance. |
+| Account and identity | Scoped IAM permissions and denials, real IdP client registration, redirect URI, reauthentication, revocation and current membership at effect time. |
+| Transport | Chain and hostname validation, policy floor and negotiated mechanism on each actual endpoint. A strict hybrid profile requires authenticated positive negotiation evidence. |
+| Source and publication | Approved project/repository, tenant-specific mapping, exact reviewed digest, draft-only authority and single-create reconciliation after lost acknowledgement. |
+| Recovery | Independently held backup key and trusted archive digest, isolated restore, revoked credentials, preserved questions and ledger, reconciliation before retry, and measured target recovery window. |
+| Remote operations | Engineer CLI from a separate authorized machine, operator stops, service identity, private ingress and durable governance records at the deployed target. |
