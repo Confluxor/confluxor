@@ -127,6 +127,7 @@ def summarize_plans(logs, application):
     counts = Counter()
     per_query = []
     write_targets = []
+    statement_costs = {}
     for row in logs:
         if len(row) < 23 or row[22] != application:
             continue
@@ -164,13 +165,27 @@ def summarize_plans(logs, application):
         counts["rowLockPlans"] += sum(node["Node Type"] == "LockRows" for node in nodes)
         relations = sorted({node.get("Relation Name") for node in nodes if node.get("Schema") in
             ("orchestration", "accounting", "observability") and node.get("Relation Name")})
+        sql = " ".join(entry["Query Text"].lower().split())
+        shape = hashlib.sha256(sql.encode()).hexdigest()
+        category = "application" if relations else "other"
+        if sql.startswith("with expected(name, login, connection_limit) as"):
+            category = "checkout-session"
+        elif sql.startswith("with identities as") and "expected_tables(namespace, name)" in sql:
+            category = "checkout-schema"
+        elif sql.startswith("select to_regclass($1::text) is not null"):
+            category = "checkout-relation-probe"
+        cost = statement_costs.setdefault(shape, {"category": category, "calls": 0,
+            "resultRows": 0, "catalogRelationVisits": 0})
+        cost["calls"] += 1
+        cost["resultRows"] += transfers
+        cost["catalogRelationVisits"] += sum(node["Actual Loops"] * (node["Actual Rows"] +
+            node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
+            for node in nodes if node.get("Schema") == "pg_catalog" and "Relation Name" in node)
         if not relations:
             continue
-        sql = " ".join(entry["Query Text"].lower().split())
         probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
         # A complete history transfer or a new query shape is visible even if wall time improves.
         # Hash the parameterized query shape. Raw statements and parameters stay private.
-        shape = hashlib.sha256(sql.encode()).hexdigest()
         examined = Counter()
         for node in nodes:
             if node.get("Schema") in ("orchestration", "accounting", "observability") and node.get("Relation Name"):
@@ -186,6 +201,8 @@ def summarize_plans(logs, application):
     require(counts["sqlStatements"] > 0 and counts["plannedStatements"] > 0 and per_query, "no statement/plan attribution")
     return {**{key: counts[key] for key in ("sqlStatements", "explicitTransactions", "plannedStatements",
             "rowsReturned", "rowLockPlans", "writeStatements", "loggedLockWaitMs", "commits", "rollbacks")},
+            "statementCosts": statement_costs,
+            "verifiedSessionChecks": sum(c["calls"] for c in statement_costs.values() if c["category"] == "checkout-session"),
             "serverCpuMs": counts.get("serverCpuMs"), "writeTargets": write_targets, "dataQueries": per_query}
 
 
