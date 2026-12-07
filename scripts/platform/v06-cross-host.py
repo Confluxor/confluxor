@@ -28,9 +28,13 @@ PROJECTS = {"cli": "tools/OrchestrixCli", "pg": "tests/independent/persistence/V
 LIBRARIES = {"cli": "OrchestrixCli.dll", "pg": "V06Transport.dll"}
 
 
+class VerificationFailure(Exception):
+    """Only fixed labels and numeric status codes may enter this exception."""
+
+
 def require(value, message):
     if not value:
-        raise RuntimeError(message)
+        raise VerificationFailure(message)
 
 
 def verified(revision):
@@ -90,6 +94,22 @@ def serve(kind):
         if kind == "cli":
             case.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
                                                "ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner})
+            def status(path):
+                return case.api("GET", path, subject=None)[0]
+            before = status("/health/ready")
+            membership = case.api("GET", f"/api/v1/workspaces/{case.workspace}/membership")[0]
+            require(before == 200 and membership == 200, f"Bootstrapped API unavailable (ready {before}, member {membership})")
+            case.stop_database()
+            try:
+                live = status("/health/live")
+                down = status("/health/ready")
+                require(live == 200 and down == 503, f"Database outage checks returned live {live}, ready {down}")
+            finally:
+                case.start()
+            after = status("/health/ready")
+            require(after == 200, f"Readiness after database restart was {after}")
+            print("Verified management readiness 200, database stopped, liveness 200 and readiness 503, restarted readiness 200.",
+                  file=sys.stderr, flush=True)
             port = case.web_port
             payload = dict(workspace=case.workspace, owner=case.jwt("owner"),
                            outsider=case.jwt("outsider"), trust=case.tls_cert.read_text(),
@@ -181,7 +201,7 @@ def coordinate(args):
             (args.server, args.client)), "Distinct designated SSH aliases are required")
     for source in (args.server_source, args.client_source):
         require(re.fullmatch(r"/[a-zA-Z0-9_./-]+", source) and ".." not in Path(source).parts, "Invalid source path")
-    for kind in ("pg", "cli"):
+    for kind in (("pg", "cli") if args.suite == "all" else (args.suite,)):
         with tempfile.TemporaryDirectory(prefix="ox-tunnel-", dir="/tmp") as sockets:
             with master(args.server, Path(sockets) / "s") as server, master(args.client, Path(sockets) / "c") as client_ssh:
                 target = subprocess.check_output([*client_ssh, args.client,
@@ -205,8 +225,15 @@ def coordinate(args):
                                 bridge = sock.getsockname()[1]
                             subprocess.run([*server, "-O", "forward", "-L", f"127.0.0.1:{bridge}:127.0.0.1:{remote_port}",
                                             args.server], check=True, timeout=10)
-                            forwarded = checked_port(subprocess.check_output([*client_ssh, "-O", "forward", "-R",
-                                f"127.0.0.1:0:127.0.0.1:{bridge}", args.client], text=True, timeout=10))
+                            # Management validates its complete HTTPS authority, including the listener port.
+                            # Preserve that authority over the two SSH hops.
+                            if kind == "cli":
+                                forwarded = remote_port
+                                subprocess.run([*client_ssh, "-O", "forward", "-R",
+                                    f"127.0.0.1:{forwarded}:127.0.0.1:{bridge}", args.client], check=True, timeout=10)
+                            else:
+                                forwarded = checked_port(subprocess.check_output([*client_ssh, "-O", "forward", "-R",
+                                    f"127.0.0.1:0:127.0.0.1:{bridge}", args.client], text=True, timeout=10))
                             report = json.loads(subprocess.check_output([*client_ssh, args.client, remote_command(
                                 args.client_source, args.revision, "client", kind, target, str(forwarded))], timeout=70))
                             require(report.get("suite") == kind and report.get("passed") == (4 if kind == "pg" else 3)
@@ -226,6 +253,7 @@ def main():
     parser.add_argument("--revision", required=True)
     subs = parser.add_subparsers(dest="action", required=True)
     run = subs.add_parser("run")
+    run.add_argument("--suite", choices=("all", "pg", "cli"), default="all")
     for name in ("server", "client", "server-source", "client-source"):
         run.add_argument("--" + name, required=True)
     for name in ("serve", "prepare", "client"):
@@ -250,6 +278,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except VerificationFailure as error:
+        print("Cross-host verification failed: " + str(error), file=sys.stderr)
+        sys.exit(1)
     except Exception as error:
         # Unexpected fixture or protocol data must stay out of diagnostics.
         print("Cross-host verification failed (" + type(error).__name__ + ").", file=sys.stderr)
