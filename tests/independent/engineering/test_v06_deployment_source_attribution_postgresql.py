@@ -29,11 +29,13 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         task = f"{ws}/backlog/{self.task}"
         status, item = self.api("GET", task)
         self.assertEqual(200, status)
+        assignment_evidence = f"""SELECT count(*) FROM observability.governance_archive
+            WHERE kind='source-authority' AND task_id='{self.task}' AND governance->>'actor'='{self.admin}'
+              AND governance->>'outcome'='6'"""
+        original_count = int(self.sql(db, assignment_evidence).stdout)
         selection = urlencode({"revision": item["revision"], "owner": self.owner})
         self.assertEqual(204, self.api("PUT", task + "/assignment?" + selection, subject="admin")[0])
-        self.assertEqual("1", self.sql(db, f"""SELECT count(*) FROM observability.governance_archive
-            WHERE kind='source-authority' AND task_id='{self.task}' AND governance->>'actor'='{self.admin}'
-              AND governance->>'outcome'='6'""").stdout.strip())
+        self.assertEqual(original_count + 1, int(self.sql(db, assignment_evidence).stdout))
         source = f"{ws}/work-sources/{self.source}"
         self.assertEqual(200, self.api("POST", source + "/sync?container=team/release", subject="admin")[0])
         export = self.sql(db, (installed.ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
