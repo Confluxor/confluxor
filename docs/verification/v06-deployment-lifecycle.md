@@ -28,7 +28,7 @@ The first private Compose run on both architectures failed at `0d31ddb1132d403e1
 
 The service ran with the management profile's disabled admission, dispatch and publication switches. The fixture had no external ingress, identity provider or database. The native PostgreSQL and process supervisor cases above supply separate evidence. [Compose profile](../../deploy/management/README.md)
 
-On Unix the management listener checks the server PEM key's leaf type and mode before the TLS library reopens it by path. The current listener does not independently bound that read or establish each ancestor's ownership and immutability. Keep the mount and its complete ancestry under the service supervisor's authority. Qualification against a mutable parent or redirected key during open remains an R-SEC-043 obligation.
+At the original `8809e3a` container revision the Unix management listener checked the server PEM key's leaf type and mode before the TLS library reopened it by path. That revision did not bound the read or independently establish each ancestor's ownership and immutability. Keep the mount and its complete ancestry under the service supervisor's authority. The [continuation evidence](v06-continuation.md) records the replacement descriptor-based reader and its native checks.
 
 The stock T07 restored journey disables a member in the restored system and then checks denial. Database credential rotation is tested with independent logins. Restoring an old application membership snapshot still requires reconciliation with authoritative revocations issued after the backup cutoff before enabling access. The fixture does not qualify that independent revocation source.
 
