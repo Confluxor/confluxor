@@ -373,6 +373,14 @@ public static class ManagementHost
         var purpose = rehearsal ? PostgreSqlConnectionPurpose.TestRuntime : PostgreSqlConnectionPurpose.ProductionRuntime;
         var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
         var (database, login) = deployment.GetConnectionIdentity(purpose);
+        var secretDirectory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY");
+        var password = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_PASSWORD");
+        if (secretDirectory is not null)
+        {
+            if (password is not null)
+                throw new InvalidOperationException("Select one management database credential source.");
+            password = PostgreSqlMountedCredential.Read(secretDirectory, rehearsal ? "test-runtime" : "production-runtime");
+        }
         return new(new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {
@@ -380,8 +388,16 @@ public static class ManagementHost
             Port = ReadInteger("DB_PORT", 5432, 1, 65535),
             Database = database,
             Username = login,
+            RootCertificateFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_CA_FILE"),
+            TransportPolicy = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_TRANSPORT_POLICY") switch
+            {
+                null or "compatible" => PostgreSqlTransportPolicy.Compatible,
+                "tls13" => PostgreSqlTransportPolicy.Tls13,
+                "hybrid-required" => PostgreSqlTransportPolicy.HybridRequired,
+                _ => throw new InvalidOperationException("Unknown PostgreSQL transport policy.")
+            },
             ApplicationName = "Orchestrix Management"
-        }, Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_PASSWORD") ?? "");
+        }, password ?? "");
     }
 
     private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)

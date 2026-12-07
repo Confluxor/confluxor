@@ -1,0 +1,131 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Orchestrix.CryptoInventory;
+
+internal static class Program
+{
+    private sealed record Finding(string Surface, string Location, string Mechanism, string InputSha256, int Line);
+    private sealed record Decision(string FindingSha256, DateTimeOffset ExpiresAt);
+    private sealed record Policy(int Version, Decision[] Exceptions);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
+    // A supervisor supplies an independent digest of the authorized policy and explicit build inputs.
+    // No in-tree ignore file, source directive or symbol suppression affects this inventory.
+    public static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length < 6) throw new InvalidDataException();
+            var root = Path.GetFullPath(args[0]);
+            var policyBytes = File.ReadAllBytes(args[1]);
+            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(policyBytes), Convert.FromHexString(args[2])))
+                throw new InvalidDataException();
+            var policy = JsonSerializer.Deserialize<Policy>(policyBytes, Json);
+            if (policy is not { Version: 1, Exceptions: not null } ||
+                policy.Exceptions.Any(x => x is null || x.FindingSha256 is not { Length: 64 } ||
+                    !x.FindingSha256.All(char.IsAsciiHexDigit))) throw new InvalidDataException();
+            var now = DateTimeOffset.UtcNow;
+            var approved = policy.Exceptions.Where(x => x.ExpiresAt > now).Select(x => x.FindingSha256)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var findings = new HashSet<Finding>();
+            var inputs = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var sources = new List<SyntaxTree>();
+            var assemblies = new List<MetadataReference>();
+            var assets = 0;
+            var binaries = 0;
+            foreach (var argument in args.Skip(3))
+            {
+                var path = Path.GetFullPath(argument, root);
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathFullyQualified(relative))
+                    throw new InvalidDataException();
+                for (FileSystemInfo? item = new FileInfo(path); item is not null && item.FullName != root;
+                    item = item is DirectoryInfo d ? d.Parent : ((FileInfo)item).Directory)
+                    if (item.LinkTarget is not null) throw new InvalidDataException();
+                var bytes = File.ReadAllBytes(path);
+                var digest = Digest(bytes);
+                inputs.Add(relative, digest);
+                if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                    sources.Add(CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes), path: relative));
+                else if (Path.GetFileName(path) == "project.assets.json" || path.EndsWith(".deps.json", StringComparison.Ordinal))
+                {
+                    using var document = JsonDocument.Parse(bytes);
+                    foreach (var library in document.RootElement.GetProperty("libraries").EnumerateObject())
+                        findings.Add(new("dependency", relative, library.Name, digest, 0));
+                    assets++;
+                }
+                else if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var reader = new PEReader(new MemoryStream(bytes, writable: false));
+                    var metadata = reader.GetMetadataReader();
+                    foreach (var handle in metadata.TypeReferences)
+                    {
+                        var type = metadata.GetTypeReference(handle);
+                        var ns = metadata.GetString(type.Namespace);
+                        if (InScope(ns)) findings.Add(new("artifact-type-reference", relative,
+                            ns + "." + metadata.GetString(type.Name), digest, 0));
+                    }
+                    assemblies.Add(MetadataReference.CreateFromImage(bytes));
+                    binaries++;
+                }
+                else throw new InvalidDataException();
+            }
+            if (sources.Count == 0 || binaries == 0 || assets == 0) throw new InvalidDataException();
+            var framework = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
+            assemblies.AddRange(framework.Select(p => MetadataReference.CreateFromFile(p)));
+            var compilation = CSharpCompilation.Create("CryptoInventoryInput", sources, assemblies,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            foreach (var tree in sources)
+            {
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var expression in tree.GetRoot().DescendantNodes().Where(node =>
+                    node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or MemberAccessExpressionSyntax))
+                {
+                    var symbol = model.GetSymbolInfo(expression).Symbol;
+                    var type = symbol?.ContainingType;
+                    if (type is null || !InScope(type.ContainingNamespace.ToDisplayString())) continue;
+                    findings.Add(new("source-symbol", tree.FilePath, type.ToDisplayString() + "." + symbol!.Name,
+                        inputs[tree.FilePath], expression.GetLocation().GetLineSpan().StartLinePosition.Line + 1));
+                }
+            }
+            var unresolved = compilation.GetDiagnostics().Count(x => x.Severity == DiagnosticSeverity.Error);
+            var runtime = RuntimeInformation.FrameworkDescription + "/" + RuntimeInformation.RuntimeIdentifier;
+            foreach (var capability in new[] { ("AesGcm", AesGcm.IsSupported), ("MLKem", MLKem.IsSupported),
+                ("MLDsa", MLDsa.IsSupported) })
+                findings.Add(new("runtime-capability", runtime, capability.Item1 + "/" + capability.Item2, "", 0));
+            var rows = findings.OrderBy(x => x.Surface, StringComparer.Ordinal).ThenBy(x => x.Location, StringComparer.Ordinal)
+                .ThenBy(x => x.Line).ThenBy(x => x.Mechanism, StringComparer.Ordinal).Select(finding =>
+                {
+                    var id = Digest(JsonSerializer.SerializeToUtf8Bytes(finding, Json));
+                    return new { finding, id, approved = approved.Contains(id) };
+                }).ToArray();
+            Console.WriteLine(JsonSerializer.Serialize(new { version = 1, inputs, unresolvedCompilerErrors = unresolved,
+                findings = rows, limitations = new[] { "Explicit input set only", "Managed metadata only",
+                    "Runtime capability does not establish negotiated transport", "Reflection, native calls, inactive compilation branches and experimental SLH-DSA need independent review" } }, Json));
+            return unresolved == 0 && rows.All(row => row.approved) ? 0 : 1;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
+            ArgumentException or FormatException or CryptographicException or BadImageFormatException or
+            InvalidOperationException or KeyNotFoundException or InvalidDataException)
+        {
+            Console.Error.WriteLine("Inventory denied: invalid inputs, coverage or policy.");
+            return 2;
+        }
+    }
+
+    private static string Digest(byte[] input) => Convert.ToHexStringLower(SHA256.HashData(input));
+    private static bool InScope(string value) => value == "System.Net.Security" ||
+        value == "System.Security.Authentication" || value == "System.Security.Cryptography" ||
+        value.StartsWith("System.Security.Cryptography.", StringComparison.Ordinal);
+}
