@@ -76,6 +76,9 @@ The candidate copies this inventory and project attribution. Keep the
 release gate open until the actual image graphs and upstream notices have
 been checked. [Container scope](docs/deployment/portable-hosting.md#container-configuration-probe)
 
+The optional private management image in `deploy/management` packages the framework-dependent Worker with an operator-pinned ASP.NET Core 10 runtime image. The native ARM64 fixture retained the .NET runtime licence and third-party notices at `/usr/share/dotnet/LICENSE.txt` and `/usr/share/dotnet/ThirdPartyNotices.txt`, as well as the project's four root notice files. The retained runtime notice digests are respectively `cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310` and `2dc8f8c5a39401e928b5784ab564eb8b3ceb99ead3df8f260e0cab7e0bbecc7a`. Review the exact base image and resolved OS component terms per architecture before redistribution. [Management image](deploy/management/README.md)
+
+
 ## Upstream licence and attribution evidence
 
 | Packages | Copyright field from local package metadata | Licence and file evidence |
