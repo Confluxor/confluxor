@@ -26,6 +26,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
         new(0, 1, "security-decision", workspace, task, run, job, epoch, null, null, null, (int)decision,
             (int?)reason, now, default, null, null);
 
+    private static OperationalEvent? AuditSchedulingDecision(SchedulingMutation? operation, SchedulingResult result,
+        SchedulingSnapshot stored, DateTimeOffset now)
+    {
+        if (operation is not SchedulingMutation.CancelEngineering cancellation)
+            return DeniedTransition(operation, result, stored, now);
+
+        // Resolve the actor and scope from the authorized run. A masked denial cannot
+        // assign caller-selected identifiers to another tenant's journal.
+        if (result.Job is not { } job)
+            return SecurityEvent(SecurityDecision.AuthorizationDenied, null, null, null, null, SchedulingReason.PolicyDenied, now);
+        return new OperationalEvent(0, 1, "job", cancellation.Workspace, cancellation.Task,
+            job.Work.Id, job.Work.Id, job.Lease?.Epoch, job.DispatchId, cancellation.Principal, job.Version,
+            (int)job.State, (int)SchedulingReason.Cancelled, now, default, null, null);
+    }
+
     internal static OperationalEvent? DeniedTransition(SchedulingMutation? operation, SchedulingResult result,
         SchedulingSnapshot stored, DateTimeOffset now, ClarificationEvent? parentRegistration = null)
     {

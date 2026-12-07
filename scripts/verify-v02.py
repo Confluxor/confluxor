@@ -40,6 +40,7 @@ tests/independent/engineering/test_qualified_tls.py
 tests/independent/engineering/test_v06_clients_postgresql.py
 tests/independent/engineering/test_v06_pilot_postgresql.py
 tests/independent/engineering/test_v06_governance_effect_postgresql.py
+tests/independent/engineering/test_v06_governance_cancellation_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py

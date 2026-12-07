@@ -8,7 +8,9 @@ namespace Orchestrix.Persistence.PostgreSql;
 public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMutations
 {
     public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
-        TransactAsync(mutation.Apply, MutationDependencies.For(mutation), token, mutation);
+        // The engineering cancellation visits all child stages and requester authority.
+        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
+            MutationDependencies.For(mutation), token, mutation);
 
     public Task<int> RecoverExpiredAsync(CancellationToken token) =>
         TransactAsync(tx => tx.Recover(), new MutationDependencies(Expired: true, WakeWaiters: true), token);

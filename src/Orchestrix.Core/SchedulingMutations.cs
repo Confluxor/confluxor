@@ -67,6 +67,7 @@ public abstract record SchedulingMutation
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
     public sealed record Cancel(Guid Job) : SchedulingMutation;
+    public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation;
     public sealed record Settle(LeaseIdentity Lease, SettlementEvidence Evidence) : SchedulingMutation;
     public sealed record Reconcile(SettlementEvidence Evidence) : SchedulingMutation;
 
@@ -87,6 +88,7 @@ public abstract record SchedulingMutation
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
         Cancel c => tx.Cancel(c.Job),
+        CancelEngineering c => tx.CancelEngineering(c.Workspace, c.Task, c.Principal, c.Run),
         Settle s => tx.Settle(s.Lease, s.Evidence),
         Reconcile r => tx.Reconcile(r.Evidence),
         _ => throw new InvalidOperationException("Unsupported scheduling operation.")

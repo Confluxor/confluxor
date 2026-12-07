@@ -108,7 +108,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
-        storage.TransactAsync(tx => tx.CancelEngineering(workspace, task, principal, run), token);
+        scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run), token);
 
     public Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token) => ReadCandidateAsync(workspace, task, principal, run, token, null, null);
