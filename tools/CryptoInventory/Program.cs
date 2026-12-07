@@ -40,11 +40,11 @@ internal static class Program
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var frameworkRoot = RuntimeEnvironment.GetRuntimeDirectory().TrimEnd(Path.DirectorySeparatorChar);
             var framework = Directory.GetFiles(frameworkRoot, "*.dll");
-            var knownTypes = FrameworkTypes(framework);
+            var assemblies = new List<MetadataReference>();
+            var knownTypes = FrameworkTypes(framework, assemblies);
             var findings = new HashSet<Finding>();
             var inputs = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var sources = new List<SyntaxTree>();
-            var assemblies = new List<MetadataReference>();
             var assets = 0;
             var binaries = 0;
             foreach (var argument in args.Skip(3))
@@ -88,7 +88,6 @@ internal static class Program
                 else throw new InvalidDataException();
             }
             if (sources.Count == 0 || binaries == 0 || assets == 0) throw new InvalidDataException();
-            assemblies.AddRange(framework.Select(p => MetadataReference.CreateFromFile(p)));
             var compilation = CSharpCompilation.Create("CryptoInventoryInput", sources, assemblies,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             foreach (var tree in sources)
@@ -143,7 +142,7 @@ internal static class Program
         }
     }
 
-    private static HashSet<string> FrameworkTypes(IEnumerable<string> paths)
+    private static HashSet<string> FrameworkTypes(IEnumerable<string> paths, List<MetadataReference> assemblies)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in paths)
@@ -151,6 +150,7 @@ internal static class Program
             using var stream = File.OpenRead(file);
             using var reader = new PEReader(stream);
             if (!reader.HasMetadata) continue;
+            assemblies.Add(MetadataReference.CreateFromFile(file));
             var metadata = reader.GetMetadataReader();
             foreach (var handle in metadata.TypeDefinitions)
             {
