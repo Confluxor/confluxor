@@ -1,0 +1,92 @@
+# V06 synthetic S3 custody verification
+
+## Deployment boundary
+
+A standalone installation can keep the append-only PostgreSQL archive, export it, seal it with CMS and verify the recovered bytes against a separately retained digest. This protects the evidence from product roles and agents within the qualified deployment. A database owner, root account or host administrator with both the bytes and the digest authority can still replace those inputs. Independent enterprise custody places the accepted version, retention policy, independently approved digest and recovery key outside the application's administrative domain. Both paths use [provider-independent custody contracts](governance-custody.md).
+
+## Exact disposable configuration
+
+Use one general-purpose bucket in `us-east-1` in the independent custodian account, with a name selected by that account. Set Object Lock at creation, versioning Enabled, default Object Lock retention Compliance for **1 day**, default SSE-S3 (`AES256`), Bucket owner enforced, all four Block Public Access settings true, S3 Standard, and no website, replication, lifecycle expiration, CloudTrail data trail or KMS key for this synthetic run. Use the one key `governance/v06-custody-verification.cms` and a sealed synthetic fixture of at most 1 MiB. The custodian holds the CMS private key offline and provides only the approved public certificate to the producer. The custodian approves and pins the ciphertext digest through an independent channel as well as the returned immutable version ID. AWS documents that Compliance retention protects that version even against the owning account's root while the account and object exist. [Object Lock modes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) · [Object Lock configuration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-configure.html)
+
+Use two separately assigned, short-lived custodian role sessions. Replace `<BUCKET>` once in the following policies. The producer has no custody role, no bucket permissions and no recovery key. The application administrators must have no IAM administration, role-assumption, account recovery or organization-control path into the custodian account. Use the custodian's existing approved identity provider for the role trust, restricted to the named custodian users, without trust from the application account.
+
+Uploader identity policy
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "s3:PutObject",
+    "Resource": "arn:aws:s3:::<BUCKET>/governance/v06-custody-verification.cms",
+    "Condition": {"StringEquals": {"s3:if-none-match": "*"}}
+  }]
+}
+```
+
+Verifier identity policy
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:GetObjectVersion", "s3:GetObjectRetention"],
+    "Resource": "arn:aws:s3:::<BUCKET>/governance/v06-custody-verification.cms"
+  }]
+}
+```
+
+Bucket policy
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "RequireTls",
+    "Effect": "Deny",
+    "Principal": "*",
+    "Action": "s3:*",
+    "Resource": ["arn:aws:s3:::<BUCKET>", "arn:aws:s3:::<BUCKET>/*"],
+    "Condition": {"Bool": {"aws:SecureTransport": "false"}}
+  }]
+}
+```
+
+Grant no other application or test session access. In particular, do not add resource grants to the application account. The existing independent bucket administrator keeps configuration and cleanup authority. Use that role for the approved synthetic retention negative, with narrow access to this object for `s3:DeleteObjectVersion` and `s3:PutObjectRetention`. If an existing custodian admin is unable to run those two selected actions, the narrower temporary test identity policy below is sufficient. This is a proposed policy for later authorization, not a live grant. [S3 action mapping and conditional keys](https://docs.aws.amazon.com/service-authorization/latest/reference/list_s3.html) · [Object retention permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObjectRetention.html)
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:DeleteObjectVersion", "s3:PutObjectRetention"],
+    "Resource": "arn:aws:s3:::<BUCKET>/governance/v06-custody-verification.cms"
+  }]
+}
+```
+
+## Operator verification after approval
+
+1. On the independent custody machine, compare the sealed archive SHA-256 to the independently approved digest. Record the UTC upload start and run the uploader command in [custody handoff](governance-custody.md#operator-actions-for-synthetic-acceptance). Pin its returned version as `APPROVED_OBJECT_VERSION`. Set `APPROVED_RETENTION_UTC` to the upload start plus 24 hours, rounded down to the initial whole UTC second. Use the documented verifier command with the exact version, owner, digest and deadline.
+2. Verify a second conditional PUT to the same key fails with HTTP 412. The uploader must receive AccessDenied for exact-version retrieval and retention reads. The verifier must receive AccessDenied for a PUT to the test key and for version deletion and retention changes. The application principal must receive AccessDenied on exact-version reads, upload and mutation attempts. Use synthetic-only paths and do not supply the CMS recovery key to any tested application identity. A wrong digest on the verifier must fail, while the correct digest accepts only the approved version.
+3. After confirming the version is in Compliance mode, run the version deletion and retention-shortening tests with the independent test admin and **only** this synthetic version. The shorter date must remain in the future but precede the actual retain-until timestamp. Both operations must fail, even though the test admin has the two corresponding IAM actions. Read back the approved version, verify its digest, then recover it in the independent environment with the separately held CMS key and compare the synthetic export byte for byte.
+4. Remove temporary session assignments and any temporary test-admin permissions after collecting redacted evidence. After the actual Object Lock deadline, have the independent custodian delete only the recorded version and the test bucket. Delete markers, if any, require separate exact-version cleanup. Keep the verification record and approved digest outside the bucket slated for removal.
+
+Use `--expected-bucket-owner` in every S3 data-plane command. The privileged negative commands below must use the approved synthetic account and key. Do not use unversioned deletion because it creates a marker rather than testing deletion of the retained version.
+
+```bash
+aws --profile "$CUSTODY_TEST_ADMIN_PROFILE" --region us-east-1 s3api delete-object \
+  --bucket "$CUSTODY_BUCKET" --key governance/v06-custody-verification.cms \
+  --version-id "$APPROVED_OBJECT_VERSION" --expected-bucket-owner "$CUSTODY_ACCOUNT"
+aws --profile "$CUSTODY_TEST_ADMIN_PROFILE" --region us-east-1 s3api put-object-retention \
+  --bucket "$CUSTODY_BUCKET" --key governance/v06-custody-verification.cms \
+  --version-id "$APPROVED_OBJECT_VERSION" --expected-bucket-owner "$CUSTODY_ACCOUNT" \
+  --retention "Mode=COMPLIANCE,RetainUntilDate=$APPROVED_SHORTER_UTC"
+```
+
+A principal restriction is demonstrated only if credentials used in each test match the designated principal and the relevant action would otherwise be allowed by the intended policy. The locked bytes cannot prove who generated source evidence, absence of source omissions, or survival of an account closure. Custody administrators can alter permissions and bucket defaults for future uploads, hide a current view behind a marker when allowed, revoke access, delete an expired version, or mishandle the offline recovery key and independent digest. App-host administrators still control the local environment. Scope the result to the retained synthetic version and the demonstrated authorities.
+
+## Cost
+
+Budget under USD 0.01 for one 1 MiB S3 Standard version held for one day, up to 20 requests, and one small retrieval at ordinary `us-east-1` rates, before tax. At USD 0.023 per GB-month, the one-day storage is about USD 0.000001. The estimate uses a maximum USD 0.005 per 1,000 requests and excludes separately enabled audit services, IAM federation costs and existing workstation costs. No compute instance or KMS key is used. Confirm current rates and the bucket's expiry cleanup plan before authorizing the test. [S3 pricing](https://aws.amazon.com/s3/pricing/)
