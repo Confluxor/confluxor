@@ -1,5 +1,6 @@
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
+using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Persistence.PostgreSql;
@@ -71,6 +72,12 @@ static async Task Seed(IAtomicSchedulingStorage storage)
         var work = new ScheduledWork(Key(1,n),n >= 6 ? "other" : "fixture",Key(12,n).ToString(),null,"recovery","v1",
             prepaid ? ExecutionFunding.PrepaidMonetaryCredit : ExecutionFunding.MeteredMonetary,
             [new(prepaid ? Prepaid() : Usd(),30)],Now().AddMinutes(-1));
+        if (storage is IOrchestrationPersistence persistence)
+        {
+            var task = new TaskMetadata(work.TaskId, work.ProjectId, DateTimeOffset.UnixEpoch);
+            Require(await persistence.RegisterTaskAsync(task, CancellationToken.None) == PersistenceWriteResult.Applied,
+                "register fixture task metadata");
+        }
         var inputs=Inputs(n);
         var wrong = inputs with {Authority=inputs.Authority with {Requester=Key(11,1-Tenant(n))}};
         Require((await scheduler.EnqueueWorkspaceAsync(work,wrong)).Status == SchedulingStatus.Denied,"foreign requester");
