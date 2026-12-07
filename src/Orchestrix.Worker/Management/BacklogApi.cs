@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -32,6 +33,7 @@ public static class BacklogApi
             if (HasBody(context)) return Results.BadRequest();
             var result = await backlog.SyncAsync(new(workspace, connection, container), actor.PrincipalId,
                 context.RequestAborted, reconcile ?? false);
+            await RecordRejectedChangeAsync(actor.PrincipalId, result.Status);
             if (result.RetryAt is { } retry)
                 context.Response.Headers["Retry-After"] = retry.ToString("R", CultureInfo.InvariantCulture);
             return result.Status switch
@@ -65,8 +67,19 @@ public static class BacklogApi
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            return MutationResult(await storage.TransactAsync(tx => change(tx, actor.PrincipalId), context.RequestAborted));
+            var status = await storage.TransactAsync(tx => change(tx, actor.PrincipalId), context.RequestAborted);
+            await RecordRejectedChangeAsync(actor.PrincipalId, status);
+            return MutationResult(status);
         }
+
+        Task RecordRejectedChangeAsync(Guid actor, SchedulingStatus status) =>
+            status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied) &&
+                storage is IGovernanceDecisionJournal journal
+                ? journal.RecordGovernanceDecisionAsync(new(GovernanceRule.SourceAuthority,
+                    status == SchedulingStatus.Conflict ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied,
+                    Guid.NewGuid(), actor, After: (int)status),
+                    SecurityDecision.AuthorityDenied, app.Lifetime.ApplicationStopping)
+                : Task.CompletedTask;
     }
 
     private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||

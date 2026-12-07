@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Core.Scheduling;
 
@@ -23,10 +24,29 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
     {
         if (job == Guid.Empty || dispatch == Guid.Empty || version < 1) return new(SchedulingStatus.Denied);
         var initial = (await ReadAsync(token)).CheckResolution(workspace, actor, job, dispatch, version);
+        var request = Guid.NewGuid();
+        await RecordEvaluation(initial);
         if (initial.Status != SchedulingStatus.Applied) return initial;
         // Only trusted storage selects the immutable completion. The client supplies identifiers and an expected version.
         var record = await readExecution(dispatch, token);
-        return await storage.TransactAsync(tx => tx.ApplyReceipt(workspace, actor, job, dispatch, version, record), token);
+        var result = await storage.TransactAsync(tx => tx.ApplyReceipt(workspace, actor, job, dispatch, version, record), token);
+        if (result.Status != SchedulingStatus.Applied)
+            await RecordEvaluation(result);
+        return result;
+
+        Task RecordEvaluation(ReceiptResolution evaluation)
+        {
+            if (storage is not IGovernanceDecisionJournal journal) return Task.CompletedTask;
+            var (outcome, decision) = evaluation.Status switch
+            {
+                SchedulingStatus.Applied => (GovernanceOutcome.Allowed, SecurityDecision.ReconciliationRequired),
+                SchedulingStatus.AlreadyApplied => (GovernanceOutcome.Replayed, SecurityDecision.FinancialReplay),
+                SchedulingStatus.Conflict => (GovernanceOutcome.Conflict, SecurityDecision.ConflictingEvidence),
+                _ => (GovernanceOutcome.Denied, SecurityDecision.AuthorizationDenied)
+            };
+            return journal.RecordGovernanceDecisionAsync(new(GovernanceRule.FinancialAuthority, outcome,
+                request, actor == Guid.Empty ? null : actor, After: (int)evaluation.Status), decision, token);
+        }
     }
 
     private async Task<SchedulingTransaction> ReadAsync(CancellationToken token)

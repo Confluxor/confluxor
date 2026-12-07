@@ -61,7 +61,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
             var db = new Session(connection, tx);
             await CheckSchedulingFormatAsync(db, true, ct);
             var prior = await db.ScalarAsync("""
-                SELECT state=$2 AND reason=$3 AND governance->>'policyDigest'=$4 FROM observability.governance_archive
+                SELECT state=$2 AND reason=$3 AND governance->>'policyDigest'=$4 FROM observability.operational_events
                 WHERE kind='control-profile' AND source_id=$1
                 """, ct, Uuid(processInstance), Int(switches), Int(disabledProviderCount), Text(policyDigest));
             if (prior is false) throw new InvalidOperationException("Conflicting operational control profile.");
