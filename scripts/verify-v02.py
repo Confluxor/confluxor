@@ -33,6 +33,7 @@ tests/independent/clients/test_t06_journey.py
 tests/independent/clients/test_t06_server.py
 tests/independent/clients/test_team_portal.py
 tests/independent/crypto/test_inventory.py
+tests/independent/crypto/test_gateway_transport.py
 tests/independent/engineering/test_installed_runtime.py
 tests/independent/engineering/test_qualified_tls.py
 tests/independent/engineering/test_v06_clients_postgresql.py
@@ -148,7 +149,7 @@ def inventory():
         pattern = v05_pattern if file in v05_modules else Path(file).name
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
-        if file.endswith("/test_issuer_lifecycle.py"): tools += ("openssl",)
+        if file.endswith(("/test_issuer_lifecycle.py", "/test_gateway_transport.py")): tools += ("openssl",)
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "independent/engineering/" in file: tools += ("openssl",)
         if file.endswith(("/test_t07_postgresql.py", "/test_v06_archive_postgresql.py")): tools += ("pg_dump","pg_restore")
@@ -164,6 +165,12 @@ def inventory():
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
                     "local integration",("node",),"browser checks")
+    yield Suite("v06-owner-guardrails", ["dotnet", "run", "--project",
+                "tests/independent/governance/OwnerGuardrails/OwnerGuardrails.csproj"],
+                {"identity": "PASS signed owner authentication, audience and privilege separation",
+                 "foundations": "PASS foundational-rule denials and unknown-rule denial",
+                 "audit": "PASS current revocation and durable denial handoff"}, tools=("dotnet",),
+                unit="executable scenarios")
     yield Suite("engineering-poll-discovery", ["dotnet", "run", "--project",
                 "tests/independent/engineering-poll/PollChecks.csproj"], {"discovery": CASES}, tools=("dotnet",))
     yield Suite("v04-qualified-runtime-probe", PYTHON+["benchmarks/observability_profile_probe.py"],

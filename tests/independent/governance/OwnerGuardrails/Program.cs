@@ -66,7 +66,16 @@ try
         Check(await Request("POST", rule, good) == 422);
     }
     Check(await Request("POST", "*", good) == 404);
-    Check(audit.Count == 5);
+    var replay = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Request("POST", "audit-integrity", good)));
+    Check(replay.All(status => status == 422) && audit.Count == 9);
+    audit.Unavailable = true;
+    try
+    {
+        await Request("POST", "credential-isolation", good);
+        throw new InvalidOperationException("Missing mandatory audit did not fail closed.");
+    }
+    catch (IOException) { }
+    audit.Unavailable = false;
     Revoke([owner]);
     Check(await Request("GET", "audit-integrity", good) == 401);
     Console.WriteLine("PASS signed owner authentication, audience and privilege separation");
@@ -74,14 +83,18 @@ try
     Console.WriteLine("PASS current revocation and durable denial handoff");
 }
 finally { folder.Delete(true); }
+await AdmissionJournal.VerifyAsync();
 static void Check(bool condition) { if (!condition) throw new InvalidOperationException("Guardrail authority check failed."); }
 sealed class Audit : IOperationalSecurityStore
 {
-    public int Count { get; private set; }
+    private int count;
+    public int Count => Volatile.Read(ref count);
+    public bool Unavailable { get; set; }
     public Task RecordSystemDecisionAsync(SecurityDecision decision, CancellationToken token)
     {
         if (decision != SecurityDecision.AuthorityDenied) throw new InvalidOperationException("Invalid classification.");
-        Count++;
+        if (Unavailable) throw new IOException("Synthetic mandatory journal unavailable.");
+        Interlocked.Increment(ref count);
         return Task.CompletedTask;
     }
 }
