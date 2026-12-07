@@ -66,6 +66,10 @@ def main():
         docker("build", "--network=none", "--build-arg", "ASPNET_BASE=" + args.base, "-f",
                DEPLOY / "Containerfile", "-t", tag, stage)
         cleanup.callback(docker, "image", "rm", tag, stdout=subprocess.DEVNULL)
+        # The private staging umask must not make public binaries unreadable to APP_UID.
+        docker("run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--entrypoint=/bin/sh", tag,
+               "-ec", 'test "$(id -u)" = "$APP_UID"; test -r Orchestrix.Worker.runtimeconfig.json; '
+               'test -r Orchestrix.Worker.deps.json; test -r Orchestrix.Worker.dll; test ! -w /app')
         image_id = out("image", "inspect", "--format", "{{.Id}}", tag)
         cert, key = work / "management.pem", work / "management-key.pem"
         command(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
