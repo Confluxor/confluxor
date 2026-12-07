@@ -1,0 +1,39 @@
+# Optional pre-provisioned private topology. No host ports or cloud resources.
+services:
+  management:
+    network_mode: !reset null
+    networks: [workspace-services]
+    environment:
+      ORCHESTRIX_MANAGEMENT_WORKSPACES: enabled
+      ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB: portable
+      ORCHESTRIX_MANAGEMENT_DB_HOST: ${ORCHESTRIX_POSTGRES_TLS_NAME:?qualified PostgreSQL certificate hostname required}
+      ORCHESTRIX_MANAGEMENT_DB_PORT: ${ORCHESTRIX_POSTGRES_PORT:-5432}
+      ORCHESTRIX_MANAGEMENT_DB_CA_FILE: /run/orchestrix-policy/postgres-ca.pem
+      ORCHESTRIX_MANAGEMENT_DB_TRANSPORT_POLICY: ${ORCHESTRIX_POSTGRES_TRANSPORT_POLICY:?explicit qualified transport policy required}
+      ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY: /run/orchestrix-db
+      ORCHESTRIX_MANAGEMENT_IDENTITY_FILE: /run/orchestrix-policy/identity.json
+      ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE: /run/orchestrix-policy/catalog.json
+    volumes:
+      - type: volume
+        source: workspace-policy
+        target: /run/orchestrix-policy
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: db-runtime
+        target: /run/orchestrix-db
+        read_only: true
+        volume:
+          nocopy: true
+networks:
+  workspace-services:
+    external: true
+    name: ${ORCHESTRIX_PRIVATE_NETWORK:?qualified internal service network required}
+volumes:
+  workspace-policy:
+    external: true
+    name: ${ORCHESTRIX_POLICY_VOLUME:?qualified issuer and catalog volume required}
+  db-runtime:
+    external: true
+    name: ${ORCHESTRIX_DB_RUNTIME_VOLUME:?dedicated runtime secret volume required}
