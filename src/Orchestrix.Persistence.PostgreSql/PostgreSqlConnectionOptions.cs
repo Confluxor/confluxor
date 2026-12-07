@@ -61,6 +61,7 @@ public sealed record PostgreSqlConnectionOptions
     public string? RootCertificateFile { get; init; }
     /// <summary>A V06 effect-producing host requires the protected journal even on a clean older catalog.</summary>
     public bool RequireDecisionRetention { get; init; }
+    public bool RequireGovernanceArchive { get; init; }
     public string Host { get; init; } = "localhost";
     public int Port { get; init; } = 5432;
     public required string Database { get; init; }
@@ -105,7 +106,7 @@ public sealed record PostgreSqlConnectionOptions
         if (string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown)
             throw new ArgumentException("A single PostgreSQL TCP host without a port is required.", nameof(Host));
 
-        if (RequireDecisionRetention && Lineage != PostgreSqlMigrationLineage.PortableV1)
+        if ((RequireDecisionRetention || RequireGovernanceArchive) && Lineage != PostgreSqlMigrationLineage.PortableV1)
             throw new InvalidOperationException("A verified portable journal boundary is required.");
         if (!Enum.IsDefined(TransportPolicy) || TransportPolicy == PostgreSqlTransportPolicy.HybridRequired)
             throw new ArgumentException("The requested PostgreSQL transport guarantee cannot be verified.");

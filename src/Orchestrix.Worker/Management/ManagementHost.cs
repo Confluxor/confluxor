@@ -473,6 +473,7 @@ public static class ManagementHost
             PostgreSqlMigrationLineage.PortableV1)
         {
             RequireDecisionRetention = true,
+            RequireGovernanceArchive = true,
             Host = rehearsal ? "127.0.0.1" : host ?? "localhost",
             Port = ReadInteger("DB_PORT", 5432, 1, 65535),
             Database = database,

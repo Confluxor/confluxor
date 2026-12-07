@@ -70,7 +70,8 @@ public sealed partial class MigrationCatalog
         [1013] = ("security_decisions", "2a733ed6d7d17df460340a3659bd851507d44fa56dbc50d69bdfc7d17602897f"),
         [1014] = ("stage_reference_index", "4037948dc2f7cd228be5c38717237dda6500ca833677632e51fbe8a9a0f3f96a"),
         [1015] = ("security_decision_retention", "7b93d0bf9959cbfb801eb5fea4b585e3ca53a2193e839b1795df1f2c56e7e583"),
-        [1016] = ("guardrail_exception_events", "a8c44b57f9102888ab8851f4f56e7869bb25f347b99b90c4d99994ce26eb20b4")
+        [1016] = ("guardrail_exception_events", "a8c44b57f9102888ab8851f4f56e7869bb25f347b99b90c4d99994ce26eb20b4"),
+        [1017] = ("governance_archive", "1ae76fd1bbd25883db7f428e6d4214c86875ab24e3352290f534c350c0b4f3fe")
     };
     public ImmutableArray<MigrationDefinition> Migrations { get; }
     public PostgreSqlMigrationLineage Lineage { get; }

@@ -10,9 +10,7 @@ COPY (
         'job',job_id,'leaseEpoch',lease_epoch,'dispatch',dispatch_id,'source',source_id,
         'sourceVersion',source_version,'state',state,'reason',reason,'at',observed_at,
         'reserved',reserved,'held',held,'actual',actual)::text
-    FROM observability.operational_events
-    WHERE kind IN ('security-decision','control-profile','source-authority','membership','member-credit',
-        'dispatch-input','reservation','settlement','draft-approval','draft-publication','verification','job')
+    FROM observability.governance_archive
     ORDER BY workspace_id,sequence
 ) TO STDOUT WITH (FORMAT CSV, DELIMITER E'\x1f', QUOTE E'\x1e', ESCAPE E'\x1e');
 COPY (

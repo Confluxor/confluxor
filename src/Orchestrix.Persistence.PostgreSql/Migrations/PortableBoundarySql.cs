@@ -88,7 +88,7 @@ internal static class PortableBoundarySql
                 ('incident_policies'), ('incidents'), ('incident_transitions'), ('review_observations')) incidents(name) WHERE $15
         ), tables AS (
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
-            WHERE c.relkind <> 'i'
+            WHERE c.relkind <> 'i' AND c.oid IS DISTINCT FROM to_regclass('observability.governance_archive')
         ), permitted_columns(table_name, name, privilege) AS (
             SELECT 'executions', name, privilege FROM (VALUES
                 ('execution_id', 'INSERT'), ('task_key', 'INSERT'), ('provider_id', 'INSERT'),
@@ -119,6 +119,7 @@ internal static class PortableBoundarySql
             ) incidents(table_name,name) WHERE $15
         ), application_functions AS (
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
+            WHERE p.oid IS DISTINCT FROM to_regprocedure('observability.archive_governance_event()')
         ), metadata AS (
             SELECT n.oid AS namespace_oid, h.oid AS table_oid
             FROM pg_namespace n JOIN pg_class h ON h.relnamespace = n.oid
@@ -253,6 +254,35 @@ internal static class PortableBoundarySql
                ELSE to_regclass('orchestration.scheduled_jobs_work_reference') IS NULL
                     AND to_regclass('orchestration.clarification_fallback_from') IS NULL END
            AND (NOT journal.enabled OR retention.enabled)
+           AND CASE WHEN custody.enabled THEN journal.enabled AND EXISTS (
+               SELECT FROM pg_class a
+               JOIN pg_proc f ON f.oid=to_regprocedure('observability.archive_governance_event()')
+               JOIN pg_trigger t ON t.tgfoid=f.oid
+               JOIN pg_index ix ON ix.indrelid=a.oid AND ix.indisprimary
+               WHERE a.oid=to_regclass('observability.governance_archive') AND a.relowner=i.owner_oid
+                 AND a.relkind='r' AND a.relpersistence='p' AND NOT a.relrowsecurity
+                 AND NOT a.relispartition AND NOT a.relhasrules
+                 AND ix.indisvalid AND ix.indisready AND ix.indkey::text='1 2'
+                 AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(a.relacl,acldefault('r',a.relowner))) p
+                     WHERE p.grantee<>i.owner_oid)
+                 AND NOT EXISTS (SELECT FROM pg_attribute c WHERE c.attrelid=a.oid AND c.attacl IS NOT NULL)
+                 AND NOT EXISTS (SELECT FROM pg_trigger other WHERE other.tgrelid=a.oid)
+                 AND (SELECT array_agg(ROW(c.attname,c.atttypid,c.atttypmod,c.attnotnull)::text ORDER BY c.attnum)
+                     FROM pg_attribute c WHERE c.attrelid=a.oid AND c.attnum>0 AND NOT c.attisdropped)
+                     = (SELECT array_agg(ROW(c.attname,c.atttypid,c.atttypmod,c.attnotnull)::text ORDER BY c.attnum)
+                     FROM pg_attribute c WHERE c.attrelid=to_regclass('observability.operational_events')
+                         AND c.attnum>0 AND NOT c.attisdropped)
+                 AND f.proowner=i.owner_oid AND f.prosecdef AND f.prorettype='trigger'::regtype
+                 AND f.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+                 AND f.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+                 AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='9b91619872047a59496ebd3160887e6fb5ea20aede18669ffbbbbb1f57960a79'
+                 AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(f.proacl,acldefault('f',f.proowner))) p
+                     WHERE p.grantee<>i.owner_oid)
+                 AND t.tgrelid=to_regclass('observability.operational_events') AND t.tgname='retain_governance_event'
+                 AND NOT t.tgisinternal AND t.tgenabled='A' AND t.tgtype=5
+                 AND t.tgnargs=0 AND t.tgqual IS NULL
+           ) ELSE to_regclass('observability.governance_archive') IS NULL
+                 AND to_regprocedure('observability.archive_governance_event()') IS NULL END
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
@@ -295,9 +325,12 @@ internal static class PortableBoundarySql
                   )
            )
            AND (SELECT count(*) FROM pg_trigger t
-                JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal) = CASE WHEN $5 THEN 1 ELSE 0 END
+                JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal)
+                = CASE WHEN $5 THEN 1 ELSE 0 END + CASE WHEN custody.enabled THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM pg_trigger t JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
+               AND NOT (custody.enabled AND c.oid=to_regclass('observability.operational_events')
+                   AND t.tgname='retain_governance_event')
                AND (c.relname <> 'executions' OR t.tgname <> 'guard_execution_transition' OR t.tgenabled <> 'O'
                     OR t.tgtype <> 19 OR t.tgfoid NOT IN (SELECT oid FROM application_functions))
            )
@@ -312,5 +345,8 @@ internal static class PortableBoundarySql
         ) retention
         CROSS JOIN (SELECT COALESCE($19::boolean,
             to_regclass('observability.guardrail_exception_events') IS NOT NULL) AS enabled) journal
+        CROSS JOIN (SELECT COALESCE($20::boolean,
+            to_regclass('observability.governance_archive') IS NOT NULL OR
+            to_regprocedure('observability.archive_governance_event()') IS NOT NULL) AS enabled) custody
         """;
 }

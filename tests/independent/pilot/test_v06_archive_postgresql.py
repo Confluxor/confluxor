@@ -104,7 +104,7 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         runtime_env = {**self.env, "ORCHESTRIX_SECRET_TEST_RUNTIME": self.password}
         applied = self.command("dotnet", str(self.database_operations), "migrate", str(config), "apply",
                                "--environment", "test", "--allow-migration", env=migration_env)
-        self.assertEqual([1015, 1016], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
+        self.assertEqual([1015, 1016, 1017], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
         verified = self.command("dotnet", str(self.database_operations), "check-test-runtime", str(config),
                                 env=runtime_env)
         self.assertIn("Portable test runtime identity", verified.stdout)
