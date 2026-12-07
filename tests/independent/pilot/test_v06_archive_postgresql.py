@@ -57,7 +57,7 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         cls.prior_dll = driver / "bin/Debug/net10.0/PriorJourney.dll"
         operations = cls.root / "database-operations"
         cls.command("dotnet", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
-                    "-c", "Release", "--no-self-contained", "--disable-build-servers", "-m:1",
+                    "-c", "Release", "--no-self-contained", "--disable-build-servers",
                     "-o", str(operations))
         cls.database_operations = operations / "DatabaseOperations.dll"
 
