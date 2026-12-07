@@ -27,3 +27,15 @@ The first private Compose run on both architectures failed at `0d31ddb1132d403e1
 | Ubuntu 26.04 x64 | `081617753619f9111e62790524909f9126e2a0fe3846dd0a25a4abd53be8b35f` | `648967534fbcc42dbafd8ef8ec51caeec1ac5083146260a06319d5046700d98f` |
 
 The service ran with the management profile's disabled admission, dispatch and publication switches. The fixture had no external ingress, identity provider or database. The native PostgreSQL and process supervisor cases above supply separate evidence. [Compose profile](../../deploy/management/README.md)
+
+On Unix the management listener checks the server PEM key's leaf type and mode before the TLS library reopens it by path. The current listener does not independently bound that read or establish each ancestor's ownership and immutability. Keep the mount and its complete ancestry under the service supervisor's authority. Qualification against a mutable parent or redirected key during open remains an R-SEC-043 obligation.
+
+The stock T07 restored journey disables a member in the restored system and then checks denial. Database credential rotation is tested with independent logins. Restoring an old application membership snapshot still requires reconciliation with authoritative revocations issued after the backup cutoff before enabling access. The fixture does not qualify that independent revocation source.
+
+## Encrypted upgrade and isolated rollback
+
+On native Ubuntu ARM64, PostgreSQL 17.12 and .NET SDK 10.0.404, revision `ed337853d7d28f048719a9cd3981d6b1a1603a39` passed the encrypted database fixture command above. It built the integrated V05 source at `c4088d84b8ce9f28846b138abba3ae5d2a51d727`, then used that binary to create and resume the workload on its actual 1014 catalog. V05 passed 9 initial and 15 resumed assertions. After restoring encrypted archives into an isolated cluster under rotated credentials, the current database CLI applied 1015. The current journey passed all 11 restored assertions. A second restore of the original cutoff into another isolated cluster passed all 11 assertions under V05. This rollback returns to the backup cutoff. Compatibility with writes made after upgrade requires separate evidence.
+
+The overall result was one passed, zero failed, zero skipped, exit 0 in 611.449 seconds. Isolated creation, upgrade, restore and current-version verification took 10.202 seconds on this small fixture. Earlier ARM64 attempts at `b4c421b0` and `2f351364` timed out during clean build preparation, exit 5 with zero cases run. The revised build-only timeout allowed the current journey, V05 journey and database CLI to prepare in 230.9, 222.7 and 122.1 seconds respectively. The current protected T07 clean-initialization expectation remains an independent open obligation.
+
+At `dd71ad56` all four standalone archive CLI cases passed independently on macOS ARM64 and Ubuntu x64. These include denial of a mutable credential ancestor. The Linux x64 case used OpenSSL 3.5.5.
