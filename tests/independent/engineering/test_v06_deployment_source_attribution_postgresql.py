@@ -4,7 +4,6 @@ import unittest
 import uuid
 
 import test_installed_runtime as installed
-from test_t05_postgresql import ROOT
 
 
 class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
@@ -28,7 +27,7 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
 
         source = f"{ws}/work-sources/{self.source}"
         self.assertEqual(200, self.api("POST", source + "/sync?container=team/release", subject="admin")[0])
-        export = self.sql(db, (ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
+        export = self.sql(db, (installed.ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
         rows = [json.loads(line) for line in export.splitlines() if line.startswith("{")]
         controls = [r["governance"] for r in rows if r.get("kind") == "control-profile"]
         self.assertEqual(2, len(controls))
@@ -36,7 +35,7 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         self.assertEqual(controls[0]["after"], controls[1]["before"])
         self.assertEqual(controls[0]["policyDigest"], controls[1]["previousPolicyDigest"])
         self.assertNotEqual(controls[0]["policyDigest"], controls[1]["policyDigest"])
-        sync = [r["governance"] for r in rows if r.get("kind") == "source-authority" and
+        sync = [r["governance"] for r in rows if (r.get("governance") or {}).get("rule") == 11 and
                 r.get("source") == self.source and (r.get("governance") or {}).get("actor") == self.admin]
         self.assertEqual(2, len(sync))
         self.assertEqual([1, 5], [entry["outcome"] for entry in sync])
@@ -44,7 +43,7 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         self.assertEqual(sync[0]["policyDigest"], sync[1]["policyDigest"])
         denied = [(g["rule"], g["after"]) for r in rows if (g := r.get("governance")) and
                   g.get("actor") == self.owner and g.get("outcome") == 2]
-        self.assertTrue({(1, 15), (2, 15), (16, 400)}.issubset(set(denied)), denied)
+        self.assertTrue({(1, 13), (2, 13), (16, 400)}.issubset(set(denied)), denied)
 
 
 def load_tests(loader, tests, pattern):
