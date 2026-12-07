@@ -32,7 +32,7 @@ The default profile disables admission, dispatch and publication. Connectivity t
 
 The optional [workspace overlay](compose.private-workspace.yaml) binds the service to an existing private network, read-only issuer policy and a separate read-only PostgreSQL runtime secret. Qualify the engineering catalog, artifact store and worker tooling separately before enabling engineering admission. Select a database hostname present in the server certificate and a supported transport policy. Stage the purpose-bound `production-runtime` secret only on a separately authorized deployment. Migrations run under the migrator principal outside this service. The three operational stops remain in effect when the overlay is selected.
 
-The deployment owner independently verifies the existing network is internal, restricts egress to authorized service addresses and qualifies the PostgreSQL 17 server's SCRAM, TLS, lineage, role separation and retention migration. A private engineer ingress can share the management network namespace, connect to IPv4 loopback on 8443, verify the backend's certificate for that address and set the expected backend Host header. It must discard caller-controlled identity/forwarding headers. No host port is declared by either Compose file. Real issuer callbacks, proxy policy and cutover still require target acceptance.
+The deployment owner independently verifies the existing network is internal, restricts egress to authorized service addresses and qualifies the PostgreSQL 17 server's SCRAM, TLS, lineage, role separation and retention migration. A private engineer ingress can share the management network namespace, connect to IPv4 loopback on 8443, verify the backend's configured certificate identity and set the expected backend Host header. It must discard caller-controlled identity/forwarding headers. No host port is declared by either Compose file. Real issuer callbacks, proxy policy and cutover still require target acceptance.
 
 To render the merged configuration, set the required public references and run `docker compose -f deploy/management/compose.yaml -f deploy/management/compose.private-workspace.yaml --profile management config --quiet`. A successful render only verifies configuration shape.
 
@@ -41,3 +41,18 @@ To render the merged configuration, set the required public references and run `
 Add `-f deploy/management/compose.private-ingress.yaml` after the base and private workspace overlays. Supply an approved digest-pinned unprivileged NGINX image and an existing read-only certificate volume. Mount the ingress leaf and private key as `listener.pem` and `listener-key.pem`, and its separately trusted Worker CA as `backend-ca.pem`. The Worker certificate must cover both the native loopback IP `127.0.0.1` and the backend TLS identity `service.orchestrix.internal`. The private routable ingress identity is `management.workspace.internal:9443`. The Worker still sees its exact loopback HTTPS Host, and continues validating the original API credential. This overlay publishes no host ports and leaves the portal disabled. Access is restricted by the attached private network and deployment policy.
 
 Stage [private-ingress.conf](private-ingress.conf) as `nginx.conf` in the operator-owned ingress volume with owner UID 101 and mode 0600.
+
+```mermaid
+flowchart LR
+  CLI[Authorized workspace client]
+  subgraph Private[Private network with no published host ports]
+    subgraph Namespace[Management service network namespace]
+      Ingress[NGINX on TCP 9443]
+      Worker[Worker on loopback TCP 8443]
+    end
+    DB[(PostgreSQL 17)]
+    CLI -->|Private HTTPS and bearer token| Ingress
+    Ingress -->|Verified HTTPS with original bearer token| Worker
+    Worker -->|VerifyFull and SCRAM as runtime identity| DB
+  end
+```
