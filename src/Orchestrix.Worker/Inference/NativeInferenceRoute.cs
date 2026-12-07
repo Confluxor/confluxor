@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using Orchestrix.Core;
@@ -77,7 +78,10 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     }
 
     // One connection per invocation. A failed connect or disconnect cannot start a second transmission.
-    internal static SocketsHttpHandler Transport(Uri endpoint)
+    internal static SocketsHttpHandler Transport(Uri endpoint) =>
+        Transport(endpoint, SslProtocols.Tls12 | SslProtocols.Tls13);
+
+    internal static SocketsHttpHandler Transport(Uri endpoint, SslProtocols protocols)
     {
         int connections = 0;
         return new SocketsHttpHandler
@@ -87,6 +91,7 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
             ActivityHeadersPropagator = null, MaxResponseDrainSize = 0,
             SslOptions = new()
             {
+                EnabledSslProtocols = protocols,
                 CertificateChainPolicy = new() { DisableCertificateDownloads = true,
                     RevocationMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.Offline,
                     ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") } }

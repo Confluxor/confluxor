@@ -35,7 +35,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         this.gateway = gateway;
         Capabilities = capabilities;
         transport = fixtureTransport ?? CreateTransport;
-        this.nativeTransport = nativeTransport ?? NativeInferenceRoute.Transport;
+        this.nativeTransport = nativeTransport ?? (endpoint => NativeInferenceRoute.Transport(endpoint, gateway.TlsProtocols));
         credential = fixtureCredential ?? (() => Environment.GetEnvironmentVariable(gateway.CredentialVariable));
     }
 
@@ -206,6 +206,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             ActivityHeadersPropagator = null, MaxResponseDrainSize = 0,
             SslOptions = new()
             {
+                EnabledSslProtocols = gateway.TlsProtocols,
                 CertificateChainPolicy = chain,
                 RemoteCertificateValidationCallback = (_, cert, _, errors) => ValidPeer(cert, errors, gateway.Evidence.CertificateSha256)
             },

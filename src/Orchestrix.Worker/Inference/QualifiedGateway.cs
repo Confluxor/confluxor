@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,7 +18,7 @@ public sealed class QualifiedGateway
         string Endpoint, string CertificateSha256, string Recipient, string Location, string Enforcement, bool Healthy, bool ModelReady,
         string AssessmentSha256, int? LocalMemoryMiB, int MaximumConcurrent,
         string PriceVersion, string Currency, decimal MaximumUsd, decimal? PrepaidBalanceUsd, int InputBytes, int InputTokens, int OutputTokens,
-        int OutputBytes, DateTimeOffset VerifiedAt, DateTimeOffset StatusExpiresAt, DateTimeOffset ExpiresAt, Observation[] Observations, SubscriptionWindow? Entitlement = null, byte[]? TlsRootDer = null, NativeInferenceRoute? Native = null, byte[]? InstrumentPublicKey = null, string? ModelRevision = null);
+        int OutputBytes, DateTimeOffset VerifiedAt, DateTimeOffset StatusExpiresAt, DateTimeOffset ExpiresAt, Observation[] Observations, SubscriptionWindow? Entitlement = null, byte[]? TlsRootDer = null, NativeInferenceRoute? Native = null, byte[]? InstrumentPublicKey = null, string? ModelRevision = null, string? TransportPolicy = null);
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -29,11 +30,18 @@ public sealed class QualifiedGateway
     };
     internal readonly Document Evidence;
     internal readonly TimeProvider Clock;
+    internal SslProtocols TlsProtocols => Evidence.TransportPolicy switch
+    {
+        null or "compatible" => SslProtocols.Tls12 | SslProtocols.Tls13,
+        "tls13" => SslProtocols.Tls13,
+        _ => throw Invalid()
+    };
     public RouteIdentity Route { get; }
     public string EvidenceDigest { get; }
     // Status and quota refreshes can retain independent deployment qualification for a pinned model.
     internal string? ReviewedRuntimeVersion => Evidence.ModelRevision is null ? null : Convert.ToHexString(
-        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { "qualified-runtime-version-v1", Evidence.Contract,
+        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { Evidence.TransportPolicy is null ? "qualified-runtime-version-v1" :
+            "qualified-runtime-version-v2/" + Evidence.TransportPolicy, Evidence.Contract,
             Evidence.Provider, Evidence.Model, Evidence.ModelRevision, Evidence.Recipient, Evidence.Endpoint,
             Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) })));
     public ExecutionFunding Funding { get; }
@@ -93,6 +101,9 @@ public sealed class QualifiedGateway
                 throw Invalid();
             var e = JsonSerializer.Deserialize<Document>(envelope.Payload, Json) ?? throw Invalid();
             var time = clock ?? TimeProvider.System;
+            // The signed envelope controls both transports of a funded native invocation.
+            // No supported handler can attest a negotiated hybrid group, so stricter profiles deny admission.
+            if (e.TransportPolicy is not (null or "compatible" or "tls13")) throw Invalid();
             var funding = e.Funding switch
             {
                 "local" => ExecutionFunding.Local, "metered" => ExecutionFunding.MeteredMonetary,
