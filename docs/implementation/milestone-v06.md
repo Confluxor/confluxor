@@ -67,3 +67,7 @@ The conventional persistence suite at 8604583 exited 1 with 93 passes and one fa
 
 
 The ARM64 encrypted recovery, upgrade and isolated rollback fixture at `ed337853d7d28f048719a9cd3981d6b1a1603a39` exited 0. It passed one wrapper case in 611.449 seconds, with 9 initial, 15 resumed, 11 current restore and 11 predecessor rollback assertions. The new cluster rejected the previous database credentials. Recovery, upgrade and verification took 10.202 seconds in the fixture. Earlier attempts exhausted the generic 120-second artifact preparation limit. The corrected fixture grants a measured build-only limit and keeps the database checks and protected assertions intact. The optional reporting client and server suites separately passed three wrapper cases with exit 0. [Native lifecycle record](../verification/v06-deployment-lifecycle.md)
+
+## Continuation after cce9b1b
+
+The owner approved the exact protected fixture updates and designated a fixture-only diagnostic for positive exception qualification. The current work adds a durable owner-scoped exception journal, bounded Unix listener key access and a joined synthetic pilot harness. Verification and outstanding gates are recorded by exact tested revision. [Continuation evidence](../verification/v06-continuation.md)
