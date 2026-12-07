@@ -2,7 +2,9 @@
 services:
   management:
     network_mode: !reset null
-    networks: [workspace-services]
+    networks:
+      workspace-services:
+        aliases: [management.workspace.internal]
     environment:
       ORCHESTRIX_MANAGEMENT_WORKSPACES: enabled
       ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB: portable
@@ -12,7 +14,6 @@ services:
       ORCHESTRIX_MANAGEMENT_DB_TRANSPORT_POLICY: ${ORCHESTRIX_POSTGRES_TRANSPORT_POLICY:?explicit qualified transport policy required}
       ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY: /run/orchestrix-db
       ORCHESTRIX_MANAGEMENT_IDENTITY_FILE: /run/orchestrix-policy/identity.json
-      ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE: /run/orchestrix-policy/catalog.json
     volumes:
       - type: volume
         source: workspace-policy
