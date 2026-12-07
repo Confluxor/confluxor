@@ -10,6 +10,8 @@ Added shared route refusal attribution and scoped evidence for provisioning cont
 
 Recorded provider and financial limit refusals, invocation withdrawal and uncertain effects against the trusted dispatch. Added scoped refusal evidence for the enabled repository read guards and provider credential and transport outcomes. [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
 
+Recorded the optional single-account S3 custody harness and its 13 conclusive successes, including exact-version integrity and encrypted recovery. Both Object Lock attributions remain inconclusive. Definitive Object Lock attribution and independent organizational custody remain public-release blockers. [S3 custody evidence](docs/deployment/v06-s3-custody-verification.md#recorded-single-account-outcomes)
+
 ## V1 qualification planning
 
 Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)

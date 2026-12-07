@@ -1,6 +1,6 @@
 # Orchestrix
 
-V06 development adds scoped database reads, authenticated backup recovery and a private TLS workspace ingress verified on both Linux architectures. Private integration and release qualification remain open. [V06 report and requirement dispositions](docs/implementation/milestone-v06.md) · [Governance journal coverage](docs/audit/v06-governance-event-coverage.md)
+V06 development adds scoped database reads, authenticated backup recovery and a private TLS workspace ingress verified on both Linux architectures. A synthetic single-account S3 run verified exact-version integrity and encrypted recovery. Private integration remains pending. Definitive Object Lock attribution and independent organizational custody remain public-release blockers. [V06 report and requirement dispositions](docs/implementation/milestone-v06.md) · [Governance journal coverage](docs/audit/v06-governance-event-coverage.md)
 
 V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 

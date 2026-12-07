@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). V07 has not started.
+V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 
 ## Approved V06–V10 sequence
 

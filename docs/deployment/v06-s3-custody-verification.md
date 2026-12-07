@@ -98,6 +98,30 @@ Grant no other application or test session access. In particular, do not add res
 
 ## Operator verification after approval
 
+The executable [`verify_v06_s3_custody.py`](../../scripts/postgresql/verify_v06_s3_custody.py) is the harness for the historical owner-authorized single-account run. It was invoked from a normal macOS terminal with the harness present in the worktree at `c16835d1cb647f79ea75db1a2f86aad6dfcd6f8f`. Its guard pins that source revision and checks the archive and custody adapters against it. The evidence applies to that run and revision.
+
+```bash
+./scripts/postgresql/verify_v06_s3_custody.py
+```
+
+Apply the [verifier inspection policy](../../scripts/postgresql/grant-v06-s3-custody-inspection.sh) once from the normal terminal with an existing non-root IAM administrator profile. The script adds only bucket configuration reads, version listing with the exact requested prefix, and simulation of the role configured in `orchestrix-retention`. S3 prefix matching can also return keys that extend that prefix. The verifier filters results to the exact key before acting. The four test profiles must declare their named `role_arn` and resolve to matching, distinct role sessions. The operator profile is used only for STS.
+
+The verifier saves evidence and disposable CMS material in private local Application Support storage. Startup errors report the stage, exception type and source location. The prior missing directory does not identify the exception: earlier identity checks and filesystem setup both preceded S3 preflight. The updated sequence creates the evidence directory before STS. The script completes a local CMS round trip and the retention role's exact-object policy simulation before any upload. It records durable upload intent, disables AWS CLI retries and uses read-only reconciliation if the initial PUT has no confirmed version. An unresolved intent prevents another run from uploading blindly.
+
+The script verifies exact-version metadata, retention, authorized recovery and the restricted role negatives. It never sends an equal or later retention deadline. A generic live denial is inconclusive for Object Lock attribution even if simulation allows the mutation. The script preserves the result and exits 4 in that case.
+
+### Recorded single-account outcomes
+
+The owner reported **13 conclusive successes and two inconclusive Object Lock attributions**. The conclusive outcomes covered designated identities, bucket configuration, IAM simulation, conditional upload and duplicate rejection, version retention, the uploader and application read restrictions, the verifier and application mutation restrictions, wrong-digest rejection, exact-version digest verification, and byte-for-byte CMS recovery of the downloaded ciphertext.
+
+The retention test role received denials for shortening retention and deleting the pinned version. IAM identity-policy simulation allowed both exact-object actions. The live responses did not establish that Object Lock caused either denial. The retained version and its Compliance deadline remained intact. The two outcomes remain inconclusive for attribution. The run used one administrative account and left organizationally independent storage, digest approval and recovery-key custody unverified.
+
+**R-GOV-006 remains partially verified and is not fully accepted.** The owner authorizes V06 private integration with definitive Object Lock attribution and independently administered organizational custody outstanding, conditional on all other mandatory V06 acceptance requirements passing. Both items remain mandatory public-release blockers. [Requirement disposition](../audit/v06-requirement-dispositions.md) · [Milestone evidence](../verification/v06-continuation.md#single-account-s3-custody-verification)
+
+### Manual procedure for separately administered custody
+
+The following manual handoff is retained for a later independently administered custody environment; it is not part of the owner's single-account technical run above.
+
 1. Set `CUSTODY_REGION=us-east-1` and `APPROVED_OBJECT_KEY=governance/v06-custody-verification.cms` for the uploader and verifier commands. On the independent custody machine, compare the sealed archive SHA-256 to the independently approved digest. Record the UTC upload start and run the uploader command in [custody handoff](governance-custody.md#operator-actions-for-synthetic-acceptance). Pin its returned version as `APPROVED_OBJECT_VERSION`. Set `APPROVED_RETENTION_UTC` to the upload start plus 24 hours, rounded down to the initial whole UTC second. Use the documented verifier command with the exact version, owner, digest and deadline.
 2. Verify a second conditional PUT to the same key fails with HTTP 412. The uploader must receive AccessDenied for exact-version retrieval and retention reads. The verifier must receive AccessDenied for a PUT to the test key and for version deletion and retention changes. The application principal must receive AccessDenied on exact-version reads, upload and mutation attempts. Use synthetic-only paths and do not supply the CMS recovery key to any tested application identity. A wrong digest on the verifier must fail, while the correct digest accepts only the approved version.
 3. After confirming the version is in Compliance mode, run the version deletion and retention-shortening tests with the independent test admin and **only** this synthetic version. The shorter date must remain in the future but precede the actual retain-until timestamp. Both operations must fail, even though the test admin has the two corresponding IAM actions. Read back the approved version, verify its digest, then recover it in the independent environment with the separately held CMS key and compare the synthetic export byte for byte.

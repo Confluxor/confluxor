@@ -94,3 +94,9 @@ At `336f505542b2e7a6939b3d386c40cf5a496bc8d2`, Linux ARM64 ran one native synthe
 At `453759452f8788cbb573fcb2483b6884592ba0fc`, the native x64 membership case exited 0. It verified actor attribution, old and new roles and states, and a stale-revision refusal.
 
 Two offline custody cases passed, including version/retention and modified-ciphertext denial, and optional S3 adapter argument binding against a synthetic CLI. No AWS request or resource change was made. The launchd control reproduced exit 5 for a minimal job before service startup, independently of the Worker. The local sandbox rejected unified log access. The lifecycle fixture and host security were preserved.
+
+## Single-account S3 custody verification
+
+The owner reported 13 conclusive successes and two inconclusive Object Lock attributions from the synthetic S3 run against custody source revision `c16835d1cb647f79ea75db1a2f86aad6dfcd6f8f`. The pinned version, Compliance retention and ciphertext digest were verified. The downloaded ciphertext recovered to the original synthetic bytes. The exact-version shortening and deletion requests were denied, with unchanged retention and version state. The denials did not establish Object Lock as their cause despite the identity-policy simulation allowing both operations. [Run scope and outcomes](../deployment/v06-s3-custody-verification.md#recorded-single-account-outcomes)
+
+R-GOV-006 remains partially verified and not fully accepted. The owner authorizes private V06 integration with definitive Object Lock attribution and independently administered organizational custody outstanding only after all other mandatory V06 acceptance requirements pass. Both gaps remain mandatory public-release blockers. Remaining native platform work and cumulative exact-candidate verification retain their own gates. [Requirement dispositions](../audit/v06-requirement-dispositions.md) · [Native platform matrix](v06-native-platforms.md)
