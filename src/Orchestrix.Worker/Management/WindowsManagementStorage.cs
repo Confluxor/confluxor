@@ -67,8 +67,43 @@ internal static class WindowsManagementStorage
         using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         var matches = store.Certificates.FindByThumbprint(HashAlgorithmName.SHA256, pin);
-        if (matches.Count == 1 && matches[0].HasPrivateKey) return matches[0];
-        foreach (var certificate in matches) certificate.Dispose();
-        throw new InvalidOperationException("Expected one purpose-selected certificate with an accessible private key.");
+        try
+        {
+            if (matches.Count != 1 || !CanServeLoopback(matches[0]))
+                throw new InvalidOperationException("Expected a valid, usable loopback TLS server certificate.");
+            return new X509Certificate2(matches[0]);
+        }
+        finally
+        {
+            foreach (var certificate in matches) certificate.Dispose();
+        }
+    }
+
+    private static bool CanServeLoopback(X509Certificate2 certificate)
+    {
+        var now = DateTime.UtcNow;
+        if (!certificate.HasPrivateKey || now < certificate.NotBefore.ToUniversalTime() ||
+            now >= certificate.NotAfter.ToUniversalTime() ||
+            !certificate.MatchesHostname("127.0.0.1", allowWildcards: false, allowCommonName: false) ||
+            !certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+                .Any(ext => ext.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.1")) ||
+            certificate.Extensions.OfType<X509KeyUsageExtension>()
+                .Any(ext => !ext.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature)))
+            return false;
+
+        // A store entry can point to a private key that the service identity cannot use.
+        // Exercise that key before starting queue admission. Client trust is checked on each connection.
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        using var rsa = certificate.GetRSAPrivateKey();
+        if (rsa is not null)
+        {
+            using var verifier = certificate.GetRSAPublicKey();
+            var proof = rsa.SignData(challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+            return verifier?.VerifyData(challenge, proof, HashAlgorithmName.SHA256, RSASignaturePadding.Pss) == true;
+        }
+        using var ecdsa = certificate.GetECDsaPrivateKey();
+        using var publicKey = certificate.GetECDsaPublicKey();
+        return ecdsa is not null && publicKey is not null &&
+            publicKey.VerifyData(challenge, ecdsa.SignData(challenge, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256);
     }
 }

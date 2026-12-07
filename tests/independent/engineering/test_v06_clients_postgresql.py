@@ -41,7 +41,7 @@ class IntegratedClients(installed.InstalledEngineeringWorker):
             token=self.jwt("owner"), spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
         result = subprocess.run(["node", str(HERE / "portal_journey.mjs")], input=json.dumps(request),
             capture_output=True, text=True, timeout=120, env=os.environ)
-        self.assertEqual(0, result.returncode, result.stderr[-1800:])
+        self.assertEqual(0, result.returncode, "The installed browser journey failed.")
         manifest = self.api("GET",path+"/candidate/publication")[1]
         self.assertEqual(manifest["digest"],result.stdout)
         self.assertEqual(self.api("GET",path+"/candidate/review")[1],

@@ -169,7 +169,8 @@ def inventory():
                 "tests/independent/governance/OwnerGuardrails/OwnerGuardrails.csproj"],
                 {"identity": "PASS signed owner authentication, audience and privilege separation",
                  "foundations": "PASS foundational-rule denials and unknown-rule denial",
-                 "audit": "PASS current revocation and durable denial handoff"}, tools=("dotnet",),
+                 "audit": "PASS current revocation and durable denial handoff",
+                 "admission": "PASS engineering denial precedes scheduling and propagates mandatory audit failure"}, tools=("dotnet",),
                 unit="executable scenarios")
     yield Suite("engineering-poll-discovery", ["dotnet", "run", "--project",
                 "tests/independent/engineering-poll/PollChecks.csproj"], {"discovery": CASES}, tools=("dotnet",))
