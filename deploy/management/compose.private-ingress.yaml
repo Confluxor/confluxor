@@ -16,16 +16,10 @@ services:
       - no-new-privileges:true
     pids_limit: 32
     mem_limit: 128m
-    entrypoint: [nginx, -c, /etc/orchestrix-nginx.conf, -g, "daemon off;"]
+    entrypoint: [nginx, -c, /run/orchestrix-ingress/nginx.conf, -g, "daemon off;"]
     tmpfs:
       - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=16m
     volumes:
-      - type: bind
-        source: ./private-ingress.conf
-        target: /etc/orchestrix-nginx.conf
-        read_only: true
-        bind:
-          create_host_path: false
       - type: volume
         source: ingress-tls
         target: /run/orchestrix-ingress

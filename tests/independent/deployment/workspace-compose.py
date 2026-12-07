@@ -122,7 +122,8 @@ def main():
             "ca.pem": worker_cert, "management.frames": (secrets.token_hex(32)+"\n"+secrets.token_hex(32)+"\n").encode()}, worker_uid)
         state = staged("state", {}, worker_uid)
         def ingress_volume(label, ca):
-            return staged(label, {"listener.pem": ingress_cert, "listener-key.pem": ingress_key, "backend-ca.pem": ca}, "101")
+            return staged(label, {"listener.pem": ingress_cert, "listener-key.pem": ingress_key, "backend-ca.pem": ca,
+                "nginx.conf": (DEPLOY / "private-ingress.conf").read_bytes()}, "101")
         ingress_tls, bad_ingress_tls = ingress_volume("ingress", worker_cert), ingress_volume("wrong-backend", postgres_cert)
 
         docker("run", "-d", "--name", pg, "--network", name, "--network-alias", "postgres.workspace.internal",
@@ -188,6 +189,9 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
                    "-p", name, "--profile", "management", *argv, env=env)
         cleanup.callback(compose, "down", "--timeout", "25")
         compose("config", "--quiet")
+        compose("up", "-d", "--wait", "--wait-timeout", "60", "management")
+        compose("run", "--rm", "--no-deps", "--entrypoint", "nginx", "ingress",
+                "-t", "-c", "/run/orchestrix-ingress/nginx.conf")
         compose("up", "-d", "--wait", "--wait-timeout", "60")
         if any(out("port", container) for container in out("ps", "-q").splitlines()):
             raise RuntimeError("A private fixture service published a host port.")

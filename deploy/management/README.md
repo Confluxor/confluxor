@@ -39,3 +39,5 @@ To render the merged configuration, set the required public references and run `
 ### Private HTTPS ingress
 
 Add `-f deploy/management/compose.private-ingress.yaml` after the base and private workspace overlays. Supply an approved digest-pinned unprivileged NGINX image and an existing read-only certificate volume. Mount the ingress leaf and private key as `listener.pem` and `listener-key.pem`, and its separately trusted Worker CA as `backend-ca.pem`. The Worker certificate must cover both the native loopback IP `127.0.0.1` and the backend TLS identity `service.orchestrix.internal`. The private routable ingress identity is `management.workspace.internal:9443`. The Worker still sees its exact loopback HTTPS Host, and continues validating the original API credential. This overlay publishes no host ports and leaves the portal disabled. Access is restricted by the attached private network and deployment policy.
+
+Stage [private-ingress.conf](private-ingress.conf) as `nginx.conf` in the operator-owned ingress volume with owner UID 101 and mode 0600.
