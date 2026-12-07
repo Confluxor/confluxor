@@ -59,6 +59,7 @@ tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
 tests/independent/pilot/test_t07_postgresql.py
 tests/independent/pilot/test_v06_archive.py
+tests/independent/pilot/test_archive_recipient_rotation.py
 tests/independent/pilot/test_v06_archive_postgresql.py
 tests/independent/portable/test_runner_source_preservation.py
 tests/independent/portable/test_schema_contract.py
@@ -153,7 +154,7 @@ def inventory():
         database = "postgresql.py" in file or "engineering/test_installed" in file
         if "independent/engineering/" in file: tools += ("openssl",)
         if file.endswith(("/test_t07_postgresql.py", "/test_v06_archive_postgresql.py")): tools += ("pg_dump","pg_restore")
-        if file.endswith(("/test_v06_transport_postgresql.py", "/test_v06_archive_postgresql.py", "/test_v06_archive.py")): tools += ("openssl",)
+        if file.endswith(("/test_v06_transport_postgresql.py", "/test_v06_archive_postgresql.py", "/test_v06_archive.py", "/test_archive_recipient_rotation.py")): tools += ("openssl",)
         if file.endswith("/test_postgres_fixture.py"): tools = ()
         runner = ["scripts/run-postgres-tests.py"] if database else ["-m", "unittest"]
         yield Suite(file.removesuffix(".py").replace("/", "-"),
