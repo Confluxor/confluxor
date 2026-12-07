@@ -23,6 +23,12 @@ def private_parent(path):
     info = parent.stat()
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("provide an owner-only working directory")
+    # A writable non-sticky ancestor can replace an otherwise private child.
+    for ancestor in parent.parents:
+        directory = ancestor.stat()
+        if directory.st_uid not in (0, os.getuid()) or (
+                directory.st_mode & 0o022 and not directory.st_mode & stat.S_ISVTX):
+            raise ValueError("archive parent can be replaced by another identity")
     return parent
 
 

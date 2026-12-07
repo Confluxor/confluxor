@@ -78,6 +78,16 @@ class ArchivePolicy(unittest.TestCase):
         self.assertNotEqual(0, run("recover", self.archive, self.recovered, self.key, digest(self.archive)).returncode)
         self.assertFalse(self.recovered.exists())
 
+    def test_writable_ancestor_denied(self):
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        destination = shared / "private"
+        destination.mkdir(mode=0o700)
+        output = destination / "archive"
+        self.assertNotEqual(0, run("protect", self.input, output, self.cert, digest(self.cert)).returncode)
+        self.assertFalse(output.exists())
+
     def test_redirected_or_readable_key_denied(self):
         self.protect()
         link = self.key.with_suffix(".link")
