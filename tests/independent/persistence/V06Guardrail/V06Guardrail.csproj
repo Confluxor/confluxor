@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/GuardrailExceptionApi.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/ConfiguredGuardrailExceptionApi.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/GuardrailExceptionPolicy.cs" />
+  </ItemGroup>
+</Project>

@@ -80,6 +80,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'observability', 'reporting_events' WHERE $13
+            UNION ALL SELECT 'observability', 'guardrail_exception_events'
+                WHERE COALESCE($19::boolean, to_regclass('observability.guardrail_exception_events') IS NOT NULL)
             UNION ALL SELECT 'observability', name FROM (VALUES
                 ('operational_events'), ('operational_consumers'), ('operational_streams')) operational(name) WHERE $14
             UNION ALL SELECT 'observability', name FROM (VALUES
@@ -250,7 +252,8 @@ internal static class PortableBoundarySql
                      AND pg_get_expr(idx.indpred,idx.indrelid)='((payload #>> ''{Inputs,FallbackFrom}''::text[]) IS NOT NULL)')
                ELSE to_regclass('orchestration.scheduled_jobs_work_reference') IS NULL
                     AND to_regclass('orchestration.clarification_fallback_from') IS NULL END
-           AND (SELECT count(*) FROM tables) = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
+           AND (NOT journal.enabled OR retention.enabled)
+           AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p
@@ -307,5 +310,7 @@ internal static class PortableBoundarySql
             EXISTS (SELECT FROM pg_policy WHERE polrelid=to_regclass('observability.operational_events'))
             OR EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('observability.operational_events') AND relrowsecurity)) AS enabled
         ) retention
+        CROSS JOIN (SELECT COALESCE($19::boolean,
+            to_regclass('observability.guardrail_exception_events') IS NOT NULL) AS enabled) journal
         """;
 }

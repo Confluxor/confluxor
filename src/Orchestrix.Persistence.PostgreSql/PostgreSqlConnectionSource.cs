@@ -100,7 +100,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
                     memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
                     draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
                     operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
-                    securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, token: token))
+                    securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, guardrailJournalExists: null, token: token))
                 throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
             await transaction.RollbackAsync(token);
             return connection;

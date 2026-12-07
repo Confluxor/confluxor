@@ -24,7 +24,7 @@ const bootstrap = literal('MigrationHistorySql', 'const string BootstrapSchema')
 const owner = 'fixture_owner', runtime = 'fixture_runtime', migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'other_database', 'postgres', 10];
 const stages = readdirSync(directory + 'Sql').filter(n => n.startsWith('portable.')).sort();
-assert.equal(stages.length, 15);
+assert.equal(stages.length, 16);
 
 await test('portable runtime catalog compatibility and isolation', async t => {
     const db = new PGlite();
@@ -46,7 +46,7 @@ await test('portable runtime catalog compatibility and isolation', async t => {
         await db.exec(bootstrap);
         // Use the frozen pre-V05 runtime stage groups (scheduling includes clarification and membership).
         const bounds = [1,2,3,3,3,6,6,8,9,10,11,12];
-        const runtimeArgs = stage => [owner,runtime,true,true,true,...bounds.slice(2).map(i => stage >= i),null,null,stage >= 15 ? true : null];
+        const runtimeArgs = stage => [owner,runtime,true,true,true,...bounds.slice(2).map(i => stage >= i),null,null,stage >= 15 ? true : null,stage >= 16];
         for (const [index,file] of stages.entries()) {
             await db.exec('SET ROLE fixture_owner');
             await db.exec(readFileSync(directory + 'Sql/' + file, 'utf8'));
@@ -62,11 +62,11 @@ await test('portable runtime catalog compatibility and isolation', async t => {
                     await db.exec('BEGIN; DROP INDEX orchestration.scheduled_jobs_work_reference, orchestration.clarification_fallback_from');
                     try {
                         assert.equal(await scalar(schema, runtimeArgs(14)), true);
-                        assert.equal(await scalar(schema, [...runtimeArgs(14).slice(0,-3),true,true,false]), false);
+                        assert.equal(await scalar(schema, [...runtimeArgs(14).slice(0,-4),true,true,false,false]), false);
                     } finally { await db.exec('ROLLBACK'); }
                 });
                 await t.test('migration history and catalog mismatch', async () => {
-                    const expected13 = [...runtimeArgs(14).slice(0,-3),true,false,false];
+                    const expected13 = [...runtimeArgs(14).slice(0,-4),true,false,false,false];
                     assert.equal(await scalar(schema, expected13), false);
                 });
             }
@@ -84,7 +84,7 @@ await test('portable runtime catalog compatibility and isolation', async t => {
             await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ');
             try {
                 await db.exec(change);
-                assert.equal(await scalar(schema, runtimeArgs(15)), false);
+                assert.equal(await scalar(schema, runtimeArgs(16)), false);
             } finally { await db.exec('ROLLBACK'); }
         });
         for (const index of ['orchestration.scheduled_jobs_expiring_lease','accounting.member_credit_workspace_principal',

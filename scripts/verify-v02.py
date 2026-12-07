@@ -53,6 +53,7 @@ tests/independent/persistence/test_t05_postgresql.py
 tests/independent/persistence/test_v05_checkout_postgresql.py
 tests/independent/persistence/test_v05_crash_postgresql.py
 tests/independent/persistence/test_v06_governance_postgresql.py
+tests/independent/persistence/test_v06_guardrail_postgresql.py
 tests/independent/persistence/test_v06_transport_postgresql.py
 tests/independent/pilot/test_issue_revision.py
 tests/independent/pilot/test_operational_controls.py
