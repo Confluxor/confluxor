@@ -118,12 +118,7 @@ public static class ManagementHost
                 "1.3" => SslProtocols.Tls13,
                 _ => throw new InvalidOperationException("Invalid management TLS policy.")
             };
-            var keyPath = AbsolutePath("KEY_PEM");
-            if (OperatingSystem.IsWindows() ||
-                (File.GetAttributes(keyPath) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
-                File.GetUnixFileMode(keyPath) is not (UnixFileMode.UserRead or (UnixFileMode.UserRead | UnixFileMode.UserWrite)))
-                throw new InvalidOperationException("Management requires a private TLS key file.");
-            using var certificate = X509Certificate2.CreateFromPemFile(AbsolutePath("CERT_PEM"), keyPath);
+            using var certificate = LoadListenerCertificate();
             using var queue = new QueueState(AbsolutePath("STATE_DIR"), capacity);
             var api = new ManagementApi(queue, access);
             var telemetry = CreateTelemetry(queue, access);
@@ -339,6 +334,24 @@ public static class ManagementHost
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             return 1;
         }
+    }
+
+    private static X509Certificate2 LoadListenerCertificate()
+    {
+        var storePin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256");
+        if (OperatingSystem.IsWindows())
+        {
+            if (storePin is null || Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CERT_PEM") is not null ||
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_KEY_PEM") is not null)
+                throw new InvalidOperationException("Windows requires a purpose-selected LocalMachine certificate.");
+            return WindowsManagementStorage.LoadCertificate(storePin);
+        }
+        if (storePin is not null) throw new InvalidOperationException("Windows certificate store unavailable.");
+        var keyPath = AbsolutePath("KEY_PEM");
+        if ((File.GetAttributes(keyPath) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
+            File.GetUnixFileMode(keyPath) is not (UnixFileMode.UserRead or (UnixFileMode.UserRead | UnixFileMode.UserWrite)))
+            throw new InvalidOperationException("Management requires a private TLS key file.");
+        return X509Certificate2.CreateFromPemFile(AbsolutePath("CERT_PEM"), keyPath);
     }
 
     private static CryptoEvidence Transport(HttpContext context) =>

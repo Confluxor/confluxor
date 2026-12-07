@@ -25,8 +25,9 @@ public sealed class QueueState : IDisposable
         for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
             if (!parent.Exists || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Management state requires a local directory without links.");
-        if (OperatingSystem.IsWindows() ||
-            File.GetUnixFileMode(root.FullName) != (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+        if (OperatingSystem.IsWindows())
+            WindowsManagementStorage.VerifyDirectory(root);
+        else if (File.GetUnixFileMode(root.FullName) != (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
             throw new InvalidOperationException("Management state requires a private Unix directory with mode 0700.");
 
         var lockPath = Path.Combine(root.FullName, "management.lock");
@@ -37,6 +38,7 @@ public sealed class QueueState : IDisposable
         ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try
         {
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyFile(ownership);
             tasks = Load();
         }
         catch
@@ -102,6 +104,7 @@ public sealed class QueueState : IDisposable
     {
         if (!File.Exists(snapshot)) return [];
         using var input = File.OpenRead(snapshot);
+        if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyFile(input);
         if (input.Length > 256 * 1024)
             throw new InvalidDataException("Management state exceeds its size limit.");
         var entries = JsonSerializer.Deserialize(input, QueueSnapshotJsonContext.Default.TaskStates);
@@ -115,13 +118,16 @@ public sealed class QueueState : IDisposable
         var temporary = snapshot + "." + Guid.NewGuid().ToString("N");
         try
         {
-            using (var output = new FileStream(temporary, new FileStreamOptions
+            var options = new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-            }))
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var output = new FileStream(temporary, options))
             {
+                if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyFile(output);
                 JsonSerializer.Serialize(output, next, QueueSnapshotJsonContext.Default.TaskStates);
                 output.Flush(flushToDisk: true);
             }
