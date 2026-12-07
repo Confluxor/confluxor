@@ -25,3 +25,9 @@ A first joined pilot attempt at `3ac4546e3b9de1ae79f1147fca27946759717018` faile
 - The native acceptance wrapper runs against a frozen revision after focused work and mandatory defects are closed. No cumulative run was started during this continuation.
 
 [Exact protected edits](v06-migration-test-transition.md) · [Deployment and recovery](v06-deployment-lifecycle.md) · [Native platform plan](v06-native-platforms.md)
+
+## Joined pilot
+
+At `c17604ffc0ad1109258f79a7871203331396b947`, native Linux x64 ran the installed private worker, real PostgreSQL, Chromium, the CLI and the actual GitHub issue and draft adapters. The two GitHub HTTP identities and the draft branch effect were synthetic and confined to the fixture. An administrator imported issue 7001 through the managed sync API, then mapped ownership. The owner launched the build, preserved the question across restart, answered it and approved the exact candidate in Chromium. The draft adapter recorded a lost acknowledgement. After another restart, concurrent reconciliation recovered the same visible draft. The test verified one draft, no additional branch or draft effect, a terminal scheduler result, two dispatches and no fixture ticket title or database password in the worker log. The selected test wrapper exited 0 with one pass and zero skips. Earlier V06 pilot work with provider disablement, quota and encrypted restore supplied separate evidence. No GitHub network, paid funding or hosted effect was exercised.
+
+The preceding joined adapter rehearsal at `0006daef8cfc86ba2d0ead8443d79da15ea2b558` also passed. The subsequent issue-import extension justified the new run. A local compile initially rejected an immutable set passed where the import registration required an immutable array. The corrected harness compiled and ran natively. Both the new native database suites appear in the exact preflight inventory.
