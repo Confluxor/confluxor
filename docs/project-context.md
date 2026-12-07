@@ -2,6 +2,8 @@
 
 ## V06 development handoff
 
+Native x64 and ARM64 private workspace Compose passed with actual PostgreSQL, authenticated ingress, encrypted governance export and database restart. The [continuation evidence](verification/v06-continuation.md) records exact revisions. The [39 dispositions](audit/v06-requirement-dispositions.md) retain governance lifecycle gaps, independent deployment custody and release blockers. The [one-batch platform request](verification/v06-native-platforms.md) covers Intel macOS and both Windows architectures.
+
 After cce9b1b the owner authorized the exact fixture changes and one isolated positive diagnostic exception. V06 now has focused native evidence for append-only exception activation and expiry, the hardened Unix listener, installed cross-host workspace access and the synthetic import-to-draft pilot. Complete journal coverage, private ingress and remaining native targets still gate cumulative verification and private integration. [Continuation evidence](verification/v06-continuation.md)
 
 Development began from private main c4088d8. Scoped Linux fixtures verified governance retention, restored workflow state with replacement credentials, installed cross-client approval and bounded member listing. Keep all intermediate receipts tied to their tested revision. The [development report](implementation/milestone-v06.md) records the active branch, every requirement, protected-test decisions, missing platform evidence and cumulative qualification. The earlier R-OBS-026 and exact-candidate gates remain open.
