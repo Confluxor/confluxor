@@ -92,11 +92,15 @@ Check(provider.Invocations == 0, "Limit denials invoked the provider.");
 await SetCeiling(20);
 await Queue(jobIds[2], 4);
 provider.ImmediateResult = new(ExecutionStatus.AuthenticationUnavailable, null, null, null, TimeSpan.Zero, null);
-Check((await Run(jobIds[2])).Execution?.ProviderStatus == ExecutionStatus.AuthenticationUnavailable, "Credential refusal was not retained.");
+var credentials = await Run(jobIds[2]);
+Check(credentials.Execution?.ProviderStatus == ExecutionStatus.AuthenticationUnavailable &&
+      credentials.Scheduling.Job?.State == ScheduledState.ReconciliationRequired, "Credential refusal was not retained.");
 await Queue(jobIds[3], 4);
 provider.ImmediateResult = new(ExecutionStatus.UnknownProviderOutcome, null, null, null, TimeSpan.Zero, null)
     { UnavailableAdapter = GovernanceAdapter.Network };
-Check((await Run(jobIds[3])).Execution?.ProviderStatus == ExecutionStatus.UnknownProviderOutcome, "Network outcome was not retained.");
+var network = await Run(jobIds[3]);
+Check(network.Execution?.ProviderStatus == ExecutionStatus.UnknownProviderOutcome &&
+      network.Scheduling.Job?.State == ScheduledState.ReconciliationRequired, "Network outcome was not retained.");
 
 await Queue(jobIds[5], 4);
 provider.ImmediateResult = new(ExecutionStatus.Succeeded, null, "synthetic", new(0, 0, null, 1, null), TimeSpan.Zero, 0)

@@ -152,8 +152,7 @@ public sealed partial class SchedulingTransaction
                 with { RefusalScope = CapacityScope.Provider };
         if (!EngineeringCapacityAvailable(job))
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
-                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
-                with { RefusalScope = CapacityScope.Provider };
+                Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
 
         var workspace = RegisteredWorkspace(registered);
         var scoped = ApplicableAccounts(job.Work, workspace);
