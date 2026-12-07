@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Transactions;
 using Npgsql;
@@ -5,11 +6,16 @@ using Npgsql;
 namespace Orchestrix.Persistence.PostgreSql;
 
 /// <summary>Sanitised repository failure. A failed commit acknowledgement requires state inspection.</summary>
-public sealed class PostgreSqlPersistenceException : Exception
+public sealed class PostgreSqlPersistenceException : DbException
 {
     internal PostgreSqlPersistenceException(string operation, Exception failure, bool commitMayHaveSucceeded)
         : this(operation, Classify(failure), commitMayHaveSucceeded && failure is not PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }) { }
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
+    {
+        IsTransient = !CommitMayHaveSucceeded && failure is
+            (DbException { IsTransient: true } or TimeoutException or
+             PostgresException { SqlState: PostgresErrorCodes.AdminShutdown or PostgresErrorCodes.CrashShutdown });
+    }
 
     private PostgreSqlPersistenceException(string operation, (string Category, string? SqlState) classification, bool commitMayHaveSucceeded)
         : base(commitMayHaveSucceeded
@@ -22,9 +28,10 @@ public sealed class PostgreSqlPersistenceException : Exception
     }
 
     public bool CommitMayHaveSucceeded { get; }
+    public override bool IsTransient { get; }
     internal string Operation { get; }
     internal string Category { get; }
-    internal string? SqlState { get; }
+    public override string? SqlState { get; }
 
     internal static (string Category, string? SqlState) Classify(Exception failure) => failure switch
     {

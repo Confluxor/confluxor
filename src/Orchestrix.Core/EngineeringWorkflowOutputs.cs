@@ -42,7 +42,7 @@ public sealed partial class EngineeringWorkflowService
         }
         catch (DbException error) when (error.IsTransient && !token.IsCancellationRequested)
         {
-            // Admission stays closed until the next successful storage probe. No work has been selected.
+            // No engineering work is dispatched until a later storage probe succeeds.
             return;
         }
         var eligible = candidates
