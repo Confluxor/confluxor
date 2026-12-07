@@ -99,9 +99,11 @@ def serve(kind):
             before = status("/health/ready")
             membership = case.api("GET", f"/api/v1/workspaces/{case.workspace}/membership")[0]
             require(before == 200 and membership == 200, f"Bootstrapped API unavailable (ready {before}, member {membership})")
+            print("Configured readiness and authenticated membership returned 200.", file=sys.stderr, flush=True)
             case.stop_database()
             try:
                 live = status("/health/live")
+                print(f"PostgreSQL stopped; HTTPS liveness returned {live}.", file=sys.stderr, flush=True)
                 down = status("/health/ready")
                 require(live == 200 and down == 503, f"Database outage checks returned live {live}, ready {down}")
             finally:
