@@ -116,6 +116,8 @@ public static class ManagementHost
             var clock = TimeProvider.System;
             if (sourceProfile is not null)
                 workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
+            if (workSources is not null && scheduling is not IScopedGovernanceJournal)
+                throw new InvalidOperationException("Management work sources require a durable governance journal.");
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock);
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);

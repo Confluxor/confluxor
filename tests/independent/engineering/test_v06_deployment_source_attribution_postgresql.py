@@ -2,6 +2,7 @@
 import json
 import unittest
 import uuid
+from urllib.parse import urlencode
 
 import test_installed_runtime as installed
 
@@ -27,6 +28,11 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
 
         source = f"{ws}/work-sources/{self.source}"
         self.assertEqual(200, self.api("POST", source + "/sync?container=team/release", subject="admin")[0])
+        task = f"{ws}/backlog/{self.task}"
+        status, item = self.api("GET", task)
+        self.assertEqual(200, status)
+        selection = urlencode({"revision": item["revision"], "owner": self.owner})
+        self.assertEqual(204, self.api("PUT", task + "/assignment?" + selection, subject="admin")[0])
         export = self.sql(db, (installed.ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
         rows = [json.loads(line) for line in export.splitlines() if line.startswith("{")]
         controls = [r["governance"] for r in rows if r.get("kind") == "control-profile"]
@@ -36,11 +42,15 @@ class DeploymentSourceAttribution(installed.InstalledEngineeringWorker):
         self.assertEqual(controls[0]["policyDigest"], controls[1]["previousPolicyDigest"])
         self.assertNotEqual(controls[0]["policyDigest"], controls[1]["policyDigest"])
         sync = [r["governance"] for r in rows if (r.get("governance") or {}).get("rule") == 11 and
-                r.get("source") == self.source and (r.get("governance") or {}).get("actor") == self.admin]
+                r.get("source") == self.source and (r.get("governance") or {}).get("actor") == self.admin
+                and r["governance"].get("policyDigest")]
         self.assertEqual(2, len(sync))
         self.assertEqual([1, 5], [entry["outcome"] for entry in sync])
         self.assertEqual(sync[0]["request"], sync[1]["request"])
         self.assertEqual(sync[0]["policyDigest"], sync[1]["policyDigest"])
+        self.assertEqual([self.admin], [r["governance"]["actor"] for r in rows
+            if r.get("kind") == "source-authority" and r.get("task") == self.task
+            and (r.get("governance") or {}).get("outcome") == 6])
         denied = [(g["rule"], g["after"]) for r in rows if (g := r.get("governance")) and
                   g.get("actor") == self.owner and g.get("outcome") == 2]
         self.assertTrue({(1, 13), (2, 13), (16, 400)}.issubset(set(denied)), denied)

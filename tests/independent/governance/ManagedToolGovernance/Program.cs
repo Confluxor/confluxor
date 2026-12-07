@@ -9,7 +9,7 @@ var run = Guid.NewGuid();
 var scope = new StepInputScope(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), "fixture-revision");
 var definition = new StepInputDefinition(1, "v1", "test-tool", WorkflowMode.Analyze, [WorkflowBoundary.ToolAction],
     [new("purpose", "Purpose?", TimeSpan.FromMinutes(5), [new(ContextOrigin.Repository, "policy")], ["review"])]);
-var inputs = new ScheduledStepInputs(definition, new(scope, actor, actor, []), null,
+var inputs = new ScheduledStepInputs(definition, new(scope, actor, actor, []), "test-tool",
     [new(scope, "purpose", "review", new(ContextOrigin.Repository, "policy", DateTimeOffset.UtcNow, "v1"))]);
 const string path = "synthetic.txt";
 const string body = "protected synthetic reference";

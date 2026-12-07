@@ -41,14 +41,14 @@ internal static class ManagementGovernanceHttp
     }
 
     internal static async Task RecordRejectedMutationAsync(HttpContext context, object storage, GovernanceRule rule,
-        Guid actor, SchedulingStatus status, CancellationToken token)
+        Guid actor, Guid operation, SchedulingStatus status, CancellationToken token)
     {
         if (storage is not IGovernanceDecisionJournal journal ||
             status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
             return;
         var outcome = status == SchedulingStatus.Conflict
             ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied;
-        await journal.RecordGovernanceDecisionAsync(new(rule, outcome, Guid.NewGuid(), actor, After: (int)status),
+        await journal.RecordGovernanceDecisionAsync(new(rule, outcome, operation == Guid.Empty ? Guid.NewGuid() : operation, actor, After: (int)status),
             SecurityDecision.AuthorityDenied, token);
         AlreadyRecorded(context);
     }

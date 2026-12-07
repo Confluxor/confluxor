@@ -46,7 +46,8 @@ class ClarificationCreditAttribution(installed.InstalledEngineeringWorker):
         stale = {"version": version + 1, "operation": str(uuid.uuid4()), "change": 1,
                  "usd": 1, "reason": "synthetic version conflict"}
         self.assertEqual(409, self.api("POST", f"{ws}/members/{self.owner}/credit-adjustments", stale, "admin")[0])
-        self.assertEqual(404, self.api("POST", f"{ws}/members/{self.outsider}/credit-adjustments", stale, "admin")[0])
+        denied = {**stale, "operation": str(uuid.uuid4())}
+        self.assertEqual(404, self.api("POST", f"{ws}/members/{self.outsider}/credit-adjustments", denied, "admin")[0])
         self.assertEqual(version, self.api("GET", balance, subject="admin")[1]["version"])
         rows = self.sql("orchestrix_test", """SELECT jsonb_build_object('governance',governance,
             'workspace',workspace_id,'run',run_id)::text FROM observability.governance_archive
@@ -57,6 +58,8 @@ class ClarificationCreditAttribution(installed.InstalledEngineeringWorker):
         self.assertTrue({(15, 2, self.outsider), (15, 3, self.owner), (13, 2, self.admin),
                          (13, 3, self.admin)}.issubset({(g["rule"], g["outcome"], g["actor"])
                              for _, _, g in events}))
+        self.assertEqual({(stale["operation"], 3), (denied["operation"], 2)},
+                         {(g["request"], g["outcome"]) for _, _, g in events if g["rule"] == 13})
 
 
 def load_tests(loader, tests, pattern):

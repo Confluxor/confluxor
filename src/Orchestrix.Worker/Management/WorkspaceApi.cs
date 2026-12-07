@@ -108,7 +108,7 @@ internal static class WorkspaceApi
                 var status = await storage.TransactAsync(tx => tx.ChangeMemberCredit(workspace,
                     actor.PrincipalId, principal, command), context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
-                    actor.PrincipalId, status, app.Lifetime.ApplicationStopping);
+                    actor.PrincipalId, command.Operation, status, app.Lifetime.ApplicationStopping);
                 return status switch
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),

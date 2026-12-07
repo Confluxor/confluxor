@@ -141,7 +141,7 @@ public static class WorkspaceClientApi
                 var result = await storage.TransactAsync(tx => Adjust(tx, workspace, actor.PrincipalId, principal, command),
                     context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
-                    actor.PrincipalId, result.Status, app.Lifetime.ApplicationStopping);
+                    actor.PrincipalId, command.Operation, result.Status, app.Lifetime.ApplicationStopping);
                 return result.Status switch
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.Json(result.Receipt,
