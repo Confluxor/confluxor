@@ -45,6 +45,7 @@ tests/independent/engineering/test_v06_policy_attribution_postgresql.py
 tests/independent/engineering/test_v06_membership_attribution_postgresql.py
 tests/independent/engineering/test_v06_operator_attribution_postgresql.py
 tests/independent/engineering/test_v06_refusal_receipt_postgresql.py
+tests/independent/engineering/test_v06_deployment_source_attribution_postgresql.py
 tests/independent/engineering/test_v06_draft_attribution_postgresql.py
 tests/independent/engineering/test_v06_effect_attribution_postgresql.py
 tests/independent/engineering/test_v06_invocation_attribution_postgresql.py
@@ -187,6 +188,9 @@ def inventory():
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
                     "local integration",("node",),"browser checks")
+    yield Suite("v06-managed-tool-governance", ["dotnet", "run", "--project",
+                "tests/independent/governance/ManagedToolGovernance/ManagedToolGovernance.csproj"],
+                {"managed-tool": r"Managed tool governance: (3) checks passed\."}, tools=("dotnet",))
     yield Suite("v06-owner-guardrails", ["dotnet", "run", "--project",
                 "tests/independent/governance/OwnerGuardrails/OwnerGuardrails.csproj"],
                 {"identity": "PASS signed owner authentication, audience and privilege separation",
