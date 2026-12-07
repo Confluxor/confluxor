@@ -60,3 +60,19 @@ The native workspace fixtures selected these Docker Hub architecture-specific ma
 | Linux ARM64 | `f3f92abad8b8105cb7e2bb5d76433640025be3221ce9758ba0ebcf0e115a73a9` | `9827f5394733243c4480cd38e6c0037cbbf7b3d82dbc7fb906a095790849eff7` |
 
 Linux x64 at `348f82d78c8b5d9d4d4765525bfcaa32baaba851` exited 0 for `scripts/verify-v02.py --only portable-MilestoneP2 --only sdk-Workflows`. The existing verifier accepted two focused suites. P.2 reported 14 passes and the same single platform-specific ACL skip. Workflows reported one executable scenario suite, including expired-lease recovery using the synthetic scheduler. The real container kill and orphan-cleanup test is a separate receipt. No existing protected behavioral test or migration was changed in this continuation. The precise P.2 verifier delta replaces Linux's zero-skip expectation with exactly 14 passes and the single named skip line. It requires that line once, excludes it from the passed count and still rejects every unexpected skip. The prior approved fixture before/after record remains in [migration test transition](v06-migration-test-transition.md).
+
+## Governance archive and effect fence
+
+| Exact tested revision | Native focused check | Outcome |
+| --- | --- | --- |
+| `a6826d67033e01a3478d74fec09146350e3e2e2c` | Linux x64 PostgreSQL archive | Exit 0, two cases. Both lineages retained rows after ordinary outbox deletion and restart, denied archive access to the runtime role, fenced a disabled trigger and rolled back a failed archive append. |
+| `62eeaaf` | Linux ARM64 PostgreSQL archive and typed draft export | Exit 0, three cases. The added fixture preserved exact approval and retained an unmatched claim as unconfirmed. It exported the confirmed receipt state after reconciliation and excluded raw payloads. |
+| `9a2eda9` | Linux x64 installed draft injection | Exit 1. The injected failure prevented writing the draft claim, but the Git branch had already been created. |
+| `ec5aed8324caf5c8cf5e4682ad2112fd55335b2b` | Linux x64 installed draft injection and exception restoration | Exit 0, one case. After the correction, the injected write failure caused zero external branch and draft effects. A separately successful retry lost the publication acknowledgement. Restart and competing reconciliation returned the same draft, without a duplicate effect. Startup recorded one restoration for an expired exception without an exception request. |
+| `ec5aed8324caf5c8cf5e4682ad2112fd55335b2b` | Linux ARM64 encrypted isolated upgrade and rollback | Exit 0, one case. The portable upgrade applied the exact 1015–1017 sequence to the restored cluster. The pinned older binary and backup retained their separate rollback evidence. |
+| `593bf5d02da2c08f39a09cd9ce023460d4335419` | Linux x64 authenticated cancellation | Exit 0, one case. The real API persisted the verified requester and authorized cancellation in the archive, and retained an unscoped denial for a fabricated run. |
+| Following the branch-claim correction | macOS ARM64 focused T05 draft publisher verifier | Exit 0, one scenario group plus SHA-1 and SHA-256 exact transfer checks. |
+
+The new macOS launchd fixture built the Worker and validated the generated property list. Bootstrap returned exit 5 in both the local user and GUI domains, before the service ran. No elevated retry was attempted. Native Intel macOS and both native Windows scripts remain unexecuted.
+
+Both designated EC2 hosts are accessible through an administrative account under common authority. They provide native database and effect-fencing evidence, while the separate custody qualification awaits a separately controlled custodian. Full cross-producer policy and approval lifecycle attribution remains open. Cumulative regression and integration are gated.
