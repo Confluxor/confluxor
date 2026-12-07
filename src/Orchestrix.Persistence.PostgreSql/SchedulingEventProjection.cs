@@ -101,11 +101,12 @@ internal static class SchedulingEventProjection
                 if (row.Evidence.Governance is { } resolution)
                     settlement = settlement with
                     {
-                        Governance = resolution with
-                        {
-                            Before = (int?)oldJobs.GetValueOrDefault(row.Evidence.JobId)?.State,
-                            After = (int?)jobs.GetValueOrDefault(row.Evidence.JobId)?.State
-                        }
+                        Governance = resolution.Rule == GovernanceRule.FinancialAuthority
+                            ? resolution with
+                            {
+                                Before = (int?)oldJobs.GetValueOrDefault(row.Evidence.JobId)?.State,
+                                After = (int?)jobs.GetValueOrDefault(row.Evidence.JobId)?.State
+                            } : resolution
                     };
                 yield return settlement;
                 if (inputs[row.Evidence.JobId].Any(c => c.Inputs.EngineeringPolicyDigest is not null &&

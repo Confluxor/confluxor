@@ -334,7 +334,7 @@ public static class ManagementHost
                 await durableControl.RecordControlProfileAsync(runtimeTelemetry?.ProcessInstance ?? Guid.NewGuid(),
                     operationConfiguration.AdmissionEnabled, operationConfiguration.DispatchEnabled,
                     operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length,
-                    operationConfiguration.PolicyDigest(), deadline.Token);
+                    operationConfiguration.PolicyDigest(), operationConfiguration.Deployment, deadline.Token);
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();

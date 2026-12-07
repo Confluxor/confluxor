@@ -50,7 +50,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
 
     /// <summary>Record the trusted process's applied configuration before accepting work.</summary>
     public Task RecordControlProfileAsync(Guid processInstance, bool admissionEnabled, bool dispatchEnabled,
-        bool publicationEnabled, int disabledProviderCount, string policyDigest, CancellationToken token)
+        bool publicationEnabled, int disabledProviderCount, string policyDigest, Guid? deployment, CancellationToken token)
     {
         ValidateId(processInstance);
         if (disabledProviderCount is < 0 or > 128) throw new ArgumentOutOfRangeException(nameof(disabledProviderCount));
@@ -61,9 +61,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
             var db = new Session(connection, tx);
             await CheckSchedulingFormatAsync(db, true, ct);
             var prior = await db.ScalarAsync("""
-                SELECT state=$2 AND reason=$3 AND governance->>'policyDigest'=$4 FROM observability.operational_events
+                SELECT state=$2 AND reason=$3 AND governance->>'policyDigest'=$4
+                    AND (governance->>'deployment')::uuid IS NOT DISTINCT FROM $5 FROM observability.operational_events
                 WHERE kind='control-profile' AND source_id=$1
-                """, ct, Uuid(processInstance), Int(switches), Int(disabledProviderCount), Text(policyDigest));
+                """, ct, Uuid(processInstance), Int(switches), Int(disabledProviderCount), Text(policyDigest), Uuid(deployment));
             if (prior is false) throw new InvalidOperationException("Conflicting operational control profile.");
             if (prior is not true)
             {
@@ -72,7 +73,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
                     null, processInstance, null, switches, disabledProviderCount, new DateTimeOffset(now), default, null, null)
                 {
                     Governance = new(GovernanceRule.DeploymentControls, GovernanceOutcome.Changed, processInstance,
-                        PolicyDigest: policyDigest, After: switches)
+                        PolicyDigest: policyDigest, After: switches, Deployment: deployment)
                 };
                 await AppendOperationalEventsAsync(db, [observation], ct);
             }

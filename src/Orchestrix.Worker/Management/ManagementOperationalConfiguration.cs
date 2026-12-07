@@ -12,9 +12,10 @@ public sealed class ManagementOperationalConfiguration
     public bool DispatchEnabled { get; }
     public bool PublicationEnabled { get; }
     public ImmutableArray<string> DisabledProviders { get; }
+    internal Guid? Deployment { get; }
 
-    private ManagementOperationalConfiguration(bool admission, bool dispatch, bool publication, ImmutableArray<string> providers)
-    { AdmissionEnabled = admission; DispatchEnabled = dispatch; PublicationEnabled = publication; DisabledProviders = providers; }
+    private ManagementOperationalConfiguration(bool admission, bool dispatch, bool publication, ImmutableArray<string> providers, Guid? deployment)
+    { AdmissionEnabled = admission; DispatchEnabled = dispatch; PublicationEnabled = publication; DisabledProviders = providers; Deployment = deployment; }
 
     public static ManagementOperationalConfiguration Read(Func<string, string?> environment)
     {
@@ -34,7 +35,11 @@ public sealed class ManagementOperationalConfiguration
             providers.Any(provider => provider.Length is < 1 or > 128 ||
                 !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             throw new InvalidOperationException("Invalid disabled provider identifiers.");
-        return new(admission, dispatch, publication, providers);
+        var deployment = environment("ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID");
+        if (deployment is null) return new(admission, dispatch, publication, providers, null);
+        if (!Guid.TryParseExact(deployment, "D", out var identity) || identity == Guid.Empty)
+            throw new InvalidOperationException("Invalid governance deployment identity.");
+        return new(admission, dispatch, publication, providers, identity);
     }
 
     internal string PolicyDigest() => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(

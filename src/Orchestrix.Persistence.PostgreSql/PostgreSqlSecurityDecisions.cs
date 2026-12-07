@@ -44,6 +44,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
             SchedulingStatus.Conflict => GovernanceOutcome.Conflict,
             _ => GovernanceOutcome.Denied
         };
+        if (operation is SchedulingMutation.Prerequisites prerequisites)
+        {
+            var registered = SchedulingEventProjection.TeamRegistration(stored.Clarifications, prerequisites.Job.Work.Id);
+            var scope = registered?.Inputs.Authority.Scope;
+            var id = scope is null ? (Guid?)null : prerequisites.Job.Work.Id;
+            return new OperationalEvent(0, 1, "job",
+                Guid.TryParse(scope?.Workspace, out var workspace) ? workspace : null,
+                Guid.TryParse(scope?.Task, out var task) ? task : null, id, id,
+                result.Job?.Lease?.Epoch, result.Job?.DispatchId, null, result.Job?.Version,
+                (int?)result.Job?.State, (int)result.Reason, now, default, null, null)
+            {
+                Governance = new(GovernanceRule.PrerequisiteAuthority,
+                    result.Status == SchedulingStatus.Deferred ? GovernanceOutcome.Unconfirmed : outcome,
+                    Guid.NewGuid(), registered?.Inputs.Authority.Requester, PolicyDigest: registered?.Inputs.EngineeringPolicyDigest,
+                    Before: (int)prerequisites.Boundary, After: (int)result.Status)
+            };
+        }
         if (operation is SchedulingMutation.CancelEngineering cancellation)
         {
             // A masked denial cannot assign caller-selected identifiers to a tenant's archive.

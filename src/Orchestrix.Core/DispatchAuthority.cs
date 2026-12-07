@@ -24,7 +24,7 @@ public sealed record DispatchAuthorityEvidence(ScheduledJob Job, ClarificationEv
 public sealed partial class DurableScheduling
 {
     internal Task RecordInvocationEvaluationAsync(ScheduledJob job, Guid dispatch, ScheduledStepInputs? inputs,
-        bool allowed, DateTimeOffset now, CancellationToken token)
+        bool allowed, DateTimeOffset now, CancellationToken token, bool revokedDuringInvocation = false)
     {
         if (storage is not IDispatchGovernanceJournal journal) return Task.CompletedTask;
         var scope = inputs?.Authority.Scope;
@@ -35,7 +35,8 @@ public sealed partial class DurableScheduling
             job.Lease?.Epoch, dispatch, null, null, null, null, now, default, null, null)
         {
             Governance = new(GovernanceRule.DispatchAuthority, allowed ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied,
-                dispatch, inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest)
+                dispatch, inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest,
+                After: revokedDuringInvocation ? (int)SchedulingReason.PolicyDenied : null)
         };
         return journal.RecordDispatchEvaluationAsync(evaluation, token);
     }

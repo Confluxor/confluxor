@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Workflows;
@@ -189,7 +190,12 @@ public sealed class ScheduledExecution(
                 noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
         var outputValid = acceptsOutput?.Invoke(result) ?? true;
         var reference = outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
-        var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, reference);
+        var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, reference)
+        {
+            Governance = noDispatch && result.Outcome != CoordinatedExecutionOutcome.Succeeded
+                ? new(GovernanceRule.DispatchAuthority, GovernanceOutcome.Denied, dispatchId,
+                    inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest, After: (int)result.Reason) : null
+        };
         using var settlement = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         // Reconciliation is deliberate here: the worker may have completed after its lease expired.
         // Only attributable terminal evidence can release its remaining reservations.
@@ -214,7 +220,11 @@ public sealed class ScheduledExecution(
             }
             catch (OperationCanceledException) when (finished.IsCancellationRequested) { return; }
             catch (Exception) when (!finished.IsCancellationRequested) { /* Authority could not be verified. */ }
+            // Stop the effect even if the durable journal subsequently becomes unavailable.
             await invocation.CancelAsync().ConfigureAwait(false);
+            using var auditDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, false, clock.GetUtcNow(),
+                auditDeadline.Token, revokedDuringInvocation: true).ConfigureAwait(false);
         }
 
         async Task<bool> CheckDisclosureAndDispatchAsync(CancellationToken token)

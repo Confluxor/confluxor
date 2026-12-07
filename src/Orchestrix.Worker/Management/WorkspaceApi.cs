@@ -107,11 +107,13 @@ internal static class WorkspaceApi
                 if (command is null) return Results.BadRequest();
                 var status = await storage.TransactAsync(tx => tx.ChangeMemberCredit(workspace,
                     actor.PrincipalId, principal, command), context.RequestAborted);
+                await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
+                    actor.PrincipalId, status, app.Lifetime.ApplicationStopping);
                 return status switch
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
                     SchedulingStatus.Conflict => Results.Conflict(),
-                    _ => await HiddenDenial(context, actor.PrincipalId)
+                    _ => Results.NotFound()
                 };
             });
         app.MapGet(route + "/activity/self", (HttpContext context, Guid workspace, DateTimeOffset fromUtc, DateTimeOffset toUtc) =>

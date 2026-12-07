@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Orchestrix.Core.Observability;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
@@ -41,6 +44,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             // freshness and is the only pass allowed to infer inaccessibility from absence.
             var since = checkpoint.Cursor is not null ? checkpoint.ScanSince :
                 !reconcile && checkpoint.FreshUntil > requestedAt ? checkpoint.Watermark?.AddMinutes(-2) : null;
+            var request = Guid.NewGuid();
+            // Evidence identifies the approved connection and policy without copying the cursor,
+            // raw source identifiers, response contents, or delegated credentials.
+            var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adapter.Registration.Binding)));
+            await RecordAsync(GovernanceOutcome.Allowed, null);
             var page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
             var status = await storage.TransactAsync(transaction =>
             {
@@ -51,6 +59,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                         new([], Availability: IssueAvailability.Inaccessible), requestedAt, since)
                     : result;
             }, token);
+            await RecordAsync(status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : GovernanceOutcome.Conflict, status);
             if (status != SchedulingStatus.Applied) return new(status);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
             var committed = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
@@ -58,6 +67,13 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             return committed is null ? new(SchedulingStatus.Denied) :
                 new(status, More: committed.Cursor is not null,
                     Unavailable: committed.Availability != IssueAvailability.Visible);
+
+            Task RecordAsync(GovernanceOutcome outcome, SchedulingStatus? result) =>
+                storage is IScopedGovernanceJournal journal
+                ? journal.AppendGovernanceAsync(new OperationalEvent(0, 1, "source-authority", key.Workspace, null, null, null,
+                    null, null, key.Connection, checkpoint.Version, null, (int?)result, clock.GetUtcNow(), default, null, null)
+                    { Governance = new(GovernanceRule.SourceAuthority, outcome, request, actor, PolicyDigest: policy) }, token)
+                : Task.CompletedTask;
         }
         finally
         {

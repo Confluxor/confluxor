@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Orchestrix.Core.Observability;
+using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Worker.Management;
 
@@ -37,6 +38,19 @@ internal static class ManagementGovernanceHttp
             FormattableString.Invariant($"orchestrix-route-scope-v{identity?.PolicyVersion ?? 1}\n{method}\n{template}"))));
         return journal.RecordGovernanceDecisionAsync(new(GovernanceRule.RouteScope, GovernanceOutcome.Denied,
             Guid.NewGuid(), actor?.PrincipalId, PolicyDigest: policyDigest, After: status), classification, token);
+    }
+
+    internal static async Task RecordRejectedMutationAsync(HttpContext context, object storage, GovernanceRule rule,
+        Guid actor, SchedulingStatus status, CancellationToken token)
+    {
+        if (storage is not IGovernanceDecisionJournal journal ||
+            status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
+            return;
+        var outcome = status == SchedulingStatus.Conflict
+            ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied;
+        await journal.RecordGovernanceDecisionAsync(new(rule, outcome, Guid.NewGuid(), actor, After: (int)status),
+            SecurityDecision.AuthorityDenied, token);
+        AlreadyRecorded(context);
     }
 
     private static bool IsProtected(string? template) =>

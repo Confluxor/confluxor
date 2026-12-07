@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -139,6 +140,8 @@ public static class WorkspaceClientApi
                 if (command is null || command.Version < 0) return Results.BadRequest();
                 var result = await storage.TransactAsync(tx => Adjust(tx, workspace, actor.PrincipalId, principal, command),
                     context.RequestAborted);
+                await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
+                    actor.PrincipalId, result.Status, app.Lifetime.ApplicationStopping);
                 return result.Status switch
                 {
                     SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.Json(result.Receipt,

@@ -30,6 +30,7 @@ class RefusalAndReceipt(installed.InstalledEngineeringWorker):
               AND governance->>'after'='404' AND workspace_id='00000000-0000-0000-0000-000000000000'""")
         self.assertEqual("1", masked.stdout.strip())
 
+        print("Registered-route refusals verified", flush=True)
         run = str(uuid.uuid4())
         path = f"{ws}/backlog/{self.task}/runs/{run}"
         self.assertEqual(202, self.api("POST", path + "?mode=Analyze")[0])
@@ -50,11 +51,20 @@ class RefusalAndReceipt(installed.InstalledEngineeringWorker):
                 time.sleep(.15)
             else:
                 self.fail("No persisted synthetic provider receipt.")
-            self.assertEqual(202, self.api("POST", path + "/cancel")[0])
-            version = self.sql(db, f"SELECT version FROM orchestration.scheduled_jobs WHERE job_id='{run}' AND state=4").stdout.strip()
-            self.assertTrue(version, "Cancellation must retain reconciliation-required state.")
+            # A mandatory archive failure can stop the original installed worker.
+            # Restart with dispatch stopped so only the explicit operator path may continue.
+            print("Synthetic provider receipt persisted", flush=True)
+            self.stop()
         finally:
             self.sql(db, f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {constraint}")
+        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled"})
+        self.assertEqual(202, self.api("POST", path + "/cancel")[0])
+        version = self.sql(db, f"SELECT version FROM orchestration.scheduled_jobs WHERE job_id='{run}' AND state=4").stdout.strip()
+        self.assertTrue(version, "Cancellation must retain reconciliation-required state.")
+        cancelled = self.sql(db, f"""SELECT count(*) FROM observability.governance_archive
+            WHERE job_id='{run}' AND governance->>'rule'='7' AND governance->>'actor'='{self.owner}'
+              AND governance->>'before'='3' AND governance->>'after'='4'""")
+        self.assertEqual("1", cancelled.stdout.strip())
         reconcile = f"{ws}/reconciliation/{run}/receipts/{receipt}?version={version}"
         self.assertEqual(200, self.api("POST", reconcile, subject="admin")[0])
         settled = self.sql(db, f"""SELECT governance::text FROM observability.governance_archive
