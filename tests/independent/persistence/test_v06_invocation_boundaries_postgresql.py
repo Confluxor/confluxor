@@ -23,6 +23,9 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
         rows = self.sql("orchestrix_test", (ROOT / "scripts/postgresql/export-governance.sql").read_text()).stdout
         rows = [json.loads(line) for line in rows.splitlines() if line.startswith("{")]
         scoped = [[(r, r["governance"]) for r in rows if r.get("job") == job and r.get("governance")] for job in jobs]
+        print("Evidence types by fixture case", [[(r["kind"], g["rule"], g["outcome"],
+                                                   g.get("resource"), g.get("adapter"), g.get("after"))
+                                                  for r, g in events] for events in scoped], flush=True)
         for events, rule, resource in ((scoped[0], 14, 5), (scoped[1], 13, 11)):
             matching = [(r, g) for r, g in events if g["rule"] == rule and g.get("resource") == resource]
             if len(matching) != 1:
