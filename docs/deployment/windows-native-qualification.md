@@ -1,0 +1,52 @@
+# Native Windows management qualification
+
+Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. SCM integration, full engineering execution, unattended database secrets and distributed deployment require their own evidence. Windows results are open until the exact candidate runs under each designated service identity.
+
+## Disposable host preparation
+
+The operator provisions a fixed local NTFS test volume and a dedicated unprivileged Windows account. Use a new state parent with no junctions, symlinks, UNC paths, alternate streams or redirected profile components. Use a dedicated data volume if the system-volume root has incompatible ownership or access. Keep system-volume protections intact.
+
+On the private state parent grant the test service account full control for this folder, subfolders and files. SYSTEM and local Administrators may also have full control. Remove inherited access for other identities on this **new test parent only**. The validator accepts the service account, SYSTEM or local Administrators as owner at each component through the volume root. Outside the private parent, other identities may traverse and read ancestors. They must lack the ability to delete or replace a state ancestor, set its attributes, change its DACL or take ownership. Inherit-only entries on ancestors are evaluated at their targets. Effective ACLs on the lock, snapshot and freshly created replacement file are also checked. Test as the real service account with its normal token. Running as a local administrator gives different evidence. [Windows file security](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights)
+
+Supply .NET SDK 10.0.404, the matching native .NET and ASP.NET Core 10.0.15 runtimes, native Python 3.11+ and Windows PowerShell. The listener fixture uses the native SDK RID and Windows `IsWow64Process2` to reject an emulated verification process. Mount the revision-pinned source or transfer a verified source bundle. Keep build outputs and test evidence on the private disk.
+
+Provision one synthetic issuing CA and five distinct short-lived test certificates in `LocalMachine\My`. Provide only the CA's public PEM and the SHA-256 digest of each leaf's DER. PowerShell's ordinary certificate `Thumbprint` property generally represents SHA-1. For the leaf already selected by the operator, compute `$cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)` under PowerShell 7, or `[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)).Replace('-','')` in Windows PowerShell. Keep private keys non-exportable. No trust-store changes are required for the Python client.
+
+| Test leaf | Required properties |
+| --- | --- |
+| Accepted | Currently valid, IP SAN 127.0.0.1, server-authentication EKU, digitalSignature if key usage is present. The designated service can sign with the machine private key. Use a CNG RSA key supporting SHA-256/PSS, or ECDSA P-256. |
+| Expired | Same as accepted with an elapsed validity window. |
+| Wrong SAN | Valid and accessible server certificate whose SAN excludes 127.0.0.1. |
+| Client only | A valid certificate with the listener IP SAN and only client-authentication EKU. |
+| Key denied | Valid, correct SAN and server EKU. The key exists but its provider's private-key ACL denies use to the service account. |
+
+The worker selects an exact machine-store pin, checks validity, IP SAN and server EKU, and exercises the selected key before queue admission. A real client must still validate the certificate chain, hostname and negotiated TLS connection. RSA providers that support only PKCS#1 v1.5 signatures will fail the current PSS probe. Rotate the key and pin via controlled service replacement. Record which certificate and TLS provider were qualified. [Microsoft certificate key association](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509certificate2.hasprivatekey?view=net-10.0)
+
+## Run as the service account
+
+Set `$Arch` to `x64` or `arm64`, `$StateParent` to the pre-provisioned directory and `$CaPem` to the public CA file. Assign the five verified leaf hashes to the variables used below. Start from a clean checkout of the exact candidate. The scripts generate synthetic permissions and job data and start the Worker in the foreground with admission enabled, dispatch stopped, publication stopped and the portal disabled.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) {throw 'Missing revision'}
+git status --porcelain
+if ($LASTEXITCODE -ne 0) {throw 'Cannot inspect checkout'}
+dotnet --info
+python --version
+Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber
+(Get-Acl -LiteralPath $StateParent).AreAccessRulesProtected
+$fixture = 'tests/independent/platform/windows-queue'
+dotnet build "$fixture/WindowsQueueChecks.csproj" -m:1 -c Release
+if ($LASTEXITCODE -ne 0) {throw 'Native build failed'}
+dotnet "$fixture/bin/Release/net10.0/WindowsQueueChecks.dll" $StateParent
+if ($LASTEXITCODE -ne 0) {throw 'Native NTFS queue checks failed'}
+$worker = 'src/Orchestrix.Worker/bin/Release/net10.0/Orchestrix.Worker.dll'
+Get-FileHash -Algorithm SHA256 $worker
+python -I -B "$fixture/windows-listener.py" --arch $Arch --worker $worker --parent $StateParent --ca $CaPem --pin $Good --expired $Expired --wrong-san $WrongSan --client-only $ClientOnly --key-denied $KeyDenied
+if ($LASTEXITCODE -ne 0) {throw 'Native listener checks failed'}
+```
+
+The queue fixture exercises submission, stop, restart, completion and rejection of a world-readable snapshot. The listener fixture requires the positive and four negative certificates to exist in the machine store. It expects startup rejection before queue ownership for expired, wrong-name, client-only, inaccessible, malformed, missing and ambiguous-source selections. It checks the actual TLS leaf on each connection, unauthorized access, read-only authorization, duplicate submissions, exclusion of a second worker on a different port and restart after forced termination. The restored synthetic item must remain queued under the dispatch stop. Store the command, exact revision, architecture, runtime versions, artifact hashes, counts and exit codes in the existing evidence directory. Preserve failures. A non-Windows execution exits with a prerequisite error.
+
+The fixtures remove only their own generated queue directories and stop only their child processes. The operator removes the five designated test certificates, their associated keys and the disposable volume or instance after collecting evidence. Avoid actions against pre-existing certificates, service identities or system ACLs.
