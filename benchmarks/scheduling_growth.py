@@ -268,6 +268,21 @@ def check_mutations(reports, baseline):
                 bound = 6 if key.startswith("recover-") else 3
                 require(query["returned"] <= bound, key + " unrelated historical records")
 
+def check_replay_projection(case, measured=()):
+    # finish replays the two settled control jobs (-2 in tenant zero, -1 in tenant one).
+    controls = [
+        "00000000-0005-0001-0000-000000000000|fffffffe-0001-0001-0000-000000000000|1",
+        "00000001-0005-0001-0000-000000000000|ffffffff-0001-0001-0000-000000000000|1",
+    ]
+    # Compare the whole database, including any incorrectly unscoped decision.
+    rows = case.sql(DATABASE, """
+        SELECT workspace_id, job_id, count(*) FROM observability.operational_events
+        WHERE kind='security-decision' AND state=8 GROUP BY workspace_id, job_id ORDER BY workspace_id, job_id
+        """).stdout.strip().splitlines()
+    require(rows == sorted([*controls, *measured]),
+            "control and measured replays must each produce exactly one security decision in their own tenant")
+
+
 def mutation_projection(case, size):
     counts = case.sql(DATABASE, """
        SELECT workspace_id, count(*) FROM observability.operational_events
@@ -280,13 +295,10 @@ def mutation_projection(case, size):
     runs = [(f"{(n-tenant) & 0xffffffff:08x}-0001-0001-0000-000000000000",
              f"{tenant:08x}-0005-0001-0000-000000000000", events)
             for tenant in (0,1) for n,events in ((-10,2),(-12,0),(-14,1))]
-    # FinancialReplay is persisted as code 8 in the V05 event schema.
-    replay_rows = case.sql(DATABASE, """
-        SELECT workspace_id, job_id, count(*) FROM observability.operational_events
-        WHERE kind='security-decision' AND state=8 GROUP BY workspace_id, job_id ORDER BY workspace_id, job_id
-        """).stdout.strip().splitlines()
-    require(replay_rows == [f"{workspace}|{job}|1" for job, workspace, settlements in runs if settlements == 2],
-            "a measured replay must produce exactly one security decision in its own tenant")
+    # The mutation-cycle replay follows an earlier settlement replay in each tenant.
+    # Enforce the exact count and identity of both cohorts, including the absence of other events.
+    measured = [f"{workspace}|{job}|1" for job, workspace, settlements in runs if settlements == 2]
+    check_replay_projection(case, measured)
     for run, workspace, events in runs:
         values = case.sql(DATABASE, f"""
             SELECT count(*) FILTER (WHERE workspace_id IS DISTINCT FROM '{workspace}'::uuid),
@@ -306,6 +318,7 @@ def projection(case, size):
         ORDER BY workspace_id;
         """).stdout.split()
     require(len(counts) == 2 and all(int(c) == size//2 + 1 for c in counts), "workspace settlement event projection")
+    check_replay_projection(case)
 
 
 def build_probe(dotnet, scratch, reference=False):
