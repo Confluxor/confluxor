@@ -1,6 +1,6 @@
 # Orchestrix
 
-The V04.1 and V05 candidates use revision-bound native suite receipts. Full acceptance requires both original performance orders. Private integration can carry a documented noncritical performance qualification only after all other mandatory gates pass. [Native acceptance and resumption](docs/verification/native-closure.md) · [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)
+V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 
 
 The V04.1 candidate bounds PostgreSQL reads for run status and open questions. [Read contracts and focused checks](docs/implementation/milestone-v04-1.md#scoped-workspace-client-reads)

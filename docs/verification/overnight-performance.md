@@ -63,3 +63,17 @@ Private main advanced to `f5f9aed5df4b60bbd3953dc0c20882f5c59269e1` under the au
 For V05 `dc4a4411f25c68cc6dbbb0bf9b336627f3c3b26e`, native gate `gate-zop3a7xd` exited 1 with 66/68 mandatory passes and six exclusions. Growth passed. The two PostgreSQL 17.12 test cases in the registered crash suite exited 0, and the clean revision-bound journal `crash-thwq97c6` recorded all nine boundaries, including restart. Each disposable fixture completed cleanup with three IPC allocations before and after. The suite receipt failed after execution because the verifier expected one lifecycle directory for two separately provisioned fixtures. The correction requires one distinct fresh directory from each registered fixture family and validates both lifecycles. The original negative receipt stands.
 
 In the ON-first comparison `paired-j6uz65mn`, ON throughput was 1.451926929 workflows/s and OFF throughput was 2.026796493, a loss of 28.36346% against 15%. Incremental idle worker CPU was 0.01382751 cores, idle RSS 10,633,216 bytes and peak load RSS 12,582,912 bytes. Visibility P95 was 98.268 ms and authenticated query P95 94.321 ms. The seven other predicates passed. OFF-first passed all eight predicates. Reduced loaded capacity with telemetry remains a release risk under R-OBS-026. V05 private integration awaits mandatory correctness evidence for its final candidate.
+
+### V05 private integration decision
+
+The owner authorized private integration of `31b476f81315ad63f71cf30181e8200b87193732` alone using the two separately attributed evidence records below. The exception covers the timing of complete exact-revision cumulative qualification for this integration. All functional, security, financial, isolation, recovery and other mandatory product requirements remain binding. Every future revision and milestone follows its applicable acceptance contract.
+
+| Revision | Native evidence and decision |
+|---|---|
+| `dc4a4411f25c68cc6dbbb0bf9b336627f3c3b26e` | Registered gate `gate-zop3a7xd` exited 1. Of 68 mandatory suites, 66 passed. Six other categories were excluded. The crash process passed all nine boundaries but its fixture-cardinality receipt failed. ON-first throughput loss was 28.36346% against 15%. Both failed verdicts stand. |
+| `31b476f81315ad63f71cf30181e8200b87193732` | Focused native run `verification-hxisa7qv` passed both PostgreSQL cases, including all nine crash boundaries in `crash-5e8hmd2k`. Both disposable fixture lifecycles completed with three IPC allocations before and after. The change from the preceding row affects receipt validation and documentation only. |
+
+**Mandatory public-release blockers**
+
+- **V05 exact-revision cumulative qualification** — Verification engineering must obtain a complete registered native inventory and independent evaluation on the exact release candidate before public release. Include all applicable correctness, security, financial, isolation, recovery, delivery, memory and latency checks, and record excluded categories separately. The focused pass and this one-candidate private integration decision cannot satisfy that gate.
+- **R-OBS-026** — Runtime engineering must complete the binding performance qualification before public release. The historical V04.1 supplemental loss of 16.24594% and V05 ON-first loss of 28.36346% exceeded the 15% ceiling. The private disposition accepts the loaded-capacity risk for development only. The original measurements, thresholds and V08/target-deployment qualification obligations above remain in force.

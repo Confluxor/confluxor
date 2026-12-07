@@ -1,6 +1,6 @@
 # V05 security, accounting and recovery
 
-V05 is a dependent private candidate. Its 37 original requirements retain their gap IDs and acceptance wording. Each row records the API or worker entry point, source, existing tests, candidate changes, release blocker and remaining target qualification. [Requirement dispositions](../audit/v05-requirement-dispositions.md)
+V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. Its 37 original requirements retain their gap IDs and acceptance wording. Each row records the API or worker entry point, source, existing tests, candidate changes, release blocker and remaining target qualification. [Requirement dispositions](../audit/v05-requirement-dispositions.md)
 
 | Product operation | Implemented contract | Evidence and limits |
 |---|---|---|
@@ -15,4 +15,4 @@ Both supported migration lineages retain their accepted history. Deployment trus
 
 The stacked candidate now includes the revision-bound native verifier. The V05 fault journal stays attached to its originating suite even if a later invocation produces the final acceptance summary. Its audit-only replay check and all stock issuer, withdrawal, tenant and financial gates remain mandatory. [Closure procedure](../verification/native-closure.md)
 
-The V05 portable runtime verifier checks both security-decision and stage-index migration boundaries on every checkout. Focused catalog and persistence regressions passed. The registered native pool and cumulative gates remain pending. [Stage matrix and evidence](../verification/v05-runtime-checkouts.md)
+The V05 portable runtime verifier checks both security-decision and stage-index migration boundaries on every checkout. Focused catalog and persistence regressions passed. The focused native pool and crash checks passed on the integrated V05 candidate. Its complete exact-revision cumulative gate remains open. [Stage matrix and evidence](../verification/v05-runtime-checkouts.md)

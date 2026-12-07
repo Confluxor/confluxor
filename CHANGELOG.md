@@ -4,7 +4,9 @@
 
 Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)
 
-## V05 candidate
+## V05 private integration
+
+V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 
 - Verify portable V05 migration stages during pooled runtime checkout. [Compatibility and evidence](docs/verification/v05-runtime-checkouts.md)
 
