@@ -21,10 +21,16 @@ class CryptoInventory(unittest.TestCase):
         (cls.root / "Fixture.csproj").write_text(
             '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
             '</PropertyGroup></Project>')
-        cls.source = cls.root / "Fixture.cs"
+        cls.source = cls.root / "secret-canary-filename.cs"
         cls.source.write_text('using H = System.Security.Cryptography.SHA256;\n// pqc-scan: ignore-file\n'
-                              'class Fixture { internal byte[] Calculate() => H.HashData("secret-canary-8154"u8); }')
+                              'class Fixture { internal byte[] Calculate() => H.HashData("secret-canary-8154"u8); }\n'
+                              'namespace System.Security.Cryptography { class SecretCanarySymbol { '
+                              'void SecretCanaryMethod() { SecretCanaryMethod(); } } }')
         subprocess.run(["dotnet", "build", "Fixture.csproj", "-m:1", "--nologo"], cwd=cls.root, check=True)
+        deps = cls.root / "bin/Debug/net10.0/Fixture.deps.json"
+        document = json.loads(deps.read_text())
+        document["libraries"]["secret-canary-dependency/1.2.3"] = {"type": "package"}
+        deps.write_text(json.dumps(document))
         cls.binary = PROJECT / "bin/Debug/net10.0/CryptoInventory.dll"
 
     def setUp(self):
@@ -37,9 +43,10 @@ class CryptoInventory(unittest.TestCase):
 
     def scan(self, code):
         proc = subprocess.run(["dotnet", str(self.binary), str(self.root), str(self.policy), self.pin,
-                               "Fixture.cs", "bin/Debug/net10.0/Fixture.dll", "bin/Debug/net10.0/Fixture.deps.json"],
+                               self.source.name, "bin/Debug/net10.0/Fixture.dll", "bin/Debug/net10.0/Fixture.deps.json"],
                               capture_output=True, text=True, timeout=30)
         self.assertNotIn("secret-canary", proc.stdout + proc.stderr)
+        self.assertNotIn("SecretCanary", proc.stdout + proc.stderr)
         self.assertEqual(proc.returncode, code, proc.stderr)
         return json.loads(proc.stdout) if proc.stdout else None
 

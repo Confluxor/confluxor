@@ -38,6 +38,9 @@ internal static class Program
             var now = DateTimeOffset.UtcNow;
             var approved = policy.Exceptions.Where(x => x.ExpiresAt > now).Select(x => x.FindingSha256)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var frameworkRoot = RuntimeEnvironment.GetRuntimeDirectory().TrimEnd(Path.DirectorySeparatorChar);
+            var framework = Directory.GetFiles(frameworkRoot, "*.dll");
+            var knownTypes = FrameworkTypes(framework);
             var findings = new HashSet<Finding>();
             var inputs = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var sources = new List<SyntaxTree>();
@@ -55,14 +58,15 @@ internal static class Program
                     if (item.LinkTarget is not null) throw new InvalidDataException();
                 var bytes = File.ReadAllBytes(path);
                 var digest = Digest(bytes);
-                inputs.Add(relative, digest);
+                var location = OpaqueId(relative);
+                inputs.Add(location, digest);
                 if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                    sources.Add(CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes), path: relative));
+                    sources.Add(CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes), path: location));
                 else if (Path.GetFileName(path) == "project.assets.json" || path.EndsWith(".deps.json", StringComparison.Ordinal))
                 {
                     using var document = JsonDocument.Parse(bytes);
                     foreach (var library in document.RootElement.GetProperty("libraries").EnumerateObject())
-                        findings.Add(new("dependency", relative, library.Name, digest, 0));
+                        findings.Add(new("dependency", location, OpaqueId(library.Name), digest, 0));
                     assets++;
                 }
                 else if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -73,8 +77,10 @@ internal static class Program
                     {
                         var type = metadata.GetTypeReference(handle);
                         var ns = metadata.GetString(type.Namespace);
-                        if (InScope(ns)) findings.Add(new("artifact-type-reference", relative,
-                            ns + "." + metadata.GetString(type.Name), digest, 0));
+                        if (!InScope(ns)) continue;
+                        var name = ns + "." + metadata.GetString(type.Name);
+                        findings.Add(new("artifact-type-reference", location, knownTypes.Contains(name) ? name : OpaqueId(name),
+                            digest, 0));
                     }
                     assemblies.Add(MetadataReference.CreateFromImage(bytes));
                     binaries++;
@@ -82,7 +88,6 @@ internal static class Program
                 else throw new InvalidDataException();
             }
             if (sources.Count == 0 || binaries == 0 || assets == 0) throw new InvalidDataException();
-            var framework = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
             assemblies.AddRange(framework.Select(p => MetadataReference.CreateFromFile(p)));
             var compilation = CSharpCompilation.Create("CryptoInventoryInput", sources, assemblies,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -95,7 +100,11 @@ internal static class Program
                     var symbol = model.GetSymbolInfo(expression).Symbol;
                     var type = symbol?.ContainingType;
                     if (type is null || !InScope(type.ContainingNamespace.ToDisplayString())) continue;
-                    findings.Add(new("source-symbol", tree.FilePath, type.ToDisplayString() + "." + symbol!.Name,
+                    var member = type.OriginalDefinition.ToDisplayString() + "." + symbol!.OriginalDefinition.Name;
+                    var reference = compilation.GetMetadataReference(type.ContainingAssembly);
+                    var trusted = reference is PortableExecutableReference { FilePath: { } path } &&
+                        Path.GetDirectoryName(path) == frameworkRoot;
+                    findings.Add(new("source-symbol", tree.FilePath, trusted ? member : OpaqueId(member),
                         inputs[tree.FilePath], expression.GetLocation().GetLineSpan().StartLinePosition.Line + 1));
                 }
             }
@@ -124,6 +133,26 @@ internal static class Program
         }
     }
 
+    private static HashSet<string> FrameworkTypes(IEnumerable<string> paths)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in paths)
+        {
+            using var stream = File.OpenRead(file);
+            using var reader = new PEReader(stream);
+            if (!reader.HasMetadata) continue;
+            var metadata = reader.GetMetadataReader();
+            foreach (var handle in metadata.TypeDefinitions)
+            {
+                var type = metadata.GetTypeDefinition(handle);
+                var ns = metadata.GetString(type.Namespace);
+                if (InScope(ns)) result.Add(ns + "." + metadata.GetString(type.Name));
+            }
+        }
+        return result;
+    }
+
+    private static string OpaqueId(string value) => "sha256-" + Digest(Encoding.UTF8.GetBytes(value));
     private static string Digest(byte[] input) => Convert.ToHexStringLower(SHA256.HashData(input));
     private static bool InScope(string value) => value == "System.Net.Security" ||
         value == "System.Security.Authentication" || value == "System.Security.Cryptography" ||
