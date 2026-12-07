@@ -4,6 +4,19 @@ public sealed record DraftPublicationEvent(string Digest, PublishedDraft? Receip
 
 public enum DraftPublishState { Published, Conflict, Retry, Unavailable }
 
+// Values 0 and 1 are reserved for the persisted publication claim and receipt.
+public enum DraftGovernanceStage
+{
+    ApprovalRejected = 2, PublicationDenied, PublicationUnconfirmed,
+    ReconciliationRequested, ReconciliationUnresolved, ReconciliationCompleted
+}
+
+public interface IDraftGovernanceJournal
+{
+    Task RecordDraftDecisionAsync(DraftGovernanceStage stage, DraftPublicationIntent? intent,
+        DraftPublishState? outcome, CancellationToken token);
+}
+
 public sealed record PublishedDraft(long Id, int Number, string Url, string Status);
 public sealed record DraftPublishResult(DraftPublishState State, PublishedDraft? PullRequest = null);
 
