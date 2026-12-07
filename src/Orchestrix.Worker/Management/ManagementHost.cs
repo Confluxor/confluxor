@@ -393,11 +393,19 @@ public static class ManagementHost
             return WindowsManagementStorage.LoadCertificate(storePin);
         }
         if (storePin is not null) throw new InvalidOperationException("Windows certificate store unavailable.");
-        var keyPath = AbsolutePath("KEY_PEM");
-        if ((File.GetAttributes(keyPath) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
-            File.GetUnixFileMode(keyPath) is not (UnixFileMode.UserRead or (UnixFileMode.UserRead | UnixFileMode.UserWrite)))
-            throw new InvalidOperationException("Management requires a private TLS key file.");
-        return X509Certificate2.CreateFromPemFile(AbsolutePath("CERT_PEM"), keyPath);
+        var keyBytes = new byte[65537];
+        var keyChars = new char[65536];
+        try
+        {
+            var length = PostgreSqlMountedCredential.ReadListenerKey(AbsolutePath("KEY_PEM"), keyBytes);
+            var chars = new System.Text.UTF8Encoding(false, true).GetChars(keyBytes.AsSpan(0, length), keyChars);
+            return X509Certificate2.CreateFromPem(File.ReadAllText(AbsolutePath("CERT_PEM")), keyChars.AsSpan(0, chars));
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(keyBytes);
+            Array.Clear(keyChars);
+        }
     }
 
     private static CryptoEvidence Transport(HttpContext context) =>

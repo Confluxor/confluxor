@@ -65,7 +65,31 @@ public static class PostgreSqlMountedCredential
         }
     }
 
-    private static SafeFileHandle OpenSecret(string directory, string reference, CancellationToken token)
+    /// <summary>Reads a management TLS key into caller-owned memory without reopening the checked path.</summary>
+    public static int ReadListenerKey(string path, Span<byte> buffer)
+    {
+        var directory = Path.GetDirectoryName(path);
+        var name = Path.GetFileName(path);
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ||
+            RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64) ||
+            !ValidDirectory(directory) || name is not { Length: > 0 and <= 255 } ||
+            name is "." or ".." || name.Contains('\\') || name.Any(char.IsControl) ||
+            buffer.Length is < 2 or > 65537)
+            throw Unavailable();
+        using var handle = OpenSecret(directory!, name, default, buffer.Length - 1, allowRootStickyAncestor: true);
+        var length = 0;
+        while (length < buffer.Length)
+        {
+            var read = RandomAccess.Read(handle, buffer[length..], length);
+            if (read == 0) break;
+            length += read;
+        }
+        if (length == 0 || length == buffer.Length) throw Unavailable();
+        return length;
+    }
+
+    private static SafeFileHandle OpenSecret(string directory, string reference, CancellationToken token,
+        int maximumBytes = MaximumBytes, bool allowRootStickyAncestor = false)
     {
         var mac = OperatingSystem.IsMacOS();
         var arm = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
@@ -78,7 +102,7 @@ public static class PostgreSqlMountedCredential
         var flags = noFollow | closeOnExec | nonBlocking | noControllingTerminal;
         var owner = Native.EffectiveUser();
         using var root = Open(mac ? -2 : -100, "/", flags | directoryFlag);
-        Verify(root, true, owner, mac, arm);
+        Verify(root, true, owner, mac, arm, maximumBytes, allowRootStickyAncestor);
         SafeFileHandle? parent = null;
         try
         {
@@ -88,13 +112,13 @@ public static class PostgreSqlMountedCredential
                 var next = Open(Descriptor(parent ?? root), component, flags | directoryFlag);
                 parent?.Dispose();
                 parent = next;
-                Verify(next, true, owner, mac, arm);
+                Verify(next, true, owner, mac, arm, maximumBytes, allowRootStickyAncestor);
             }
 
             var secret = Open(Descriptor(parent ?? root), reference, flags);
             try
             {
-                Verify(secret, false, owner, mac, arm);
+                Verify(secret, false, owner, mac, arm, maximumBytes, allowRootStickyAncestor);
                 return secret;
             }
             catch
@@ -117,7 +141,8 @@ public static class PostgreSqlMountedCredential
 
     private static int Descriptor(SafeFileHandle handle) => handle.DangerousGetHandle().ToInt32();
 
-    private static void Verify(SafeFileHandle handle, bool directory, uint user, bool mac, bool arm)
+    private static void Verify(SafeFileHandle handle, bool directory, uint user, bool mac, bool arm,
+        int maximumBytes, bool allowRootStickyAncestor)
     {
         var fd = Descriptor(handle);
         var entry = mac ? Native.ReadMac(fd, arm) : Native.ReadLinux(fd);
@@ -126,11 +151,14 @@ public static class PostgreSqlMountedCredential
         const int regularType = 0x8000;
         if (directory)
         {
+            // A root-owned sticky directory protects each accepted child, which must itself
+            // be owned by root or by the service account and checked through its descriptor.
+            var rootSticky = allowRootStickyAncestor && entry.Owner == 0 && (entry.Mode & 0x200) != 0;
             if ((entry.Mode & typeMask) != directoryType || (entry.Owner != 0 && entry.Owner != user) ||
-                (entry.Mode & 0x12) != 0) // group/other write, including the Linux access ACL mask
+                ((entry.Mode & 0x12) != 0 && !rootSticky))
                 throw Unavailable();
         }
-        else if (entry.Owner != user || entry.Links != 1 || entry.Size is < 1 or > MaximumBytes ||
+        else if (entry.Owner != user || entry.Links != 1 || entry.Size < 1 || entry.Size > maximumBytes ||
                  (entry.Mode & typeMask) != regularType || (entry.Mode & 0xFFF) is not (0x100 or 0x180)) // 0400/0600
         {
             throw Unavailable();
