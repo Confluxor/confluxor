@@ -27,7 +27,11 @@ class InvocationAttribution(installed.InstalledEngineeringWorker):
             self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer", answer)[0])
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
-                if "terminal=1" in self.state(run):
+                # A denied invocation is terminal with zero consumption. The legacy
+                # positive-run inspector intentionally requires nonzero output.
+                terminal = self.sql(database, f"""SELECT terminal_confirmed FROM orchestration.scheduled_jobs
+                    WHERE job_id='{run}'""").stdout.strip()
+                if terminal == "t":
                     return
                 time.sleep(.1)
             self.fail("The synthetic run did not settle.")
