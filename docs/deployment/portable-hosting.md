@@ -24,7 +24,7 @@ The worker defaults to heartbeat. Its separate [management candidate](#managemen
 | launchd | Use a dedicated non-root service identity and a property list with absolute `ProgramArguments` for a published worker and the selected runtime. Test shutdown and restart within the account that owns the workload. Interactive Keychain evidence does not establish service-session access. |
 | systemd | Use a dedicated `User=` and an absolute `ExecStart=` for a framework-dependent worker. Set an explicit working directory and review filesystem permissions, restart and log retention before creating a service unit. |
 | Windows Services | Use a service account with scoped rights when the worker gains verified Windows Service lifetime integration. Today the framework-dependent worker can be run as a foreground .NET process. |
-| Containers | Use the one-shot probe for configuration acceptance. A future running service needs a separate health contract, service identity, signal handling, persistent volumes and verified credential injection. |
+| Containers | Use the one-shot configuration probe or the private management service profile. Qualify the selected image, supervisor, credential volumes, TLS readiness and restart on each native architecture. |
 
 ## Container configuration probe
 
@@ -143,13 +143,15 @@ static check. Cross-platform and container execution for C are pending.
 
 ## Management candidate
 
-The foreground worker's unverified `manage` mode is designed for a supervisor
+The foreground worker's `manage` mode is designed for a supervisor
 that provides a dedicated service user, a local private state directory,
 TLS files and one explicit credential backend. Treat the ASP.NET Core .NET 10
 runtime as a prerequisite for framework-dependent worker binaries. Keep the
 listener on literal IPv4 loopback within the same host or network namespace.
-The existing published probe/container path is separate. No service unit,
-installation, port publishing or deployment artifact is included.
+Linux systemd and macOS launchd review templates use the same entry point. The
+opt-in [management Compose profile](../../deploy/management/README.md) adds a
+non-root service image, read-only credential delivery, persistent private state and
+TLS readiness. The configuration probe remains independently usable.
 
 After operator approval for a service run, the supervisor's executable is
 the published worker with the single argument `manage`. It checks live and
