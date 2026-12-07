@@ -24,7 +24,12 @@ class InvocationBoundaries(DisposablePostgreSqlFixture, unittest.TestCase):
         rows = [json.loads(line) for line in rows.splitlines() if line.startswith("{")]
         scoped = [[(r, r["governance"]) for r in rows if r.get("job") == job and r.get("governance")] for job in jobs]
         for events, rule, resource in ((scoped[0], 14, 5), (scoped[1], 13, 11)):
-            (row, limit) = [(r, g) for r, g in events if g["rule"] == rule and g.get("resource") == resource]
+            matching = [(r, g) for r, g in events if g["rule"] == rule and g.get("resource") == resource]
+            if len(matching) != 1:
+                print("Limit evidence types:", [(r["kind"], g["rule"], g.get("resource"), g.get("after"))
+                                                for r, g in events], flush=True)
+            self.assertEqual(1, len(matching))
+            (row, limit), = matching
             self.assertEqual((member, 2, 4, None), (limit["actor"], limit["outcome"], limit["after"], row["dispatch"]))
         for events, adapter in ((scoped[2], 4), (scoped[3], 3)):
             (row, refused) = [(r, g) for r, g in events if r["kind"] == "settlement" and g.get("adapter") == adapter]
