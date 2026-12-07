@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Http;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed class ManagementApi(QueueState queue, ManagementAccess access)
+public sealed class ManagementApi(QueueState queue, ManagementAccess access, bool admissionEnabled)
 {
+    public ManagementApi(QueueState queue, ManagementAccess access) : this(queue, access, true) { }
+
     public IResult Health() => Results.StatusCode(queue.Ready ? 200 : 503);
 
     public IResult Status(string? authorization, Guid id)
@@ -17,6 +19,7 @@ public sealed class ManagementApi(QueueState queue, ManagementAccess access)
     {
         var code = access.Authorize(authorization, submit: true);
         if (code != 200) return Results.StatusCode(code);
+        if (!admissionEnabled) return Results.StatusCode(503);
         if (contentLength > 0 || hasTransferEncoding) return Results.BadRequest();
         try
         {

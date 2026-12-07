@@ -120,7 +120,7 @@ public static class ManagementHost
             };
             using var certificate = LoadListenerCertificate();
             using var queue = new QueueState(AbsolutePath("STATE_DIR"), capacity);
-            var api = new ManagementApi(queue, access);
+            var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled);
             var telemetry = CreateTelemetry(queue, access);
 
             var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
@@ -139,7 +139,7 @@ public static class ManagementHost
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
-            builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry));
+            builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry, operationConfiguration.DispatchEnabled));
             if (engineeringFile is not null && workflow is not null)
                 builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry));
             builder.WebHost.ConfigureKestrel(options =>
@@ -445,7 +445,7 @@ public static class ManagementHost
     }
 }
 
-internal sealed class ManagementPump(QueueState queue, TimeSpan interval, ManagementTelemetry? telemetry) : BackgroundService
+internal sealed class ManagementPump(QueueState queue, TimeSpan interval, ManagementTelemetry? telemetry, bool dispatchEnabled) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -454,7 +454,7 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval, Manage
         {
             try
             {
-                queue.ProcessOne(stoppingToken);
+                if (dispatchEnabled) queue.ProcessOne(stoppingToken);
                 telemetry?.Expire();
             }
             catch (IOException)
