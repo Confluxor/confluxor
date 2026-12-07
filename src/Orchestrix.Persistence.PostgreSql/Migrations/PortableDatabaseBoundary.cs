@@ -56,6 +56,10 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = expected });
         // The migrator supplies an exact stage from the protected history. A runtime login
         // cannot read that history and checks the supported V05 catalog signature instead.
+        // An effect-producing host cannot infer an older valid stage when every retention
+        // policy is absent. Read-only compatibility tooling may still inspect earlier catalogs.
+        if (decisionRetentionExists is null && options.RequireDecisionRetention)
+            decisionRetentionExists = true;
         foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists, decisionRetentionExists })
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Boolean, Value = (object?)stage ?? DBNull.Value });
         return await command.ExecuteScalarAsync(token) is true;

@@ -399,6 +399,7 @@ public static class ManagementHost
         return new(new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {
+            RequireDecisionRetention = true,
             Host = rehearsal ? "127.0.0.1" : host ?? "localhost",
             Port = ReadInteger("DB_PORT", 5432, 1, 65535),
             Database = database,
