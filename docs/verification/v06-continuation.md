@@ -76,3 +76,17 @@ Linux x64 at `348f82d78c8b5d9d4d4765525bfcaa32baaba851` exited 0 for `scripts/ve
 The new macOS launchd fixture built the Worker and validated the generated property list. Bootstrap returned exit 5 in both the local user and GUI domains, before the service ran. No elevated retry was attempted. Native Intel macOS and both native Windows scripts remain unexecuted.
 
 Both designated EC2 hosts are accessible through an administrative account under common authority. They provide native database and effect-fencing evidence, while the separate custody qualification awaits a separately controlled custodian. Full cross-producer policy and approval lifecycle attribution remains open. Cumulative regression and integration are gated.
+
+## Policy-attribution verification
+
+| Exact source revision | Focused evidence | Exit |
+| --- | --- | --- |
+| `03d85b803d02a92af5092058f1a3ed490f919790` | Linux x64, one native PostgreSQL case exercising both lineages, the exact attribution gate, archived rows after deletion, and exclusion of non-schema export fields. | 0 |
+| `08433cc5ac887aa87d02daf59afa681118be9e29` | Linux x64 installed policy case, covering control configuration digest, unauthorized workspace and engineering admission, authenticated cancellation, and foundational exception denial. | 0 |
+| Same revision | Linux ARM64 installed draft review case, covering reviewer and exact policy/manifest SHA-256, allowed approval and stale-digest rejection. | 0 |
+| `af519a45cb6065e8aad7617d535826b520564fd4` | Linux x64 installed operator case, covering funding grant and exact policy digest, source mapping and stale request, and denied receipt authority. | 0 |
+| `1e091ef2803d7b5beba9121a6b1d3385291ab56d` | Linux ARM64 installed synthetic draft case, covering linked request, durable claim and unconfirmed effect, then a distinct reconciliation request and confirmed result after restart. | 0 |
+
+The revised policy and draft fixtures initially failed at startup because the control-profile replay check tried to read the owner-only archive through the runtime role. It now reads the permitted outbox and keeps archival custody restricted. The initial operator fixture queried across prior seeded attribution. The corrected fixture identifies the new mapping after an explicit sequence cutoff.
+
+Two offline custody cases passed, including version/retention and modified-ciphertext denial, and optional S3 adapter argument binding against a synthetic CLI. No AWS request or resource change was made. The launchd control reproduced exit 5 for a minimal job before service startup, independently of the Worker. The local sandbox rejected unified log access. The lifecycle fixture and host security were preserved.
