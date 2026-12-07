@@ -51,14 +51,20 @@ def listener_transport(case):
 
     def handshake(tls, anchor, groups=None, identity="127.0.0.1"):
         cmd = [openssl, "s_client", "-connect", address, tls, "-CAfile", str(anchor),
-               "-verify_return_error", "-verify_ip", identity, "-brief", "-ign_eof"]
+               "-verify_return_error", "-verify_ip", identity, "-brief", "-ign_eof", "-ignore_unexpected_eof"]
         if groups:
             cmd += ["-groups", groups]
         return subprocess.run(cmd, input=request, capture_output=True, text=True, timeout=10)
 
     allowed = handshake("-tls1_3", case.tls_cert, "X25519")
-    require(allowed.returncode == 0 and "HTTP/1.1 200" in allowed.stdout and
-            "Verification: OK" in allowed.stderr, "Verified classical TLS 1.3 listener probe failed")
+    def observed(result, group):
+        return bool(re.search(r"(?:Negotiated TLS1\.3 group|Server Temp Key|Peer Temp Key): "
+                              + re.escape(group) + r"\b", result.stderr))
+
+    require(allowed.returncode == 0 and "HTTP/1.1 200" in allowed.stdout
+            and "Verification: OK" in allowed.stderr and observed(allowed, "X25519"),
+            f"Classical TLS 1.3 failed (exit {allowed.returncode}, HTTP {bool(allowed.stdout)}, "
+            f"verified {'Verification: OK' in allowed.stderr}, group {observed(allowed, 'X25519')})")
     for result in (handshake("-tls1_2", case.tls_cert), handshake("-tls1_3", case.wrong_ca),
                    handshake("-tls1_3", case.tls_cert, identity="127.0.0.2")):
         require(result.returncode != 0 and "HTTP/1.1 200" not in result.stdout,
@@ -75,7 +81,7 @@ def listener_transport(case):
         result = handshake("-tls1_3", case.tls_cert, "X25519MLKEM768")
         if result.returncode == 0:
             require("HTTP/1.1 200" in result.stdout and "Verification: OK" in result.stderr and
-                    re.search(r"(?:Negotiated TLS1\.3 group|Server Temp Key): X25519MLKEM768\b", result.stderr),
+                    observed(result, "X25519MLKEM768"),
                     "Hybrid-only offer lacks verified negotiation evidence")
             hybrid = "X25519MLKEM768"
         else:
