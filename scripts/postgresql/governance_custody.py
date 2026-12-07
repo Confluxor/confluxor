@@ -114,7 +114,8 @@ def main():
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         print("Custody verification failed; no verified version was recorded.", file=sys.stderr)
         return 1
-    print(json.dumps(dict(version=1, sha256=args.approved_sha256, retainUntil=result.retain_until.isoformat())))
+    print(json.dumps(dict(version=1, objectKey=args.key, objectVersion=result.version,
+                          sha256=args.approved_sha256, retainUntil=result.retain_until.isoformat())))
     return 0
 
 

@@ -30,3 +30,7 @@ Two screenshot destinations in `tests/independent/clients/PortalBrowserChecks.mj
 ## Governance archive continuation
 
 Migration 17/1017 appends to the two catalogs. No historical SQL bytes, ordering assertions or checksum assertions changed. The repository and Milestone B legacy sequences append `17`. The Milestone B and P.2 portable sequences append `1017`, including pending and applied expectations. The exact approval, client and workflow suffixes grow from nine to ten entries and retain the former expected entries followed by the new tip. The native governance and installed-runtime migration fixtures expect 17 instead of 16. The Compose migration probe expects portable tip 1017. The isolated upgrade expects `[1015,1016,1017]` instead of `[1015,1016]`. The verifier inventory adds the native archive, draft effect fence and cancellation fixtures.
+
+## Policy-attribution continuation
+
+Migration 18/1018 adds a nullable metadata field to both the operational row and its transactional archive copy. Applied migration fixtures append 18 or 1018 to their exact prior lists. Exact suffix sizes grow from ten to eleven. Pending and applied counts grow from 17 to 18, including the native installed seed. The archive upgrade expects 1015 through 1018 in order. No ordering or checksum check was replaced. The verifier inventory adds the focused native attribution cases and offline custody contract cases.
