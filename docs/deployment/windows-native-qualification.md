@@ -60,3 +60,9 @@ On each designated Windows host, exercise SCM start with disabled admission and 
 
 
 Both framework-dependent Worker RID cross-publishes (`win-x64` and `win-arm64`) exited 0 after the Windows service lifetime change at `e717904243ce206d05d174a13cad4c12d740bd7e`. The commands used the macOS ARM64 SDK with `dotnet publish -r RID --self-contained false -p:UseAppHost=false`. SHA-256 manifests for the Worker and service lifetime assemblies are preserved in local V06 diagnostics. Native process execution remains open for both RIDs.
+
+## Revision-pinned invocation
+
+Use `scripts/platform/verify-v06-windows.ps1` in native PowerShell 7 on each architecture. Supply the full bundle revision and `-Architecture x64` or `-Architecture arm64`, the private state parent, public test CA, and five synthetic certificate SHA-256 pins from the procedure above. Provide `-ServiceWorker`, `-ServiceDotnet`, `-ServiceAccount` and `-ServicePort` for the designated disposable SCM service.
+
+Register the separate service as `OrchestrixV06Verification` with the exact ImagePath `"<native-dotnet.exe>" "<native-worker.dll>" manage`, the unprivileged account and disabled admission, dispatch and publication. Use the native build from the same clean checkout and retain its hashes. Give the verification user start, stop and query rights only on this service. Keep the private grant file under the service identity's control, and keep the public CA readable by the verifier. The script requires the service to begin stopped, verifies the worker hash, checks TLS readiness across two starts, and returns the service to stopped. It also checks rejection of noninteractive publication approval with the standalone CLI. No certificate or SCM configuration is created by the script.
