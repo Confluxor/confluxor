@@ -103,4 +103,4 @@ R-GOV-006 remains partially verified and not fully accepted. The owner authorize
 
 ## Native Windows x64
 
-The candidate `351b04aefcbf21fa998be2b227ce2388c7609537` has native management evidence from the NTFS queue, installed SCM lifecycle, certificate/grant rotation, HTTPS over a private SSH forward and CLI publication refusal. The supplemented invocation exited 0. The stock verification gate remains open. [Windows x64 evidence](v06-windows-x64.md)
+The candidate `351b04aefcbf21fa998be2b227ce2388c7609537` has native management evidence from the NTFS queue, installed SCM lifecycle, certificate/grant rotation, HTTPS over a private SSH forward and CLI publication refusal. The supplemented invocation exited 0. The stock harness passed on the corrected candidate `e34b83fea684aefdfea7eb2fe90bc56e69d89b1a`. [Windows x64 evidence](v06-windows-x64.md)

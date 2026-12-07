@@ -1,6 +1,6 @@
 # Native Windows management qualification
 
-Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. Full engineering execution, unattended database secrets and distributed deployment require their own evidence. Windows x64 has scoped management lifecycle evidence on the pinned candidate. The stock harness and Windows ARM64 qualification remain open. [Windows x64 evidence](../verification/v06-windows-x64.md)
+Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. Full engineering execution, unattended database secrets and distributed deployment require their own evidence. Windows x64 has scoped management lifecycle evidence on the pinned candidate. The stock harness passed on the corrected x64 candidate. Windows ARM64 execution remains open. [Windows x64 evidence](../verification/v06-windows-x64.md)
 
 ## Disposable host preparation
 
@@ -67,6 +67,21 @@ Use `scripts/platform/verify-v06-windows.ps1` in native PowerShell 7 on each arc
 
 Register the separate service as `OrchestrixV06Verification` with the exact ImagePath `"<native-dotnet.exe>" "<native-worker.dll>" manage`, the unprivileged account and disabled admission, dispatch and publication. Use the native build from the same clean checkout and retain its hashes. Give the service account its scoped `SeServiceLogonRight`. Give the verifier only start, stop, query-config, query-status and enumerate-dependents rights on the disposable service. PowerShell `Stop-Service` uses the dependent-service query. Keep the private grant file under the service identity's control, and keep the public CA readable by the verifier. The script requires the service to begin stopped, verifies the worker hash, checks TLS readiness across two starts, and returns the service to stopped. It also checks rejection of noninteractive publication approval with the standalone CLI. No certificate or SCM configuration is created by the script.
 
-The stock script uses CIM for OS and service queries. Use an unprivileged session with these reads available. OpenSSH key authentication can produce a network logon token that Windows denies for these WMI queries. A file-based native SDK of the pinned version also avoids the MSI workload probe’s SCM enumeration requirement under that token. [Win32 OpenSSH WMI behavior](https://github.com/PowerShell/Win32-OpenSSH/issues/2077)
+The corrected stock script reads OS metadata from the registry and gets the configured image path, account and state from SCM through PowerShell 7 under the verifier’s existing rights. Use the file-based native SDK of the pinned version for restricted SSH sessions where the installer-based SDK’s `dotnet --info` probes the Windows Update service. The x64 batch used a private copy of the installed SDK and runtime without the MSI workload marker. The SCM service retained its separately installed system .NET host.
 
-Supported Python versions can assign an implicit `OWNER RIGHTS` ACE to temporary directories. The Worker requires an explicit designated identity in the private state DACL. For supplemental diagnostics, apply and verify that exact protected DACL before writing fixture grants. Keep the stock harness result separate from a supplementary invocation with alternate metadata or fixture setup. [Recorded x64 setup and failures](../verification/v06-windows-x64.md)
+Supported Python versions can assign an implicit `OWNER RIGHTS` ACE to temporary directories. The maintained listener fixture verifies ownership and applies a protected DACL granting inheritable access only to the verifier, SYSTEM and Administrators before it writes grants or launches the Worker. The fixture uses native PowerShell 7 for the DACL and Windows PowerShell for the existing certificate lookup. [Recorded x64 setup and failures](../verification/v06-windows-x64.md)
+
+## Reusable supervisor provisioning
+
+Use `scripts/platform/prepare-v06-windows.ps1` on an existing disposable native host. It supports `-Architecture x64` and `-Architecture arm64`. Supply two distinct enabled restricted local accounts, their existing protected NTFS parents, a fresh supervisor-owned install destination on the private volume, a protected native .NET host, and the already-built, clean revision-pinned Worker output. The script validates the Worker hash and full build manifest before creating fixtures. The manifest is UTF-8 without a BOM, with CRLF and a trailing CRLF. Sort its lines ordinally. Each line contains the uppercase SHA-256, two spaces and the relative artifact path with forward slashes. Compute the manifest and digest from the known native build before handing the build to the supervisor.
+
+```powershell
+.\scripts\platform\prepare-v06-windows.ps1 -Architecture $Arch -Revision $Revision `
+    -WorkerSha256 $WorkerSha256 -BuildManifestSha256 $BuildManifestSha256 `
+    -NativeBuildDirectory $BuildOutput -InstallDirectory $InstallDirectory `
+    -VerifierParent $VerifierParent -ServiceParent $ServiceParent -ServiceDotnet $NativeDotnet
+```
+
+The fresh setup selects non-exportable CNG machine keys, writes two private grant frames, generates a new local password for the dedicated service account, grants that account service logon, and leaves the installed SCM service stopped. The procedure refuses existing fixture destinations and a reused service name. The public CA, leaf pins, SCM inputs and artifact manifest go under `v06-public` in the verifier parent. Use `-ValidateOnly` against a pre-provisioned environment for a read-only layout, binding and artifact comparison. Run the restricted stock harness separately. The read-only path was exercised on x64. Fresh provisioning via this consolidated script and native ARM64 execution still require evidence.
+
+For a candidate change on an already qualified host, rebuild from the new clean revision and refresh the installed directory while SCM is stopped. The .NET build embeds the Git revision, so verification requires the new artifact even when production source has identical content. Retain the prior manifest and verify the complete replacement inventory before starting the service.

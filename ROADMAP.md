@@ -2,7 +2,7 @@
 
 V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 
-Native Windows x64 management checks passed with explicit test-environment adapters. The stock Windows harness and broader workspace and recovery capability gates remain open. [Windows x64 evidence](docs/verification/v06-windows-x64.md)
+The native Windows x64 stock management harness passed on the corrected candidate. Broader Windows workspace, database and engineering capability gates remain open. [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
 ## Approved V06–V10 sequence
 

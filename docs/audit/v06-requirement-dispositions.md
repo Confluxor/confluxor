@@ -2,7 +2,7 @@
 
 The canonical matrix contains 248 unique requirements. This register covers the 39 assigned to V06. Every row remains open for exact-candidate closure and blocks the applicable release claim. Evidence below belongs to individual development revisions. Historical V04.1 and V05 dispositions retain their original scope.
 
-Windows x64 entries below refer to the scoped native batch on `351b04aefcbf21fa998be2b227ce2388c7609537`. The supplemented harness passed and stock qualification remains open. [Windows x64 evidence](../verification/v06-windows-x64.md)
+Windows x64 entries below refer to the scoped native batch on `351b04aefcbf21fa998be2b227ce2388c7609537`. The corrected stock management harness passed on `e34b83fea684aefdfea7eb2fe90bc56e69d89b1a`. The ledger distinguishes the exact source revisions of both runs. [Windows x64 evidence](../verification/v06-windows-x64.md)
 
 | Requirement | Implemented path and configuration prerequisite | Executed evidence and outstanding acceptance |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Windows x64 entries below refer to the scoped native batch on `351b04aefcbf21fa9
 | R-PLT-003 | Linux ARM64 worker, systemd template, PostgreSQL and POSIX archive path. | Native PostgreSQL restoration and funding fixtures passed on Ubuntu 24.04. Native systemd startup, stop controls and restart passed at 535f353. The full engineering service remains open. |
 | R-PLT-004 | Linux x64 worker, CLI, Chromium and PostgreSQL. | Installed HTTPS/API/browser journey survived worker restart at 21e4d11. Full unattended host lifecycle remains open. |
 | R-PLT-005 | Windows service lifetime, ACL-checked grants and queue state, and LocalMachine certificate selection in management worker. | Development fixture compiles. Native Windows ARM64 service, credentials, shutdown and recovery remain open. |
-| R-PLT-006 | Windows x64 uses the same ACL and certificate-store path. | Scoped Windows x64 NTFS, installed SCM identity, loopback TLS, restart and management-grant checks passed. Stock harness, unattended database secrets and full engineering remain open. |
+| R-PLT-006 | Windows x64 uses the same ACL and certificate-store path. | The corrected Windows x64 stock harness passed scoped NTFS, installed SCM identity, loopback TLS, restart and management-grant checks. Unattended database secrets and full engineering remain open. |
 | R-PLT-007 | ARM64 rootless managed build backend uses an isolated container, launcher receipt and deadline. | Real launcher termination, exact orphan cleanup and repeat cleanup passed at bc2c9ba and again on both Linux architectures at beaf87a. Private workspace Compose with ingress and PostgreSQL passed at 348f82d. The deployed engineering topology remains open. |
 | R-PLT-008 | x64 rootless backend and Compose configuration use the same contracts. | Native private management Compose passed at 8809e3a. Private workspace Compose with ingress and PostgreSQL passed at 348f82d. Actual x64 launcher interruption and orphan cleanup passed at beaf87a. Deployed engineering lifecycle remains open. |
 | R-DEP-001 | Existing migration runner applies both catalog lineages with separate identities. | Both fresh lineages passed new native ARM64 retention coverage. Protected fixture updates and exact cumulative migration validation remain open. |
