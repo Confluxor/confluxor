@@ -203,6 +203,7 @@ def coordinate(args):
             (args.server, args.client)), "Distinct designated SSH aliases are required")
     for source in (args.server_source, args.client_source):
         require(re.fullmatch(r"/[a-zA-Z0-9_./-]+", source) and ".." not in Path(source).parts, "Invalid source path")
+    evidence = []
     for kind in (("pg", "cli") if args.suite == "all" else (args.suite,)):
         with tempfile.TemporaryDirectory(prefix="ox-tunnel-", dir="/tmp") as sockets:
             with master(args.server, Path(sockets) / "s") as server, master(args.client, Path(sockets) / "c") as client_ssh:
@@ -240,13 +241,22 @@ def coordinate(args):
                                 args.client_source, args.revision, "client", kind, target, str(forwarded))], timeout=70))
                             require(report.get("suite") == kind and report.get("passed") == (4 if kind == "pg" else 3)
                                 and re.fullmatch(r"[0-9a-f]{64}", report.get("binarySha256", "")), "Missing client evidence")
-                            print(json.dumps(report, sort_keys=True), flush=True)
+                            evidence.append(report)
                         finally:
                             svc.stdin.close()
                             require(svc.wait(timeout=100) == 0, "Server fixture or cleanup failed")
                 finally:
                     # Only the unique mktemp directory allocated by this invocation is eligible.
                     subprocess.run([*client_ssh, args.client, shlex.join(["rm", "-r", "--", target])], check=True, timeout=30)
+
+    report = {"revision": args.revision, "results": evidence}
+    if args.report is not None:
+        with args.report.open("x", encoding="utf-8") as retained:
+            json.dump(report, retained, sort_keys=True)
+            retained.write("\n")
+            retained.flush()
+            os.fsync(retained.fileno())
+    print(json.dumps(report, sort_keys=True), flush=True)
 
 
 def main():
@@ -256,6 +266,7 @@ def main():
     subs = parser.add_subparsers(dest="action", required=True)
     run = subs.add_parser("run")
     run.add_argument("--suite", choices=("all", "pg", "cli"), default="all")
+    run.add_argument("--report", type=Path, help="create an explicit client evidence file after remote cleanup")
     for name in ("server", "client", "server-source", "client-source"):
         run.add_argument("--" + name, required=True)
     for name in ("serve", "prepare", "client"):
