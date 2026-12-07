@@ -110,6 +110,16 @@ internal static class Program
             }
             var unresolved = compilation.GetDiagnostics().Count(x => x.Severity == DiagnosticSeverity.Error);
             var runtime = RuntimeInformation.FrameworkDescription + "/" + RuntimeInformation.RuntimeIdentifier;
+            // Observe the implementations selected by this runtime without persisting keys.
+            using var rsa = RSA.Create();
+            using var ecdsa = ECDsa.Create();
+            foreach (var implementation in new AsymmetricAlgorithm[] { rsa, ecdsa })
+            {
+                var type = implementation.GetType();
+                using var module = File.OpenRead(type.Assembly.Location);
+                findings.Add(new("runtime-implementation", runtime, type.FullName ?? type.Name,
+                    Convert.ToHexStringLower(SHA256.HashData(module)), 0));
+            }
             foreach (var capability in new[] { ("AesGcm", AesGcm.IsSupported), ("MLKem", MLKem.IsSupported),
                 ("MLDsa", MLDsa.IsSupported) })
                 findings.Add(new("runtime-capability", runtime, capability.Item1 + "/" + capability.Item2, "", 0));

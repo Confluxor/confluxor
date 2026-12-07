@@ -56,7 +56,7 @@ class CryptoInventory(unittest.TestCase):
         self.assertEqual(result["unresolvedCompilerErrors"], 0)
         findings = [row["finding"] for row in result["findings"]]
         self.assertEqual({r["surface"] for r in findings},
-                         {"source-symbol", "artifact-type-reference", "dependency", "runtime-capability"})
+                         {"source-symbol", "artifact-type-reference", "dependency", "runtime-capability", "runtime-implementation"})
         self.assertTrue(any(r["surface"] == "source-symbol" and r["mechanism"].endswith("SHA256.HashData")
                             and r["line"] == 3 for r in findings))
 
