@@ -215,3 +215,31 @@ The optional engineering catalog is loaded by the Worker `manage` entry point. T
 ## V04 native and hosted profiles
 
 The existing management host composes bounded telemetry and scoped dashboards. The hosted profile uses verified database transport and per-instance private state. [Profile files and lifecycle](../../deploy/observability/README.md) · [Native and hosted diagrams](../architecture/diagrams.md#v04-deployment-profiles)
+
+### Linux rootless launcher interruption
+
+A deployment that enables the Docker Build adapter must assign the trusted launcher its own rootless daemon, protected Docker config and private persistent `TMPDIR`. The scheduler, process supervisor and daemon have different lifetimes. The scheduler fences an expired lease before permitting a new claim. Before restarting dispatch, reconcile the launcher's existing container-ID receipts against the same daemon. Configure the launcher supervisor's startup precondition to call the recovery entry point and start the launcher only after exit 0.
+
+```sh
+python3 -I -B scripts/recover-container-launcher.py \
+  --tmpdir "$private_launcher_tmpdir" --config "$private_docker_config" \
+  --socket "$dedicated_rootless_socket" --docker "$qualified_docker_cli" \
+  --daemon-id "$approved_daemon_id"
+```
+
+The service account owns each directory with mode 0700. Keep the directories, daemon identity and socket binding in root-controlled service configuration separate from writable candidate files. Use persistent disk for the receipt directory. With systemd, `StateDirectory=`, `StateDirectoryMode=0700` and a service-specific `TMPDIR` can bind that directory to the launcher. The API-only unit must retain its existing daemon-socket denial. Stop the previous launcher's process group before reconciliation. Configure the orchestrator to hold dispatch while the daemon is unreachable or its identity differs.
+
+The checker locks each attempt, requires its full acknowledged container ID and exact generated name, and checks the dedicated daemon for absence before deleting the receipt. An active lease on the local receipt, a missing ID, an unexpected object, or failed removal leaves recovery incomplete. An interrupted workload does not grant an approval, settle a charge or resolve an ambiguous provider dispatch. An interrupted check whose ID was never acknowledged requires independent operator reconciliation.
+
+Baseline Linux ARM64 evidence observed seccomp filtering, rootless user namespaces, no effective capabilities, no-new-privileges, cgroup v2 resource controls and a `rootlesskit (unconfined)` AppArmor label. Ubuntu's AppArmor user-namespace restriction stayed enabled. There was no independent per-container AppArmor profile. This limits assurance against syscalls or filesystem actions a separate mandatory-access-control policy would deny. A deployment requiring that profile must keep this backend disabled until the exact profile and deny cases qualify on its host. A stopped-launcher recovery check qualifies resource cleanup separately from adversarial workload containment. The default macOS subscription-first route does not require Docker or Linux.
+
+### V06 platform evidence still required
+
+| Native environment | Existing surfaces to exercise with the exact candidate | Specific remaining evidence |
+| --- | --- | --- |
+| macOS ARM64 and Intel x64 | Framework-dependent Worker, native PostgreSQL 17, Keychain/file/stream delivery as configured, CLI and Chromium | Service supervisor startup, forced stop, revoked service identity, actual TLS, isolated restore and matched architecture. Intel requires a genuine x64 Mac. |
+| Linux x64 and ARM64 | Native Worker, private service identity, PostgreSQL 17, engineer CLI, real Chromium, separate rootless Docker daemon | Per-candidate same-host and cross-host TLS, role checks, readiness, revoked access and restore. Keep native host and Linux-container evidence attributable separately. |
+| Windows x64 and ARM64 | Matching .NET 10 host, framework-dependent Worker and separately runnable CLI, isolated PostgreSQL endpoint, native browser where available | Windows service account, ACL-protected credentials, supported containment, logs, interruptions and recovery. Qualify remote PostgreSQL when native server or backend support is missing. POSIX backup and launcher adapters require a qualified recovery host or another qualified adapter. |
+| Linux containers x64 and ARM64 | Pinned architecture image through the real rootless runtime, private tmpfs and process group | Resource ceilings, network and metadata denial, absent service credentials, abrupt process loss and isolated cleanup on each architecture. |
+
+A native Windows ARM64 guest must report both an ARM64 OS and ARM64 process/runtime. An emulated x64 binary or an ARM64 cross-publish does not qualify that row. Bind each host, source digest, container image digest where applicable, architecture, toolchain, credential boundary and actual commands to the relevant acceptance record.

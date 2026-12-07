@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>org.orchestrix.management</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@DOTNET_ABSOLUTE_PATH@</string>
+        <string>/opt/orchestrix/releases/@WORKER_SHA256@/Orchestrix.Worker.dll</string>
+        <string>manage</string>
+    </array>
+    <key>WorkingDirectory</key><string>/opt/orchestrix/releases/@WORKER_SHA256@</string>
+    <key>UserName</key><string>_orchestrix_api</string>
+    <key>GroupName</key><string>_orchestrix_api</string>
+    <key>Umask</key><integer>63</integer>
+    <key>ProcessType</key><string>Background</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key>
+    <dict><key>SuccessfulExit</key><false/></dict>
+    <key>ThrottleInterval</key><integer>15</integer>
+    <key>ExitTimeOut</key><integer>30</integer>
+    <key>StandardInPath</key><string>/private/var/run/orchestrix/api/management.frames</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>DOTNET_CLI_TELEMETRY_OPTOUT</key><string>1</string>
+        <key>ORCHESTRIX_MANAGEMENT_PORT</key><string>8443</string>
+        <key>ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND</key><string>stdin</string>
+        <key>ORCHESTRIX_MANAGEMENT_CERT_PEM</key><string>/private/etc/orchestrix/api/management-chain.pem</string>
+        <key>ORCHESTRIX_MANAGEMENT_KEY_PEM</key><string>/private/var/run/orchestrix/api/management-key.pem</string>
+        <key>ORCHESTRIX_MANAGEMENT_STATE_DIR</key><string>/private/var/db/orchestrix/api</string>
+        <key>ORCHESTRIX_MANAGEMENT_MIN_TLS</key><string>1.2</string>
+        <key>ORCHESTRIX_MANAGEMENT_PORTAL</key><string>disabled</string>
+        <key>ORCHESTRIX_MANAGEMENT_ADMISSION</key><string>disabled</string>
+        <key>ORCHESTRIX_MANAGEMENT_DISPATCH</key><string>disabled</string>
+        <key>ORCHESTRIX_MANAGEMENT_PUBLICATION</key><string>disabled</string>
+    </dict>
+</dict>
+</plist>
