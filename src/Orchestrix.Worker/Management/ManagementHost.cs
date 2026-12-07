@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Npgsql;
 using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
@@ -31,8 +32,10 @@ public static class ManagementHost
             var backend = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND");
             if (backend == "stdin" && !Console.IsInputRedirected)
                 return 2;
-            var access = await Task.Run(() => ManagementAccess.Load(backend, Environment.GetEnvironmentVariable, Console.In))
-                .WaitAsync(TimeSpan.FromSeconds(5));
+            var windowsService = OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService();
+            if (windowsService && backend != "windows-file")
+                throw new InvalidOperationException("The Windows service requires a private management grant file.");
+            var access = await Task.Run(() => LoadManagementAccess(backend)).WaitAsync(TimeSpan.FromSeconds(5));
             var identityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
             identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath);
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
@@ -133,7 +136,11 @@ public static class ManagementHost
                 { ManagementReadiness = () => queue.Ready };
 
             var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
-            builder.Host.UseConsoleLifetime();
+            if (windowsService)
+                builder.Services.AddWindowsService(options => options.ServiceName = "OrchestrixManagement");
+            else
+                builder.Host.UseConsoleLifetime();
+            builder.Logging.ClearProviders();
             builder.WebHost.UseKestrel().PreferHostingUrls(false);
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
@@ -341,6 +348,15 @@ public static class ManagementHost
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             return 1;
         }
+    }
+
+    private static ManagementAccess LoadManagementAccess(string? backend)
+    {
+        if (backend != "windows-file")
+            return ManagementAccess.Load(backend, Environment.GetEnvironmentVariable, Console.In);
+        if (!OperatingSystem.IsWindows())
+            throw new InvalidOperationException("The Windows management grant backend is unavailable.");
+        return WindowsManagementStorage.LoadManagementAccess(AbsolutePath("WINDOWS_GRANT_FILE"));
     }
 
     private static async Task<bool> DatabaseReadyAsync(PostgreSqlConnectionSource database,

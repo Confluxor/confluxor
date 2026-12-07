@@ -60,6 +60,21 @@ internal static class WindowsManagementStorage
         }
     }
 
+    internal static ManagementAccess LoadManagementAccess(string path)
+    {
+        var file = new FileInfo(path);
+        VerifyDirectory(file.Directory ?? throw new InvalidOperationException("Missing grant directory."));
+        if ((file.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+            throw new InvalidOperationException("Management grants require a private regular file.");
+        using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
+        VerifyFile(stream);
+        // Two fixed 64-character ASCII tokens, each followed by a single LF.
+        if (stream.Length != 130)
+            throw new InvalidOperationException("Invalid management grant frames.");
+        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII, detectEncodingFromByteOrderMarks: false);
+        return ManagementAccess.Load("stdin", _ => null, reader);
+    }
+
     internal static X509Certificate2 LoadCertificate(string pin)
     {
         if (pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))

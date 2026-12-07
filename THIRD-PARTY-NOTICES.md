@@ -148,3 +148,8 @@ If a distribution includes this verification dependency, inventory the exact bin
 ## V06 development-only cryptographic inspection
 
 CryptoInventory uses the Roslyn compiler assemblies supplied by the locally installed .NET SDK. The server and engineer CLI do not redistribute these assemblies. Retain the SDK's applicable Microsoft and third-party notices if a separate scanner binary is distributed. The pinned MIT-licensed quantum-safe scripts were reviewed and no upstream material was incorporated. The [review inventory](docs/architecture/cryptographic-inventory.md#v06-discovery-and-transport-qualification) records the exact commit, source file checksums and selection decisions.
+
+
+### V06 Windows service lifetime
+
+The Worker restores `Microsoft.Extensions.Hosting.WindowsServices` 10.0.15 and `System.ServiceProcess.ServiceController` 10.0.15. The macOS ARM64 `net10.0` resolved graph introduced those two new packages. Both declare MIT with Microsoft Corporation attribution and include `THIRD-PARTY-NOTICES.TXT` with SHA-256 `6d15e10a101c6bfff2ab4429ed061bf76c456fc4b23ad6b03e0d0f8377148a21`. Retain applicable MIT text, notices and attribution when redistributing the corresponding Worker assemblies. The Windows artifact graphs and their included notice bytes still require review. [WindowsServices package](https://www.nuget.org/packages/Microsoft.Extensions.Hosting.WindowsServices/10.0.15)

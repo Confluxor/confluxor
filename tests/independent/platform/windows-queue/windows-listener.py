@@ -66,18 +66,17 @@ def run(args):
                 return probe.getsockname()[1]
         port = free_port()
         read, submit = secrets.token_hex(32), secrets.token_hex(32)
+        grant_file = Path(state) / "management.frames"
+        grant_file.write_bytes((read + "\n" + submit + "\n").encode("ascii"))
         public = dict(PORT=str(port), WINDOWS_CERT_SHA256=args.pin, STATE_DIR=state, PORTAL="disabled",
-                      CREDENTIAL_BACKEND="stdin", ADMISSION="enabled", DISPATCH="disabled", PUBLICATION="disabled")
+                      CREDENTIAL_BACKEND="windows-file", WINDOWS_GRANT_FILE=str(grant_file), ADMISSION="enabled", DISPATCH="disabled", PUBLICATION="disabled")
         baseline = {**env, **{"ORCHESTRIX_MANAGEMENT_" + key: val for key, val in public.items()}}
 
         @contextlib.contextmanager
         def launch(settings):
-            proc = subprocess.Popen([dotnet, str(worker), "manage"], env=settings, stdin=subprocess.PIPE,
+            proc = subprocess.Popen([dotnet, str(worker), "manage"], env=settings, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                # Write exact frames without Windows text-mode newline translation.
-                proc.stdin.write((read + "\n" + submit + "\n").encode("ascii"))
-                proc.stdin.close()
                 yield proc
             finally:
                 if proc.poll() is None:
@@ -138,6 +137,9 @@ def run(args):
             with launch({**baseline, **change}) as denied:
                 require(denied.wait(timeout=20) == 1, "Invalid certificate selection accepted")
                 require(not (Path(state) / "management.lock").exists(), "Rejected listener reached queue ownership")
+        with launch({**baseline, "ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE": str(grant_file.with_name("missing"))}) as denied:
+            require(denied.wait(timeout=15) == 1, "Missing grant file accepted")
+            require(not (Path(state) / "management.lock").exists(), "Missing grants reached queue ownership")
         with launch(baseline) as proc:
             ready(proc)
             require(request(path)[0] == 401 and request(path, "PUT", read)[0] == 403,

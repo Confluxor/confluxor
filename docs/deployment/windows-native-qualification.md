@@ -1,6 +1,6 @@
 # Native Windows management qualification
 
-Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. SCM integration, full engineering execution, unattended database secrets and distributed deployment require their own evidence. Windows results are open until the exact candidate runs under each designated service identity.
+Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. Full engineering execution, unattended database secrets and distributed deployment require their own evidence. Windows results are open until the exact candidate runs under each designated service identity.
 
 ## Disposable host preparation
 
@@ -50,3 +50,10 @@ if ($LASTEXITCODE -ne 0) {throw 'Native listener checks failed'}
 The queue fixture exercises submission, stop, restart, completion and rejection of a world-readable snapshot. The listener fixture requires the positive and four negative certificates to exist in the machine store. It expects startup rejection before queue ownership for expired, wrong-name, client-only, inaccessible, malformed, missing and ambiguous-source selections. It checks the actual TLS leaf on each connection, unauthorized access, read-only authorization, duplicate submissions, exclusion of a second worker on a different port and restart after forced termination. The restored synthetic item must remain queued under the dispatch stop. Store the command, exact revision, architecture, runtime versions, artifact hashes, counts and exit codes in the existing evidence directory. Preserve failures. A non-Windows execution exits with a prerequisite error.
 
 The fixtures remove only their own generated queue directories and stop only their child processes. The operator removes the five designated test certificates, their associated keys and the disposable volume or instance after collecting evidence. Avoid actions against pre-existing certificates, service identities or system ACLs.
+
+
+## Windows Service Control Manager
+
+The installed Worker detects Service Control Manager (SCM) startup and uses the .NET Windows service lifetime. The operator registers the service as `OrchestrixManagement` under the dedicated unprivileged account. Use fully qualified paths for the Worker executable or .NET host and Worker DLL, with the `manage` command. Use service-specific environment configuration. The service needs its qualified NTFS state directory, the selected machine certificate and `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND=windows-file`. Set `ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE` to the absolute private grant file path. Provision exactly two 64-character hexadecimal ASCII tokens followed individually by LF. Grant the account read access and verify the containing directory and file ACLs. Rotate the file under supervisor control and restart. The positive listener fixture exercises this input through an ordinary native process.
+
+On each designated Windows host, exercise SCM start with disabled admission and dispatch, verify the HTTPS readiness probe, confirm SCM stop releases the queue lock within the shutdown timeout, restart and verify the saved state. Repeat the missing-file and wrong-certificate cases under the service identity. SCM, unattended database secrets and full engineering are independent verification items. [Microsoft Windows service hosting](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
