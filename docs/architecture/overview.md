@@ -1,5 +1,7 @@
 # Architecture overview
 
+Selected V06 controls now run at the management, persistence and worker boundaries. Shared domain contracts retain provider independence. [Enforcement map](../audit/v06-enforcement-map.md) · [Implemented paths and remaining acceptance](../implementation/milestone-v06.md)
+
 Future V06 trusted enforcement boundaries mediate every enabled effect and keep mandatory audit persistence independent of optional telemetry. Deployment policy selects provider, authentication, funding, hosting, execution, OS, hardware and topology. [Architecture and acceptance criteria](../audit/v1-qualification-contracts.md#v06-architecture-and-preventive-prerequisites) · [Planned governance boundary](diagrams.md#planned-governance-boundary-from-v06)
 
 Engineering execution separates the inference recipient, authentication, funding contract, hosting boundary, trusted verification and human publication. A qualified deployment can operate local-only, commercial-only or mixed. Its task/run grants select eligible routes. Only the personal reference strategy prefers subscriptions. [Decision and status](../adr/0036-engineering-recipients-and-funding.md) · [Source Build diagram](diagrams.md#v028-source-build-and-funding-boundaries)

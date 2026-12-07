@@ -1,5 +1,7 @@
 # Orchestrix
 
+V06 development adds scoped database reads, authenticated backup recovery and native security and service checks. Private integration and release qualification remain open. [V06 report and requirement dispositions](docs/implementation/milestone-v06.md)
+
 V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 
 

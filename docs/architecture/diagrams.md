@@ -1358,3 +1358,19 @@ flowchart LR
     X -->|result or unresolved outcome| J
     J --> T["P · Scoped CLI and portal timeline"]
 ```
+
+### V06 verified development paths
+
+```mermaid
+flowchart LR
+  API[API starts synthetic Build] --> W[Installed management worker]
+  B[Chromium answers and approves] --> W
+  CLI[CLI reads exact candidate] --> W
+  W --> DB[(PostgreSQL workflow and decisions)]
+  DB --> Dump[Private dump]
+  Dump --> CMS[CMS encrypted archive]
+  CMS --> Restored[(Isolated restored database)]
+  Owner[Independent recovery authority] --> CMS
+```
+
+The three-client journey ran on Linux x64. The encrypted restore ran separately on Linux ARM64. A joined end-to-end acceptance run remains open. [Scoped evidence](../implementation/milestone-v06.md)

@@ -1,5 +1,9 @@
 # Changelog
 
+## V06 in development
+
+Added governance decision retention, purpose-bound database mounts, transport policy, protected cryptographic discovery, authenticated archive recovery and installed cross-client verification. Scoped member listing reduced SQL rows at 10,000 historical jobs from 70,198 to 179. [V06 development evidence](docs/implementation/milestone-v06.md)
+
 ## V1 qualification planning
 
 Registered 21 obligations and transferred the original four final release rows to V10. V09 now owns subtractive engineering, documentation parity and artifact provenance. Added permanent proportional development verification and a bounded private-integration performance disposition. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md)

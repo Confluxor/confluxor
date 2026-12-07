@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## V06 database and service verification
+
+A protected test expecting fourteen migrations detects the new catalog tip. Check the exact proposed fixture updates before changing any expectation. A missing IPC inspection capability prevents native PostgreSQL qualification. A nonprivate state directory prevents worker readiness; use the designated service identity and private umask on POSIX. [Failures, remedies and exact native verification](implementation/milestone-v06.md#failures-and-remaining-gates)
+
 For a slow workspace status or question request, identify the storage adapter and endpoint first. PostgreSQL reads one run for exact status and pages addressed open jobs for questions. Run history and run lists still read a complete snapshot. An expired source checkpoint, disabled membership or changed assignment can hide a run or question. Validate current authority before investigating SQL latency. [Read contracts and focused checks](implementation/milestone-v04-1.md#scoped-workspace-client-reads)
 
 ## Hosted acceptance and remote integrity

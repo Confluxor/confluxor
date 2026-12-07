@@ -1,5 +1,7 @@
 # Configuration
 
+The V06 branch adds purpose-selected database secret mounts, transport floors and a Windows LocalMachine server certificate pin. Operator decisions about store trust, service identity and exception eligibility must precede activation. [Transport and credential configuration](architecture/cryptographic-inventory.md) · [Service and platform qualification](verification/v06-native-platforms.md)
+
 The portable/default database profiles passed static checks on macOS, Linux and
 Windows ARM64/x64; the reference profile passed on both macOS architectures.
 [Verification scope](verification/milestone-p-closure.md).
