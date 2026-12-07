@@ -12,10 +12,13 @@ from pathlib import Path
 import re
 import select
 import shlex
+import shutil
+import ssl
 import socket
 import subprocess
 import sys
 import tempfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
@@ -38,17 +41,57 @@ def verified(revision):
 
 def serve(kind):
     sys.path[:0] = [str(ROOT / "tests/independent/engineering"), str(ROOT / "tests/independent/persistence")]
-    from test_installed_runtime import InstalledEngineeringWorker
+    from test_installed_runtime import InstalledEngineeringWorker, ISSUER, RESOURCE
+    from test_v06_governance_postgresql import GovernanceRetention
     from test_v06_transport_postgresql import PostgreSqlTransport
-    suite = InstalledEngineeringWorker if kind == "cli" else PostgreSqlTransport
+    class ManagementWorkspace(InstalledEngineeringWorker):
+        @classmethod
+        def prepare_databases(cls):
+            # Bootstrap a fresh workspace using the actual V06 migration and service entry points.
+            # The separate engineering pilot retains its own task seed and migration acceptance.
+            GovernanceRetention.prepare_databases.__func__(cls)
+            cls.workspace, cls.source, cls.owner, outsider = (str(uuid.uuid4()) for _ in range(4))
+            cls.tls_cert, cls.tls_key, cls.wrong_ca = (cls.root / n for n in ("tls.pem", "tls.key", "other.pem"))
+            for name, cert, key in (("peer", cls.tls_cert, cls.tls_key), ("other", cls.wrong_ca, cls.root / "other.key")):
+                cls.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + name,
+                            "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert))
+                key.chmod(0o600)
+            cls.signer = cls.root / "issuer.key"
+            cls.openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(cls.signer))
+            public = cls.openssl("pkey", "-pubout", "-in", str(cls.signer)).decode()
+            identity = dict(Resource=RESOURCE, MaximumLifetimeSeconds=600, Transport="Classical", Signature="Classical",
+                Issuers=[dict(Issuer=ISSUER, Keys=[dict(Id="local", PublicKeyPem=public)], Provider="auth0", Clients=["fixture-cli"])],
+                Links=[dict(Issuer=ISSUER, Subject=label, PrincipalId=principal, Kind="User")
+                       for label, principal in (("owner", cls.owner), ("outsider", outsider))])
+            (cls.root / "identity.json").write_text(json.dumps(identity))
+            for name in ("state", "outputs"):
+                (cls.root / name).mkdir(mode=0o700)
+            cls.git_env = {"HOME": str(cls.root), "PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+            cls.git("init", "--bare", "--template=", "-q", str(cls.root / "source.git"))
+            catalog = json.loads((ROOT / "deploy/engineering/catalog.example.json").read_text())
+            catalog.update(workspace=cls.workspace, connection=cls.source, gitExecutable=shutil.which("git"),
+                           bareRepository=str(cls.root / "source.git"), outputDirectory=str(cls.root / "outputs"))
+            (cls.root / "engineering.json").write_text(json.dumps(catalog))
+            cls.tls = ssl.create_default_context(cafile=str(cls.tls_cert))
+            cls.worker = None
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                cls.web_port = sock.getsockname()[1]
+            cls.command("dotnet", "publish", str(ROOT / "src/Orchestrix.Worker"), "--no-self-contained",
+                        "--disable-build-servers", "-m:1", "-o", str(cls.root / "worker"))
+
+        operation = classmethod(GovernanceRetention.operation.__func__)
+
+    suite = ManagementWorkspace if kind == "cli" else PostgreSqlTransport
     suite.log_directory = "v06/cross-host-" + kind
     suite.setUpClass()
     case = suite()
     try:
         if kind == "cli":
-            case.start_worker()
+            case.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
+                                               "ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner})
             port = case.web_port
-            payload = dict(workspace=case.workspace, task=case.task, owner=case.jwt("owner"),
+            payload = dict(workspace=case.workspace, owner=case.jwt("owner"),
                            outsider=case.jwt("outsider"), trust=case.tls_cert.read_text(),
                            unrelated=case.wrong_ca.read_text())
         else:
@@ -66,9 +109,9 @@ def serve(kind):
         if select.select([sys.stdin], [], [], 90)[0]:
             sys.stdin.readline()
     finally:
-        case.doCleanups()
+        stopped = case.doCleanups()
         suite.doClassCleanups()
-        require(suite.root is None, "Disposable fixture cleanup was incomplete")
+        require(stopped and not suite.tearDown_exceptions and suite.root is None, "Disposable fixture cleanup was incomplete")
 
 
 def prepare(kind, directory):
@@ -99,9 +142,9 @@ def client(kind, port, directory):
         checks = 4
     else:
         args = ["--loopback-ca", str(directory / "trust"), "--origin", f"https://127.0.0.1:{port}",
-                "--workspace", p["workspace"], "--token-stdin", "--json", "task", "show", p["task"]]
+                "--workspace", p["workspace"], "--token-stdin", "--json", "workspace", p["workspace"]]
         report = json.loads(invoke(args, p["owner"], 0))
-        require(report["httpStatus"] == 200 and p["task"] in json.dumps(report["data"]), "Different task returned")
+        require(report["httpStatus"] == 200 and p["workspace"] in json.dumps(report["data"]), "Different workspace returned")
         invoke(args, p["outsider"], 5)
         args[1] = str(directory / "unrelated")
         require(int(json.loads(invoke(args, p["owner"], 2))["httpStatus"]) == 0, "TLS rejection expected")
@@ -164,8 +207,11 @@ def coordinate(args):
                                             args.server], check=True, timeout=10)
                             forwarded = checked_port(subprocess.check_output([*client_ssh, "-O", "forward", "-R",
                                 f"127.0.0.1:0:127.0.0.1:{bridge}", args.client], text=True, timeout=10))
-                            subprocess.run([*client_ssh, args.client, remote_command(args.client_source, args.revision,
-                                "client", kind, target, str(forwarded))], check=True, timeout=70)
+                            report = json.loads(subprocess.check_output([*client_ssh, args.client, remote_command(
+                                args.client_source, args.revision, "client", kind, target, str(forwarded))], timeout=70))
+                            require(report.get("suite") == kind and report.get("passed") == (4 if kind == "pg" else 3)
+                                and re.fullmatch(r"[0-9a-f]{64}", report.get("binarySha256", "")), "Missing client evidence")
+                            print(json.dumps(report, sort_keys=True), flush=True)
                         finally:
                             svc.stdin.close()
                             require(svc.wait(timeout=100) == 0, "Server fixture or cleanup failed")
