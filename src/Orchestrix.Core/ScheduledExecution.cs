@@ -66,13 +66,15 @@ public sealed class ScheduledExecution(
         var memberHold = false;
         if (job.Governed)
         {
-            if (resolver is not IGovernedScheduledExecutionResolver governed)
-                return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
             var context = await scheduling.ReadCheckpointAsync(jobId, job.Claims, cancellationToken).ConfigureAwait(false);
             memberHold = context.Reservations.Any(r => r.Resource == SchedulingTransaction.MemberAllowanceUsd);
             var checkpoint = context.Current;
-            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: Workflows.WorkflowMode.Build })
-                return new(await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false));
+            if (resolver is not IGovernedScheduledExecutionResolver governed)
+                return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.PolicyBindingUnsupported,
+                    checkpoint?.Inputs).ConfigureAwait(false);
+            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: WorkflowMode.Build })
+                return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.ExecutionModeUnsupported,
+                    checkpoint.Inputs).ConfigureAwait(false);
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
             if (checkpoint is not null && checkpoint.Inputs.Authority.Scope == inputs.Authority.Scope)
                 inputs = SchedulingTransaction.CurrentInputs(checkpoint, inputs);
@@ -89,22 +91,15 @@ public sealed class ScheduledExecution(
             ? await resolver.ResolveAsync(job.Work, cancellationToken).ConfigureAwait(false)
             : await ((IGovernedScheduledExecutionResolver)resolver).ResolveAsync(job.Work, inputs, cancellationToken).ConfigureAwait(false);
         if (request is null || !Matches(job.Work, request))
-        {
-            var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
-            return new(deferred with { Reason = request is null ? SchedulingReason.WorkUnavailable : SchedulingReason.PolicyDenied });
-        }
-        // Keep a settlement margin inside the lease. A timeout or stopped worker still leaves an
-        // intent for reconciliation, never an automatically retryable external operation.
+            return await RefusePreparationAsync(request is null ? SchedulingReason.WorkUnavailable : SchedulingReason.PolicyDenied,
+                request is null ? CoordinationReason.ProviderAcquisitionFailed : CoordinationReason.InvalidRequest, inputs).ConfigureAwait(false);
+        // Keep a settlement margin inside the lease.
         if (request.CoordinationTimeout <= TimeSpan.Zero || request.CoordinationTimeout + TimeSpan.FromSeconds(10) > leaseDuration)
-        {
-            var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
-            return new(deferred with { Reason = SchedulingReason.PolicyDenied });
-        }
+            return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionDurationExhausted, inputs)
+                .ConfigureAwait(false);
         if (controls?.MayDispatch(job.Work.ProviderId) == false)
-        {
-            var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
-            return new(deferred with { Reason = SchedulingReason.PolicyDeferred });
-        }
+            return await RefusePreparationAsync(SchedulingReason.PolicyDeferred, CoordinationReason.ProviderDisabled, inputs)
+                .ConfigureAwait(false);
         if (inputs is not null && request.Execution.ContextReceipt is { } contextReceipt)
         {
             var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.Execution.Prompt));
@@ -120,8 +115,8 @@ public sealed class ScheduledExecution(
                 !MonetaryExecutionPolicy.Allowed(registration, request.TaskId,
                     new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
                     request.SpendingAuthorisation, request.Estimate, clock.GetUtcNow()))
-                return new((await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false))
-                    with { Reason = SchedulingReason.PolicyDenied });
+                return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.MonetaryEnforcementUnavailable, inputs)
+                    .ConfigureAwait(false);
             // Successful Acquire reserved every global/provider currency limit and the member hold
             // atomically. The dispatch acknowledgement and current authority check fence their use.
             reserved = new(dispatchId, grant, proof.EvidenceDigest);
@@ -140,8 +135,8 @@ public sealed class ScheduledExecution(
                 !SubscriptionCreditExecutionPolicy.Allowed(registration, request.TaskId,
                     new(request.ProviderId, request.Execution.Model, request.Execution.ReasoningEffort?.Id),
                     request.SpendingAuthorisation, request.Budget, request.Estimate, clock.GetUtcNow()))
-                return new((await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false))
-                    with { Reason = SchedulingReason.PolicyDenied });
+                return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.UsageCreditEnforcementUnavailable, inputs)
+                    .ConfigureAwait(false);
             creditLimit = new(dispatchId, creditGrant, proof.EvidenceDigest);
         }
         var dispatch = inputs is null
@@ -205,6 +200,15 @@ public sealed class ScheduledExecution(
             await stageOutput(dispatchId, result, settlement.Token).ConfigureAwait(false);
         var settled = await scheduling.ReconcileAsync(evidence, settlement.Token).ConfigureAwait(false);
         return new(settled, result);
+
+        async Task<ScheduledExecutionResult> RefusePreparationAsync(SchedulingReason reason, CoordinationReason decision,
+            ScheduledStepInputs? attributedInputs)
+        {
+            await scheduling.RecordDispatchPreparationRefusalAsync(job, attributedInputs, decision, clock.GetUtcNow(),
+                cancellationToken).ConfigureAwait(false);
+            var deferred = await scheduling.DeferAsync(job.Lease!, null, cancellationToken).ConfigureAwait(false);
+            return new(reason == SchedulingReason.None ? deferred : deferred with { Reason = reason });
+        }
 
         // Cancellation/revocation can arrive on another worker after the final dispatch fence.
         // A lost connection stops the local operation. Only attributable settlement releases a hold.
