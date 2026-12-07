@@ -16,6 +16,13 @@ public enum PostgreSqlTlsMode
     DisableOnLoopback
 }
 
+public enum PostgreSqlTransportPolicy
+{
+    Compatible,
+    Tls13,
+    HybridRequired
+}
+
 /// <summary>Connection settings for one PostgreSQL purpose. Credentials are supplied separately.</summary>
 public sealed record PostgreSqlConnectionOptions
 {
@@ -50,6 +57,8 @@ public sealed record PostgreSqlConnectionOptions
     public PostgreSqlMigrationLineage Lineage { get; }
     public PostgreSqlConnectionPurpose Purpose { get; }
     public PostgreSqlTlsMode TlsMode { get; }
+    public PostgreSqlTransportPolicy TransportPolicy { get; init; } = PostgreSqlTransportPolicy.Compatible;
+    public string? RootCertificateFile { get; init; }
     public string Host { get; init; } = "localhost";
     public int Port { get; init; } = 5432;
     public required string Database { get; init; }
@@ -93,6 +102,15 @@ public sealed record PostgreSqlConnectionOptions
 
         if (string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown)
             throw new ArgumentException("A single PostgreSQL TCP host without a port is required.", nameof(Host));
+
+        if (!Enum.IsDefined(TransportPolicy) || TransportPolicy == PostgreSqlTransportPolicy.HybridRequired)
+            throw new ArgumentException("The requested PostgreSQL transport guarantee cannot be verified.");
+        if (TlsMode != PostgreSqlTlsMode.VerifyFull &&
+            (TransportPolicy != PostgreSqlTransportPolicy.Compatible || RootCertificateFile is not null))
+            throw new ArgumentException("A transport policy or trust root requires verified PostgreSQL TLS.");
+        if (RootCertificateFile is not null && (!Path.IsPathFullyQualified(RootCertificateFile) ||
+            RootCertificateFile.Any(char.IsControl)))
+            throw new ArgumentException("PostgreSQL trust requires an absolute public CA file path.");
 
         return TlsMode switch
         {
