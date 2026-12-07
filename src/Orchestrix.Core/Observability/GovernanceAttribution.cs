@@ -23,3 +23,9 @@ public interface IGovernanceDecisionJournal
         CancellationToken token);
 }
 
+
+/// <summary>Only the engine's effect boundary can record a scoped dispatch evaluation.</summary>
+public interface IDispatchGovernanceJournal
+{
+    Task RecordDispatchEvaluationAsync(OperationalEvent evaluation, CancellationToken token);
+}

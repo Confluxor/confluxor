@@ -1,3 +1,4 @@
+using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using Orchestrix.Core.Workflows;
 
@@ -22,6 +23,23 @@ public sealed record DispatchAuthorityEvidence(ScheduledJob Job, ClarificationEv
 
 public sealed partial class DurableScheduling
 {
+    internal Task RecordInvocationEvaluationAsync(ScheduledJob job, Guid dispatch, ScheduledStepInputs? inputs,
+        bool allowed, DateTimeOffset now, CancellationToken token)
+    {
+        if (storage is not IDispatchGovernanceJournal journal) return Task.CompletedTask;
+        var scope = inputs?.Authority.Scope;
+        Guid? workspace = Guid.TryParse(scope?.Workspace, out var owner) ? owner : null;
+        Guid? task = Guid.TryParse(scope?.Task, out var workItem) ? workItem : null;
+        var run = DispatchAuthorityEvidence.ReferencedParent(job.Work) ?? job.Work.Id;
+        var evaluation = new OperationalEvent(0, 1, "dispatch-input", workspace, task, run, job.Work.Id,
+            job.Lease?.Epoch, dispatch, null, null, null, null, now, default, null, null)
+        {
+            Governance = new(GovernanceRule.DispatchAuthority, allowed ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied,
+                dispatch, inputs?.Authority.Requester, PolicyDigest: inputs?.EngineeringPolicyDigest)
+        };
+        return journal.RecordDispatchEvaluationAsync(evaluation, token);
+    }
+
     public async Task<bool> MayInvokeTeamDispatchAsync(LeaseIdentity lease, Guid dispatch, TimeProvider clock,
         CancellationToken token = default)
     {

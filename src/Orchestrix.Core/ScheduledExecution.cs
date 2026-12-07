@@ -219,14 +219,19 @@ public sealed class ScheduledExecution(
 
         async Task<bool> CheckDisclosureAndDispatchAsync(CancellationToken token)
         {
-            if (!await CheckCurrentDispatchAsync(token).ConfigureAwait(false)) return false;
-            if (request.Execution.ContextReceipt is not { } receipt ||
-                !receipt.Sources.Any(s => s.Origin == nameof(Context.ContextOrigin.ReviewedExecution))) return true;
-            // Reviewed history has a separate revocable grant on the source task. Recheck on acquisition
-            // and at the last pre-invocation fence, without polling Git during an active invocation.
-            if (inputs is null || resolver is not IGovernedScheduledExecutionResolver governed) return false;
-            var fresh = await governed.ResolveAsync(job.Work, inputs, token).ConfigureAwait(false);
-            return fresh?.Execution.Prompt == request.Execution.Prompt;
+            var allowed = await CheckCurrentDispatchAsync(token).ConfigureAwait(false);
+            if (allowed && request.Execution.ContextReceipt is { } receipt &&
+                receipt.Sources.Any(source => source.Origin == nameof(Context.ContextOrigin.ReviewedExecution)))
+            {
+                // Reviewed history has a separate revocable grant on the source task.
+                // Recheck at the last pre-invocation fence without polling Git after invocation.
+                var fresh = inputs is not null && resolver is IGovernedScheduledExecutionResolver governed
+                    ? await governed.ResolveAsync(job.Work, inputs, token).ConfigureAwait(false) : null;
+                allowed = fresh?.Execution.Prompt == request.Execution.Prompt;
+            }
+            await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, allowed, clock.GetUtcNow(), token)
+                .ConfigureAwait(false);
+            return allowed;
         }
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
