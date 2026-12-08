@@ -84,3 +84,37 @@ verification obligations.
 This entry records authorisation, not successful verification.
 Native execution receipts and effective privilege checks
 remain separate acceptance evidence.
+
+## V06 native fixture input corrections
+
+- Authorisation date: 2026-12-08T09:49:32Z
+- Authorising principal: repository owner, Moe.
+- Exact approved base: ede38e51b666554a5e709f6a63d541535995b314
+- Approved patch: guardrail-binding.patch
+- SHA-256: 3c7eb8a3987dbce42513e01d29be1662b72e688547e92a8414dd3949c6ae7abf
+- Approved patch: prepaid-local-verifier-capacity.patch
+- SHA-256: ae4ef4050ab60609169643a121383983cd9fd4811f6c5a17ca4cc9748e2867bb
+
+The owner explicitly approved both exact patches against the
+specified candidate, including their SHA-256 identities.
+
+The guardrail correction changes the malformed 65-character
+synthetic binding to a 64-character hexadecimal value.
+Existing restoration, concurrency, replay, scope, expiry
+and durable evidence assertions remain unchanged.
+
+The prepaid fixture correction adds one synthetic capacity
+account with resource kind 10 and capacity 1. The existing
+provider configuration, HTTP expectations, signed route,
+dispatch, settlement and exact accounting assertions remain
+unchanged.
+
+The optional cumulative fixture registration patch remains
+deferred.
+
+No historical migration changes, additional protected
+changes, acceptance changes or general test modification
+authority are granted.
+
+This records owner authorisation, not native acceptance.
+Actual verification receipts remain independently required.

@@ -13,7 +13,7 @@ await using var source = new PostgreSqlConnectionSource(new(PostgreSqlConnection
 var store = new PostgreSqlOrchestrationPersistence(source);
 var workspace = Guid.NewGuid();
 var owner = Guid.NewGuid();
-const string rule = "isolated-diagnostic", operation = "read-fixture-marker", binding = "88426c2b67081241315f736c20b6da5185e03384e55f34842db2726037df95e47";
+const string rule = "isolated-diagnostic", operation = "read-fixture-marker", binding = "88426c2b67081241315f736c20b6da5185e03384e55f34842db2726037df95e4";
 
 Task<GuardrailDecision> Decide(GuardrailRequestKind kind, Guid grant = default, Guid actor = default,
     Guid scope = default, int version = 1) =>

@@ -30,7 +30,8 @@ class PrepaidHttps(installed.InstalledEngineeringWorker):
             VALUES (gen_random_uuid(),0,NULL,1,'USD',10,0,0,0),
                    (gen_random_uuid(),1,'fixture-prepaid',1,'USD',10,0,0,0),
                    (gen_random_uuid(),1,'fixture-prepaid',5,NULL,1000000,0,0,0),
-                   (gen_random_uuid(),1,'fixture-prepaid',9,NULL,4,0,0,0)
+                   (gen_random_uuid(),1,'fixture-prepaid',9,NULL,4,0,0,0),
+                   (gen_random_uuid(),1,'fixture-prepaid',10,NULL,1,0,0,0)
             """)
         calls = []
         failures = []
