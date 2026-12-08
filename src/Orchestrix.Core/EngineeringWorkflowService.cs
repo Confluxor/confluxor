@@ -39,7 +39,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     ProviderRegistry registry, IEngineeringWorkflowEstimate estimates, IEngineeringWorkflowPlans plans,
     TimeProvider clock, ScheduledEngineeringBuild? build = null, IEngineeringBuildBackend? backend = null,
     IGitReviewBindings? gitReviews = null, IDraftPublisher? publisher = null, EngineeringOperationalControls? controls = null,
-    IEngineeringOutputStore? outputs = null, IEngineeringReviewStore? generatedCandidates = null)
+    IEngineeringOutputStore? outputs = null, IEngineeringReviewStore? generatedCandidates = null,
+    IEngineeringExecutableCheck? executableCheck = null)
 {
     public EngineeringOperationalControls Controls { get; } = controls ?? new();
     private readonly DurableScheduling scheduler = new(storage);
@@ -190,6 +191,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
         if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != review.Candidate.TaskRevision ||
             !review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
+            executableCheck is not null && !review.Candidate.Checks.Any(c => c.Name == IEngineeringExecutableCheck.EvidenceName) ||
             !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks) ||
             !plan.Action.Repositories.SetEquals(review.Candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
@@ -198,7 +200,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (git is null) return null;
         var report = DraftReviewManifest.Report(review.Candidate);
         var policy = plan.ComputePolicyDigest();
-        var checks = plan.Step.RequiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
+        var requiredChecks = executableCheck is null ? plan.Step.RequiredChecks :
+            plan.Step.RequiredChecks.Add(IEngineeringExecutableCheck.EvidenceName);
+        var checks = requiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
         return await storage.TransactAsync(tx =>
         {
             var reference = tx.PublicationEvidence(workspace, task, principal, run, review.Candidate.TaskRevision, policy);

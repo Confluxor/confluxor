@@ -24,6 +24,7 @@ public sealed record StockEngineeringSettings(int Version, string Profile, Guid 
     public string[]? ParallelAuthorPaths { get; init; }
     public NativeInferenceRoute[]? NativeRoutes { get; init; }
     public EngineeringContextSettings? Context { get; init; }
+    public WindowsIsolatedBuildSettings? WindowsExecutableBuild { get; init; }
 }
 
 internal sealed record EngineeringSourceText(string Path, string Revision, string Text);
@@ -102,6 +103,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         }
     }
     public IGeneratedBuildVerifier? Verifier { get; }
+    internal IEngineeringExecutableCheck? ExecutableCheck { get; }
     public StockDraftTarget? DraftTarget => settings.DraftTarget is { } t ? t with { Reviewers = [.. t.Reviewers] } : null;
     public string BareRepository => settings.BareRepository;
     public string GitExecutable => settings.GitExecutable;
@@ -127,6 +129,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
                 SourceDigestBuildVerifier.CheckName => new SourceDigestBuildVerifier(settings.ExpectedSourceSha256!),
                 _ => new JsonPropertyBuildVerifier(settings.JsonCheckPath!, settings.JsonCheckProperty!, settings.JsonCheckExpected!)
             };
+        if (settings.WindowsExecutableBuild is { } isolated)
+        {
+            if (!OperatingSystem.IsWindows() || Verifier is null)
+                throw new InvalidOperationException("The configured Windows check requires Windows and a declarative check.");
+            ExecutableCheck = new WindowsIsolatedBuildVerifier(isolated);
+        }
     }
 
     public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
@@ -476,6 +484,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             files, files, settings.Checks.ToImmutableHashSet(StringComparer.Ordinal), Duration);
         return new GeneratedBuildPolicy(job, settings.WritablePaths.ToImmutableHashSet(StringComparer.Ordinal))
             { VerificationPolicyDigest = Verifier.PolicyDigest, ProposalVersion = settings.Version,
+                ExecutableCheckPolicyDigest = ExecutableCheck?.PolicyDigest,
                 ParallelAuthorPaths = (settings.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal) };
     }
 

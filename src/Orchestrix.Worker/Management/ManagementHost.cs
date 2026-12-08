@@ -90,6 +90,8 @@ public static class ManagementHost
             {
                 catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"));
+                if (catalog.ExecutableCheck is { } isolated && !await isolated.ReadyAsync(CancellationToken.None))
+                    throw new InvalidOperationException("The approved Windows executable Build guest is unavailable or requires reconciliation.");
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
@@ -103,7 +105,8 @@ public static class ManagementHost
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
-                    backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts, generatedCandidates: draftArtifacts);
+                    backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
+                    generatedCandidates: draftArtifacts, executableCheck: catalog.ExecutableCheck);
             }
             var reportingPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Orchestrix.Core.Observability.IReportingEvidenceStore evidence &&

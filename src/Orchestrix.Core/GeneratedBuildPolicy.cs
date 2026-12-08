@@ -11,8 +11,11 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     public ImmutableHashSet<string> ParallelAuthorPaths { get; init; } = [];
     public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
+    public string? ExecutableCheckPolicyDigest { get; init; }
 
     public bool Valid => ProposalVersion is 1 or 2 &&
+        (ExecutableCheckPolicyDigest is null || ExecutableCheckPolicyDigest is { Length: 64 } digest &&
+            digest.All(char.IsAsciiHexDigit)) &&
         (ProposalVersion == 1 || Baseline.BaseFiles.Keys.All(IsSourcePath)) && VerificationPolicyDigest.Length == 64 && VerificationPolicyDigest.All(char.IsAsciiHexDigit) && EngineeringBuild.Valid(Baseline) && Baseline.BaseRevisions.Count == 1 &&
         Baseline.BaseFiles.Count == Baseline.CandidateFiles.Count &&
         Baseline.BaseFiles.All(f => Baseline.CandidateFiles.TryGetValue(f.Key, out var bytes) &&
@@ -34,6 +37,11 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             {
                 w.Write("parallel-author-partition-v1");
                 foreach (var p in ParallelAuthorPaths.Order(StringComparer.Ordinal)) w.Write(p);
+            }
+            if (ExecutableCheckPolicyDigest is not null)
+            {
+                w.Write("supplemental-executable-check-v1");
+                w.Write(ExecutableCheckPolicyDigest);
             }
         }
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
@@ -144,4 +152,15 @@ public interface IGeneratedEngineeringCatalog
 public interface IGeneratedBuildVerifier : IEngineeringBuildBackend
 {
     string PolicyDigest { get; }
+}
+
+
+// The declarative verifier and exact candidate review remain prerequisites.
+// Only trusted deployment composition can bind a preventive executable backend.
+public interface IEngineeringExecutableCheck
+{
+    const string EvidenceName = "isolated-execution";
+    string PolicyDigest { get; }
+    Task<bool> ReadyAsync(CancellationToken token);
+    Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token);
 }

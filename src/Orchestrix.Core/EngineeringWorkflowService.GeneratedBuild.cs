@@ -33,8 +33,11 @@ public sealed partial class EngineeringWorkflowService
         var admitted = await plans.PrepareAsync(authority, WorkflowMode.Build, work.Id, token);
         if (policy?.Valid != true || admitted is null || policy.Baseline.Run != work.Id ||
             policy.Baseline.TaskRevision != work.WorkVersion || policy.VerificationPolicyDigest != verifier.PolicyDigest ||
+            policy.ExecutableCheckPolicyDigest != executableCheck?.PolicyDigest ||
             !policy.Baseline.Checks.SetEquals(admitted.Step.RequiredChecks) || !verifier.SupportsChecks(policy.Baseline.Checks) ||
             admitted.Action.BuildInputDigest != policy.Digest() || admitted.Step.Bind(admitted.Action) != checkpoint.Inputs.EngineeringPolicyDigest)
+            return Unavailable();
+        if (executableCheck is not null && (!await executableCheck.ReadyAsync(token) || !await SourceCurrentAsync(token)))
             return Unavailable();
         var graph = checkpoint.Inputs.StageGraph;
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
@@ -138,7 +141,18 @@ public sealed partial class EngineeringWorkflowService
         if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
             (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
         // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
-        reviewed = reviewed with { Candidate = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch, CoauthorDispatch = coauthorDispatch } };
+        var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
+            CoauthorDispatch = coauthorDispatch };
+        if (executableCheck is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
+        {
+            using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
+            var exit = await executableCheck.ExecuteAsync(candidate, CurrentAsync, token);
+            if (exit is null || !await CurrentAsync(token)) return Unavailable();
+            accepted = accepted with { Checks = accepted.Checks.Add(new(IEngineeringExecutableCheck.EvidenceName, exit)) };
+            if (exit != 0)
+                accepted = accepted with { OutstandingRisks = accepted.OutstandingRisks.Add("The isolated executable check failed.") };
+        }
+        reviewed = reviewed with { Candidate = accepted };
         using var candidateSpan = EngineTrace.Start(EngineOperation.Candidate, work.Id, workspace, task);
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
