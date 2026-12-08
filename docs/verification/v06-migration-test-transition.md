@@ -41,3 +41,44 @@ Migration 18/1018 adds a nullable metadata field to both the operational row and
 The registered runner rejects unexpected `test_*.py` paths. Early development checkpoints added three paths it would reject before any suite could start. The continuation uses the existing explicit-discovery pattern and restores the exact registered inventory. Owner restoration, installed prepaid HTTPS, joined pilot refusals, guarded archive key reads and launcher receipt isolation remain separate focused checks.
 
 The unchanged protected assertion `test_only_real_database_suites_need_shared_preflight` expects 14 entries. The registered baseline contains 31. Seventeen already-registered V06 PostgreSQL suites are missing from that hard-coded oracle. The focused test module reports 6 passed and 1 failed. The transition ledger documents the existing suite additions. The overnight adoption package includes an exact proposed assertion patch. It preserves the original 14 entries and all six independent behaviors in that verifier module. The package also includes a separate optional patch to register the new focused fixtures after the baseline is reconciled. Neither patch is applied to the continuation.
+
+## Overnight V06 protected-oracle reconciliation
+
+- Authorisation date: 2026-12-08T08:40:12Z
+- Authorising principal: repository owner, Moe.
+- Exact approved base: 38013df946bf6693e2b6c5066a2416a11fbfb8d3
+- Approved patch: reconcile-p2-and-membership-oracles.patch
+- Patch SHA-256: 14dd21507429aec18ba5e0a1f7dac893346ea3090dd00f54db660c8a19f82145
+- Approved patch: restore-exact-postgresql-inventory.patch
+- Patch SHA-256: 447aa246f70e6967a6e167c4eb2250307e2fbe4ff6c40cb9ceac000f7f43b0d1
+
+Explicit owner authorisation:
+
+> I explicitly approve the two exact protected patches,
+> reconcile-p2-and-membership-oracles.patch and
+> restore-exact-postgresql-inventory.patch, against candidate
+> 38013df946bf6693e2b6c5066a2416a11fbfb8d3.
+> Defer the third patch. Continue with application,
+> governance recording and focused native verification.
+
+The P.2 and T01 changes extend exact migration sequences
+through 18/1018 and preserve the original migration history.
+
+Portable migrations 1017 and 1018 are pinned by their exact
+checksums and must introduce no additional GRANT statements.
+Earlier runtime-role assertions remain unchanged.
+
+The PostgreSQL preflight inventory retains the original
+exact-set assertion and adds the 17 previously registered
+V06 suite IDs.
+
+No historical migration bytes are authorised to change.
+No blanket protected-test modification authority is granted.
+
+The optional overnight fixture registration patch remains
+deferred. All five focused fixtures retain their outstanding
+verification obligations.
+
+This entry records authorisation, not successful verification.
+Native execution receipts and effective privilege checks
+remain separate acceptance evidence.

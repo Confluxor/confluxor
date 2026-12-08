@@ -139,6 +139,14 @@ static Task PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime()
     foreach (var migration in MigrationCatalog.LoadEmbedded(PortableV1).Migrations)
     {
         Check(!migration.Sql.Contains("engineering_orchestrator"));
+        if (migration.Id is 1017 or 1018)
+        {
+            Check(migration.Checksum == (migration.Id == 1017
+                ? "1ae76fd1bbd25883db7f428e6d4214c86875ab24e3352290f534c350c0b4f3fe"
+                : "57cf926d5b917c46fcad2b209a8719dd4b639d39f36f78d784a43912b6bce29b"));
+            Check(!migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
+            continue;
+        }
         if (migration.Id is not (1013 or 1014))
         {
             Check(migration.Sql.Contains("current_setting('orchestrix.runtime_role')") && migration.Sql.Contains("%I"));
@@ -186,7 +194,8 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
         "write", "sql:1008", "record:1008", "commit",
         "write", "sql:1009", "record:1009", "commit",
         "write", "sql:1010", "record:1010", "commit",
-        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "write", "sql:1014", "record:1014", "commit", "write", "sql:1015", "record:1015", "commit", "write", "sql:1016", "record:1016", "commit", "unlock"]));
+        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "write", "sql:1014", "record:1014", "commit", "write", "sql:1015", "record:1015", "commit", "write", "sql:1016", "record:1016", "commit",
+        "write", "sql:1017", "record:1017", "commit", "write", "sql:1018", "record:1018", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

@@ -125,10 +125,12 @@ Check(legacyMigrations[6] is { Id: 7, Name: "member_credits" } &&
     "Both lineages preserve the member-credit migration in its original position.");
 Check(legacyMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
         (8, "draft_publication"), (9, "draft_publication_events"), (10, "reporting_events"),
-        (11, "operational_events"), (12, "operational_incidents"), (13, "security_decisions"), (14, "stage_reference_index"), (15, "security_decision_retention"), (16, "guardrail_exception_events")]) &&
+        (11, "operational_events"), (12, "operational_incidents"), (13, "security_decisions"), (14, "stage_reference_index"), (15, "security_decision_retention"), (16, "guardrail_exception_events"),
+        (17, "governance_archive"), (18, "governance_attribution")]) &&
     portableMigrations.Skip(7).Select(m => (m.Id, m.Name)).SequenceEqual([
         (1008, "draft_publication"), (1009, "draft_publication_events"), (1010, "reporting_events"),
-        (1011, "operational_events"), (1012, "operational_incidents"), (1013, "security_decisions"), (1014, "stage_reference_index"), (1015, "security_decision_retention"), (1016, "guardrail_exception_events")]),
+        (1011, "operational_events"), (1012, "operational_incidents"), (1013, "security_decisions"), (1014, "stage_reference_index"), (1015, "security_decision_retention"), (1016, "guardrail_exception_events"),
+        (1017, "governance_archive"), (1018, "governance_attribution")]),
     "Only the exact approved draft, claim, reporting and operational migrations follow member credits.");
 Console.WriteLine("PASS T01MembershipChecks scenario");
 return 0;
