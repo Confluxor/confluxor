@@ -26,9 +26,28 @@ exact() {
         -z $(git status --porcelain=v1 --untracked-files=all) ]] &&
     git merge-base --is-ancestor "$base" "$revision" && git diff --check "$base" "$revision"
 }
+observer=tests/independent/engineering/v06_build_activity_observer.py
+lifecycle=tests/independent/deployment/launchd-lifecycle.py
+observer_post=9e1d93feb742b8ec6d407b7d841710452bbe527b97879fa1b80d31b6b97fa53b
+lifecycle_post=348ef99877be856144123e63383231fc4a3f033cd55f900eaeaf771bb422b0bf
+approved_post_image() {
+    local digest
+    digest=$(git show "$revision:$1" | shasum -a 256) || return 1
+    [[ ${digest%% *} == "$2" ]]
+}
 protected() {
-    python3 -I -B scripts/platform/v06-native-regression-observations.py protected "$base" "$revision" "" &&
-    git diff --quiet "$base" "$revision" -- LICENSE .github governance scripts/verify-v02.py         scripts/run-postgres-tests.py src/Orchestrix.Persistence.PostgreSql/Migrations/Sql
+    local changes path
+    changes=$(git diff --no-renames --name-only --diff-filter=DMTUXB "$base" "$revision" -- tests) || return 1
+    while IFS= read -r path; do
+        case "$path" in
+            "") ;;
+            "$observer") approved_post_image "$path" "$observer_post" || return 1 ;;
+            "$lifecycle") approved_post_image "$path" "$lifecycle_post" || return 1 ;;
+            *) return 1 ;;
+        esac
+    done <<<"$changes"
+    git diff --quiet "$base" "$revision" -- LICENSE .github governance scripts/verify-v02.py \
+        scripts/run-postgres-tests.py src/Orchestrix.Persistence.PostgreSql/Migrations/Sql
 }
 exact && protected >/dev/null || exit 2
 evidence=$(mktemp -d "$ORCHESTRIX_NATIVE_STATE/v06-product-batch2.XXXXXXXX")
@@ -61,24 +80,29 @@ run() {
 }
 blocked() { record "$1" - "$2"; result=1; }
 domain_ready() {
-    python3 -I -B - "$evidence/launchd-domain.receipt" "$1" <<'PY'
+    python3 -I -B - "$evidence/launchd-domain.receipt" "$1" "$2" <<'PY'
 import json, sys
 try:
     rows = json.load(open(sys.argv[1], encoding="utf-8"))
-    sys.exit(not any(r["domain"] == sys.argv[2] and r["sessionType"] == "default" and r["status"] == "passed" for r in rows))
+    sys.exit(not any(r["domain"] == sys.argv[2] and r["sessionType"] == sys.argv[3] and r["status"] == "passed" for r in rows))
 except (OSError, ValueError, KeyError):
     sys.exit(1)
 PY
 }
 run launchd-domain unavailable-supervisor python3 -I -B scripts/platform/v06-launchd-domain-probe.py || true
-for domain in gui user; do
-    if domain_ready "$domain"; then
-        run "launchd-$domain" lifecycle-failed python3 -I -B scripts/platform/v06-launchd-domain-probe.py \
-            --lifecycle "$domain" || true
-    else
-        blocked "launchd-$domain" unavailable-supervisor
-    fi
-done
+if domain_ready gui default; then
+    run launchd-gui lifecycle-failed python3 -I -B scripts/platform/v06-launchd-domain-probe.py --lifecycle gui || true
+else
+    blocked launchd-gui unavailable-supervisor
+fi
+if ! domain_ready user Background; then
+    blocked launchd-user-background unavailable-supervisor
+elif ! approved_post_image "$lifecycle" "$lifecycle_post"; then
+    blocked launchd-user-background protected-post-image-pending
+else
+    run launchd-user-background lifecycle-failed python3 -I -B scripts/platform/v06-launchd-domain-probe.py \
+        --lifecycle user Background || true
+fi
 
 browser=0
 if command -v node >/dev/null && run browser-prerequisite unavailable-prerequisite quiet \
@@ -91,14 +115,21 @@ fi
 if run postgres-prerequisite unavailable-prerequisite python3 -I -B -c \
     'import sys; sys.path.insert(0,"scripts"); import postgres_fixture as p; r=p.run_preflight(); print(r["status"]); sys.exit(r["status"]!="passed")'; then
     if [[ $browser == 1 ]]; then
-        run installed-shared-clients failed suite tests/independent/engineering v06_build_activity_observer.py || true
+        run installed-shared-clients failed suite tests/independent/engineering v06_shared_client_balances.py || true
+        if approved_post_image "$observer" "$observer_post"; then
+            run reporting-observer failed suite tests/independent/engineering v06_build_activity_observer.py || true
+        else
+            blocked reporting-observer protected-post-image-pending
+        fi
         run installed-joined-pilot failed suite tests/independent/engineering v06_joined_pilot_restore.py || true
     else
         blocked installed-shared-clients unavailable-prerequisite
+        blocked reporting-observer unavailable-prerequisite
         blocked installed-joined-pilot unavailable-prerequisite
     fi
 else
     blocked installed-shared-clients unavailable-prerequisite
+    blocked reporting-observer unavailable-prerequisite
     blocked installed-joined-pilot unavailable-prerequisite
 fi
 run reporting-server failed suite tests/independent/reporting/server test_reporting_server.py || true

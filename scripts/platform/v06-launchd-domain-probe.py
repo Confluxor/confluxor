@@ -64,26 +64,28 @@ def main():
     if sys.platform != "darwin" or os.getuid() == 0:
         return 2
     os.umask(0o077)
-    if len(sys.argv) == 3 and sys.argv[1] == "--lifecycle" and sys.argv[2] in ("gui", "user"):
-        return lifecycle(sys.argv[2])
+    if sys.argv[1:] in (["--lifecycle", "gui"], ["--lifecycle", "user"],
+                        ["--lifecycle", "user", "Background"]):
+        return lifecycle(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "default")
     if len(sys.argv) != 1:
         return 2
     with tempfile.TemporaryDirectory(prefix="ox-launchd-domain-") as temporary:
         private = Path(temporary).resolve()
-        results = [probe("gui", private), probe("user", private)]
-        if results[-1]["status"] in ("bootstrap-refused", "job-not-ready"):
-            results.append(probe("user", private, "Background"))
+        results = [probe("gui", private), probe("user", private), probe("user", private, "Background")]
     print(json.dumps(results, sort_keys=True))
-    return 0 if all(row["status"] == "passed" for row in results[:2]) else 1
+    return 0 if all(results[index]["status"] == "passed" for index in (0, 2)) else 1
 
 
-def lifecycle(domain):
+def lifecycle(domain, session):
     fixture = Path(__file__).resolve().parents[2] / "tests/independent/deployment/launchd-lifecycle.py"
     result = subprocess.run([sys.executable, "-I", "-B", str(fixture)],
-                            env={**os.environ, "ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN": domain},
+                            env={**os.environ, "ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN": domain,
+                                 "ORCHESTRIX_VERIFY_LAUNCHD_SESSION": session},
                             capture_output=True, text=True)
-    if result.returncode == 0 and "Launchd lifecycle: 1 passed, 0 failed, 0 skipped." in result.stdout.splitlines():
-        print(json.dumps({"domain": domain, "exit": 0, "outcome": "passed", "bodiesPassed": 1}))
+    lines = result.stdout.splitlines()
+    correct_session = session == "default" or "Launchd session: Background." in lines
+    if result.returncode == 0 and correct_session and "Launchd lifecycle: 1 passed, 0 failed, 0 skipped." in lines:
+        print(json.dumps({"domain": domain, "sessionType": session, "exit": 0, "outcome": "passed", "bodiesPassed": 1}))
         return 0
     categories = (
         ("domain", "'launchctl', 'print'"),
@@ -101,8 +103,11 @@ def lifecycle(domain):
         ("cleanup", "'launchctl', 'bootout'"),
     )
     phase = next((key for key, marker in categories if marker in result.stderr), "unclassified-failure")
-    print(json.dumps({"domain": domain, "exit": result.returncode, "outcome": phase, "bodiesPassed": 0}))
-    return result.returncode or 1
+    if result.returncode == 0 and not correct_session:
+        phase = "unconfirmed-session"
+    code = result.returncode or 1
+    print(json.dumps({"domain": domain, "sessionType": session, "exit": code, "outcome": phase, "bodiesPassed": 0}))
+    return code
 
 
 if __name__ == "__main__":
