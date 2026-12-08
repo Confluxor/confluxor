@@ -9,6 +9,8 @@
     <Compile Include="../../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementAccess.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/GuardrailExceptionApi.cs" />
   </ItemGroup>
 </Project>
