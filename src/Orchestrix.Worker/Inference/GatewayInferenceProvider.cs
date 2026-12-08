@@ -115,7 +115,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 Content = new ByteArrayContent(input)
             };
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
-            message.Headers.ConnectionClose = true;
+            // On macOS, let disposal close the per-request connection after the response.
+            // A prompt peer close can interrupt Network.framework before the reply is observed.
+            if (!OperatingSystem.IsMacOS())
+                message.Headers.ConnectionClose = true;
             message.Content.Headers.ContentType = new("application/json");
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));

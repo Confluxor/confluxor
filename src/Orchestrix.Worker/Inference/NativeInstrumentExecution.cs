@@ -79,7 +79,10 @@ internal static class NativeInstrumentExecution
         byte[] publicKey, CancellationToken ct) where T : class
     {
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        message.Headers.ConnectionClose = true;
+        // On macOS, let disposal close the per-request connection after the response.
+        // A prompt peer close can interrupt Network.framework before the reply is observed.
+        if (!OperatingSystem.IsMacOS())
+            message.Headers.ConnectionClose = true;
         using var client = new HttpClient(factory()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
         using var response = await client.SendAsync(message, ct);
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json" ||
