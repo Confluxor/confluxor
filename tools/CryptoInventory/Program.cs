@@ -15,6 +15,8 @@ internal static class Program
     private sealed record Finding(string Surface, string Location, string Mechanism, string InputSha256, int Line);
     private sealed record Decision(string FindingSha256, DateTimeOffset ExpiresAt);
     private sealed record Policy(int Version, Decision[] Exceptions);
+    private sealed record CompilerManifest(int Version, string AssemblyName, string OutputType, string LanguageVersion,
+        string Nullable, bool AllowUnsafe, bool CheckOverflow, string[] Define, string[] References);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
@@ -47,21 +49,45 @@ internal static class Program
             var sources = new List<SyntaxTree>();
             var assets = 0;
             var binaries = 0;
-            foreach (var argument in args.Skip(3))
+            var inputsAt = 3;
+            var compilationName = "CryptoInventoryInput";
+            var parseOptions = CSharpParseOptions.Default;
+            var compileOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+            var exactCompilation = args[3] == "--compiler-manifest";
+            if (exactCompilation)
             {
-                var path = Path.GetFullPath(argument, root);
-                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
-                if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathFullyQualified(relative))
+                var (manifestBytes, _, _) = ReadInput(args[4]);
+                var compiler = JsonSerializer.Deserialize<CompilerManifest>(manifestBytes, Json);
+                if (compiler is not { Version: 1, Define: not null, References.Length: > 0 } ||
+                    string.IsNullOrEmpty(compiler.AssemblyName) ||
+                    !LanguageVersionFacts.TryParse(compiler.LanguageVersion, out var language) ||
+                    !Enum.TryParse<NullableContextOptions>(compiler.Nullable, ignoreCase: true, out var nullable) ||
+                    !Enum.IsDefined(nullable))
                     throw new InvalidDataException();
-                for (FileSystemInfo? item = new FileInfo(path); item is not null && item.FullName != root;
-                    item = item is DirectoryInfo d ? d.Parent : ((FileInfo)item).Directory)
-                    if (item.LinkTarget is not null) throw new InvalidDataException();
-                var bytes = File.ReadAllBytes(path);
-                var digest = Digest(bytes);
-                var location = OpaqueId(relative);
-                inputs.Add(location, digest);
+                var output = compiler.OutputType switch
+                {
+                    "Library" => OutputKind.DynamicallyLinkedLibrary,
+                    "Exe" => OutputKind.ConsoleApplication,
+                    _ => throw new InvalidDataException()
+                };
+                compilationName = compiler.AssemblyName;
+                parseOptions = parseOptions.WithLanguageVersion(language).WithPreprocessorSymbols(compiler.Define);
+                compileOptions = new(output, allowUnsafe: compiler.AllowUnsafe, checkOverflow: compiler.CheckOverflow,
+                    nullableContextOptions: nullable);
+                assemblies.Clear();
+                foreach (var reference in compiler.References)
+                {
+                    var (referenceBytes, _, _) = ReadInput(reference);
+                    assemblies.Add(MetadataReference.CreateFromImage(referenceBytes));
+                }
+                inputsAt = 5;
+            }
+            foreach (var argument in args.Skip(inputsAt))
+            {
+                var (bytes, location, digest) = ReadInput(argument);
+                var path = argument;
                 if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                    sources.Add(CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes), path: location));
+                    sources.Add(CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes), parseOptions, path: location));
                 else if (Path.GetFileName(path) == "project.assets.json" || path.EndsWith(".deps.json", StringComparison.Ordinal))
                 {
                     using var document = JsonDocument.Parse(bytes);
@@ -82,14 +108,29 @@ internal static class Program
                         findings.Add(new("artifact-type-reference", location, knownTypes.Contains(name) ? name : OpaqueId(name),
                             digest, 0));
                     }
-                    assemblies.Add(MetadataReference.CreateFromImage(bytes));
+                    if (!exactCompilation) assemblies.Add(MetadataReference.CreateFromImage(bytes));
                     binaries++;
                 }
                 else throw new InvalidDataException();
             }
             if (sources.Count == 0 || binaries == 0 || assets == 0) throw new InvalidDataException();
-            var compilation = CSharpCompilation.Create("CryptoInventoryInput", sources, assemblies,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var compilation = CSharpCompilation.Create(compilationName, sources, assemblies, compileOptions);
+
+            (byte[] Bytes, string Location, string Digest) ReadInput(string argument)
+            {
+                var path = Path.GetFullPath(argument, root);
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathFullyQualified(relative))
+                    throw new InvalidDataException();
+                for (FileSystemInfo? item = new FileInfo(path); item is not null && item.FullName != root;
+                    item = item is DirectoryInfo d ? d.Parent : ((FileInfo)item).Directory)
+                    if (item.LinkTarget is not null) throw new InvalidDataException();
+                var bytes = File.ReadAllBytes(path);
+                var digest = Digest(bytes);
+                var location = OpaqueId(relative);
+                inputs.Add(location, digest);
+                return (bytes, location, digest);
+            }
             foreach (var tree in sources)
             {
                 var model = compilation.GetSemanticModel(tree);
