@@ -1,6 +1,6 @@
 # Private recovery runbooks
 
-V06 recovery qualification still requires measured duration and the latest recoverable workflow and accounting cutoff for the same isolated restore. Keep operator RTO and RPO decisions open until those measurements exist. The Windows candidate store does not establish an NTFS CMS recovery path. [Focused recovery verification](../verification/v06-implementation-closure.md)
+V06 recovery qualification still requires measured duration and the latest recoverable workflow and accounting cutoff for the same isolated restore. Keep operator RTO and RPO decisions open until those measurements exist. The native Windows CMS adapter now implements authenticated archive protection and recovery. Both Windows architectures still require installed restore, upgrade and disposal evidence. [Focused recovery verification](../verification/v06-implementation-closure.md)
 
 Use an authorised private recovery window and retain timestamps, candidate
 version, redacted errors, integrity digests and before/after state counts.
@@ -110,7 +110,7 @@ Workspace administrators can inspect uncertain team executions and apply a match
 
 ### Encrypted database and artifact archives
 
-Native CMS protection and recovery currently use the checked POSIX descriptor path. A Windows product recovery claim requires an equivalent protected native path or qualified isolated recovery tooling and a securely controlled transfer to the target, including prior-version recovery and rollback. Keep the authenticated ciphertext/digest approval, distinct recovery authority and original data isolation throughout. [V06 recovery disposition](../audit/v06-requirement-dispositions.md#platform-and-governance-implementation-gaps) · [Intel rehearsal](../verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
+Select the existing checked POSIX descriptor adapter or the native Windows private NTFS adapter. Both use the same authenticated CMS archive contract and independent digest approval. Recover in a separate environment with distinct authority and data isolation. Native qualification covers prior-version archives and rollback separately. [V06 recovery disposition](../audit/v06-requirement-dispositions.md#platform-and-governance-implementation-gaps) · [Intel rehearsal](../verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
 The POSIX archive adapter uses OpenSSL CMS AuthEnvelopedData with AES-256-GCM and RSA-OAEP/SHA-256. Its versioned classical profile requires a separately approved recipient certificate. The recipient certificate and recovery key must each be an owner-only regular file with one link. The checked file handle supplies the material to OpenSSL. A strict post-quantum deployment needs another qualified recovery profile. Identifier, ciphertext hash, recipient certificate hash, archive purpose, database lineage, source commit and backup cutoff belong together in the recovery authority's protected inventory. Anyone with the public certificate can encrypt data, so an independently approved ciphertext digest is required to authenticate which backup to restore.
 
@@ -133,6 +133,24 @@ python3 -I -B scripts/postgresql/backup_archive.py recover \
 ```
 
 For recipient rotation, direct new backups to the newly approved certificate. Preserve authorized old-key recovery for retained archives until they have been independently recovered, re-encrypted, inventoried and verified. Loss of every authorized copy of a recovery key makes its archives unrecoverable. The deployment owner sets retention, recovery time and recovery point commitments using measurements from the actual topology.
+
+### Windows native archive adapter
+
+Use native .NET 10 and the explicitly approved OpenSSL 3 executable, with the default provider and the supporting DLLs and modules in a verified private NTFS installation. Review their artifact provenance and retain the executable SHA-256 separately. Use canonical local NTFS paths. Give the dedicated backup identity only the pinned public recipient certificate and the recovery identity only the separately released matching PEM private key. The inactive serving identity has neither key custody nor a recovery role. Store temporary plaintext and the recovered dump on private encrypted storage. Sweep only owned abandoned staging files after proving the operation has stopped and reconciling uncertain publication against the original target digest.
+
+```powershell
+& $NativeDotnet $Worker archive-windows protect --profile cms-rsa-oaep-sha256-aes256gcm-v1 `
+    --input $PrivateDump --output $NewCiphertext --key-material $RecipientPem `
+    --approved-sha256 $RecipientSha256 --openssl $ApprovedOpenSsl --openssl-sha256 $OpenSslSha256
+
+& $NativeDotnet $Worker archive-windows recover --profile cms-rsa-oaep-sha256-aes256gcm-v1 `
+    --input $Ciphertext --output $NewPrivateDump --key-material $MountedRecoveryKey `
+    --approved-sha256 $ApprovedCiphertextSha256 --openssl $ApprovedOpenSsl --openssl-sha256 $OpenSslSha256
+```
+
+Require exit 0 and compare the returned digest to the independently retained inventory. The Windows adapter has a 30-minute command limit and creates an exclusive destination after OpenSSL completes. Use a new destination if an earlier operation produced an acknowledged archive. If completion is ambiguous, inspect the original destination before any retry.
+
+Proceed on the separately authorized isolated PostgreSQL target. Use native `pg_dump` and `pg_restore` of the qualified major version, a fresh same-lineage cluster and purpose-specific roles. Use the approved protected PostgreSQL client credential channel and verified TLS/SCRAM for remote access. Restore the exact canonical payload with `pg_restore --single-transaction --exit-on-error` under the isolated restore role. Exit and integrity assertions precede Worker access. Verify archive and artifact digests, lineage and migration checksums, restored workflow/approval and financial state, replacement credentials and revoked prior access. Reconcile current membership and uncertain effects before reopening the listener to users. Record the recoverable cutoff and elapsed time from incident start to verified access on the actual target. [Portable PostgreSQL operations](portable-postgresql.md) · [Native Windows checks](windows-native-qualification.md#batch-2-engineering-and-cms-checks)
 
 ## Reconcile authority before restored access
 

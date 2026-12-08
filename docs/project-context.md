@@ -2,7 +2,9 @@
 
 ## V06 development handoff
 
-Batch 1 native acceptance at `cfec79cd` found seven failing consolidated steps and a separate Network.framework gateway failure. Qualified HTTPS shutdown and portal announcement corrections have managed verification. Three protected fixture corrections await exact approval. Installed accounting, restored workspace authority, unattended launchd and the native candidate rerun remain open. [Failure analysis and evidence](verification/v06-batch1-native-regressions.md)
+Batch 1 native acceptance at `cfec79cd` found seven failing consolidated steps and a separate Network.framework gateway failure. The owner adopted the remediation and all three exact protected fixture corrections. The consolidated run at `7cf3fd3` passed 23 steps, and the targeted joined pilot restore at `82b2942` passed. The shared-client Build count and unattended session stayed open.
+
+Batch 2 projects Build outcome from the committed scheduler settlement, adds Windows NTFS Git and CMS paths and fences new engineering effects at supervisor stop. Scope, proof and remaining authority are recorded in the Batch 2 ledger. The original subscription-first default stays configurable. Core gains no provider or OS dependency. Reviewed ADRs 0015, 0016, 0020, 0029, 0032, 0033 and 0044 and updated architecture, platform, deployment, recovery, verification and troubleshooting guidance. [Batch 2 handoff](verification/v06-product-batch2.md)
 
 Product batch 1 starts at `5aa6ea07091d8eb04465baaabdf1814e978b6796`. The owner-adopted registration and checkout correction have scoped evidence across two revisions. The batch applies Network.framework at macOS process startup, retains withdrawal evidence at the recovered management boundary, and fixes overlapped portal workspace selection. The original reference defaults remain configurable. Core dependency validation and the individual platform receipts establish their respective scopes. [Reconciliation, verification and documentation coverage](verification/v06-implementation-closure.md#product-completion-batch-1)
 

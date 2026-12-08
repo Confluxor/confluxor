@@ -119,3 +119,5 @@ target-specific evidence.
 ## V1 delivery gates
 
 R-SEC-035–040 and R-T01-003 retain their existing meanings. V06 qualifies the actual transport and rotation boundaries. V07 inventories shipped libraries, V08.1/V08.2 check deployed endpoints, V09 reconciles the artifact CBOM and V10 checks release claims. R-SEC-050/051 govern scanner policy and selectively adapted software. [Scope, upstream provenance and acceptance](../audit/v1-qualification-contracts.md#v06-architecture-and-preventive-prerequisites)
+
+The V06 Windows NTFS archive adapter preserves the versioned CMS AuthEnvelopedData profile and the independent certificate/ciphertext digest checks. It uses an explicit pinned OpenSSL executable from a private qualified installation. Key custody and verified isolated restore remain external operator controls. The CMS profile remains a classical recovery option, separate from negotiated transport policy. [Recovery procedure](../deployment/recovery.md#windows-native-archive-adapter)

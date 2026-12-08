@@ -101,6 +101,7 @@ else
     blocked installed-shared-clients unavailable-prerequisite
     blocked installed-joined-pilot unavailable-prerequisite
 fi
+run reporting-server failed suite tests/independent/reporting/server test_reporting_server.py || true
 run final-immutable failed quiet python3 -I -B governance/development.py check --base "$base" --worktree || true
 run final-protected failed protected || true
 run final-core failed python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj || true

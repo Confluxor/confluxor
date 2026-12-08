@@ -6,6 +6,9 @@
 
 ## V06 in development
 
+- Count accepted local Builds using terminal candidate settlements and preserve separate engine, review and publication outcomes. Restore the discarded-response error message for existing portal consumers.
+- Use private NTFS Git scratch and candidate storage in the stock Windows Worker. Fence engineering admission, dispatch and publication on supervisor stop. Add a native Windows adapter for the existing authenticated CMS profile and retain the independent restore authority. [Batch 2 evidence](docs/verification/v06-product-batch2.md)
+
 - Preserve complete qualified HTTPS responses during macOS .NET 10 peer shutdown and announce discarded portal responses within the current sign-in session. Add a bounded owner-native regression runner.
 
 - Select .NET 10 Network.framework for outbound macOS TLS and expose TLS policy and public CA selection per portable database purpose.

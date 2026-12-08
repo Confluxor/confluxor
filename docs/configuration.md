@@ -334,6 +334,9 @@ The reference profile needs no new setting. See the
 
 ### Identity policy and trust withdrawal
 
+On Windows, stage the management identity configuration and current revocation file under a dedicated local NTFS directory. The Worker opens each through a verified single-link file handle. Reserve write authority to the trusted service supervisor. Coordinate atomic replacement with active readers and retain the startup withdrawal floor. The stock Windows engineering catalog likewise requires private local NTFS configuration, bare source, tool and output roots. [Native Windows setup](deployment/windows-native-qualification.md#batch-2-engineering-and-cms-checks)
+
+
 The management identity file accepts `PolicyVersion: 1`. Omitting the version selects the existing version 1 profile. Each dimension, `Transport` and `Signature`, accepts `Classical`, `PostQuantumRequired` or `HybridRequired`. A hybrid requirement needs independently verified hybrid evidence for that dimension. The stock listener reports classical TLS evidence. Each issuer key pins one signing algorithm through its optional `Algorithm` field. Existing keys default to `RS256`; `PS256` selects RSA-PSS with SHA-256. The token header must match that pin. Enabling live key withdrawal requires one identifier per public key within each issuer. The built-in verifiers use platform RSA. Deployments requiring hybrid or post-quantum evidence remain ineligible on that path. `GET /health/identity-crypto` exposes the version and assessment for each dimension. The signature status on this credential-free health route is unverified. Unsupported configured policy versions prevent startup.
 
 `ClockSkewSeconds` defaults to zero. An explicit value from 0 through 60 permits an issue or start time that far ahead of the worker clock. Expiry is strict, the configured 1–900 second maximum lifetime still applies, and expiry must follow both issue and start.

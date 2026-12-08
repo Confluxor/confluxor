@@ -1445,3 +1445,20 @@ flowchart LR
 ```
 
 [Transport decision](../adr/0044-macos-client-transport-initialization.md) · [Recovery procedure](../deployment/recovery.md#reconcile-authority-before-restored-access)
+
+## Build activity and Windows recovery
+
+```mermaid
+flowchart LR
+    A[Build admission and requester scope] --> V[Deterministic local verification]
+    V --> S[Atomic terminal job and candidate settlement]
+    S --> R[Core member activity projection]
+    R --> C[API, CLI and browser chart]
+    G[Windows private Git source and scratch] --> V
+    S --> H[Separate reviewed acceptance and publication]
+    P[Private archive and pinned key or certificate] --> W[POSIX or Windows CMS adapter]
+    W --> Q[Verified isolated restore and current revocations]
+    Q --> L[Authorized service access]
+```
+
+Git and CMS remain Worker or operator adapters. The candidate settlement is the common reporting input. General preventive Windows execution and native restore/restart acceptance remain separate. [Batch 2 evidence](../verification/v06-product-batch2.md)

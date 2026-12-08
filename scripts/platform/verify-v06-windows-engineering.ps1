@@ -72,6 +72,7 @@ try {
     try {
         $certificate = Join-Path $scratch 'certificate.pem'
         $key = Join-Path $scratch 'recovery-private.pem'
+        $otherCertificate = Join-Path $scratch 'rotated-certificate.pem'
         $otherKey = Join-Path $scratch 'other-private.pem'
         $dump = Join-Path $scratch 'synthetic.dump'
         $cipher = Join-Path $scratch 'synthetic.cms'
@@ -80,7 +81,7 @@ try {
         [IO.File]::WriteAllBytes($dump, [byte[]](0..255))
         & $OpenSsl req -x509 -newkey rsa:3072 -nodes -days 1 -subj /CN=fixture -out $certificate -keyout $key 2>$null
         if ($LASTEXITCODE -ne 0) { throw 'Synthetic certificate prerequisite failed.' }
-        & $OpenSsl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out $otherKey 2>$null
+        & $OpenSsl req -x509 -newkey rsa:3072 -nodes -days 1 -subj /CN=rotated-fixture -out $otherCertificate -keyout $otherKey 2>$null
         if ($LASTEXITCODE -ne 0) { throw 'Synthetic second key prerequisite failed.' }
         function Invoke-Archive($action, $inputFile, $outputFile, $material, $approval, $expected) {
             $receipt = & $dotnet $worker archive-windows $action --profile cms-rsa-oaep-sha256-aes256gcm-v1 `
@@ -111,7 +112,17 @@ try {
         if ((Test-Path -LiteralPath $refused) -or (Get-ChildItem -LiteralPath $scratch -Filter '*.cms-stage')) {
             throw 'A refused operation left a published or staged file.'
         }
-        Write-Output 'Windows CMS archive: 6 passed, 0 failed, 0 skipped.'
+        $rotated = Join-Path $scratch 'rotated.cms'
+        $rotatedDump = Join-Path $scratch 'rotated.dump'
+        $history = Join-Path $scratch 'historical.dump'
+        Invoke-Archive protect $dump $rotated $otherCertificate (Get-FileHash -LiteralPath $otherCertificate).Hash 0
+        Invoke-Archive recover $rotated $rotatedDump $otherKey (Get-FileHash -LiteralPath $rotated).Hash 0
+        Invoke-Archive recover $cipher $history $key $approved 0
+        if ((Get-FileHash -LiteralPath $dump).Hash -ne (Get-FileHash -LiteralPath $rotatedDump).Hash -or
+            (Get-FileHash -LiteralPath $dump).Hash -ne (Get-FileHash -LiteralPath $history).Hash) {
+            throw 'Rotated or historic archive recovery differs.'
+        }
+        Write-Output 'Windows CMS archive: 9 passed, 0 failed, 0 skipped.'
     } finally {
         Remove-Item -LiteralPath $scratch -Force -Recurse
     }

@@ -114,3 +114,17 @@ dotnet "$links/bin/Release/net10.0/WindowsCredentialLinkChecks.dll" $StateParent
 ```
 
 The stricter open path applies to the Windows grant file and database secret. It compiles on the maintenance Mac. Restricted-account execution, SCM behavior and compatibility with Windows system-volume ownership rules require native x64 and ARM64 verification.
+
+## Batch 2 engineering and CMS checks
+
+Use the restricted verifier on the separately authorized native x64 and ARM64 targets. Provide native Git for Windows and OpenSSL with the default provider and the existing CMS profile. Place their verified installations in protected local NTFS directories and retain the vendor provenance and hashes for executable, DLLs and modules. The adapter pins the OpenSSL executable selected by the operator. Provision the fixture parent with inheritable grants restricted to the verifier, SYSTEM and Administrators. Keep the service identity and its separate parent as in the stock SCM procedure.
+
+```powershell
+.\scripts\platform\verify-v06-windows-engineering.ps1 -Architecture $Arch -Revision $Revision `
+    -StateParent $VerifierParent -GitExecutable $ApprovedGitExecutable `
+    -OpenSsl $ApprovedOpenSsl -OpenSslSha256 $ApprovedOpenSslSha256
+```
+
+Run the component script first. It checks the architecture and revision, exercises Git scratch/object behavior, invokes the existing NTFS candidate and credential fixtures, builds the same Worker and checks positive CMS round-trip plus refusal cases. Record its counts and hashes. Reuse the existing Windows management supervisor harness under its own authority. Ensure the SCM identity can read and supervise the approved installation. Use separate purpose-bound PostgreSQL credentials and a separate NTFS directory to which the Worker can write its content-addressed output. Supply canonical local NTFS names for the trusted catalog, bare Git source, Git executable and candidate output. Use an independently approved pinned bare source. Artifact and Git roots may not overlap. Exercise an authenticated standalone engineer CLI and portal/API parity over the pinned listener. Use the stock bounded declarative Build checker for the installed synthetic run. Arbitrary process checks require a qualified preventive Windows executor and remain a separate implementation gate.
+
+In the installed database journey, save a pending question and a candidate across stop/restart. With new submissions fenced, interrupt after durable intent and verify there is no replacement invocation or publication on an unknown effect. Compare original identities and financial reservations securely in the fixture and retain only bounded results. Reproduce a failed pre/post-migration upgrade on isolated data, revoke the previous credential, recover under the new identity and check the prior binary against its compatible isolated cutoff. Follow the [encrypted restore and reconciliation procedure](recovery.md#windows-native-archive-adapter). Record RTO and RPO measurements and treat component and cross-publish receipts separately from installed acceptance.

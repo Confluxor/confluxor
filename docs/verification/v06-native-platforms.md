@@ -151,3 +151,7 @@ The Intel wrapper syntax and staged archives were revalidated. Matching publishe
 ## Product batch 1 target obligations
 
 Use the consolidated normal-terminal script for the ARM64 reference Mac. Its scoped product checks include portable administration, qualified HTTPS, management issuer and readiness, standalone CLI, supervised shutdown and interrupted transport. Managed PostgreSQL IPC and Chromium Mach rendezvous are unavailable during implementation. Intel macOS needs native transport and service verification on its separately authorized host. Linux continues to require independently verified installed provider profiles and topology. Windows retains its dedicated authenticated CLI, stock engineering and recovery obligations. [Commands](v06-local-verification-schedule.md#product-batch-1-normal-terminal-verification)
+
+## Batch 2 staged procedures
+
+The reference Mac procedure preflights launchd domains, PostgreSQL IPC and Chromium before launching dependent workloads. Both Windows architectures use the new focused Git, credential, candidate and CMS procedure in addition to the existing restricted supervisor harness. Native preventive execution, system-daemon supervision, full Windows restore and Linux and Intel follow-up remain open. [Reference Mac](v06-product-batch2.md#reference-mac) · [Windows x64 and ARM64](../deployment/windows-native-qualification.md#batch-2-engineering-and-cms-checks)

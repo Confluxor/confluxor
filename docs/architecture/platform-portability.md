@@ -1,6 +1,6 @@
 # Platform portability
 
-The Windows candidate file adapter now uses the existing local NTFS ACL authority. It pins the verified directory ancestry during immutable publication and checks file identity, ACL and link count on the opened handle. Qualification still requires restricted x64 and ARM64 identities. The Windows engineering gates also require separately qualified Git object and scratch paths, preventive execution, interruption recovery, and installed service journeys. [V06 closure](../verification/v06-implementation-closure.md)
+The Windows stock catalog now uses private NTFS Git object and scratch roots, and the candidate adapter pins verified ancestry for immutable publication. The Windows CMS adapter uses the same recovery format as the POSIX adapter. Both require restricted x64 and ARM64 qualification. General executable workloads require a preventive isolation backend and supervised crash-recovery evidence. [V06 Batch 2](../verification/v06-product-batch2.md)
 
 
 [Current context](../project-context.md) records applied recovery and governance
