@@ -32,14 +32,24 @@ def project_inventory(project, output, scanner, policy, pin):
     name = project.stem
     stage = output / name
     stage.mkdir()
-    output_path = stage / "generated"
+    # Roslyn's deterministic output includes compiler path options. Use one
+    # reserved build-local location and copy generated source to each receipt.
+    build_objects = ROOT / project.parent / "obj"
+    if build_objects.resolve(strict=True) != build_objects:
+        raise ValueError("The build object directory is redirected")
+    output_path = build_objects / ".orchestrix-crypto-inventory-generated"
     args = ("dotnet", "msbuild", str(project), "-maxcpucount:1", "-nologo",
             "-property:Configuration=Release", "-property:BuildProjectReferences=false",
             "-property:EmitCompilerGeneratedFiles=true", f"-property:CompilerGeneratedFilesOutputPath={output_path}",
             f"-property:PathMap={output_path}=/_/orchestrix-crypto-generated",
             "-target:Rebuild", "-getProperty:" + ",".join(PROPERTIES),
             "-getItem:Compile,ReferencePathWithRefAssemblies,IntermediateAssembly")
-    raw = invoke(*args)
+    output_path.mkdir(mode=0o700)
+    try:
+        raw = invoke(*args)
+        shutil.copytree(output_path, stage / "generated")
+    finally:
+        shutil.rmtree(output_path)
     # SDK warnings may precede the JSON output. Never persist their contents here.
     data = json.loads(raw[raw.index("{"):])
     properties = data["Properties"]
@@ -62,7 +72,7 @@ def project_inventory(project, output, scanner, policy, pin):
         return result
 
     compile_items = [Path(item["FullPath"]) for item in items["Compile"]]
-    generated = sorted(output_path.rglob("*.cs"))
+    generated = sorted((stage / "generated").rglob("*.cs"))
     # Staging lives outside the checkout. Preserve generator-relative order and
     # keep project and generated files distinct for reviewer cross-checks.
     sources = stage_files(compile_items, "source") + [
