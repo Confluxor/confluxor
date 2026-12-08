@@ -26,6 +26,19 @@ try {
     if ($LASTEXITCODE -ne 0 -or $version -ne '10.0.404') { throw 'Native SDK 10.0.404 is required.' }
     $rid = & $dotnet --info | Select-String '^\s*RID:\s*(win-\S+)'
     if ($LASTEXITCODE -ne 0 -or $rid.Matches.Groups[1].Value -ne "win-$Architecture") { throw 'Native SDK architecture is required.' }
+    $machine = if ($Architecture -eq 'arm64') { 0xaa64 } else { 0x8664 }
+    function Assert-NativeBinary($executable) {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($executable))
+        try {
+            if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Native PE executable is required.' }
+            $reader.BaseStream.Position = 0x3c
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $machine) {
+                throw 'The Windows tool binary architecture does not match the platform.'
+            }
+        } finally { $reader.Dispose() }
+    }
+    foreach ($tool in @($dotnet, $GitExecutable, $OpenSsl)) { Assert-NativeBinary $tool }
     $head = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0 -or $head -ne $Revision) { throw 'Unexpected revision.' }
     $status = & git status --porcelain=v1 --untracked-files=all

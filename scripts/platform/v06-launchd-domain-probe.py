@@ -64,6 +64,10 @@ def main():
     if sys.platform != "darwin" or os.getuid() == 0:
         return 2
     os.umask(0o077)
+    if len(sys.argv) == 3 and sys.argv[1] == "--lifecycle" and sys.argv[2] in ("gui", "user"):
+        return lifecycle(sys.argv[2])
+    if len(sys.argv) != 1:
+        return 2
     with tempfile.TemporaryDirectory(prefix="ox-launchd-domain-") as temporary:
         private = Path(temporary).resolve()
         results = [probe("gui", private), probe("user", private)]
@@ -71,6 +75,34 @@ def main():
             results.append(probe("user", private, "Background"))
     print(json.dumps(results, sort_keys=True))
     return 0 if all(row["status"] == "passed" for row in results[:2]) else 1
+
+
+def lifecycle(domain):
+    fixture = Path(__file__).resolve().parents[2] / "tests/independent/deployment/launchd-lifecycle.py"
+    result = subprocess.run([sys.executable, "-I", "-B", str(fixture)],
+                            env={**os.environ, "ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN": domain},
+                            capture_output=True, text=True)
+    if result.returncode == 0 and "Launchd lifecycle: 1 passed, 0 failed, 0 skipped." in result.stdout.splitlines():
+        print(json.dumps({"domain": domain, "exit": 0, "outcome": "passed", "bodiesPassed": 1}))
+        return 0
+    categories = (
+        ("domain", "'launchctl', 'print'"),
+        ("build", "'build',"),
+        ("credential-fixture", "'req', '-x509'"),
+        ("plist", "'plutil', '-lint'"),
+        ("bootstrap", "'launchctl', 'bootstrap'"),
+        ("tls-readiness", "qualified TLS readiness probe did not succeed"),
+        ("admission", "durable task was not admitted"),
+        ("dispatch-fence", "Dispatch stop did not retain"),
+        ("interrupt", "'launchctl', 'kill'"),
+        ("grant-rotation", "revoked grant read"),
+        ("admission-fence", "Admission suspension did not reject"),
+        ("restart-continuation", "not continued after abrupt interruption"),
+        ("cleanup", "'launchctl', 'bootout'"),
+    )
+    phase = next((key for key, marker in categories if marker in result.stderr), "unclassified-failure")
+    print(json.dumps({"domain": domain, "exit": result.returncode, "outcome": phase, "bodiesPassed": 0}))
+    return result.returncode or 1
 
 
 if __name__ == "__main__":

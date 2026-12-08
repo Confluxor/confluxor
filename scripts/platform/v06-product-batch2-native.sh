@@ -73,20 +73,23 @@ PY
 run launchd-domain unavailable-supervisor python3 -I -B scripts/platform/v06-launchd-domain-probe.py || true
 for domain in gui user; do
     if domain_ready "$domain"; then
-        run "launchd-$domain" lifecycle-failed quiet env ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN="$domain"             python3 -I -B tests/independent/deployment/launchd-lifecycle.py || true
+        run "launchd-$domain" lifecycle-failed python3 -I -B scripts/platform/v06-launchd-domain-probe.py \
+            --lifecycle "$domain" || true
     else
         blocked "launchd-$domain" unavailable-supervisor
     fi
 done
 
 browser=0
-if command -v node >/dev/null && run browser-prerequisite unavailable-prerequisite quiet     python3 -I -B scripts/browser_tools.py; then
+if command -v node >/dev/null && run browser-prerequisite unavailable-prerequisite quiet \
+    python3 -I -B scripts/browser_tools.py; then
     browser=1
     run browser-reporting failed python3 -I -B scripts/platform/v06-native-regression-observations.py browser reporting || true
 elif ! command -v node >/dev/null; then
     blocked browser-prerequisite unavailable-prerequisite
 fi
-if run postgres-prerequisite unavailable-prerequisite python3 -I -B -c     'import sys; sys.path.insert(0,"scripts"); import postgres_fixture as p; r=p.run_preflight(); print(r["status"]); sys.exit(r["status"]!="passed")'; then
+if run postgres-prerequisite unavailable-prerequisite python3 -I -B -c \
+    'import sys; sys.path.insert(0,"scripts"); import postgres_fixture as p; r=p.run_preflight(); print(r["status"]); sys.exit(r["status"]!="passed")'; then
     if [[ $browser == 1 ]]; then
         run installed-shared-clients failed suite tests/independent/engineering v06_build_activity_observer.py || true
         run installed-joined-pilot failed suite tests/independent/engineering v06_joined_pilot_restore.py || true
