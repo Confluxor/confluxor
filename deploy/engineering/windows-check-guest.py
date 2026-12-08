@@ -161,12 +161,16 @@ class Guest:
         image, command = self.policy["image"], self.policy["command"]
         # The archive is unlinked and never exposed to the workload as a host path.
         with tempfile.TemporaryFile(dir=self.directory) as source:
-            count = 0
-            while block := sys.stdin.buffer.read(65536):
-                count += len(block)
-                require(count <= MAX_INPUT)
+            header = sys.stdin.buffer.readline(16)
+            require(re.fullmatch(rb"[1-9][0-9]{0,7}\n", header) is not None)
+            remaining = int(header)
+            require(1024 <= remaining <= MAX_INPUT)
+            while remaining:
+                block = sys.stdin.buffer.read(min(remaining, 65536))
+                require(block)
+                remaining -= len(block)
                 source.write(block)
-            require(count >= 1024)
+            require(sys.stdin.buffer.read(7) == b"launch\n" and not sys.stdin.buffer.read(1))
             source.seek(0)
             nonce = uuid.uuid4().hex
             name = "orchestrix-win-" + nonce

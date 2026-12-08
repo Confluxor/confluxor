@@ -22,6 +22,7 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
 {
     private readonly WindowsIsolatedBuildSettings settings;
     private const string Ready = "orchestrix-check-v1 ready\n";
+    private const long MaximumArchive = 20L * 1024 * 1024;
 
     internal WindowsIsolatedBuildVerifier(WindowsIsolatedBuildSettings settings)
     {
@@ -52,7 +53,7 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        return await ExchangeAsync("probe", null, deadline.Token) == Ready;
+        return await ExchangeAsync("probe", null, null, deadline.Token) == Ready;
     }
 
     public async Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint,
@@ -63,10 +64,8 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(job.Timeout);
         var token = deadline.Token;
-        if (!await checkpoint(token))
-            return null;
         var command = FormattableString.Invariant($"check {job.Run:N} {(int)job.Timeout.TotalSeconds}");
-        return await ExchangeAsync(command, job, token) switch
+        return await ExchangeAsync(command, job, checkpoint, token) switch
         {
             "orchestrix-check-v1 passed\n" => 0,
             "orchestrix-check-v1 failed\n" => 1,
@@ -74,7 +73,8 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
         };
     }
 
-    private async Task<string?> ExchangeAsync(string operation, EngineeringBuildJob? job, CancellationToken token)
+    private async Task<string?> ExchangeAsync(string operation, EngineeringBuildJob? job,
+        Func<CancellationToken, Task<bool>>? checkpoint, CancellationToken token)
     {
         try
         {
@@ -111,6 +111,8 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
                 "-l", settings.User, settings.Host, settings.ApprovedGuestPolicySha256 + " " + operation
             })
                 start.ArgumentList.Add(argument);
+            if (checkpoint is not null && !await checkpoint(token))
+                return null;
             token.ThrowIfCancellationRequested();
             using var process = WindowsTrustedProcess.Start(start);
             using var stop = token.Register(process.Stop);
@@ -120,12 +122,26 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
             {
                 if (job is not null)
                 {
-                    await using var archive = new TarWriter(input, TarEntryFormat.Pax, leaveOpen: true);
-                    foreach (var (name, bytes) in job.CandidateFiles.OrderBy(file => file.Key, StringComparer.Ordinal))
-                    {
-                        using var content = new MemoryStream(bytes.ToArray(), writable: false);
-                        await archive.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = content }, token);
-                    }
+                    await using var payload = new MemoryStream();
+                    await using (var archive = new TarWriter(payload, TarEntryFormat.Pax, leaveOpen: true))
+                        foreach (var (name, bytes) in job.CandidateFiles.OrderBy(file => file.Key, StringComparer.Ordinal))
+                        {
+                            using var content = new MemoryStream(bytes.ToArray(), writable: false);
+                            await archive.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = content }, token);
+                            if (payload.Length > MaximumArchive)
+                                return null;
+                        }
+                    if (payload.Length is < 1024 or > MaximumArchive || checkpoint is null || !await checkpoint(token))
+                        return null;
+                    var length = Encoding.ASCII.GetBytes(FormattableString.Invariant($"{payload.Length}\n"));
+                    await input.WriteAsync(length, token);
+                    payload.Position = 0;
+                    await payload.CopyToAsync(input, token);
+                    // EOF alone does not authorize the guest to start a workload. Recheck the
+                    // durable lease and shutdown fence after the potentially slow data transfer.
+                    if (!await checkpoint(token))
+                        return null;
+                    await input.WriteAsync("launch\n"u8.ToArray(), token);
                 }
             }
 
