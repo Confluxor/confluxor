@@ -152,6 +152,7 @@ public static class ManagementHost
                 "1.3" => SslProtocols.Tls13,
                 _ => throw new InvalidOperationException("Invalid management TLS policy.")
             };
+            var engineeringFault = 0;
             using var certificate = LoadListenerCertificate();
             using var queue = new QueueState(AbsolutePath("STATE_DIR"), capacity);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled);
@@ -183,7 +184,11 @@ public static class ManagementHost
             if (engineeringFile is not null && workflow is not null)
                 builder.Services.AddHostedService<EngineeringPump>(services => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry)
                 {
-                    StopHost = services.GetRequiredService<IHostApplicationLifetime>().StopApplication
+                    StopHost = () =>
+                    {
+                        if (Interlocked.Exchange(ref engineeringFault, 1) == 0)
+                            services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+                    }
                 });
             builder.WebHost.ConfigureKestrel(options =>
             {
@@ -383,7 +388,9 @@ public static class ManagementHost
             }
             await app.StartAsync();
             await app.WaitForShutdownAsync();
-            return 0;
+            if (Volatile.Read(ref engineeringFault) == 0) return 0;
+            Console.Error.WriteLine("Management service stopped after an engineering polling failure.");
+            return 1;
         }
         catch (Exception error)
         {
