@@ -56,7 +56,10 @@ def save(event):
         print(event, file=output)
 
 if args[0] == "info":
-    print(("swapped-engine" if mode == "engine-changed" else "fixture-engine") + " linux")
+    if "SecurityOptions" in args[-1]:
+        print("name=rootless")
+    else:
+        print(("swapped-engine" if mode == "engine-changed" else "fixture-engine") + " linux")
 elif args[:2] == ["image", "inspect"]:
     print("0")
 elif args[:2] == ["container", "create"]:
@@ -88,6 +91,8 @@ elif args[:2] == ["container", "start"]:
         assert tar.getnames() == ["fixture.txt"] and tar.extractfile("fixture.txt").read() == b"\x01"
     state[identity][1] = "running" if mode == "unknown" else "exited"
     save("start")
+    if mode == "excess-output":
+        sys.stdout.buffer.write(b"x" * (1024 * 1024 + 8192))
     if mode in ("lost-start-response", "unknown"):
         sys.exit(1)
 elif args[:2] == ["container", "ls"]:
@@ -226,6 +231,12 @@ class Ownership(unittest.TestCase):
         self.assertFalse(attempt.exists())
         self.assertEqual("0", outcome.read_text())
         self.assertEqual(["remove"], self.calls())
+
+    def test_excess_output_refuses_a_zero_engine_exit(self):
+        self.select("excess-output")
+        self.assertEqual("unresolved", self.execute())
+        self.assertEqual("unresolved", self.execute())
+        self.assertEqual(["create", "start", "remove"], self.calls())
 
     def test_unknown_start_retains_unknown_result_and_refuses_replay(self):
         self.select("unknown")

@@ -9,7 +9,7 @@ namespace Orchestrix.Worker.Workflows;
 [UnsupportedOSPlatform("windows")]
 internal sealed class DockerBuildOwnership : IDisposable
 {
-    internal const string Label = "org.orchestrix.build.owner";
+    private const string Label = DockerBuildBackend.OwnershipLabel;
     private const string Prefix = "orchestrix-build-";
     private const string RetiredPrefix = ".orchestrix-docker-retired-";
     private static readonly string[] ReceiptFiles =
@@ -85,7 +85,7 @@ internal sealed class DockerBuildOwnership : IDisposable
 
     internal async Task<int?> RunAsync(Guid run, string operation,
         Func<string, string, CancellationToken, Task<string?>> create,
-        Func<string, CancellationToken, Task> start, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
+        Func<string, CancellationToken, Task<bool>> start, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {
         var resultFile = "docker-result-" + operation;
         if (Read(root, resultFile) is { } prior)
@@ -107,7 +107,8 @@ internal sealed class DockerBuildOwnership : IDisposable
             if (!await checkpoint(token) || !await SameEngineAsync(token)) return null;
             token.ThrowIfCancellationRequested();
             Write(path, "start", identity);
-            await start(identity, token);
+            if (!await start(identity, token))
+                SaveOutcome(operation, "unknown");
         }
         catch (Exception error) when (IsUnavailable(error))
         {

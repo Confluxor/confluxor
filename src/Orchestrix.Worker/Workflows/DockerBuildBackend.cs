@@ -11,6 +11,7 @@ namespace Orchestrix.Worker.Workflows;
 /// <summary>Trusted launcher. The workload receives one regular-file archive on stdin, and no host mounts.</summary>
 public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringExecutionRecovery
 {
+    internal const string OwnershipLabel = "org.orchestrix.build.owner";
     private const string Workspace = "/workspace";
     private const string Bootstrap = """
         umask 077
@@ -92,7 +93,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                     var exit = await owner.RunAsync(job.Run, operation, async (attempt, label, ct) =>
                     {
                         var args = LaunchArguments(image, attempt, (int)job.Timeout.TotalSeconds, command);
-                        return await QueryAsync([.. args.Take(5), "--label=" + "org.orchestrix.build.owner=" + label, .. args.Skip(5)], ct);
+                        return await QueryAsync([.. args.Take(5), "--label=" + OwnershipLabel + "=" + label, .. args.Skip(5)], ct);
                     }, (id, ct) => StartAsync(id, job, ct), checkpoint, deadline.Token);
                     results.Add(new(name, exit));
                     if (exit is null) break;
@@ -129,6 +130,12 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         var descriptor = await QueryAsync(["info", "--format", "{{.ID}} {{.OSType}}"], token);
         if (descriptor?.Split(' ') is not [var id, "linux"] || !DockerBuildOwnership.ValidEngine(id) ||
             engineId is not null && id != engineId) return null;
+        if (OperatingSystem.IsLinux())
+        {
+            var security = await QueryAsync(["info", "--format", "{{range .SecurityOptions}}{{println .}}{{end}}"], token);
+            if (security?.Split('\n').Contains("name=rootless", StringComparer.Ordinal) != true)
+                return null;
+        }
         return new(ownershipDirectory, id, QueryAsync);
     }
 
@@ -159,14 +166,16 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
          seconds.ToString(CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
          "orchestrix-check", .. command];
 
-    private async Task StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
+    private async Task<bool> StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
     {
         using var process = Create(["container", "start", "--attach", "--interactive", id], stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         token.ThrowIfCancellationRequested();
         if (!process.Start()) throw new IOException("Docker start helper unavailable.");
-        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget),
-            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget));
+        var exceeded = 0;
+        void OutputExceeded() => Interlocked.Exchange(ref exceeded, 1);
+        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget, OutputExceeded),
+            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget, OutputExceeded));
         try
         {
             await using (var input = process.StandardInput.BaseStream)
@@ -182,15 +191,20 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             await process.WaitForExitAsync(outputBudget.Token);
             await drain;
         }
+        catch (Exception error) when (Volatile.Read(ref exceeded) != 0 && IsUnavailable(error))
+        {
+            // The output policy was violated even if the engine reports exit zero.
+        }
         finally
         {
             TerminateHelper(process);
             await outputBudget.CancelAsync();
             await drain;
         }
+        return Volatile.Read(ref exceeded) == 0;
     }
 
-    private static async Task DiscardBoundedAsync(Stream stream, CancellationTokenSource limit)
+    private static async Task DiscardBoundedAsync(Stream stream, CancellationTokenSource limit, Action? exceeded = null)
     {
         var buffer = new byte[8192];
         var remaining = 1024 * 1024;
@@ -201,6 +215,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             {
                 remaining -= count;
                 if (remaining >= 0) continue;
+                exceeded?.Invoke();
                 await limit.CancelAsync();
                 return;
             }
