@@ -83,3 +83,8 @@ Earlier attempts exposed a microsecond precision mismatch and Python single-row 
 ## Early owner restoration
 
 The configured diagnostic uses an append-only kind-5 record with the original expiry and the database-recorded restoration time. A time before expiry records early owner revocation. Automatic expiry records a time at or after expiry. Both share the same grant key. The durable restoration is written before a successful response. The additive PostgreSQL fixture covers exact actor, workspace and policy binding, concurrent revocation, use denial and the requirement for a new preview. The managed macOS sandbox refused PostgreSQL fixture setup, leaving native verification open.
+
+
+## Independent launcher recovery
+
+The rootless Linux launcher recovery continues past an unknown or mismatched local receipt and only reconciles acknowledged containers under the receipt's full ID and expected launcher name. Any unresolved receipt still fails the restart prerequisite. An additive synthetic test verifies preservation of both unknown receipts and unrelated containers across repeated recovery. Installed daemon and supervisor verification remain separate.

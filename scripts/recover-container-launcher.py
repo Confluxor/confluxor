@@ -61,6 +61,17 @@ def reconcile(directory, docker):
         directory.rmdir()
 
 
+def reconcile_receipts(root, docker):
+    unresolved = 0
+    for directory in sorted(root.glob("orchestrix-build-*")):
+        try:
+            reconcile(directory, docker)
+        except (OSError, ValueError, subprocess.SubprocessError, Uncertain):
+            # Keep this receipt and continue reconciling independently acknowledged attempts.
+            unresolved += 1
+    return unresolved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("tmpdir", "config", "socket", "docker"):
@@ -87,8 +98,8 @@ def main():
             raise Uncertain("daemon differs from the designated recovery authority")
         if "name=rootless" not in docker(["info", "--format", "{{range .SecurityOptions}}{{println .}}{{end}}"]).splitlines():
             raise Uncertain("daemon lacks confirmed rootless mode")
-        for directory in sorted(args.tmpdir.glob("orchestrix-build-*")):
-            reconcile(directory, docker)
+        if reconcile_receipts(args.tmpdir, docker):
+            raise Uncertain("one or more launcher attempts require reconciliation")
     except (OSError, ValueError, subprocess.SubprocessError, Uncertain):
         print("Launcher recovery incomplete. Preserve receipts and hold admission.", file=sys.stderr)
         return 1
