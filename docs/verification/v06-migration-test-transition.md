@@ -2,6 +2,11 @@
 
 The closure starting at `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e` keeps both migration lineages at 18/1018. The two new protected proposals correct a malformed synthetic digest and add a local Build verifier capacity account. Neither proposal modifies migration expectations or applies the deferred registration patch. [Evidence and exact patch scope](v06-implementation-closure.md#protected-transition-proposals)
 
+The two historical input corrections were applied in `8dad2175`. The
+proposed authority-fixture corrections and cumulative registrations from
+that revision have separate digests and still await owner approval.
+[Current proposals](v06-implementation-closure.md#exact-proposals-awaiting-owner-approval) · [Registration scope](v06-local-verification-schedule.md#registration-proposal)
+
 Migrations 15 and 1015 protect the existing security-decision stream on legacy and portable databases. They preserve earlier migration bytes. A fixture that applies the embedded catalog now sees fifteen migrations per lineage. Updating an existing protected fixture requires the owner's explicit session authorization. The owner explicitly authorized the fixture updates after cce9b1b. The exact before/after diff is recorded in the two fixture commits.
 
 | Protected path | Exact before and after |
@@ -118,3 +123,40 @@ authority are granted.
 
 This records owner authorisation, not native acceptance.
 Actual verification receipts remain independently required.
+
+## Extended guardrail authority fixture reconciliation
+
+- Authorisation date: 2026-12-08T10:47:02Z
+- Authorising principal: repository owner, Moe.
+- Exact approved base: 8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1
+- Approved patch: 01-guardrail-lineage.patch
+- SHA-256: 35919b671e4d51012b519000fb8cefb94cd22fc1d36ce7802bf7290d8fdc9d01
+- Approved patch: 02-guardrail-journal-refusal.patch
+- SHA-256: dd040455a9e198a3a69df26252ab8a7e23ad16b5310cbdb1d8858c993382cb27
+
+The owner explicitly approved both exact patches against the
+specified candidate and deferred patch 03 pending improvements
+to registration integrity.
+
+The legacy correction aligns the fixture with the supported
+connection configuration. Portable verified retention remains
+required. Legacy storage compatibility does not establish the
+portable verified-journal guarantee.
+
+The journal-refusal correction separately exercises portable
+checkout refusal and preserves SQLSTATE 42501 for the legacy
+journal operation. Both cases must refuse to return authority.
+
+The focused diagnostic vocabulary is extended only for the
+specific checkout-refusal observation.
+
+All substantive restoration, concurrency, actor, scope, replay,
+expiry, restart and exact archived-denial assertions remain.
+
+No production implementation, historical migration, acceptance
+contract or additional protected change is authorised.
+
+Post-checkout journal failure and uncertain commit acknowledgement
+remain separate outstanding qualification obligations.
+
+This entry records owner authorisation, not successful execution.

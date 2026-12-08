@@ -27,7 +27,8 @@ class GuardrailAuthority(retention.GovernanceRetention):
                     r"(?:outcome=passed|category=invalid-state|category=persistence "
                     r"sqlstate=(?:23514|42501|40001|40P01|unreported) commit=(?:uncertain|rollback))"
                     r"|invariant=(?:cancel-before-transaction category=cancelled commit=not-attempted"
-                    r"|mandatory-journal-denied category=persistence sqlstate=42501 commit=rollback))", line
+                    r"|mandatory-journal-denied category=(?:persistence sqlstate=42501 commit=rollback"
+                    r"|checkout sqlstate=unreported commit=not-attempted)))", line
                 ):
                     print(line, flush=True)
             self.assertEqual(0, result.returncode)

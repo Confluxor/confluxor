@@ -13,7 +13,7 @@ await using var connection = new PostgreSqlConnectionSource(new(PostgreSqlConnec
     PostgreSqlTlsMode.DisableOnLoopback, identity, legacy ? PostgreSqlMigrationLineage.Legacy : PostgreSqlMigrationLineage.PortableV1)
 {
     Host = "127.0.0.1", Port = databasePort, Database = identity.Test.Database,
-    Username = identity.Test.Runtime, RequireDecisionRetention = true
+    Username = identity.Test.Runtime, RequireDecisionRetention = !legacy
 }, password);
 var store = new PostgreSqlOrchestrationPersistence(connection);
 var current = phase == "restore" ? new FixtureState(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty) :
@@ -76,15 +76,30 @@ try
             Check((await Decide(GuardrailRequestKind.Use, current.Replacement)).Allowed, "restart-replacement-allowed");
             break;
         case "journal-refusal":
+            if (!legacy)
+            {
+                // Portable checkout verifies journal privileges before a guardrail transaction starts.
+                try
+                {
+                    await using var unexpected = await connection.OpenConnectionAsync();
+                    Check(false, "portable-checkout-returned");
+                }
+                catch (InvalidOperationException error)
+                    when (error.Message == "The portable PostgreSQL runtime boundary could not be verified.")
+                {
+                    Console.WriteLine("guardrail-native invariant=mandatory-journal-denied category=checkout sqlstate=unreported commit=not-attempted");
+                }
+            }
             try
             {
                 await Decide(GuardrailRequestKind.Use, current.Replacement);
                 Check(false, "unacknowledged-use-returned");
             }
             catch (PostgreSqlPersistenceException error)
-                when (!error.CommitMayHaveSucceeded && error.SqlState == "42501")
+                when (!error.CommitMayHaveSucceeded && (legacy ? error.SqlState == "42501" : error.SqlState is null))
             {
-                Console.WriteLine("guardrail-native invariant=mandatory-journal-denied category=persistence sqlstate=42501 commit=rollback");
+                if (legacy)
+                    Console.WriteLine("guardrail-native invariant=mandatory-journal-denied category=persistence sqlstate=42501 commit=rollback");
             }
             break;
         case "expiry":
