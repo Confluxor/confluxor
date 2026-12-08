@@ -32,7 +32,7 @@ public static class BacklogApi
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
             var result = await backlog.SyncAsync(new(workspace, connection, container), actor.PrincipalId,
-                context.RequestAborted, reconcile ?? false);
+                () => Actor(context, "workspace:admin") == actor, context.RequestAborted, reconcile ?? false);
             await RecordRejectedChangeAsync(actor.PrincipalId, result.Status);
             if (result.RetryAt is { } retry)
                 context.Response.Headers["Retry-After"] = retry.ToString("R", CultureInfo.InvariantCulture);
@@ -67,7 +67,8 @@ public static class BacklogApi
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            var status = await storage.TransactAsync(tx => change(tx, actor.PrincipalId), context.RequestAborted);
+            var status = await storage.TransactAsync(tx => Actor(context, "workspace:admin") == actor
+                ? change(tx, actor.PrincipalId) : SchedulingStatus.Denied, context.RequestAborted);
             await RecordRejectedChangeAsync(actor.PrincipalId, status);
             return MutationResult(status);
         }

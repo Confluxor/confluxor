@@ -69,7 +69,7 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             if (command?.Scope is null || command is Answer { Values: null })
                 return Results.BadRequest();
             var result = await storage.TransactAsync(tx =>
-                Member(tx, command.Scope.Workspace, actor.PrincipalId)
+                Actor(context, scope) == actor && Member(tx, command.Scope.Workspace, actor.PrincipalId)
                     ? operation(tx, command, actor.PrincipalId)
                     : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), context.RequestAborted);
             if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.Deferred) &&

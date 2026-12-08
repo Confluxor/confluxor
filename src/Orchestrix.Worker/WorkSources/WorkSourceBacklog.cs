@@ -29,9 +29,13 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             return true;
         }, token);
 
-    public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, CancellationToken token, bool reconcile = false)
+    public Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, CancellationToken token, bool reconcile = false) =>
+        SyncAsync(key, actor, () => true, token, reconcile);
+
+    public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, Func<bool> hasCurrentIdentity,
+        CancellationToken token, bool reconcile = false)
     {
-        if (!sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
+        if (!hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
         if (!inFlight.TryAdd(key, 0)) return new(SchedulingStatus.Conflict);
         try
         {
@@ -59,9 +63,15 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     return new(SchedulingStatus.Conflict);
                 }
             }
+            if (!hasCurrentIdentity())
+            {
+                await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied);
+                return new(SchedulingStatus.Denied);
+            }
             var page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
             var status = await storage.TransactAsync(transaction =>
             {
+                if (!hasCurrentIdentity()) return SchedulingStatus.Denied;
                 var result = transaction.ApplyWorkSourcePage(key, actor, checkpoint.Version, page, requestedAt, since);
                 // A malformed provider page must not preserve apparently actionable work.
                 return result == SchedulingStatus.Denied && transaction.ReadWorkSource(key, actor) is not null
@@ -69,7 +79,12 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                         new([], Availability: IssueAvailability.Inaccessible), requestedAt, since)
                     : result;
             }, token);
-            await RecordAsync(status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : GovernanceOutcome.Conflict, status);
+            await RecordAsync(status switch
+            {
+                SchedulingStatus.Applied => GovernanceOutcome.Resolved,
+                SchedulingStatus.Denied => GovernanceOutcome.Denied,
+                _ => GovernanceOutcome.Conflict
+            }, status);
             if (status != SchedulingStatus.Applied) return new(status);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
             var committed = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
