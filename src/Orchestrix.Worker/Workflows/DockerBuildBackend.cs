@@ -1,12 +1,15 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Formats.Tar;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Trusted launcher. The workload receives one regular-file archive on stdin, and no host mounts.</summary>
-public sealed class DockerBuildBackend : IEngineeringBuildBackend
+public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringExecutionRecovery
 {
     private const string Workspace = "/workspace";
     private const string Bootstrap = """
@@ -18,12 +21,15 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
     private readonly string socket;
     private readonly string configDirectory;
     private readonly string image;
+    private readonly string ownershipDirectory;
+    private readonly string? engineId;
     private readonly ImmutableDictionary<string, ImmutableArray<string>> commands;
 
     public bool ContainmentApproved { get; }
 
     public DockerBuildBackend(string executable, string socket, string configDirectory, string image,
-        ImmutableDictionary<string, ImmutableArray<string>> commands, bool containmentApproved)
+        ImmutableDictionary<string, ImmutableArray<string>> commands, bool containmentApproved,
+        string? ownershipDirectory = null, string? engineId = null)
     {
         var digest = image.Split("@sha256:", StringSplitOptions.None);
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) ||
@@ -43,6 +49,10 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         this.configDirectory = configDirectory;
         this.image = image;
         this.commands = commands;
+        this.ownershipDirectory = Path.TrimEndingDirectorySeparator(ownershipDirectory ?? Path.GetTempPath());
+        this.engineId = engineId;
+        if (!Path.IsPathFullyQualified(this.ownershipDirectory) || engineId is not null && !DockerBuildOwnership.ValidEngine(engineId))
+            throw new ArgumentException("Invalid Docker ownership configuration.");
         ContainmentApproved = containmentApproved && File.Exists(executable) && Directory.Exists(configDirectory);
     }
 
@@ -60,123 +70,124 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
     public async Task<ImmutableArray<EngineeringCheckEvidence>> ExecuteAsync(EngineeringBuildJob job,
         Func<CancellationToken, Task<bool>> checkpoint, CancellationToken cancellationToken)
     {
-        if (!ContainmentApproved || !EngineeringBuild.Valid(job) || !SupportsChecks(job.Checks))
+        if (OperatingSystem.IsWindows() || !ContainmentApproved || !EngineeringBuild.Valid(job) || !SupportsChecks(job.Checks))
             return [];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(job.Timeout);
-        if (!await checkpoint(deadline.Token) || !await ImageHasNoVolumesAsync(deadline.Token)) return [];
-        var results = ImmutableArray.CreateBuilder<EngineeringCheckEvidence>();
-        foreach (var name in job.Checks.Order(StringComparer.Ordinal))
+        try
         {
-            if (deadline.IsCancellationRequested || !await checkpoint(deadline.Token))
-                break;
-            results.Add(new(name, await RunCheckAsync(job, commands[name], deadline.Token)));
+            if (!await checkpoint(deadline.Token) || !await ImageHasNoVolumesAsync(deadline.Token) ||
+                !await checkpoint(deadline.Token)) return [];
+            var owner = await OpenOwnershipAsync(deadline.Token);
+            if (owner is null) return [];
+            using (owner)
+            {
+                if (!await owner.ReconcileAsync(deadline.Token)) return [];
+                var results = ImmutableArray.CreateBuilder<EngineeringCheckEvidence>();
+                foreach (var name in job.Checks.Order(StringComparer.Ordinal))
+                {
+                    if (!await checkpoint(deadline.Token)) break;
+                    var command = commands[name];
+                    var operation = Operation(owner.Engine, job, name, command);
+                    var exit = await owner.RunAsync(job.Run, operation, async (attempt, label, ct) =>
+                    {
+                        var args = LaunchArguments(image, attempt, (int)job.Timeout.TotalSeconds, command);
+                        return await QueryAsync([.. args.Take(5), "--label=" + "org.orchestrix.build.owner=" + label, .. args.Skip(5)], ct);
+                    }, (id, ct) => StartAsync(id, job, ct), checkpoint, deadline.Token);
+                    results.Add(new(name, exit));
+                    if (exit is null) break;
+                }
+                return results.ToImmutable();
+            }
         }
-        return results.ToImmutable();
+        catch (Exception error) when (IsUnavailable(error))
+        {
+            return [];
+        }
     }
 
-    // Arguments are explicit so fixture assertions can exercise the actual launch specification.
-    public static ImmutableArray<string> LaunchArguments(string image, string name, int seconds,
-        ImmutableArray<string> command) => LaunchArguments(image, name, seconds, command, null);
+    public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() || !ContainmentApproved) return false;
+        try
+        {
+            using var owner = await OpenOwnershipAsync(token);
+            return owner is not null && await owner.ReconcileAsync(token);
+        }
+        catch (Exception error) when (IsUnavailable(error))
+        {
+            return false;
+        }
+    }
 
-    private static ImmutableArray<string> LaunchArguments(string image, string name, int seconds,
-        ImmutableArray<string> command, string? containerIdFile) =>
-        ["run", "--name", name, .. (containerIdFile is null ? Array.Empty<string>() : ["--cidfile=" + containerIdFile]), "--rm", "--interactive", "--pull=never", "--network=none", "--read-only",
+    private static bool IsUnavailable(Exception e) => e is IOException or UnauthorizedAccessException or
+        OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception;
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private async Task<DockerBuildOwnership?> OpenOwnershipAsync(CancellationToken token)
+    {
+        var descriptor = await QueryAsync(["info", "--format", "{{.ID}} {{.OSType}}"], token);
+        if (descriptor?.Split(' ') is not [var id, "linux"] || !DockerBuildOwnership.ValidEngine(id) ||
+            engineId is not null && id != engineId) return null;
+        return new(ownershipDirectory, id, QueryAsync);
+    }
+
+    private string Operation(string engine, EngineeringBuildJob job, string name, ImmutableArray<string> command)
+    {
+        using var input = new MemoryStream();
+        using (var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write("orchestrix-docker-check-v1");
+            writer.Write(engine);
+            writer.Write(EngineeringBuild.InputDigest(job));
+            writer.Write(name);
+            writer.Write(image);
+            foreach (var argument in command) writer.Write(argument);
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(input.GetBuffer().AsSpan(0, (int)input.Length)));
+    }
+
+    // Keep the containment specification independently observable.
+    public static ImmutableArray<string> LaunchArguments(string image, string name, int seconds,
+        ImmutableArray<string> command) =>
+        ["container", "create", "--name", name, "--interactive", "--pull=never", "--network=none", "--read-only",
          "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65532:65532", "--pids-limit=64",
-         "--memory=512m", "--memory-swap=512m", "--cpus=1", "--no-healthcheck", "--log-driver=none",
+         "--memory=512m", "--memory-swap=512m", "--cpus=1", "--no-healthcheck", "--log-driver=none", "--restart=no",
          "--ipc=none", "--ulimit=core=0", "--env=HOME=/workspace", "--env=TMPDIR=/workspace",
          "--tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532", "--workdir=" + Workspace,
          "--entrypoint=/usr/bin/timeout", image, "--signal=KILL",
-         seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
+         seconds.ToString(CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
          "orchestrix-check", .. command];
 
-    private async Task<int?> RunCheckAsync(EngineeringBuildJob job, ImmutableArray<string> command, CancellationToken token)
+    private async Task StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
     {
-        // The host-side receipt is private to this attempt. A name collision or a lost
-        // creation acknowledgement does not grant authority to remove a named container.
-        DirectoryInfo receiptDirectory;
-        try { receiptDirectory = Directory.CreateTempSubdirectory("orchestrix-build-"); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
-        var container = "orchestrix-check-" + receiptDirectory.Name["orchestrix-build-".Length..];
-        var receipt = Path.Combine(receiptDirectory.FullName, "container.id");
-        var marker = Path.Combine(receiptDirectory.FullName, "launcher.lock");
-        FileStream activity;
-        try { activity = new FileStream(marker, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
-        using var process = Create(LaunchArguments(image, container, (int)job.Timeout.TotalSeconds, command, receipt), stdin: true);
+        using var process = Create(["container", "start", "--attach", "--interactive", id], stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var started = false;
-        var finished = false;
+        token.ThrowIfCancellationRequested();
+        if (!process.Start()) throw new IOException("Docker start helper unavailable.");
+        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget),
+            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget));
         try
         {
-            token.ThrowIfCancellationRequested();
-            started = process.Start();
-            if (!started) return null;
-            var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget),
-                DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget));
             await using (var input = process.StandardInput.BaseStream)
             {
                 await using var archive = new TarWriter(input, TarEntryFormat.Pax, leaveOpen: true);
                 foreach (var (path, bytes) in job.CandidateFiles.OrderBy(file => file.Key, StringComparer.Ordinal))
                 {
                     using var content = new MemoryStream(bytes.ToArray(), writable: false);
-                    var entry = new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = content };
-                    await archive.WriteEntryAsync(entry, outputBudget.Token);
+                    await archive.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = content },
+                        outputBudget.Token);
                 }
             }
             await process.WaitForExitAsync(outputBudget.Token);
             await drain;
-            if (outputBudget.IsCancellationRequested) return null;
-            // Launch errors and timeout/signal exits require cleanup of any acknowledged container.
-            finished = process.ExitCode is >= 0 and < 124;
-            return finished ? process.ExitCode : null;
-        }
-        catch (Exception error) when (error is IOException or InvalidOperationException or
-            System.ComponentModel.Win32Exception or OperationCanceledException)
-        {
-            return null;
         }
         finally
         {
-            if (started && !finished)
-            {
-                if (!process.HasExited)
-                {
-                    try { process.Kill(entireProcessTree: true); }
-                    catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-                }
-                if (ReadContainerId(receipt) is { } id) finished = await RemoveAsync(id);
-            }
-            try
-            {
-                // The supervisor reconciles ambiguous launches against this exact daemon.
-                // An unacknowledged or failed removal cannot erase the only ownership evidence.
-                if (!started || finished)
-                {
-                    File.Delete(receipt);
-                    File.Delete(marker);
-                    receiptDirectory.Delete();
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-            finally { activity.Dispose(); }
+            TerminateHelper(process);
+            await outputBudget.CancelAsync();
+            await drain;
         }
-    }
-
-    private static string? ReadContainerId(string receipt)
-    {
-        try
-        {
-            using var file = File.OpenRead(receipt);
-            var length = file.Length;
-            if (length is not (64 or 65)) return null;
-            Span<byte> data = stackalloc byte[(int)length];
-            file.ReadExactly(data);
-            if (file.ReadByte() != -1 || (data.Length == 65 && data[64] != (byte)'\n')) return null;
-            var id = System.Text.Encoding.ASCII.GetString(data[..64]);
-            return id.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f') ? id : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static async Task DiscardBoundedAsync(Stream stream, CancellationTokenSource limit)
@@ -200,61 +211,39 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         }
     }
 
-    private async Task<bool> ImageHasNoVolumesAsync(CancellationToken token)
+    private async Task<bool> ImageHasNoVolumesAsync(CancellationToken token) =>
+        await QueryAsync(["image", "inspect", "--format", "{{len .Config.Volumes}}", image], token) == "0";
+
+    private async Task<string?> QueryAsync(ImmutableArray<string> arguments, CancellationToken token)
     {
-        // Declared image volumes create writable daemon-managed mounts even with --read-only.
-        using var process = Create(["image", "inspect", "--format", "{{len .Config.Volumes}}", image], stdin: false);
-        var started = false;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        using var process = Create(arguments, stdin: false);
+        limit.Token.ThrowIfCancellationRequested();
+        if (!process.Start()) return null;
+        var error = DiscardBoundedAsync(process.StandardError.BaseStream, limit);
         try
         {
-            token.ThrowIfCancellationRequested();
-            started = process.Start();
-            if (!started) return false;
-            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
-            var output = new char[4];
-            var count = await process.StandardOutput.ReadBlockAsync(output.AsMemory(), token);
-            if (count == output.Length) return false;
-            await process.WaitForExitAsync(token);
-            await stderr;
-            return process.ExitCode == 0 && new string(output, 0, count).Trim() == "0";
-        }
-        catch (Exception error) when (error is IOException or InvalidOperationException or
-            System.ComponentModel.Win32Exception or OperationCanceledException)
-        {
-            return false;
+            var characters = new char[4096];
+            var count = await process.StandardOutput.ReadBlockAsync(characters.AsMemory(), limit.Token);
+            if (count == characters.Length) return null;
+            await process.WaitForExitAsync(limit.Token);
+            await error;
+            return process.ExitCode == 0 ? new string(characters, 0, count).TrimEnd('\r', '\n') : null;
         }
         finally
         {
-            if (started && !process.HasExited)
-            {
-                try { process.Kill(entireProcessTree: true); }
-                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            }
+            TerminateHelper(process);
+            await limit.CancelAsync();
+            await error;
         }
     }
 
-    private async Task<bool> RemoveAsync(string container)
+    private static void TerminateHelper(Process process)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        using var cleanup = Create(["rm", "--force", container], stdin: false);
-        var started = false;
-        try
-        {
-            started = cleanup.Start();
-            if (!started) return false;
-            await Task.WhenAll(cleanup.WaitForExitAsync(deadline.Token), Drain(cleanup, deadline.Token));
-            return cleanup.ExitCode == 0;
-        }
-        catch (Exception error) when (error is IOException or InvalidOperationException or
-            System.ComponentModel.Win32Exception or OperationCanceledException)
-        {
-            if (started && !cleanup.HasExited)
-            {
-                try { cleanup.Kill(entireProcessTree: true); }
-                catch (Exception failure) when (failure is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            }
-            return false;
-        }
+        if (process.HasExited) return;
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
     private Process Create(IEnumerable<string> arguments, bool stdin)
@@ -272,7 +261,4 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend
         return new Process { StartInfo = start };
     }
 
-    private static Task Drain(Process process, CancellationToken token) =>
-        Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token),
-            process.StandardError.BaseStream.CopyToAsync(Stream.Null, token));
 }

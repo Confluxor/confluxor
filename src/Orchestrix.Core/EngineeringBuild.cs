@@ -21,6 +21,12 @@ public interface IEngineeringBuildBackend
         Func<CancellationToken, Task<bool>> checkpoint, CancellationToken cancellationToken);
 }
 
+/// <summary>Startup barrier for execution adapters that can outlive their host.</summary>
+public interface IEngineeringExecutionRecovery
+{
+    Task<bool> ReconcileExecutionAsync(CancellationToken token);
+}
+
 public static class EngineeringBuild
 {
     public static bool Valid(EngineeringBuildJob job) =>

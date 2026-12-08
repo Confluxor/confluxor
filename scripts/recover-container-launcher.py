@@ -31,13 +31,120 @@ def private_file(path):
     return file
 
 
-def reconcile(directory, docker):
+LABEL = "org.orchestrix.build.owner"
+FILES = {"launcher.lock", "intent", "intent.pending", "container.id", "container.id.pending", "start", "start.pending"}
+
+
+def read_optional(directory, name):
+    try:
+        with private_file(directory / name) as file:
+            result = file.read(257).decode("ascii")
+            if not result or len(result) > 256:
+                raise Uncertain("invalid launcher receipt")
+            return result
+    except FileNotFoundError:
+        return None
+
+
+def sync(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def validate_contents(directory):
+    if any(p.name not in FILES or not stat.S_ISREG(p.lstat().st_mode) for p in directory.iterdir()):
+        raise Uncertain("unexpected launcher files")
+
+
+def delete_retired(directory):
+    private_directory(directory)
+    validate_contents(directory)
+    for item in directory.iterdir():
+        item.unlink()
+    directory.rmdir()
+    sync(directory.parent)
+
+
+def write(directory, name, value):
+    path = directory / name
+    pending = path.with_name(name + ".pending")
+    pending.unlink(missing_ok=True)
+    fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as output:
+        output.write(value.encode("ascii"))
+        output.flush()
+        os.fsync(output.fileno())
+    pending.rename(path)
+    sync(directory)
+
+
+def reconcile_owned(directory, docker, nonce, engine):
+    validate_contents(directory)
+    intent = read_optional(directory, "intent")
+    if intent is not None:
+        original_engine, run, operation = intent.split("\n")
+        if (original_engine != engine or not re.fullmatch(r"[0-9a-f]{32}", run) or
+                not re.fullmatch(r"[0-9a-f]{64}", operation) or
+                docker(["info", "--format", "{{.ID}} {{.OSType}}"]).strip() != engine + " linux"):
+            raise Uncertain("launcher intent differs from engine")
+        identity = read_optional(directory, "container.id")
+        start = read_optional(directory, "start")
+        if identity is not None and not re.fullmatch(r"[0-9a-f]{64}", identity) or start is not None and start != identity:
+            raise Uncertain("invalid launcher acknowledgement")
+        owner = "-".join((nonce, run, operation))
+        result = "docker-result-" + operation
+
+        def select(predicate):
+            return docker(["container", "ls", "--all", "--no-trunc",
+                           "--filter", predicate, "--format", "{{.ID}}"]).strip()
+
+        found = select("label=" + LABEL + "=" + owner)
+        if found:
+            if not re.fullmatch(r"[0-9a-f]{64}", found) or identity not in (None, found):
+                raise Uncertain("container identity differs")
+            template = ('{{.Id}} {{index .Config.Labels "org.orchestrix.build.owner"}} '
+                        '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{json .State.Error}}')
+            actual, label, state, exit_code, oom, error = docker(
+                ["container", "inspect", "--format", template, found]).strip().split(" ", 5)
+            if actual != found or label != owner or start is None and state != "created":
+                raise Uncertain("container ownership differs")
+            if identity is None:
+                write(directory, "container.id", found)
+                identity = found
+            if start is not None and read_optional(directory.parent, result) is None:
+                status = exit_code if state == "exited" and oom == "false" and error == '""' and (
+                    re.fullmatch(r"[0-9]{1,3}", exit_code) and int(exit_code) < 124) else "unknown"
+                if status != "unknown":
+                    write(directory.parent, result, status)
+            docker(["container", "rm", "--force", identity], require_success=False)
+            if select("label=" + LABEL + "=" + owner):
+                raise Uncertain("owned container still present")
+        if identity is None or select("id=" + identity):
+            raise Uncertain("container absence could not be established")
+        if start is not None and read_optional(directory.parent, result) is None:
+            write(directory.parent, result, "unknown")
+    elif {p.name for p in directory.iterdir()} - {"launcher.lock", "intent.pending"}:
+        raise Uncertain("incomplete launcher receipt")
+    retired = directory.with_name(".orchestrix-docker-retired-" + nonce)
+    directory.rename(retired)
+    sync(directory.parent)
+    delete_retired(retired)
+
+
+def reconcile(directory, docker, engine=None):
     private_directory(directory)
     name = "orchestrix-check-" + directory.name.removeprefix("orchestrix-build-")
     with private_file(directory / "launcher.lock") as activity:
         # .NET FileShare.None takes a native flock on this supported Linux target.
         # If it is still held, the launcher's normal cleanup remains authoritative.
         fcntl.flock(activity, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        nonce = directory.name.removeprefix("orchestrix-build-")
+        if engine is not None and re.fullmatch(r"[0-9a-f]{32}", nonce):
+            reconcile_owned(directory, docker, nonce, engine)
+            return
         if {p.name for p in directory.iterdir()} != {"launcher.lock", "container.id"}:
             raise Uncertain("incomplete launcher receipt")
         with private_file(directory / "container.id") as receipt:
@@ -61,11 +168,19 @@ def reconcile(directory, docker):
         directory.rmdir()
 
 
-def reconcile_receipts(root, docker):
+def reconcile_receipts(root, docker, engine=None):
     unresolved = 0
+    if engine is not None:
+        for directory in sorted(root.glob(".orchestrix-docker-retired-*")):
+            try:
+                if not re.fullmatch(r"[0-9a-f]{32}", directory.name.removeprefix(".orchestrix-docker-retired-")):
+                    raise Uncertain("invalid retired launcher identity")
+                delete_retired(directory)
+            except (OSError, Uncertain):
+                unresolved += 1
     for directory in sorted(root.glob("orchestrix-build-*")):
         try:
-            reconcile(directory, docker)
+            reconcile(directory, docker, engine)
         except (OSError, ValueError, subprocess.SubprocessError, Uncertain):
             # Keep this receipt and continue reconciling independently acknowledged attempts.
             unresolved += 1
@@ -98,7 +213,18 @@ def main():
             raise Uncertain("daemon differs from the designated recovery authority")
         if "name=rootless" not in docker(["info", "--format", "{{range .SecurityOptions}}{{println .}}{{end}}"]).splitlines():
             raise Uncertain("daemon lacks confirmed rootless mode")
-        if reconcile_receipts(args.tmpdir, docker):
+        path = args.tmpdir / ".orchestrix-docker.lock"
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "rb+") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise Uncertain("unsafe launcher lock")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            unresolved = reconcile_receipts(args.tmpdir, docker, args.daemon_id)
+            if docker(["container", "ls", "--all", "--no-trunc", "--filter", "label=" + LABEL,
+                       "--format", "{{.ID}}"]).strip():
+                unresolved += 1
+        if unresolved:
             raise Uncertain("one or more launcher attempts require reconciliation")
     except (OSError, ValueError, subprocess.SubprocessError, Uncertain):
         print("Launcher recovery incomplete. Preserve receipts and hold admission.", file=sys.stderr)

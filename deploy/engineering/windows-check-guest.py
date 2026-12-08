@@ -63,6 +63,16 @@ def exclusive(path, data):
         os.fsync(output.fileno())
 
 
+def durable_receipt(directory, filename, data, directory_fd):
+    target = directory / filename
+    require(not target.exists() and not target.is_symlink())
+    pending = directory / (filename + ".pending")
+    pending.unlink(missing_ok=True)
+    exclusive(pending, data)
+    pending.rename(target)
+    os.fsync(directory_fd)
+
+
 class Guest:
     def __init__(self, policy, digest, directory, socket):
         self.policy = policy
@@ -105,7 +115,9 @@ class Guest:
             return
         with os.fdopen(fd, "rb") as stream:
             record = unique_json(stream.read(4097))
-        require(record.keys() == {"engine", "nonce", "run", "policy"} and
+        legacy = record.keys() == {"engine", "nonce", "run", "policy"}
+        operation = record.get("operation")
+        require((legacy or record.keys() == {"engine", "nonce", "run", "policy", "operation"} and matches(HEX, operation)) and
                 record["engine"] == self.policy["engineId"] and matches(NONCE, record["nonce"]) and
                 matches(NONCE, record["run"]) and matches(HEX, record["policy"]))
         name = "orchestrix-win-" + record["nonce"]
@@ -113,6 +125,13 @@ class Guest:
             acknowledged = self.read_id()
         except FileNotFoundError:
             acknowledged = None
+
+        try:
+            with os.fdopen(private(self.directory / "start.id"), "rb") as stream:
+                started = stream.read(65).decode("ascii")
+            require(not legacy and matches(HEX, started) and started == acknowledged)
+        except FileNotFoundError:
+            started = None
 
         def existing():
             return self.docker("container", "ls", "--all", "--no-trunc",
@@ -125,23 +144,53 @@ class Guest:
             inspection, = unique_json(self.docker("container", "inspect", identity))
             labels = inspection["Config"]["Labels"]
             require(inspection["Id"] == identity and inspection["Name"] == "/" + name and
-                    all(labels.get(LABEL + key) == record[key] for key in ("nonce", "run", "policy")))
+                    all(labels.get(LABEL + key) == record[key] for key in ("nonce", "run", "policy")) and
+                    (legacy or labels.get(LABEL + "operation") == operation))
             # Record the ID before removing an object found after a lost create acknowledgement.
             if acknowledged is None:
-                exclusive(self.directory / "container.id", identity.encode("ascii"))
-                os.fsync(directory_fd)
+                durable_receipt(self.directory, "container.id", identity.encode("ascii"), directory_fd)
                 acknowledged = identity
+            if not legacy:
+                state = inspection["State"]
+                if started is None:
+                    require(state["Status"] == "created")
+                else:
+                    self.record_result(operation, state, directory_fd, allow_unknown=False)
             self.docker("container", "rm", "--force", identity, capture=False)
             require(not existing())
         # A name alone grants no deletion authority. With no acknowledged ID, absence can race
         # a create the daemon accepted before the original caller disappeared.
         require(acknowledged is not None)
         require(self.absent(acknowledged))
-        # This order makes retirement recoverable if the supervisor stops between unlinks.
+        if started is not None:
+            self.record_result(operation, {}, directory_fd)
+            (self.directory / "start.id").unlink()
+            os.fsync(directory_fd)
+        # The outcome precedes ownership retirement. A remaining ID still requires exact absence.
         (self.directory / "attempt.json").unlink()
         os.fsync(directory_fd)
         (self.directory / "container.id").unlink()
         os.fsync(directory_fd)
+
+    def read_result(self, operation):
+        try:
+            with os.fdopen(private(self.directory / ("result-" + operation)), "rb") as stream:
+                result = stream.read(8)
+            require(result in (b"passed", b"failed", b"unknown"))
+            return result.decode("ascii")
+        except FileNotFoundError:
+            return None
+
+    def record_result(self, operation, state, directory_fd, allow_unknown=True):
+        if self.read_result(operation) is not None:
+            return
+        code = state.get("ExitCode")
+        result = "unknown"
+        if (state.get("Status") == "exited" and state.get("OOMKilled") is False and state.get("Error") == "" and
+                type(code) is int and 0 <= code < 124):
+            result = "passed" if code == 0 else "failed"
+        if allow_unknown or result != "unknown":
+            durable_receipt(self.directory, "result-" + operation, result.encode("ascii"), directory_fd)
 
     def read_id(self):
         with os.fdopen(private(self.directory / "container.id"), "rb") as stream:
@@ -157,7 +206,7 @@ class Guest:
         metadata = unique_json(self.docker("image", "inspect", "--format", "{{json .Config.Volumes}}", self.policy["image"]))
         require(metadata in (None, {}))
 
-    def check(self, run, seconds, directory_fd):
+    def check(self, run, seconds, directory_fd, operation=None):
         image, command = self.policy["image"], self.policy["command"]
         # The archive is unlinked and never exposed to the workload as a host path.
         with tempfile.TemporaryFile(dir=self.directory) as source:
@@ -172,11 +221,15 @@ class Guest:
                 source.write(block)
             require(sys.stdin.buffer.read(7) == b"launch\n" and not sys.stdin.buffer.read(1))
             source.seek(0)
+            require(matches(HEX, operation))
+            prior = self.read_result(operation)
+            if prior is not None:
+                return prior
             nonce = uuid.uuid4().hex
             name = "orchestrix-win-" + nonce
-            record = {"engine": self.policy["engineId"], "nonce": nonce, "run": run, "policy": self.digest}
-            exclusive(self.directory / "attempt.json", json.dumps(record).encode("ascii"))
-            os.fsync(directory_fd)
+            record = {"engine": self.policy["engineId"], "nonce": nonce, "run": run, "policy": self.digest,
+                      "operation": operation}
+            durable_receipt(self.directory, "attempt.json", json.dumps(record).encode("ascii"), directory_fd)
 
             args = ["container", "create", "--name", name, "--interactive", "--pull=never",
                     "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
@@ -185,23 +238,30 @@ class Guest:
                     "--restart=no", "--env=HOME=/workspace", "--env=TMPDIR=/workspace",
                     "--tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532",
                     "--workdir=/workspace", "--entrypoint=/usr/bin/timeout"]
-            args += ["--label=" + LABEL + key + "=" + record[key] for key in ("nonce", "run", "policy")]
+            args += ["--label=" + LABEL + key + "=" + record[key] for key in ("nonce", "run", "policy", "operation")]
             try:
                 identity = self.docker(*args, image, "--signal=KILL", f"{seconds}s", "/bin/sh", "-ec",
                                        BOOTSTRAP, "orchestrix-check", *command).strip().decode("ascii")
                 require(matches(HEX, identity))
-                exclusive(self.directory / "container.id", identity.encode("ascii"))
-                os.fsync(directory_fd)
+                inspection, = unique_json(self.docker("container", "inspect", identity))
+                labels = inspection["Config"]["Labels"]
+                require(inspection["Id"] == identity and inspection["Name"] == "/" + name and
+                        inspection["State"]["Status"] == "created" and
+                        all(labels.get(LABEL + key) == record[key] for key in ("nonce", "run", "policy", "operation")))
+                durable_receipt(self.directory, "container.id", identity.encode("ascii"), directory_fd)
+                self.validate_engine()
+                durable_receipt(self.directory, "start.id", identity.encode("ascii"), directory_fd)
                 # A detached or interrupted SSH/CLI connection cannot grant a replacement launch.
                 # The guest timeout bounds the started workload independently of the Windows job.
                 self.docker("container", "start", "--attach", "--interactive", identity, source=source,
                             timeout=seconds + 3, capture=False)
-                state = unique_json(self.docker("container", "inspect", "--format", "{{json .State}}", identity))
-                require(state["Status"] == "exited" and not state["OOMKilled"] and not state["Error"] and
-                        type(state["ExitCode"]) is int and 0 <= state["ExitCode"] < 124)
-                return "passed" if state["ExitCode"] == 0 else "failed"
+            except subprocess.SubprocessError:
+                # SSH or Docker response loss may follow a successful exact execution.
+                pass
             finally:
+                self.validate_engine()
                 self.reconcile(directory_fd)
+            return self.read_result(operation) or "unknown"
 
 
 def main():
@@ -216,9 +276,9 @@ def main():
         signal.signal(signal.SIGALRM, expired)
         signal.alarm(625)
         request = os.environ.get("SSH_ORIGINAL_COMMAND", "")
-        match = re.fullmatch(rf"({HEX}) (probe|check ({NONCE}) ([1-9][0-9]{{0,2}}))", request)
+        match = re.fullmatch(rf"({HEX}) (probe|check ({NONCE}) ([1-9][0-9]{{0,2}}) ({HEX}))", request)
         require(match is not None)
-        digest, operation, run, duration = match.groups()
+        digest, operation, run, duration, check_id = match.groups()
         policy_file = Path(sys.argv[1])
         require(policy_file.is_absolute() and policy_file.resolve(strict=True) == policy_file)
         with os.fdopen(private(policy_file), "rb") as stream:
@@ -246,6 +306,8 @@ def main():
             fcntl.flock(directory_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             guest.validate_engine()
             guest.reconcile(directory_fd)
+            require(not guest.docker("container", "ls", "--all", "--no-trunc", "--filter",
+                                     "label=" + LABEL + "nonce", "--format", "{{.ID}}").strip())
             guest.validate_image()
             if operation == "probe":
                 outcome = "ready"
@@ -253,7 +315,7 @@ def main():
                 seconds = int(duration)
                 require(2 <= seconds <= 600)
                 signal.alarm(seconds + 20)
-                outcome = guest.check(run, seconds, directory_fd)
+                outcome = guest.check(run, seconds, directory_fd, check_id)
         finally:
             os.close(directory_fd)
         print("orchestrix-check-v1 " + outcome)

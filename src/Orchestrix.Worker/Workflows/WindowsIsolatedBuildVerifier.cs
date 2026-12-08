@@ -67,7 +67,9 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(job.Timeout);
         var token = deadline.Token;
-        var command = FormattableString.Invariant($"check {job.Run:N} {(int)job.Timeout.TotalSeconds}");
+        var operation = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(
+            "orchestrix-guest-check-v2\n" + PolicyDigest + "\n" + EngineeringBuild.InputDigest(job))));
+        var command = FormattableString.Invariant($"check {job.Run:N} {(int)job.Timeout.TotalSeconds} {operation}");
         return await ExchangeAsync(command, job, checkpoint, token) switch
         {
             "orchestrix-check-v1 passed\n" => 0,
