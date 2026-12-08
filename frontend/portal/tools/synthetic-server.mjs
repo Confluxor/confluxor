@@ -1,0 +1,376 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const port = Number(process.env.FRONTEND_FIXTURE_PORT ?? '4187');
+const origin = 'https://127.0.0.1:' + port;
+const root = mkdtempSync(join(tmpdir(), 'orchestrix-portal-test-'));
+const key = join(root, 'tls.key');
+const cert = join(root, 'tls.pem');
+execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
+  '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert], { stdio: 'ignore' });
+
+export const W = '00000000-0000-0000-0000-000000000001';
+export const B = '00000000-0000-0000-0000-000000000002';
+export const T = '00000000-0000-0000-0000-000000000010';
+export const R = '00000000-0000-0000-0000-000000000020';
+export const USER = '00000000-0000-0000-0000-000000000030';
+export const ADMIN = '00000000-0000-0000-0000-000000000040';
+export const CONNECTION = '00000000-0000-0000-0000-000000000050';
+export const RULE = '00000000-0000-0000-0000-000000000060';
+export const DISPATCH = '00000000-0000-0000-0000-000000000070';
+export const DIGEST = 'a'.repeat(64);
+const DIFF = 'b'.repeat(64);
+const REPORT = 'c'.repeat(64);
+const REV = 'fixture-source-17';
+const SOURCE = 'Synthetic fixture';
+const stamp = '2026-12-08T08:00:00Z';
+const policy = {
+  rule: RULE, version: 1, metric:'QueueAgeSeconds', enabled:true, windowSeconds:3600, minimumSamples:3,
+  threshold:15, atOrAbove:true, severity:2, escalateSeconds:900, baseline:null,
+};
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
+const provider = { provider:'fixture-local', qualification:'Qualified', verifiedAt:stamp, statusExpiresAt:'2026-12-09T08:00:00Z' };
+const latest = { observedAt:stamp, processCpuCores:.27, residentBytes:23068672, hostNetworkReceiveBytesPerSecond:127, hostNetworkSendBytesPerSecond:null,
+  volumeUsedBytes:4194304, databaseReadMilliseconds:4.25, exportFailures:0, databaseHealth:'Available', schemaReadiness:'Current',
+  scheduler:{ queued:4, running:3, paused:2, activeLeases:3, expiredLeases:0, reconciliation:1, retryClaims:1, databaseBytes:8192, databaseConnections:2 },
+  providers:[provider], authenticationDenials:2, authorizationDenials:3 };
+const stages = [
+  { role:'author', prerequisites:[], state:'Completed', provider:'fixture-local', actualProvider:'fixture-local', model:'fixture-v2',
+    plannedFunding:'Entitlement', funding:'Entitlement', job:R, claims:1, dispatch:DISPATCH, settlement:'Known' },
+  { role:'review', prerequisites:['author'], state:'NotRun', provider:'fixture-reviewer', actualProvider:null, model:'fixture-review-v1', plannedFunding:'Local', funding:null },
+];
+
+function reset() {
+  return { login:'engineer', revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+    calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
+    members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
+    mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
+    reviewed:[], runs:[], checks:new Map(), assignment:null, funding:[], sourceSync:0 };
+}
+let state = reset();
+
+const read = async request => {
+  let body = '';
+  for await (const chunk of request) {
+    body += chunk;
+    if (Buffer.byteLength(body) > 16_384) throw new Error('fixture input size limit');
+  }
+  return body;
+};
+const json = (response, data, status = 200) => {
+  response.writeHead(status, { 'Content-Type':'application/json' });
+  response.end(status === 204 ? undefined : JSON.stringify(data));
+};
+function fail(response, status) { return json(response, { status }, status); }
+function self(request) {
+  if (request.headers.authorization === 'Bearer fixture-engineer-token') return USER;
+  if (request.headers.authorization === 'Bearer fixture-admin-token') return ADMIN;
+  return null;
+}
+function exposeTask(workspace, number = 0) {
+  const title = workspace === B ? 'Secondary workspace task' : number ? 'Synthetic backlog item ' + number : 'Restore scheduled build';
+  const task = number ? '00000000-0000-0000-0000-' + (100 + number).toString(16).padStart(12, '0') : T;
+  return { id: task, revision:REV, ownership:'Verified', owner:state.assignment?.owner ?? USER, delegate:state.assignment?.delegate ?? null,
+    source:{ workspace, connection:CONNECTION, container:'fixture/repository' }, issue: { key:'ENG-' + (38 + number), title, status:'Ready',
+      description:'<img src=x onerror="window.untrusted=true">', updatedAt:stamp, url:'https://fixtures.invalid/issue/38' } };
+}
+function runs(workspace, principal) {
+  return [{ id:R, task:T, revision:REV, requester:principal, mode:'Build', state:state.questions ? 'AwaitingClarification' : 'Completed', enqueuedAt:stamp },
+    ...state.runs.filter(item => item.workspace === workspace && item.requester === principal)];
+}
+function finance() {
+  return { currency:'USD', reservedUsd:3.5, heldUsd:1.5, knownSettledUsd:2.25, unknownCharges:1, unknownExposureUsd:1.5, reconciliationBacklog:1,
+    limits:[{ fundingResource:'MonetarySpend', currency:'USD', ceiling:10, consumed:2.25, held:1.5, available:6.25 }],
+    attribution:[{ dimension:'provider', value:'fixture-local', effects:2, knownUsd:2.25, unknown:1, reservedUsd:3.5, heldUsd:1.5 }],
+    trends:[{ admissionDayUtc:'2026-12-06', knownSettledUsd:2.25, inputTokens:56, outputTokens:120, unknownCharges:1 },
+      { admissionDayUtc:'2026-12-07', knownSettledUsd:0, inputTokens:null, outputTokens:null, unknownCharges:0 }],
+    consumption:[{ funding:'Local', localSlots:1, inputTokens:56, outputTokens:120 }, { funding:'Metered', inputTokens:null, outputTokens:null }],
+    efficiency:[], spendingEstimate:{ estimatedUsd:null, pairedActualUsd:2.25, actualMinusEstimatedUsd:.25 } };
+}
+const issuer = origin + '/issuer';
+const registration = { issuer, discovery:issuer + '/metadata', authorizationEndpoint:issuer + '/authorize', tokenEndpoint:issuer + '/token',
+  redirectUri:origin + '/console/callback', resourceParameter:'resource', resource:'urn:orchestrix:synthetic', clientId:'fixture-portal', scope:'identity:read workspace:read workflow:run' };
+
+async function serve(request, response) {
+  response.setHeader('Content-Security-Policy', CSP);
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Cache-Control', 'no-store');
+  const url = new URL(request.url, origin);
+  const { pathname, searchParams } = url;
+  const method = request.method;
+  if (pathname === '/__fixture/control' && method === 'POST') {
+    const changes = JSON.parse(await read(request));
+    if (changes.reset) state = reset();
+    for (const key of ['login','revoked','expires','mode']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    return json(response, { ok:true });
+  }
+  if (pathname === '/__fixture/state') {
+    const { codes: discarded, ...snapshot } = state;
+    void discarded;
+    return json(response, snapshot);
+  }
+  if (pathname === '/console/registration') return json(response, registration);
+  if (pathname === '/issuer/metadata') return json(response, { issuer,
+    authorization_endpoint:registration.authorizationEndpoint, token_endpoint:registration.tokenEndpoint, code_challenge_methods_supported:['S256'] });
+  if (pathname === '/issuer/authorize') {
+    const oauthState = searchParams.get('state');
+    const challenge = searchParams.get('code_challenge');
+    if (!oauthState || !challenge || searchParams.get('code_challenge_method') !== 'S256' ||
+      searchParams.get('redirect_uri') !== registration.redirectUri || searchParams.get('client_id') !== registration.clientId) return fail(response, 400);
+    const code = 'fixture-code-' + state.codes.size;
+    state.codes.set(code, challenge);
+    response.writeHead(302, { Location: registration.redirectUri + '?' + new URLSearchParams({ code, state:state.mode === 'bad-state' ? 'Z'.repeat(43) : oauthState }) });
+    return response.end();
+  }
+  if (pathname === '/issuer/token' && method === 'POST') {
+    const body = new URLSearchParams(await read(request));
+    const code = body.get('code');
+    const challenge = createHash('sha256').update(body.get('code_verifier') ?? '').digest('base64url');
+    if (body.get('grant_type') !== 'authorization_code' || body.get('redirect_uri') !== registration.redirectUri || state.codes.get(code) !== challenge) return fail(response, 400);
+    state.codes.delete(code);
+    state.calls.push({ method, path:pathname, verifiedPkce:true });
+    return json(response, { token_type:'Bearer', access_token:'fixture-' + state.login + '-token', expires_in:state.expires });
+  }
+  if (pathname.startsWith('/console/assets/')) {
+    const name = pathname.split('/').at(-1);
+    if (!/^[\w-]+\.(css|js)$/.test(name)) return fail(response,404);
+    const file = readFileSync(new URL('../dist/assets/' + name, import.meta.url));
+    response.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css' : 'text/javascript' });
+    return response.end(file);
+  }
+  if (pathname === '/console' || pathname.startsWith('/console/')) {
+    response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' });
+    return response.end(readFileSync(new URL('../dist/index.html', import.meta.url)));
+  }
+  if (pathname === '/health/ready') return state.mode === 'outage' ? fail(response,503) : json(response,null,204);
+  if (pathname === '/health/identity-crypto') return json(response,{ policyVersion:1, transportKeyEstablishment:'Classical', tokenSignature:'Classical' });
+  if (pathname === '/api/v1/observability/operations' || pathname.startsWith('/api/v1/tasks/')) {
+    if (request.headers.authorization !== 'Bearer ' + 'c'.repeat(64)) return fail(response,401);
+    if (pathname.endsWith('/operations')) {
+      state.telemetryRequests++;
+      if (state.mode === 'outage') return fail(response,503);
+      return json(response,{ version:1, source:SOURCE, readiness:true, ready:true, freshness:'Current', activeAlerts:1,
+        latest, history:[{ ...latest, observedAt:'2026-12-08T07:59:00Z', processCpuCores:.15 },latest],
+        timings:[{operation:'fixture.read', samples:3, p50Ms:1.25,p95Ms:4.25,p99Ms:5.25,smallSample:true,coverage:'Retained completed spans'}] });
+    }
+    const key = pathname.split('/')[4];
+    if (pathname.endsWith('/telemetry')) return json(response,{ task:key, operations:[] });
+    if (method === 'PUT') state.checks.set(key,{ id:key, state:'queued' });
+    return state.checks.has(key) ? json(response,state.checks.get(key),method === 'PUT' ? 202 : 200) : fail(response,404);
+  }
+  const principal = self(request);
+  if (!principal || state.mode === 'expired') return fail(response,401);
+  if (pathname === '/api/v1/identity') return json(response,{ principalId:principal, kind:0 });
+  const parts = pathname.split('/').slice(4);
+  const [workspace, resource, a, b, c, d, e, f] = parts;
+  if (resource === 'membership') {
+    if (state.revoked && workspace === W || ![W,B].includes(workspace) || !state.members[principal] || state.members[principal].status === 2) return fail(response,404);
+    return json(response,{ workspace, principal, ...state.members[principal], role: workspace === B ? 0 : state.members[principal].role });
+  }
+  if (pathname.endsWith('/clarification/answer') && method === 'POST') {
+    const body = JSON.parse(await read(request));
+    if (principal !== USER || body.version !== 3 || body.scope.task !== T || body.scope.revision !== REV || body.scope.workspace !== W ||
+      pathname.split('/')[4] !== R || !state.questions || !body.values?.intent) return fail(response,409);
+    state.calls.push({ method, path:pathname, body });
+    state.questions = false;
+    return json(response,{ state:'Queued' });
+  }
+  if (!['/api/v1/workspaces/' + W, '/api/v1/workspaces/' + B].some(path => pathname.startsWith(path + '/'))) return fail(response,404);
+  if (state.revoked && workspace === W) return fail(response,404);
+  const admin = principal === ADMIN && workspace === W && state.members[principal].role === 1;
+  const adminOnly = ['members','membership-history','work-sources','reconciliation','funding-allowances'].includes(resource) ||
+    resource === 'observability' && !['self-financial','tasks','runs'].includes(a) ||
+    resource === 'reports' && a === 'aggregate' || resource === 'activity' && !a;
+  if (adminOnly && !admin) return fail(response,404);
+  state.calls.push({ method, path:pathname, query:Object.fromEntries(searchParams) });
+  if (resource === 'invitations' && a === 'accept' && method === 'POST') {
+    const member = state.members[principal];
+    if (member.status !== 0 || member.revision !== Number(searchParams.get('revision'))) return fail(response,409);
+    member.status = 1;
+    member.revision++;
+    return json(response,null,204);
+  }
+  if (resource === 'backlog' && !a) {
+    if (state.mode === 'oversized') {
+      response.writeHead(200, { 'Content-Type':'application/json' });
+      return response.end('["' + 'x'.repeat(1_100_000) + '"]');
+    }
+    if (state.mode === 'malformed') { response.writeHead(200, { 'Content-Type':'application/json' }); return response.end('['); }
+    if (state.mode === 'redirect') { response.writeHead(302,{Location:origin + '/__fixture/state'}); return response.end(); }
+    if (state.mode === 'limited') return fail(response,429);
+    const list = [exposeTask(workspace), ...Array.from({ length: state.mode === 'large' ? 69 : 0 }, (_, index) => exposeTask(workspace,index + 1))];
+    const after = searchParams.get('after');
+    const start = after ? list.findIndex(item => item.id === after) + 1 : 0;
+    return json(response,list.slice(start,start + Number(searchParams.get('limit') ?? 50)));
+  }
+  if (resource === 'backlog' && a === T && !b) return json(response,exposeTask(workspace));
+  if (resource === 'backlog' && a === T && b === 'assignment' && method === 'PUT') {
+    if (!admin || searchParams.get('revision') !== REV) return fail(response,409);
+    state.assignment = { owner:searchParams.get('owner'), delegate:searchParams.get('delegatePrincipal') };
+    return json(response,null,204);
+  }
+  if (resource === 'runs' || resource === 'backlog' && b === 'runs' && !c) return json(response,runs(workspace,principal));
+  if (resource === 'questions') return json(response,state.questions && principal === USER ? [{ run:R, task:T, version:3,
+    scope:{ workspace,task:T,revision:REV }, gaps:[{ key:'intent', question:'Confirm the permitted approach' }] }] : []);
+  if (resource === 'backlog' && a === T && b === 'runs' && c) {
+    const binding = runs(workspace,principal).find(item => item.id === c);
+    if (!d && method === 'POST') {
+      if (!['Analyze','Assist','Build'].includes(searchParams.get('mode')) || binding) return fail(response,409);
+      const entry = { id:c, task:T, requester:principal, workspace, revision:REV, mode:searchParams.get('mode'), state:'Queued', enqueuedAt:stamp };
+      state.runs.push(entry);
+      return json(response,entry,202);
+    }
+    if (!binding) return fail(response,404);
+    if (!d) return json(response,binding);
+    if (d === 'graph') return json(response,{ revision:REV, stages });
+    if (d === 'output') return json(response,{ run:c, content:'Synthetic engineering output' });
+    if (d === 'history') return json(response,[{ id:c, kind:'Admitted', recordedAt:stamp, revision:REV }]);
+    if (d === 'continue' || d === 'cancel') return json(response,{ state:d === 'cancel' ? 'Cancelled' : 'Queued' });
+    if (d === 'candidate' && e === 'review') return json(response,{ diff:'+ fixture result\n- old result', reportDigest:REPORT,
+      evidence:{ run:c, taskRevision:REV, diffDigest:DIFF, baseRevisions:{ fixture:'base-commit' } } });
+    if (d === 'candidate' && e === 'publication') {
+      if (!f) return json(response,{ digest:DIGEST, manifest:{ workspace, task:T, run:c, taskRevision:REV, diffDigest:DIFF,
+        reportDigest:state.mode === 'stale' ? DIGEST : REPORT, git:{ repositoryKey:'fixture', baseCommit:'base-commit' } } });
+      const operation = parts[8];
+      if (f !== DIGEST) return fail(response,409);
+      if (operation === 'approve' && method === 'POST') {
+        if (state.mode === 'approval-conflict') return fail(response,409);
+        state.approval = true;
+        return json(response,null,204);
+      }
+      if (operation === 'publish' && method === 'POST') {
+        if (!state.approval || state.published) return fail(response,409);
+        state.published++;
+        return state.mode === 'unknown-publish' ? fail(response,503) : json(response,{ draft:'fixture-draft', status:'Created' });
+      }
+      if (operation === 'reconcile' && method === 'POST') return json(response,{ status:state.published ? 'Existing' : 'Unresolved', draft:state.published ? 'fixture-draft' : null });
+    }
+  }
+  if (resource === 'balance' || resource === 'members' && b === 'balance') return json(response,{ version:state.creditVersion, balance:{ availableUsd:state.credit, hardCeilingUsd:10, reservedUsd:1.5 } });
+  if (resource === 'activity' || resource === 'members' && b === 'activity') return json(response,{ fromUtc:searchParams.get('fromUtc'),toUtc:searchParams.get('toUtc'),modes:[{ mode:0,distinctCompleted:3 }], knownSettledUsd:2.25 });
+  if (resource === 'members' && !a) return json(response,Object.entries(state.members).map(([principal,value])=>({workspace,principal,...value})).sort((a,b)=>a.principal.localeCompare(b.principal)));
+  if (resource === 'membership-history') return json(response,Object.entries(state.members).map(([principal,value])=>({membership:{workspace,principal,...value}, actor:ADMIN, recordedAt:stamp})));
+  if (resource === 'members' && ['role','disabled','invitation'].includes(b) && method === 'PUT') {
+    const existing = state.members[a];
+    if (Number(searchParams.get('revision')) !== (existing?.revision ?? 0)) return fail(response,409);
+    state.members[a] = { role:b === 'role' ? Number(searchParams.get('role') === 'Administrator') : existing?.role ?? 0,
+      revision:(existing?.revision ?? 0) + 1, status:b === 'disabled' ? 2 : b === 'invitation' ? 0 : 1 };
+    return json(response,null,204);
+  }
+  if (resource === 'members' && b === 'credit-adjustments' && method === 'POST') {
+    const body = JSON.parse(await read(request));
+    if (body.version !== state.creditVersion || state.mode === 'credit-conflict') return fail(response,409);
+    const before = state.credit;
+    if (body.change === 0 || body.change === 1) state.credit += body.usd;
+    if (body.change === 2) state.credit -= body.usd;
+    state.creditVersion++;
+    return json(response,{ version:state.creditVersion, before:{ availableUsd:before }, after:{ availableUsd:state.credit } });
+  }
+  if (resource === 'funding-allowances' && method === 'PUT') {
+    state.funding.push(Object.fromEntries(searchParams));
+    return json(response,null,204);
+  }
+  if (resource === 'work-sources') {
+    if (!a) return json(response,[{ connection:CONNECTION,container:'fixture/repository',enabled:true,version:1,mappingVersion:state.mappingVersion,availability:'Visible',freshUntil:stamp }]);
+    if (!b) return json(response,{ availability:'Visible', version:1 });
+    if (b === 'mappings') return json(response,state.mapping ? [{ account:'fixture-user', principal:state.mapping }] : []);
+    if (b === 'history') return json(response,[{account:'fixture-user', actor:ADMIN, recordedAt:stamp}]);
+    if (b === 'sync' && method === 'POST') { state.sourceSync++; return json(response,{ more:false,unavailable:false }); }
+    if (b === 'mapping' && method === 'PUT') {
+      if (Number(searchParams.get('version')) !== state.mappingVersion) return fail(response,409);
+      state.mapping = searchParams.get('verifiedPrincipal');
+      state.mappingVersion++;
+      return json(response,null,204);
+    }
+  }
+  if (resource === 'reconciliation') {
+    if (!a) return json(response,state.recordedReceipt ? [] : [{job:R,dispatch:DISPATCH,version:4,reason:'ExternalOutcomeUnknown'}]);
+    if (a === R && b === 'receipts' && c === DISPATCH && Number(searchParams.get('version')) === 4 && !state.recordedReceipt) {
+      state.recordedReceipt = true;
+      return json(response,{ status:'Applied',state:'Completed' });
+    }
+    return fail(response,409);
+  }
+  if (resource === 'observability') {
+    if (a === 'incidents') {
+      if (!b) return json(response,[{rule:RULE,revision:state.incidentRevision,policyVersion:1,state:state.incident,severity:2,evaluatedAt:stamp}]);
+      if (c === 'history') return json(response,[{state:'Open',recordedAt:stamp},{state:state.incident,revision:state.incidentRevision}]);
+      if (c === 'ack' && method === 'POST' && Number(searchParams.get('revision')) === state.incidentRevision) {
+        state.incident = 'Acknowledged';
+        state.incidentRevision++;
+        return json(response,null,204);
+      }
+      return fail(response,409);
+    }
+    if (a === 'policies') {
+      if (!b) return json(response,[state.policy]);
+      if (c === 'versions') return json(response,Number(searchParams.get('after') ?? 0) >= state.policy.version ? [] : [{ actor:ADMIN,recordedAt:stamp,policy:state.policy }]);
+      if (method === 'POST') {
+        state.policy = JSON.parse(await read(request));
+        return json(response,null,204);
+      }
+    }
+    if (a === 'notifications') return json(response,[{rule:RULE,state:'Delivered',recordedAt:stamp}]);
+    if (a === 'runs') return json(response,{runs:runs(workspace,principal).map(row => ({ ...row, run:row.id })),nextAfter:null});
+    if (a === 'tasks' && b === T && c === 'runs' && runs(workspace,principal).some(row => row.id === d)) return json(response,{
+      version:1, source:SOURCE, workspace,task:T,run:d, revision:REV, state:'Completed', stages, elapsedMs:120, timings:[
+        {job:d,admittedAt:stamp,terminalAt:'2026-12-08T08:00:00.120Z',elapsedMs:120},
+        {job:DISPATCH,admittedAt:'2026-12-08T08:00:00.020Z',terminalAt:'2026-12-08T08:00:00.110Z',elapsedMs:90}],
+      effects:[{ role:'author', funding:'Local', actualUsd:null }],reviews:[],spans:[],retainedSpans:0,
+      candidate:{diffDigest:DIFF,checks:[{name:'verify',exitCode:0}]},events:[{sequence:3, kind:'Admitted'}], nextAfter:null });
+    const from = searchParams.get('from'), until = searchParams.get('until');
+    if (!from || !until) return fail(response,400);
+    let data = finance();
+    if (a === 'execution') data = { workflows:4, eligibleQueuedJobs:2, pendingClarification:1, unresolvedEffects:1,
+      admissionsByUtcDay:[{ day:'2026-12-07',admissions:3 }], workflowStates:[{ state:'Running',count:2 }] };
+    if (a === 'quality') data = { suppressed:state.mode === 'suppressed', metrics:[{metric:'Verification',numerator:7,denominator:8,value:.875}], trends:[
+      { admissionDayUtc:'2026-12-07', suppressed:state.mode === 'suppressed', verified:7 }] };
+    if (a === 'providers') data = [
+      {cohort:DIGEST,provider:'fixture-local',model:'fixture-v2',modelRevision:'v2-test',attempts:8,unknown:0,p50Ms:46,p95Ms:101,verified:7},
+      {cohort:DIGEST,provider:'fixture-metered',model:'fixture-v3',modelRevision:'v3-test',attempts:8,unknown:1,p50Ms:51,p95Ms:108,verified:6},
+    ].filter(row => !searchParams.get('provider') || row.provider === searchParams.get('provider'));
+    return json(response,{version:1,workspace,view:a,source:SOURCE,coverage:'Fixture coverage',fromUtc:from+'T00:00:00Z',untilUtc:until+'T00:00:00Z',asOfUtc:stamp,data});
+  }
+  if (resource === 'reports') {
+    if (a === 'tasks' && b === T) {
+      if (c === 'outcomes' && method === 'POST') {
+        const body = JSON.parse(await read(request));
+        if (body.expectedRevision !== state.reviewed.length || body.run !== R || body.candidateDigest !== DIFF || body.reportDigest !== REPORT) return fail(response,409);
+        state.reviewed.push(body);
+        return json(response,{ status:'Recorded',revision:state.reviewed.length });
+      }
+      return json(response,{revision:state.reviewed.length,outcomes:state.reviewed,runs:[{run:R,taskRevision:REV,mode:'Build',candidateDigest:DIFF,reportDigest:REPORT}]});
+    }
+    if (a === 'self' && b === 'financial') return json(response,{ costPerAcceptedTaskUsd:2.25, accepted:1, coverage:'Complete' });
+    const week = searchParams.get('week');
+    const subject = a === 'aggregate' ? null : a === 'members' ? b : principal;
+    const scope = a === 'members' ? 'member' : a;
+    if (state.mode === 'suppressed') return json(response,{ scope, subject, state:'suppressed', report:null });
+    if (!week) return fail(response,400);
+    const start = new Date(week + 'T00:00:00Z');
+    const until = new Date(+start + 7 * 86_400_000);
+    return json(response,{ state:'current',scope,subject, report:{ workspace, fromUtc:start.toISOString(),toUtc:until.toISOString(),asOfUtc:stamp,
+      coverage:'Synthetic fixture', adoption:{ activeHumans:6,eligibleHumans:8,repeatActiveHumans:5,repeatEligibleHumans:7 },
+      outcomes:{accepted:8,admitted:10,open:1,rejected:1,cancelled:0}, metering:{tokensPerAcceptedTask:state.mode === 'partial' ? null : 12000,knownAttempts:8,expectedAttempts:8},
+      suggestions:[],tasks:[{task:T}] } });
+  }
+  return fail(response,404);
+}
+const server = createServer({ key:readFileSync(key), cert:readFileSync(cert) });
+server.on('request', (request,response) => {
+  void serve(request,response).catch(error => {
+    console.error('Synthetic fixture failed:', error.code ?? error.name);
+    if (!response.headersSent) fail(response,500); else response.destroy();
+  });
+});
+server.once('error', error => { console.error(error.code); rmSync(root,{recursive:true,force:true}); process.exitCode = 1; });
+server.listen(port,'127.0.0.1',() => console.log('Synthetic fixture listening on ' + origin));
+for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {
+  server.close(() => { rmSync(root,{recursive:true,force:true}); process.exitCode = 0; });
+  server.closeAllConnections();
+});

@@ -1,0 +1,465 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const W = '00000000-0000-0000-0000-000000000001';
+const B = '00000000-0000-0000-0000-000000000002';
+const T = '00000000-0000-0000-0000-000000000010';
+const RUN = '00000000-0000-0000-0000-000000000020';
+const USER = '00000000-0000-0000-0000-000000000030';
+const ADMIN = '00000000-0000-0000-0000-000000000040';
+const MANIFEST = 'a'.repeat(64);
+const engineer = '/console/engineer/' + W + '/';
+const admin = '/console/workspace/' + W + '/';
+
+async function fixture(request: APIRequestContext, data: Record<string, string | boolean | number>) {
+  expect((await request.post('/__fixture/control',{ data })).ok()).toBeTruthy();
+}
+async function state(request: APIRequestContext) { return (await request.get('/__fixture/state')).json(); }
+async function signIn(page: Page, route: string, request: APIRequestContext, identity = 'engineer') {
+  await fixture(request,{login:identity});
+  await page.goto(route);
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button',{ name:'Sign in', exact:true }).click();
+  await popup;
+}
+async function connect(page: Page, route: string) {
+  await page.goto('/console/platform/' + route);
+  await page.getByLabel('Management credential').fill('c'.repeat(64));
+  await page.getByRole('button',{ name:'Connect to instance' }).click();
+}
+async function confirm(page: Page, name: string) {
+  await page.getByRole('button',{ name, exact:true }).click();
+  await page.getByRole('dialog',{ name, exact:true }).getByRole('button',{ name:'Confirm', exact:true }).click();
+}
+async function a11y(page: Page) {
+  const findings = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
+  expect(findings.violations.filter(item => item.impact === 'critical' || item.impact === 'serious')).toEqual([]);
+}
+const errors = new WeakMap<Page,string[]>();
+const expectedRefusals = new WeakMap<Page,Set<string>>();
+test.beforeEach(async ({ page, request }) => {
+  await fixture(request,{reset:true});
+  const problems: string[] = [];
+  errors.set(page,problems);
+  expectedRefusals.set(page,new Set());
+  page.on('pageerror',error => problems.push(error.message));
+  page.on('console',message => {
+    const location = message.location().url;
+    if (message.type() === 'error' && !/status of (400|401|403|404|409|422|429|503)/.test(message.text()) &&
+      !(location && expectedRefusals.get(page)?.has(new URL(location).pathname))) problems.push(message.text());
+  });
+  page.on('requestfailed',request => {
+    const path = new URL(request.url()).pathname;
+    if (!/ERR_ABORTED|Cancelled|NS_BINDING_ABORTED|interrupted|Load request cancelled|redirect/i.test(request.failure()?.errorText ?? '') &&
+      !expectedRefusals.get(page)?.has(path) && path !== '/issuer/authorize') problems.push('Unexpected request failure: ' + path);
+  });
+});
+test.afterEach(async ({ page }) => expect(errors.get(page)).toEqual([]));
+
+test('@critical @responsive engineer sign-in, search, literal evidence and sign-out', async ({ page,request }) => {
+  await signIn(page, engineer + 'tasks', request);
+  await expect(page.getByRole('heading',{name:'My work',exact:true})).toBeVisible();
+  expect((await state(request)).calls.filter((item: {verifiedPkce?:boolean}) => item.verifiedPkce)).toHaveLength(1);
+  await page.getByRole('searchbox').fill('missing');
+  await expect(page.getByText('No records in the selected scope.')).toBeVisible();
+  await page.getByRole('searchbox').fill('scheduled');
+  await page.getByRole('link',{name:'Open ENG-38'}).click();
+  await expect(page.getByText('<img src=x onerror="window.untrusted=true">',{exact:true})).toBeVisible();
+  await expect(page.locator('main img')).toHaveCount(0);
+  await expect(page.getByRole('heading',{ name:'Restore scheduled build' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'Sign out'}).click();
+  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(() => [window.localStorage.length,window.sessionStorage.length])).toEqual([0,0]);
+});
+test('@critical direct navigation cannot grant workspace or platform authority', async ({ page,request }) => {
+  await signIn(page,admin+'members',request);
+  await expect(page.getByRole('heading',{ name:'Workspace administration denied' })).toBeVisible();
+  await expect(page.getByRole('link',{name:'Members & access'})).toHaveCount(0);
+  expect((await state(request)).calls.some((item: {path:string}) => item.path.endsWith('/members'))).toBe(false);
+  expect((await request.get('/api/v1/workspaces/'+W+'/members',{headers:{Authorization:'Bearer fixture-engineer-token'}})).status()).toBe(404);
+  expect((await request.get('/api/v1/observability/operations',{headers:{Authorization:'Bearer fixture-admin-token'}})).status()).toBe(401);
+  await page.goto('/console/platform/operations');
+  await expect(page.getByLabel('Management credential')).toBeVisible();
+  await expect(page.getByText('Resident memory',{exact:true})).toHaveCount(0);
+});
+test('@critical clarification binds current scope and unlocks only its current run', async ({ page,request }) => {
+  await signIn(page,engineer+'clarifications',request);
+  await page.getByRole('button',{name:'Review questions'}).click();
+  await page.getByLabel('Confirm the permitted approach').fill('Keep the requested scope.');
+  await page.getByRole('button',{name:'Submit scoped answers'}).press('Enter');
+  await expect(page.getByText('Clarification response recorded.',{exact:false})).toBeVisible();
+  const commands = (await state(request)).calls.filter((item: {path:string}) => item.path.endsWith('/clarification/answer'));
+  expect(commands).toHaveLength(1);
+  expect(commands[0].body).toEqual({version:3,scope:{workspace:W,task:T,revision:'fixture-source-17'},values:{intent:'Keep the requested scope.'}});
+  expect((await state(request)).questions).toBe(false);
+});
+for (const mode of ['Analyze','Assist','Build']) test('start ' + mode + ' binds task and generates a single run receipt', async ({ page,request }) => {
+  await signIn(page,engineer+'tasks/'+T,request);
+  await page.getByLabel('Execution mode').selectOption(mode);
+  await confirm(page,'Start '+mode);
+  await expect(page.getByRole('heading',{name: mode+' run',exact:true})).toBeVisible();
+  expect((await state(request)).runs).toMatchObject([{workspace:W,task:T,mode,revision:'fixture-source-17'}]);
+});
+test('@critical graph and timing bind actual retained evidence', async ({ page,request }) => {
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await expect(page.getByRole('heading',{name:'Investigation evidence'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Investigation evidence'})).toContainText('120');
+  await page.getByRole('link',{name:'review evidence',exact:true}).click();
+  await expect(page.locator('#stage-evidence')).toContainText('fixture-reviewer');
+  await expect(page.getByRole('table',{name:'Stage execution and funding'})).toContainText('NotRun');
+  await page.getByRole('button',{name:'Engineering output'}).click();
+  await expect(page.getByText('Synthetic engineering output')).toBeVisible();
+  await page.getByRole('button',{name:'Run history',exact:true}).click();
+  await expect(page.getByText('Admitted · 2026-12-08T08:00:00Z')).toBeVisible();
+});
+async function review(page: Page) {
+  await page.getByRole('button',{name:'Candidate & publication'}).click();
+  await page.getByRole('button',{name:'Load candidate and manifest'}).click();
+}
+test('@critical approval binds exact evidence, publication is separate and reconciliation finds one effect', async ({ page,request }) => {
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await review(page);
+  await expect(page.getByText(MANIFEST,{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Approve exact manifest'})).toBeDisabled();
+  await page.getByRole('checkbox',{name:/I reviewed this exact manifest/}).check();
+  await page.getByRole('button',{name:'Approve exact manifest'}).click();
+  await expect(page.getByText('Exact manifest approved.',{exact:false})).toBeVisible();
+  expect(await state(request)).toMatchObject({approval:true,published:0});
+  await fixture(request,{mode:'unknown-publish'});
+  await confirm(page,'Publish approved draft');
+  await expect(page.getByText('Publication may be unresolved.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Publish approved draft'})).toBeDisabled();
+  await page.getByRole('button',{name:'Check for existing draft'}).click();
+  await expect(page.getByText('fixture-draft',{exact:true})).toBeVisible();
+  expect((await state(request)).published).toBe(1);
+});
+test('mismatched and stale approvals cannot publish', async ({ page,request }) => {
+  await fixture(request,{mode:'stale'});
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await review(page);
+  await expect(page.getByRole('alert')).toContainText('Review evidence changed');
+  await fixture(request,{mode:'approval-conflict'});
+  await page.getByRole('button',{name:'Load candidate and manifest'}).click();
+  await page.getByRole('checkbox',{name:/I reviewed this exact manifest/}).check();
+  await page.getByRole('button',{name:'Approve exact manifest'}).click();
+  await expect(page.getByRole('alert')).toContainText('Stale revision');
+  await expect(page.getByRole('button',{name:'Publish approved draft'})).toBeDisabled();
+  expect(await state(request)).toMatchObject({approval:false,published:0});
+});
+test('reviewed outcome confirmation and correction bind the current evidence without publishing', async ({ page,request }) => {
+  await signIn(page,engineer+'tasks/'+T,request);
+  await page.getByRole('button',{name:'Load outcome history'}).click();
+  const scope = page.getByRole('region',{name:'Reviewed outcome',exact:true});
+  async function submit(disposition: string, prior?: string) {
+    await scope.getByLabel('Reviewed run').selectOption(RUN);
+    if (prior) await scope.getByLabel('Earlier outcome to supersede').selectOption(prior);
+    await scope.getByLabel('Disposition').selectOption(disposition);
+    if (!prior) await scope.getByLabel('Material rework',{exact:true}).check();
+    await expect(scope.getByRole('button',{name:'Record reviewed outcome'})).toBeDisabled();
+    await scope.getByLabel('I reviewed this exact run and outcome.').check();
+    await scope.getByRole('button',{name:'Record reviewed outcome'}).click();
+    await expect(scope.getByRole('table',{name:'Current outcomes'})).toContainText(disposition);
+  }
+  await submit('Accepted');
+  const prior = (await state(request)).reviewed[0].operation;
+  await submit('Rejected',prior);
+  expect((await state(request)).reviewed).toMatchObject([
+    { expectedRevision:0, run:RUN, disposition:'Accepted', materialRework:true },
+    { expectedRevision:1, run:RUN, disposition:'Rejected', materialRework:true, supersedes:prior }]);
+  expect((await state(request)).published).toBe(0);
+});
+test('@critical workspace credit edit shows before and after and sends exact version once', async ({ page,request }) => {
+  await signIn(page,admin+'members',request,'admin');
+  await page.getByRole('row').filter({hasText:USER}).getByRole('button',{name:/Manage member/}).click();
+  await page.getByLabel('Amount in USD').fill('2.25');
+  await page.getByLabel('Reason',{exact:true}).fill('Fixture allowance adjustment');
+  await confirm(page,'Apply versioned credit change');
+  await expect(page.getByRole('heading',{name:'Credit before and after'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Versioned member credit'})).toContainText('7.25');
+  expect(await state(request)).toMatchObject({credit:7.25,creditVersion:3});
+});
+test('membership roles and source account mapping persist in the fixture backend', async ({ page,request }) => {
+  await signIn(page,admin+'members',request,'admin');
+  await page.getByRole('row').filter({hasText:USER}).getByRole('button',{name:/Manage member/}).click();
+  await confirm(page,'Change role');
+  await expect(page.getByRole('row').filter({hasText:USER})).toContainText('Administrator');
+  expect((await state(request)).members[USER]).toMatchObject({role:1,revision:2});
+  await page.getByRole('link',{name:'Work sources',exact:true}).click();
+  await page.getByRole('button',{name:'Manage fixture/repository'}).click();
+  await page.getByRole('button',{name:'Edit mapping'}).click();
+  await page.getByLabel('Verified workspace principal').selectOption(ADMIN);
+  await confirm(page,'Save versioned mapping');
+  await expect(page.getByRole('table',{name:'Verified account mappings'})).toContainText(ADMIN);
+  await confirm(page,'Synchronize source');
+  await expect.poll(async () => (await state(request)).sourceSync).toBe(1);
+  expect(await state(request)).toMatchObject({mappingVersion:2,mapping:ADMIN});
+});
+test('@critical incident acknowledgement and exact receipt resolution retain evidence', async ({ page,request }) => {
+  await signIn(page,admin+'incidents',request,'admin');
+  await page.getByRole('button',{ name:/Inspect incident/ }).click();
+  await expect(page.getByText('QueueAgeSeconds',{exact:true})).toBeVisible();
+  await confirm(page,'Acknowledge incident');
+  await expect(page.getByRole('table',{name:'Workspace incidents'})).toContainText('Acknowledged');
+  expect(await state(request)).toMatchObject({incident:'Acknowledged',incidentRevision:2});
+  await page.getByRole('link',{name:'Recovery',exact:true}).click();
+  await page.getByRole('button',{name:'Inspect receipt'}).click();
+  await confirm(page,'Apply recorded receipt');
+  await expect(page.getByText('Applied',{exact:true})).toBeVisible();
+  expect((await state(request)).recordedReceipt).toBe(true);
+});
+test('provider comparison and drill-down retain a qualified cohort and scope', async ({ page,request }) => {
+  await signIn(page,admin+'providers',request,'admin');
+  await expect(page.getByRole('table',{name:'Comparable model cohorts'})).toContainText('v2-test');
+  await page.getByRole('row').filter({hasText:'v2-test'}).getByRole('button',{name:'Inspect my matching runs'}).click();
+  await expect(page.getByRole('table',{name:'My comparable executions'})).toContainText('Build');
+  expect((await state(request)).calls.some((item: {query?:{cohort?:string}}) => item.query?.cohort === MANIFEST)).toBe(true);
+});
+test('financial and weekly charts preserve units, exact values and partial coverage', async ({ page,request }) => {
+  await signIn(page,engineer+'usage',request);
+  await page.getByText('Known settled charges data and accessible chart alternative',{exact:true}).click();
+  await expect(page.getByRole('table',{name:'Known settled charges (USD per UTC admission day)'})).toContainText('2.25');
+  await page.getByText('Observed input tokens data and accessible chart alternative',{exact:true}).click();
+  await expect(page.getByRole('table',{name:'Observed input tokens (tokens per UTC admission day)'})).toContainText('Unavailable');
+  await page.getByRole('link',{name:'Quality & outcomes'}).click();
+  await fixture(request,{mode:'partial'});
+  await page.getByRole('button',{name:'View weekly reports'}).click();
+  await page.getByText('Weekly tokens per accepted task data and accessible chart alternative',{exact:true}).click();
+  await expect(page.getByRole('table',{name:'Weekly tokens per accepted task (tokens per accepted task)'})).toContainText('incomplete evidence');
+});
+test('small cohorts do not disclose derived counts', async ({ page,request }) => {
+  await fixture(request,{mode:'suppressed'});
+  await signIn(page,admin+'quality',request,'admin');
+  await expect(page.getByText('Technical measures suppressed for this cohort.')).toBeVisible();
+  await page.getByRole('button',{name:'View weekly reports'}).click();
+  await page.getByText('Weekly adoption data and accessible chart alternative',{exact:true}).click();
+  await expect(page.getByRole('table',{name:'Weekly adoption (active humans)'})).toContainText('Suppressed');
+  await expect(page.getByRole('table',{name:'Weekly adoption (active humans)'})).not.toContainText('eligibleHumans');
+  await expect(page.locator('main svg.chart')).toHaveCount(0);
+});
+test('@critical @responsive platform diagnostics and infrastructure measurements stay instance scoped', async ({ page,request }) => {
+  await connect(page,'operations');
+  await expect(page.getByText('0.27',{exact:true})).toBeVisible();
+  await page.getByText('CPU utilization data and accessible chart alternative',{exact:true}).click();
+  await expect(page.getByRole('table',{name:'CPU utilization (effective cores)'})).toContainText('0.15');
+  await expect(page.getByRole('table',{name:'Retained operation latency'})).toContainText('4.25');
+  expect((await state(request)).telemetryRequests).toBe(1);
+  if (await page.getByRole('button',{name:'Navigation'}).isVisible()) await page.getByRole('button',{name:'Navigation'}).click();
+  await page.getByRole('link',{name:'Incidents & recovery'}).click();
+  await page.getByRole('button',{name:'Submit queue check'}).click();
+  await expect(page.getByText('queued',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Diagnostic ID')).not.toHaveValue('');
+});
+test('revocation clears workspace contents even when the backend hides the denial as 404', async ({ page,request }) => {
+  await signIn(page,engineer+'tasks',request);
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toBeVisible();
+  await fixture(request,{revoked:true});
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Workspace unavailable'})).toBeVisible();
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
+});
+test('wrong OAuth state exchanges no token', async ({ page,request }) => {
+  await fixture(request,{mode:'bad-state'});
+  await signIn(page,engineer+'tasks',request);
+  await expect(page.getByRole('alert')).toContainText('Sign-in failed');
+  expect((await state(request)).calls.filter((item: {verifiedPkce?:boolean}) => item.verifiedPkce)).toHaveLength(0);
+});
+test('expired session clears project state', async ({ page,request }) => {
+  await signIn(page,engineer+'tasks',request);
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toBeVisible();
+  await fixture(request,{mode:'expired'});
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('Session expired');
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
+});
+test('late results cannot restore a previous workspace after switch or sign-out', async ({ page,request }) => {
+  await signIn(page,engineer+'overview',request);
+  await expect(page.getByText('ENG-38 · Restore scheduled build',{exact:true})).toBeVisible();
+  let release = () => {};
+  const deferred = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/workspaces/'+W+'/backlog?*',async route => {
+    await deferred;
+    await route.fulfill({ json:[{id:T,issue:{title:'Stale source data'}}] }).catch(() => undefined);
+  });
+  const attempted = page.waitForRequest(url => url.url().includes('/'+W+'/backlog?'));
+  await page.getByRole('link',{name:'My work',exact:true}).click();
+  await attempted;
+  await page.getByRole('link',{name:'Switch workspace'}).click();
+  await page.getByLabel('Workspace ID').fill(B);
+  await page.getByRole('button',{name:'Open workspace'}).click();
+  await expect(page.getByText('ENG-38 · Secondary workspace task')).toBeVisible();
+  await page.getByRole('button',{name:'Sign out'}).click();
+  release();
+  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+  await expect(page.getByText('Stale source data')).toHaveCount(0);
+});
+for (const [mode,message] of [['oversized','Response exceeds'],['malformed','invalid JSON'],['limited','Service capacity reached']]) {
+  test('bounded negative path for '+mode,async ({ page,request }) => {
+    await fixture(request,{mode:mode!});
+    await signIn(page,engineer+'tasks',request);
+    await expect(page.getByRole('alert')).toContainText(message!);
+    await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
+  });
+}
+test('@responsive @accessibility keyboard, responsive reflow, dialog focus and dark theme', async ({ page,request }) => {
+  await signIn(page,engineer+'tasks/'+T,request);
+  await expect(page.getByRole('heading',{name:'Restore scheduled build'})).toBeVisible();
+  const trigger = page.getByRole('button',{name:'Start Analyze'});
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button',{name:'Cancel'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.getByRole('button',{name:'Dark theme'}).click();
+  await a11y(page);
+  for (const width of [390,768,1440]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+for (const area of ['platform','workspace','engineer']) {
+  test('@visual @accessibility '+area+' landing',async ({ page,request },info) => {
+    await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+    if (area === 'platform') await connect(page,'overview');
+    else await signIn(page,(area === 'workspace' ? admin : engineer)+'overview',request,area === 'workspace' ? 'admin' : 'engineer');
+    await expect(page.getByRole('heading',{level:1,name:/overview/})).toBeVisible();
+    await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
+    await a11y(page);
+    await page.screenshot({path:info.outputPath(area+'-landing.png'),animations:'disabled'});
+    await expect(page).toHaveScreenshot(area+'-landing.png',{ animations:'disabled',maxDiffPixelRatio:0.002 });
+  });
+}
+test('@performance bounded list, latency and workspace navigation measurements',async ({ page,request },info) => {
+  await fixture(request,{mode:'large'});
+  const start = Date.now();
+  await signIn(page,engineer+'tasks',request);
+  await expect(page.getByRole('table',{name:'Assigned tasks'}).getByRole('row')).toHaveCount(51);
+  const first = Date.now() - start;
+  await page.getByRole('button',{name:'Next page'}).click();
+  await expect(page.getByRole('table',{name:'Assigned tasks'}).getByRole('row')).toHaveCount(21);
+  await page.getByRole('button',{name:'Previous page'}).click();
+  await expect(page.getByRole('table',{name:'Assigned tasks'}).getByRole('row')).toHaveCount(51);
+  for (let iteration = 0; iteration < 3; iteration++) {
+    await page.getByRole('link',{name:'Runs',exact:true}).click();
+    await expect(page.getByRole('table',{name:'Run history'})).toContainText('Build');
+    await page.getByRole('link',{name:'My work',exact:true}).click();
+    await expect(page.getByRole('table',{name:'Assigned tasks'})).toContainText('Restore scheduled build');
+  }
+  const apiCalls = (await state(request)).calls.length;
+  const measurements = await page.evaluate(() => ({
+    domNodes:document.querySelectorAll('*').length,
+    heapBytes:(performance as Performance & { memory?: {usedJSHeapSize: number} }).memory?.usedJSHeapSize ?? null,
+  }));
+  expect(first).toBeLessThan(10_000);
+  expect(apiCalls).toBeLessThan(45);
+  await info.attach('controlled-workload',{body:JSON.stringify({firstRenderedTableMs:first,apiCalls,...measurements}),contentType:'application/json'});
+});
+
+test('workspace allowance and versioned incident policy changes can be re-read', async ({page,request}) => {
+  await signIn(page,admin+'finance',request,'admin');
+  await page.getByLabel('Limit in USD').fill('9.25');
+  await page.getByLabel('Opening consumption in USD').fill('1.25');
+  await confirm(page,'Register funding allowance');
+  await expect(page.getByText('Workspace funding allowance recorded.')).toBeVisible();
+  expect((await state(request)).funding).toEqual([{funding:'MeteredMonetary', limitUsd:'9.25',openingConsumedUsd:'1.25'}]);
+  await page.getByRole('link',{name:'Policies & audit'}).click();
+  await page.getByRole('button',{name:/Inspect rule/}).click();
+  await page.getByLabel('Threshold in metric units').fill('42');
+  await page.getByRole('button',{name:'Review rule version'}).click();
+  await confirm(page,'Record policy version');
+  await expect(page.getByRole('table',{name:'Current operational policies'})).toContainText('42');
+  expect((await state(request)).policy).toMatchObject({version:2,threshold:42,metric:'QueueAgeSeconds'});
+});
+test('stale credit submission leaves credit balance unchanged',async ({page,request}) => {
+  await fixture(request,{mode:'credit-conflict'});
+  await signIn(page,admin+'members',request,'admin');
+  await page.getByRole('row').filter({hasText:USER}).getByRole('button',{name:/Manage member/}).click();
+  await page.getByLabel('Amount in USD').fill('2');
+  await page.getByLabel('Reason',{exact:true}).fill('Conflicting revision fixture');
+  await confirm(page,'Apply versioned credit change');
+  await expect(page.getByRole('alert')).toContainText('Stale revision');
+  await expect(page.getByRole('button',{name:'Apply versioned credit change'})).toBeDisabled();
+  expect(await state(request)).toMatchObject({credit:5,creditVersion:2});
+});
+test('a workspace role change and direct API refusal do not confer cross-workspace admin',async ({page,request}) => {
+  await signIn(page,admin+'overview',request,'admin');
+  await expect(page.getByRole('heading',{name:'Workspace overview'})).toBeVisible();
+  await page.getByRole('link',{name:'Switch workspace'}).click();
+  await page.getByLabel('Workspace ID').fill(B);
+  await page.getByRole('button',{name:'Open workspace'}).click();
+  await expect(page.getByRole('heading',{name:'Workspace administration denied'})).toBeVisible();
+  const path = '/api/v1/workspaces/'+B+'/members/'+USER+'/role?role=Administrator&revision=1';
+  expect((await request.put(path,{headers:{Authorization:'Bearer fixture-admin-token'}})).status()).toBe(404);
+  expect((await state(request)).members[USER]).toMatchObject({role:0,revision:1});
+});
+test('service interruption shows unavailable values and refresh recovers', async ({page,request}) => {
+  await fixture(request,{mode:'outage'});
+  await connect(page,'operations');
+  await expect(page.getByRole('alert')).toContainText('service or outcome is unavailable');
+  await expect(page.getByText('0.27',{exact:true})).toHaveCount(0);
+  await fixture(request,{mode:'normal'});
+  await page.getByRole('button',{name:'Refresh now'}).click();
+  await expect(page.getByText('0.27',{exact:true})).toBeVisible();
+});
+test('untrusted response redirect is refused without restoring stale content',async ({page,request}) => {
+  await fixture(request,{mode:'redirect'});
+  expectedRefusals.get(page)?.add('/api/v1/workspaces/'+W+'/backlog');
+  const redirected: string[] = [];
+  page.on('request',event => { if (event.redirectedFrom()) redirected.push(new URL(event.url()).pathname); });
+  await signIn(page,engineer+'tasks',request);
+  await expect(page.getByRole('alert')).toContainText('request could not be completed');
+  expect(redirected).not.toContain('/__fixture/state');
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
+});
+
+const visualPages = [
+  {name:'platform-infrastructure', page:'operations', area:'platform', heading:'Infrastructure'},
+  {name:'platform-providers', page:'providers', area:'platform', heading:'Providers and models'},
+  {name:'platform-configuration', page:'configuration', area:'platform', heading:'Platform configuration'},
+  {name:'platform-trust', page:'governance', area:'platform', heading:'Governance and trust'},
+  {name:'platform-recovery', page:'incidents', area:'platform', heading:'Incidents and recovery'},
+  {name:'workspace-members', page:'members', area:'workspace', heading:'Members and access'},
+  {name:'workspace-finance', page:'finance', area:'workspace', heading:'Budgets and usage'},
+  {name:'workspace-policy', page:'governance', area:'workspace', heading:'Policies and audit'},
+  {name:'workspace-incidents', page:'incidents', area:'workspace', heading:'Workspace incidents'},
+  {name:'workspace-sources', page:'sources', area:'workspace', heading:'Work sources'},
+  {name:'workspace-quality', page:'quality', area:'workspace', heading:'Engineering quality and adoption'},
+  {name:'engineer-task', page:'tasks/'+T, area:'engineer', heading:'Restore scheduled build'},
+  {name:'engineer-run', page:'runs/'+T+'/'+RUN, area:'engineer', heading:'Build run'},
+  {name:'engineer-clarification', page:'clarifications', area:'engineer', heading:'Clarifications'},
+];
+for (const item of visualPages) {
+  test('@visual @accessibility '+item.name,async ({page,request}) => {
+    await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+    if (item.area === 'platform') await connect(page,item.page);
+    else await signIn(page,(item.area === 'workspace' ? admin : engineer)+item.page,request,item.area === 'workspace' ? 'admin' : 'engineer');
+    await expect(page.getByRole('heading',{level:1,name:item.heading,exact:true})).toBeVisible();
+    await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
+    await a11y(page);
+    await expect(page).toHaveScreenshot(item.name+'.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+  });
+}
+test('@visual @accessibility confirmation in dark mobile layout',async ({page,request}) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+  await page.setViewportSize({width:390,height:844});
+  await signIn(page,engineer+'tasks/'+T,request);
+  await page.getByRole('button',{name:'Dark theme'}).click();
+  await page.getByRole('button',{name:'Start Analyze'}).click();
+  await expect(page.getByRole('dialog',{name:'Start Analyze'})).toBeVisible();
+  await a11y(page);
+  await expect(page).toHaveScreenshot('engineer-confirm-dark-mobile.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+});
+test('@visual @accessibility permissions and outage states remain accessible',async ({page,request}) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+  await signIn(page,admin+'members',request);
+  await expect(page.getByRole('heading',{name:'Workspace administration denied'})).toBeVisible();
+  await a11y(page);
+  await expect(page).toHaveScreenshot('workspace-permission-denied.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+  await fixture(request,{mode:'outage'});
+  await connect(page,'operations');
+  await expect(page.getByRole('alert')).toContainText('service or outcome is unavailable');
+  await a11y(page);
+  await expect(page).toHaveScreenshot('platform-outage.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+});

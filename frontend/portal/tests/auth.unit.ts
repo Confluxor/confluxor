@@ -1,0 +1,123 @@
+import { createHash, webcrypto } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { callback, signIn } from '../src/auth';
+
+const origin = 'https://console.test';
+const registration = { issuer:'https://issuer.test', discovery:'https://issuer.test/meta',
+  authorizationEndpoint:'https://issuer.test/authorize', tokenEndpoint:'https://issuer.test/token',
+  redirectUri:origin+'/console/callback', scope:'workspace:read identity:read', clientId:'test-client',
+  resource:'urn:console', resourceParameter:'resource' };
+const metadata = { issuer:registration.issuer, authorization_endpoint:registration.authorizationEndpoint,
+  token_endpoint:registration.tokenEndpoint, code_challenge_methods_supported:['S256'] };
+const secret = { token_type:'bearer', access_token:'fixture-access-token', expires_in:120 };
+const reply = (data: unknown) => new Response(JSON.stringify(data));
+function popupFixture(handler?: (url: URL, popup: Window) => void) {
+  const close = vi.fn();
+  const popup = { closed:false, close, location:{ replace:vi.fn((url: string) => handler?.(new URL(url), popup as unknown as Window)) } };
+  vi.spyOn(window,'open').mockReturnValue(popup as unknown as Window);
+  return popup;
+}
+function responseSequence(...data: unknown[]) {
+  const fetch = vi.spyOn(globalThis,'fetch');
+  for (const body of data) fetch.mockResolvedValueOnce(reply(body));
+  return fetch;
+}
+function deliver(url: URL, popup: Window, overrides: Record<string, string> = {}, originOverride = origin) {
+  window.dispatchEvent(new MessageEvent('message', { origin:originOverride,source:popup,
+    data:{kind:'orchestrix-console-code',state:url.searchParams.get('state'),code:'fixture-code',...overrides} }));
+}
+beforeEach(() => { vi.stubGlobal('crypto',webcrypto); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
+
+describe('issuer and PKCE exchange', () => {
+  it('confirms an exact issuer and accepts the matching callback only', async () => {
+    let challenge = '';
+    const popup = popupFixture((url,source) => {
+      expect(url.origin).toBe('https://issuer.test');
+      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(url.searchParams.get('resource')).toBe('urn:console');
+      challenge = url.searchParams.get('code_challenge') ?? '';
+      deliver(url,source,{},'https://untrusted.test');
+      deliver(url,source,{state:'wrong'});
+      deliver(url,source);
+    });
+    const fetch = responseSequence(registration,metadata,secret);
+    const session = await signIn(new AbortController().signal);
+    expect(session).toMatchObject({ secret:secret.access_token, canReadIdentity:true });
+    expect(session.expires).toBeGreaterThan(Date.now());
+    expect(popup.close).toHaveBeenCalledOnce();
+    const body = fetch.mock.calls[2]?.[1]?.body as URLSearchParams;
+    expect(body.get('code')).toBe('fixture-code');
+    expect(createHash('sha256').update(body.get('code_verifier')!).digest('base64url')).toBe(challenge);
+  });
+  it.each([
+    { issuer:'http://issuer.test' }, { issuer:'https://name@issuer.test' }, { issuer:'https://issuer.test?q=1' },
+    { issuer:'https://issuer.test#fragment' }, { discovery:'https://different.test/discovery' },
+    { redirectUri:'https://elsewhere.test/console/callback' }, { redirectUri:origin+'/different' },
+    { clientId:'\n' }, { clientId:'x'.repeat(2049) }, { clientId:'bad\nvalue' }, { resourceParameter:'scope' },
+  ])('rejects invalid public registration %o', async revision => {
+    const popup = popupFixture();
+    responseSequence({ ...registration,...revision });
+    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
+    expect(popup.location.replace).not.toHaveBeenCalled();
+    expect(popup.close).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { issuer:'https://different.test' }, { authorization_endpoint:'https://different.test' },
+    { token_endpoint:'https://different.test' }, { code_challenge_methods_supported:null },
+    { code_challenge_methods_supported:['plain'] },
+  ])('rejects conflicting issuer metadata %o', async revision => {
+    const popup = popupFixture();
+    responseSequence(registration,{ ...metadata,...revision });
+    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
+    expect(popup.location.replace).not.toHaveBeenCalled();
+  });
+  it.each([{ token_type:'Basic' }, { access_token:null }, { access_token:'invalid header\n' }, { access_token:'x'.repeat(8186) }])('rejects unsafe token responses %#', async revision => {
+    popupFixture((url,source) => deliver(url,source));
+    responseSequence(registration,metadata,{ ...secret,...revision });
+    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
+  });
+  it('supports the existing audience form and a token with no advertised expiry', async () => {
+    popupFixture((url,source) => { expect(url.searchParams.get('audience')).toBe('urn:console'); deliver(url,source); });
+    responseSequence({ ...registration, resourceParameter:'audience', scope:'workspace:read' },metadata,{ ...secret, expires_in:null });
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({ expires:null, canReadIdentity:false });
+  });
+  it('closes the popup and discards the code on local cancellation', async () => {
+    const controller = new AbortController();
+    const popup = popupFixture(() => controller.abort());
+    const fetch = responseSequence(registration,metadata);
+    await expect(signIn(controller.signal)).rejects.toMatchObject({ name:'AbortError' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(popup.close).toHaveBeenCalledOnce();
+  });
+  it('reports popup refusal before network contact', async () => {
+    vi.spyOn(window,'open').mockReturnValue(null);
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(signIn(new AbortController().signal)).rejects.toThrow('Allow the sign-in popup');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('callback window', () => {
+  it.each(['/console/callback?code=x', '/console/callback?code=x&state='+'a'.repeat(43)+'&code=y',
+    '/console/callback?code=x&state='+'a'.repeat(43)+'#wrong', '/console/callback?code=x&state='+'a'.repeat(43)+'&error=failed',
+    '/console/callback?code=x&state=bad', '/console/other?code=x&state='+'a'.repeat(43)])('clears and refuses invalid callback URL %#', path => {
+    const postMessage = vi.fn();
+    Object.defineProperty(window,'opener',{ configurable:true,value:{postMessage} });
+    history.replaceState(null,'',path);
+    expect(callback()).toBe(false);
+    expect(location.search).toBe('');
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+  it('sends a single code to the exact origin and clears the callback URL', () => {
+    const postMessage=vi.fn();
+    Object.defineProperty(window,'opener',{ configurable:true,value:{postMessage} });
+    const close=vi.spyOn(window,'close').mockImplementation(() => undefined);
+    const state = 'a'.repeat(43);
+    history.replaceState(null,'','/console/callback?code=synthetic&state='+state);
+    expect(callback()).toBe(true);
+    expect(postMessage).toHaveBeenCalledWith({kind:'orchestrix-console-code',code:'synthetic',state},origin);
+    expect(close).toHaveBeenCalledOnce();
+    expect(location.search).toBe('');
+  });
+});

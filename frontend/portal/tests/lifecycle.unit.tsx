@@ -1,0 +1,130 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { webcrypto } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { App } from '../src/app';
+import { record } from '../src/api';
+import { createScope, DataScope, useRead } from '../src/session';
+import { CandidateReview } from '../src/pages/engineering-review';
+
+const first = '00000000-0000-0000-0000-000000000001';
+const other = '00000000-0000-0000-0000-000000000002';
+const actor = '00000000-0000-0000-0000-000000000003';
+const task = '00000000-0000-0000-0000-000000000004';
+const run = '00000000-0000-0000-0000-000000000005';
+const proof = 'a'.repeat(64);
+const base = '/api/v1/workspaces/' + first;
+const path = base + '/backlog/' + task + '/runs/' + run;
+const issuer = 'https://issuer.test';
+const origin = 'https://console.test';
+const json = (value: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(value), { status });
+
+beforeEach(() => {
+  vi.stubGlobal('crypto',webcrypto);
+  vi.spyOn(window,'scrollTo').mockImplementation(() => undefined);
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')); };
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
+
+function oauth() {
+  const popup = { closed:false,close:vi.fn(),location:{replace:(url: string) => {
+    const params = new URL(url).searchParams;
+    window.dispatchEvent(new MessageEvent('message',{origin,source:popup as unknown as Window,
+      data:{kind:'orchestrix-console-code',code:'fixture-code',state:params.get('state')}}));
+  }}};
+  vi.spyOn(window,'open').mockReturnValue(popup as unknown as Window);
+  return (url: string) => {
+    if (url.endsWith('/registration')) return json({issuer,discovery:issuer+'/metadata',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
+      redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:orchestrix',resourceParameter:'resource',scope:'identity:read workspace:read'});
+    if (url.endsWith('/metadata')) return json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']});
+    if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:600});
+    if (url.endsWith('/identity')) return json({principalId:actor});
+  };
+}
+it('requires instance credential validation before mounting platform configuration', async () => {
+  history.replaceState(null,'','/console/platform/configuration');
+  const fetch = vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(json({},401)).mockResolvedValueOnce(json({},404));
+  render(<App/>);
+  const credential = screen.getByLabelText('Management credential');
+  fireEvent.change(credential,{target:{value:'d'.repeat(64)}});
+  fireEvent.click(screen.getByRole('button',{name:'Connect to instance'}));
+  await screen.findByText('The instance rejected the management credential.');
+  expect(screen.queryByRole('link',{name:'Configuration'})).toBeNull();
+  fireEvent.change(credential,{target:{value:'c'.repeat(64)}});
+  fireEvent.click(screen.getByRole('button',{name:'Connect to instance'}));
+  await screen.findByRole('heading',{name:'Platform configuration'});
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText('Management credential')).toBeNull();
+});
+it('clears tenant data when a concealed refusal is confirmed by the membership endpoint', async () => {
+  history.replaceState(null,'','/console/engineer/'+first+'/tasks');
+  const provider = oauth();
+  let revoked = false;
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = String(input);
+    const oauthResult = provider(url);
+    if (oauthResult) return oauthResult;
+    if (url.endsWith('/membership')) return revoked ? json({},404) : json({ workspace:first,principal:actor,role:0,status:1,revision:1 });
+    if (url.includes('/backlog?')) return revoked ? json({},404) : json([{id:task,revision:'source-1',issue:{key:'ENG-1',title:'Private scoped task',status:'Open'}}]);
+    throw new Error('Unexpected exit from fixture');
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByText('Private scoped task');
+  revoked = true;
+  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  await screen.findByRole('heading',{name:'Workspace unavailable'});
+  expect(screen.queryByText('Private scoped task')).toBeNull();
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/membership'))).toHaveLength(2);
+});
+it('isolates cached query state and discards an ignored abort from an old workspace', async () => {
+  let resolveOld: (value: Response) => void = () => undefined;
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(input => String(input).includes(first) ?
+    new Promise(resolve => { resolveOld = resolve; }) : Promise.resolve(json({ title:'Target workspace' })));
+  const lifetime = new AbortController();
+  const previous = createScope('previous',first,vi.fn(),lifetime.signal);
+  const next = createScope('current',other,vi.fn(),lifetime.signal);
+  function Projection({ id }: {id:string}) {
+    const data = useRead('/api/v1/workspaces/'+id+'/backlog',record);
+    return <p>{String(data.data?.title ?? 'Loading current workspace')}</p>;
+  }
+  const {rerender} = render(<DataScope key={first} scope={previous.scope}><Projection id={first}/></DataScope>);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  previous.dispose();
+  rerender(<DataScope key={other} scope={next.scope}><Projection id={other}/></DataScope>);
+  await screen.findByText('Target workspace');
+  resolveOld(json({ title:'Previous workspace secret' }));
+  expect(screen.queryByText('Previous workspace secret')).toBeNull();
+  expect(fetch.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+});
+it('distinct approval and publish actions preserve the exact reviewed manifest', async () => {
+  const calls: string[] = [];
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async (input,init) => {
+    const target = new URL(String(input), origin).pathname;
+    if (init?.method === 'POST') {
+      calls.push(target);
+      return target.endsWith('/approve') ? json(null,204) : json({ outcome:'Draft receipt' });
+    }
+    if (target.endsWith('/review')) return json({
+      changes:[{path:'fixture.txt',before:{encoding:'utf-8',content:'before'},after:{encoding:'utf-8',content:'after'}}],
+      reportDigest:proof,evidence:{ run,taskRevision:'source-1',diffDigest:proof,baseRevisions:{ fixture:'sha' } },
+    });
+    return json({digest:proof,manifest:{workspace:first,task,run,taskRevision:'source-1',diffDigest:proof,reportDigest:proof,git:{repositoryKey:'fixture',baseCommit:'sha'}}});
+  });
+  const scope = createScope('synthetic',first,vi.fn(),new AbortController().signal);
+  render(<DataScope scope={scope.scope}><CandidateReview path={path} task={task} run={run} revision="source-1"/></DataScope>);
+  fireEvent.click(screen.getByRole('button',{name:'Load candidate and manifest'}));
+  await screen.findByText('fixture.txt');
+  expect(calls).toEqual([]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  const approve = screen.getByRole('button',{name:'Approve exact manifest'});
+  fireEvent.click(approve);
+  fireEvent.click(approve);
+  await screen.findByText('Exact manifest approved. Publication is ready for a separate request.');
+  expect(calls).toEqual([path+'/candidate/publication/'+proof+'/approve']);
+  fireEvent.click(screen.getByRole('button',{name:'Publish approved draft'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Confirm'}));
+  await screen.findByText('Draft receipt');
+  expect(calls).toEqual([path+'/candidate/publication/'+proof+'/approve',path+'/candidate/publication/'+proof+'/publish']);
+  expect(fetch.mock.calls.every(([,init]) => init?.redirect === 'error')).toBe(true);
+});
