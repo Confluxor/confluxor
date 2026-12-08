@@ -41,7 +41,7 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
             var head = await MaterializeAsync(build, token) ?? throw new InvalidDataException("Candidate commit proof incomplete.");
             var path = HeadPath(build);
             // Store only immutable bytes; concurrent/repeated stages must agree before scheduler acceptance.
-            await store.WriteImmutableAsync(path, Encoding.ASCII.GetBytes(head), token);
+            await store.WriteImmutableAsync(path, Encoding.ASCII.GetBytes(head), build.Candidate.Run, "stage-candidate-head", token);
         }
         return await store.StageReviewAsync(build, token);
     }

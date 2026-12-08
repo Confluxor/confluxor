@@ -106,6 +106,6 @@ public sealed partial class SchedulingTransaction
         }
         return Reconcile(new(observation.Receipt, binding.Job, true,
             amounts.OrderBy(row => row.Resource.Kind).ThenBy(row => row.Resource.Currency, StringComparer.Ordinal)
-                .ToImmutableArray(), reference));
+                .ThenBy(row => row.Resource.QuotaWindow, StringComparer.Ordinal).ToImmutableArray(), reference));
     }
 }

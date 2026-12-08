@@ -100,7 +100,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     {
         if (!build.HasBoundDiff())
             throw new InvalidDataException("Diff does not match the candidate evidence.");
-        await WriteImmutableAsync(DiffPath(build.Candidate), build.Diff, token);
+        await WriteImmutableAsync(DiffPath(build.Candidate), build.Diff, build.Candidate.Run, "stage-candidate-diff", token);
         return await StageAsync(build.Candidate, token);
     }
 
@@ -117,9 +117,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             throw new InvalidDataException("Invalid engineering output.");
         var bytes = System.Text.Encoding.UTF8.GetBytes(response);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        await WriteImmutableAsync(Path.Combine(directory, digest + ".response"), bytes, token);
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".response"), bytes, dispatch, "stage-dispatch-response", token);
         await WriteImmutableAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"),
-            System.Text.Encoding.ASCII.GetBytes(digest), token);
+            System.Text.Encoding.ASCII.GetBytes(digest), dispatch, "stage-dispatch-reference", token);
     }
 
     async Task<string?> IEngineeringOutputStore.ReadAsync(Guid dispatch, CancellationToken token)
@@ -142,11 +142,11 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, CandidateJsonContext.Default.EngineeringCandidate);
         if (bytes.Length > 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds its read limit.");
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, token);
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, candidate.Run, "stage-candidate-metadata", token);
         return Prefix + digest;
     }
 
-    internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, Guid execution, string purpose, CancellationToken token)
     {
         if (Path.GetDirectoryName(target) != directory || !OperatingSystem.IsWindows() && !PrivateDirectory())
             throw new InvalidDataException("Candidate storage boundary changed.");
@@ -157,11 +157,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             await RequireMatchingArtifactAsync();
             return;
         }
-        var name = Path.GetFileName(target);
-        Guid.TryParseExact(name.Split(['-', '.'], 2)[0], "N", out var run);
         var process = Environment.ProcessPath ?? throw new IOException("The staging process identity is unavailable.");
         using var staging = GitScratchScope.Create(directory,
-            new(workspace, run, "stage-artifact", Convert.ToHexString(SHA256.HashData(bytes.Span))), process, target);
+            new(workspace, execution, purpose, Convert.ToHexString(SHA256.HashData(bytes.Span))), process, target);
         var temporary = Path.Combine(staging.Metadata, "artifact");
         await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary) :
             new FileStream(temporary, new FileStreamOptions
