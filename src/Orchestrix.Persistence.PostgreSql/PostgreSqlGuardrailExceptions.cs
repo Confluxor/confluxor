@@ -1,3 +1,5 @@
+using Orchestrix.Core.Observability;
+
 namespace Orchestrix.Persistence.PostgreSql;
 
 public enum GuardrailRequestKind { Preview = 1, Activate = 2, Use = 3, Revoke = 6 }
@@ -9,6 +11,8 @@ public sealed record GuardrailDecision(bool Allowed, Guid Grant, DateTimeOffset 
 
 public sealed partial class PostgreSqlOrchestrationPersistence
 {
+    private const int GuardrailExpiryBatchSize = 128;
+
     /// <summary>Serializes one workspace's privileged decisions and commits the evidence before returning authority.</summary>
     public Task<GuardrailDecision> RecordGuardrailRequestAsync(GuardrailRequest request, CancellationToken token) =>
         request.DurationSeconds is < 1 or > 300
@@ -21,7 +25,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 ct, Uuid(request.Workspace));
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable.")));
-            await RecordExpiredGuardrailsAsync(db, request.Workspace, now, ct);
+            await RecordExpiredGuardrailsAsync(db, request.Workspace, now, GuardrailExpiryBatchSize, ct,
+                request.Rule, request.Operation);
             var alreadySeen = await db.ScalarAsync("""
                 SELECT EXISTS (SELECT FROM observability.guardrail_exception_events
                     WHERE workspace_id=$1 AND request_id=$2 AND (NOT $3 OR kind=5))
@@ -78,26 +83,38 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 }
             }
 
-            // An activation consumes the preview's exact request ID. A use retains the
-            // current grant's expiration, so a repeated or pending operation cannot extend it.
+            // An activation consumes the preview's exact request ID. Restoration
+            // keeps the grant ID as its natural key, shared with automatic expiry.
             var recordId = allowed && request.Kind == GuardrailRequestKind.Activate ? request.Grant : request.Request;
-            // Early restoration uses the same journal key as expiry. A denied attempt
-            // cannot consume that key or prevent the owner from restoring an active rule.
             var revoking = allowed && request.Kind == GuardrailRequestKind.Revoke;
             var kind = allowed ? (revoking ? (short)5 : (short)request.Kind) : (short)4;
-            var written = await db.ExecuteAsync("""
-                INSERT INTO observability.guardrail_exception_events
-                    (workspace_id,request_id,actor_id,rule_id,operation_id,policy_version,kind,grant_id,binding,recorded_at,expires_at)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-                ON CONFLICT DO NOTHING
-                """, ct, Uuid(request.Workspace), Uuid(recordId), Uuid(request.Actor), Text(request.Rule),
-                Text(request.Operation), Int(request.PolicyVersion), Small(kind), Uuid(grant),
-                Text(request.Binding), Time(now), Time(expiry));
-            if (revoking)
-                allowed = written == 1;
+            var written = await AppendAsync(recordId);
+            if (!allowed && written == 0)
+            {
+                // The lifecycle key is intentionally unique. Retain each repeated
+                // denial in the mandatory archive with its original request identity.
+                await AppendOperationalEventsAsync(db,
+                    [SecurityEvent(SecurityDecision.AuthorityDenied, null, null, null, null, null, now) with
+                    {
+                        Governance = new(GovernanceRule.GuardrailEligibility, GovernanceOutcome.Denied,
+                            request.Request, request.Actor, PolicyDigest: request.Binding, Before: (int)request.Kind)
+                    }], ct);
+            }
+            else if (written != 1)
+                throw new InvalidOperationException("A guardrail decision could not be appended.");
+            ct.ThrowIfCancellationRequested();
             markCommitting();
             await transaction.CommitAsync(ct);
             return new GuardrailDecision(allowed, allowed ? grant : Guid.Empty, allowed && !revoking ? expiry : now);
+
+            Task<int> AppendAsync(Guid id) => db.ExecuteAsync("""
+                INSERT INTO observability.guardrail_exception_events
+                    (workspace_id,request_id,actor_id,rule_id,operation_id,policy_version,kind,grant_id,binding,recorded_at,expires_at)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                ON CONFLICT (workspace_id,request_id,kind) DO NOTHING
+                """, ct, Uuid(request.Workspace), Uuid(id), Uuid(request.Actor), Text(request.Rule),
+                Text(request.Operation), Int(request.PolicyVersion), Small(kind), Uuid(grant),
+                Text(request.Binding), Time(now), Time(expiry));
         }, token);
 
     public Task<int> RecordExpiredGuardrailsAsync(CancellationToken token) =>
@@ -105,26 +122,52 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         {
             await using var transaction = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, transaction);
-            var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
-                ?? throw new InvalidOperationException("The database clock is unavailable."));
-            var count = await RecordExpiredGuardrailsAsync(db, null, new DateTimeOffset(now), ct);
+            var workspaces = new List<Guid>();
+            await using (var command = db.Command("""
+                SELECT active.workspace_id
+                FROM observability.guardrail_exception_events active
+                WHERE active.kind=2 AND active.expires_at<=statement_timestamp()
+                  AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events restored
+                    WHERE restored.workspace_id=active.workspace_id AND restored.request_id=active.grant_id AND restored.kind=5)
+                GROUP BY active.workspace_id
+                ORDER BY min(active.expires_at),active.workspace_id
+                LIMIT $1
+                """, Int(GuardrailExpiryBatchSize)))
+            await using (var rows = await command.ExecuteReaderAsync(ct))
+                while (await rows.ReadAsync(ct)) workspaces.Add(rows.GetGuid(0));
+
+            var count = 0;
+            foreach (var workspace in workspaces)
+            {
+                // Use the same lock as foreground decisions. Skip a busy workspace
+                // instead of holding its neighbours behind a concurrent decision.
+                if (await db.ScalarAsync("SELECT pg_try_advisory_xact_lock(hashtextextended($1::uuid::text, 682831))",
+                        ct, Uuid(workspace)) is not true) continue;
+                var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                    ?? throw new InvalidOperationException("The database clock is unavailable.")));
+                count += await RecordExpiredGuardrailsAsync(db, workspace, now, GuardrailExpiryBatchSize - count, ct);
+                if (count == GuardrailExpiryBatchSize) break;
+            }
+            ct.ThrowIfCancellationRequested();
             committing();
             await transaction.CommitAsync(ct);
             return count;
         }, token);
 
-    private static Task<int> RecordExpiredGuardrailsAsync(Session db, Guid? workspace, DateTimeOffset now,
-        CancellationToken token) =>
+    private static Task<int> RecordExpiredGuardrailsAsync(Session db, Guid workspace, DateTimeOffset now, int limit,
+        CancellationToken token, string? rule = null, string? operation = null) =>
         db.ExecuteAsync("""
             INSERT INTO observability.guardrail_exception_events
+                (workspace_id,request_id,actor_id,rule_id,operation_id,policy_version,kind,grant_id,binding,recorded_at,expires_at)
             SELECT active.workspace_id, active.grant_id, active.actor_id, active.rule_id, active.operation_id, active.policy_version,
                 5, active.grant_id, active.binding, $2, active.expires_at
             FROM observability.guardrail_exception_events active
-            WHERE ($1::uuid IS NULL OR active.workspace_id=$1) AND active.kind=2 AND active.expires_at<=$2
+            WHERE active.workspace_id=$1 AND active.kind=2 AND active.expires_at<=$2
+              AND ($4::text IS NULL OR (active.rule_id=$4 AND active.operation_id=$5))
               AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events restored
                   WHERE restored.workspace_id=active.workspace_id AND restored.request_id=active.grant_id AND restored.kind=5)
-            ORDER BY active.expires_at,active.workspace_id,active.grant_id
-            LIMIT 128
-            ON CONFLICT DO NOTHING
-            """, token, Uuid(workspace), Time(now));
+            ORDER BY active.expires_at,active.grant_id
+            LIMIT $3
+            ON CONFLICT (workspace_id,request_id,kind) DO NOTHING
+            """, token, Uuid(workspace), Time(now), Int(limit), Text(rule), Text(operation));
 }
