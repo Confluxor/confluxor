@@ -118,6 +118,8 @@ Milestone A accepted migrations 1 and 2 on test, scoped repositories, idempotent
 
 Trusted callers authorise input and recipient, task access and funding separately. Treat supplier responses and retrieved context as untrusted. Require confirmed preventive controls for the exact scope, validate paths under host semantics and apply equivalent fail-closed defaults across native and containerised deployments. Protect credentials, raw data and identifiers from exported evidence. [Tool authorisation](../adr/0008-explicit-tool-authorisation.md) · [Security and spending](../adr/0005-security-and-spending.md)
 
+During V06 recovery, the host loads current withdrawal evidence separately from workspace authority. The PostgreSQL scheduler checks and replays exact post-cutoff membership before opening workspace access. Effect authorization, durable intent and outcome reconciliation retain their existing provider-independent boundaries. [Recovery and effects](diagrams.md#native-client-transport-and-recovery-admission)
+
 ## Implementation status and target gates
 
 The provider registry, coordinator, execution and budget policy have offline fixture evidence. Codex discovery and earlier direct delegated execution have scoped live evidence. PostgreSQL test persistence and interactive native Keychain retrieval have scoped live evidence. External target-network PostgreSQL, unattended credentials and same-user process isolation remain unverified. Six native portable target suites have scoped hosted evidence. [Foundation history](../implementation/) · [Coordinator checkpoint](../verification/phase-07-final.md) · [Verification history](../verification/)

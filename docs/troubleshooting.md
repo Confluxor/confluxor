@@ -94,6 +94,8 @@ runtime skips are expected only alongside passing unsupported-backend denial.
 
 [PostgreSQL readiness semantics](https://www.postgresql.org/docs/17/app-pg-isready.html) and [.NET build options](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-build).
 
+For V06 native lifecycle evidence, a successful `launchctl bootout` followed by an immediate registered result can reach the disposal assertion. Keep GUI/default and user/Background receipts separate. Report the exact cleanup classification before changing the supervisor configuration. For recovered workspace startup, verify both independent authority documents, all closed effect controls and the exact cutoff association. [Batch 3 evidence and recovery checks](verification/v06-product-batch3.md)
+
 ## Worker startup
 
 The worker logs a heartbeat. Use the static probe to check typed provider

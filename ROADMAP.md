@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+V06 Batch 3 prepares exact launchd cleanup proposals and adds post-cutoff workspace membership replay, durable effect faults and an installed imported monetary pilot fixture. Native database, supervisor and exact-candidate evidence remain open. [Batch 3 checks](docs/verification/v06-product-batch3.md)
+
 V06 Batch 2 adds an optional Windows guest executor and portable Windows cutoff capture, verification and runtime-state restore. The exposed Windows profile still requires installed containment, crash, credential and recovery evidence on x64 and ARM64. The reference Mac's original reporting journey and minimal Background probe passed at the adopted revision. Full Background lifecycle and exact cumulative acceptance remain open. [Continuation and owner-native checks](docs/verification/v06-batch2-continuation.md)
 
 V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. Both corrected authority cases passed on the reference Mac at `35081cf`. Registration adoption, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain open. [Closure ledger](docs/verification/v06-implementation-closure.md)

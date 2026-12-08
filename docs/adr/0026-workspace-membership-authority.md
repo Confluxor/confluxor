@@ -26,3 +26,7 @@ requirements. This decision uses the existing provider and storage
 boundaries and preserves the opt-in deployment model.
 
 [Milestone implementation and review gates](../implementation/milestone-t01.md)
+
+## Recovered workspace authority
+
+Recovery accepts a separately digest-pinned, complete authoritative membership event stream bound to the reviewed cutoff. Before opening the fenced listener the PostgreSQL scheduler compares all workspace/principal revisions against the restored history and replays every valid missing post-cutoff event under the existing lock and membership rules. It acknowledges the transition, typed decision and exact input digests together. The Worker also verifies the independent current identity withdrawal document and keeps its runtime floor. A contradictory history, older snapshot, scope mismatch or uncertain commit prevents startup. The supervisor supplies current evidence from outside the backup. [Isolated recovery](../deployment/recovery.md#reconcile-authority-before-restored-access)

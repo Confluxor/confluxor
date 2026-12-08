@@ -1448,7 +1448,11 @@ flowchart LR
     Other --> Peers
     Snapshot["Independent current withdrawal digest and document"] --> Identity["Recovered Worker verifies exact document before listener"]
     Identity --> Check["Identity authorization rechecks current withdrawals"]
-    Check --> Workspace["Current scoped membership and durable workflow"]
+    Access["Independent current membership and exact cutoff"] --> Scheduler["Scheduler checks and replays a complete workspace prefix"]
+    Restore["Isolated restored database"] --> Scheduler
+    Scheduler --> Ack["Committed membership revisions and exact decision evidence"]
+    Ack --> Workspace["Current scoped membership and durable workflow"]
+    Check --> Workspace
     Workspace --> Fence["Unknown effects remain fenced for reconciliation"]
 ```
 
@@ -1465,8 +1469,9 @@ flowchart LR
     G[Windows private Git source and scratch] --> V
     S --> H[Separate reviewed acceptance and publication]
     P[Private archive and pinned key or certificate] --> W[POSIX or Windows CMS adapter]
-    W --> Q[Verified isolated restore and current revocations]
-    Q --> L[Authorized service access]
+    W --> Q[Verified isolated restore]
+    Q --> M[Current withdrawals and cutoff-bound membership]
+    M --> L[Fenced service access]
 ```
 
 Git and CMS remain Worker or operator adapters. The candidate settlement is the common reporting input. General preventive Windows execution and native restore/restart acceptance remain separate. [Batch 2 evidence](../verification/v06-product-batch2.md)

@@ -1,5 +1,12 @@
 # Changelog
 
+## V06 Batch 3 development
+
+- Reconcile independently supplied post-cutoff workspace history before recovered access. Keep withdrawal, effect fences and approved cutoff digests independently enforced.
+- Recheck durable authority immediately before dispatch and work-source reads. Add focused tests for journal refusal and uncertain commit acknowledgement.
+- Add a synthetic loopback funded pilot spanning import, settlement, exact approval and draft reconciliation, plus bounded distribution provenance evidence. Record exact unapplied launchd proposals and the remaining native gates.
+
+
 ## V06 Batch 2 continuation
 
 - Compose optional isolated executable checks for the Windows Worker using a pinned SSH guest policy and a dedicated rootless Hyper-V execution boundary.
