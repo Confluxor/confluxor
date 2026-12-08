@@ -1,6 +1,6 @@
 # Orchestrix project context
 
-V06 Batch 3 on the private milestone branch adds cutoff-bound workspace reconciliation, durable dispatch/source rechecks and focused governance, monetary and inventory fixtures. The owner-native reporting pass and launchd failure are preserved at the adopted baseline. No live, final cumulative or private integration acceptance occurred. [Batch 3 decisions and evidence](verification/v06-product-batch3.md)
+Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 
 ## V06 development handoff
 
@@ -755,6 +755,8 @@ applied. Mermaid blocks were structurally reviewed, not rendered or certified by
 a parser. These checks are not product tests or milestone acceptance.
 
 ## Documentation coverage
+
+The residual V06 coverage includes the current enforcement map, receipt and shutdown diagrams, cryptographic inventory, ADR 0046, recovery and troubleshooting. The qualification ledger distinguishes approved post-images, unapplied proposals, managed execution and native/independent acceptance. [Residual V06 evidence](verification/v06-residual-closure.md)
 
 For the DOCS draft use the [per-file coverage ledger](team-platform/document-coverage.json).
 The reconciliation tables below describe prior documentation checkpoints.

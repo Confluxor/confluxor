@@ -29,3 +29,7 @@ same immutable SQL and candidate formats. A process restart, server restart and
 restoration from backup are different evidence layers and must be reported
 separately. Local synthetic backups do not establish production encryption, recovery
 objectives, physical-failure durability, IAM or remote platform containment.
+
+## Residual V06 drain
+
+The installed Worker closes the engineering admission, dispatch and publication fences together when stopping. It stops polling and provides eight seconds for in-progress iterations to finish before cancelling under its 15-second host budget. Settlement and durable effect accounting can still finish during drain. An uncertain publication acknowledgement is returned as a retryable response for exact reconciliation. The API rechecks current authority before any new lookup or effect. Host supervisor force, native guest ownership and startup orphan reconciliation remain distinct. [Lifecycle evidence](../verification/v06-residual-closure.md#publication-acknowledgement-and-drain)

@@ -189,3 +189,25 @@ For representative RTO/RPO, predefine the clock source, incident start (loss of 
 ### Guest interruption and ownership
 
 A live broker holds an exclusive directory lock. A subsequent connection checks the daemon and the exact durable record before any workload can start. A container with the same name and different labels remains untouched. An unacknowledged create with no object or ID remains blocked because absence can race an outstanding daemon request. Preserve the private receipt, quiesce the guest broker and obtain independent proof of the original daemon's final state under the approved recovery operator. Do not migrate an unresolved receipt to another daemon. The confined container and temporary archive hold no product credentials or authority. Guest cleanup cannot release provider reservations or authorize retries for unresolved provider or publication effects.
+
+## Resume POSIX CMS recipient migration
+
+Use a recovery identity in an isolated owner-only encrypted scratch directory. Use a separate scratch directory per archive and preserve the prior approved ciphertext and key. Prepare a private JSON plan with these exact fields:
+
+- `version` is 1, `profile` is `cms-rsa-oaep-sha256-aes256gcm-v1` and `purpose` is `database`, `runtime-state` or `governance-evidence`.
+- `sourceCiphertextSha256` and `sourcePlaintextSha256` are the independently attributed prior ciphertext and recovered contents.
+- `previousKeySpkiSha256` is the SHA-256 of the old key's public DER SubjectPublicKeyInfo. `replacementCertificateSha256` pins the exact replacement public PEM.
+
+The custodian supplies the plan's SHA-256 separately. Run the command with argv paths to private files. The producer selects the already supported public-certificate input for new backups after the replacement is independently authorized. Keep the old reader for any retained historical version that needs it.
+
+```sh
+python3 -I -B deploy/recovery/rotate-cms.py stage \
+  --scratch "$rotation_scratch" --plan "$rotation_plan" --approved-plan-sha256 "$approved_plan_sha256" \
+  --source "$prior_ciphertext" --replacement-certificate "$new_certificate" --recovery-key "$old_recovery_key"
+python3 -I -B deploy/recovery/rotate-cms.py confirm \
+  --scratch "$rotation_scratch" --plan "$rotation_plan" --approved-plan-sha256 "$approved_plan_sha256" \
+  --source "$prior_ciphertext" --replacement-certificate "$new_certificate" --recovery-key "$new_recovery_key" \
+  --approved-replacement-sha256 "$custodian_ciphertext_sha256"
+```
+
+The first action records the approved intent and creates one staged archival ciphertext. The second independently verifies the replacement key and the exact recovered plaintext against the plan and records the verified receipt. If a staged file exists without a receipt, the operator confirms those exact bytes through the custody channel before continuing. A corrupt receipt or changed bytes refuse. Interruption can leave plaintext or implementation staging files in the private encrypted scratch. Reconcile exact ownership and remove those only after proving the process is stopped and the required copy is independently recoverable. The command never deletes prior archives or recovery keys, changes active-writer configuration or updates an external custody store. Use the native adapter for Windows NTFS. The resumable state journal is available on POSIX. [Independent custody](governance-custody.md)

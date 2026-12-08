@@ -1,5 +1,12 @@
 # Changelog
 
+## V06 residual implementation
+
+- Retry exact draft reconciliation after an uncertain database acknowledgement. Keep the one durable create fence and retain observed receipts across caller withdrawal.
+- Recheck current identity at engineering, source, clarification, workspace and accounting effects. Atomically fence new work and allow a bounded engineering drain on Worker shutdown.
+- Resume POSIX CMS recipient migration with separately pinned custody inputs and confirmed historical data recovery. Retain the existing strict transport refusal while evaluating connection-bound hybrid evidence.
+- Reconcile completed Mac Batch 3 lifecycles and the Windows native hosting contract. Preserve unapplied protected fixture corrections and the existing mandatory inventory.
+
 ## V06 Batch 3 development
 
 - Reconcile independently supplied post-cutoff workspace history before recovered access. Keep withdrawal, effect fences and approved cutoff digests independently enforced.

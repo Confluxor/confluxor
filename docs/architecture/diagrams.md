@@ -1122,12 +1122,14 @@ flowchart LR
     Approval --> Intent[Append-only durable intent]
     Intent --> Fence[Recheck scope, revisions and authority]
     Fence --> Git[Isolated Git metadata and read-only source objects]
-    Git --> Branch[Create absent draft branch only]
-    Branch --> Claim[Unique durable create claim]
-    Claim --> Fresh[Post-claim identity and authority fence]
-    Fresh --> Post[GitHub draft POST]
+    Git --> Claim[Unique durable create claim]
+    Claim -->|Commit acknowledged| Fresh[Post-claim identity and authority fence]
+    Fresh --> Branch[Create absent draft branch only]
+    Branch --> Post[Recheck and create exact GitHub draft]
     Post --> Receipt[Validated append-only receipt]
-    Claim --> Uncertain[Uncertain result: reconcile reads only]
+    Claim -->|Commit acknowledgement uncertain| Uncertain[Exact identity reconciliation]
+    Receipt -->|Commit acknowledgement uncertain| Uncertain
+    Post -->|Recipient acknowledgement uncertain| Uncertain
     Uncertain --> Receipt
     Uncertain --> Hold[No matching PR: preserve claim and investigate]
 ```
@@ -1326,10 +1328,12 @@ flowchart TD
   unknown --> match
   match --> settle[Settle known dimensions and retain unknowns]
   review[Verified exact Build and independent human approval] --> claim[Durable draft-create claim]
-  claim --> draft[Exact branch and draft]
-  claim --> lookup[Read-only recovery lookup]
-  draft --> lookup
-  lookup --> accepted[Persist matching receipt]
+  claim -->|Acknowledged and rechecked| draft[Exact branch and draft]
+  claim -->|Unconfirmed database acknowledgement| lookup[Read only by exact publication identity]
+  draft -->|No confirmed acknowledgement| lookup
+  draft -->|Confirmed result| receiptDraft[Persist exact draft receipt]
+  receiptDraft -->|Unconfirmed database acknowledgement| lookup
+  lookup --> accepted[Return a recorded receipt or retain the unresolved claim]
 ```
 
 The two paths have independent authority and effect identities. A missing provider or draft acknowledgement leaves its original claim inspectable. [Recovery decision](../adr/0041-receipt-bound-reconciliation.md)
