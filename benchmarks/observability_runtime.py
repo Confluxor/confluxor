@@ -161,27 +161,52 @@ def database_activity(case):
 
 
 def database_process_sample(case):
-    # Sample only fixture backends that are currently connected to the workload database.
-    pids = case.sql("postgres", """
-        SELECT pid FROM pg_stat_activity WHERE datname='orchestrix_test' ORDER BY pid
-        """).stdout.split()
+    # Backend start time distinguishes recycled process IDs. Neither identity is exported.
+    def identities():
+        rows = case.sql("postgres", """
+            SELECT pid, extract(epoch FROM backend_start)
+            FROM pg_stat_activity WHERE datname='orchestrix_test' ORDER BY pid
+            """).stdout.splitlines()
+        return {tuple(row.split("|", 1)) for row in rows}
+
+    before = identities()
     sample = {}
-    for pid in map(int, pids):
+    for pid, started in sorted(before):
         try:
-            sample[pid] = cpu_rss(pid)
+            sample[(pid, started)] = cpu_rss(int(pid))
         except (subprocess.CalledProcessError, IndexError, ValueError):
             # A backend may exit between discovery and the OS sample.
             continue
-    return sample
+    # Corroborate the process identity after the OS read to exclude mid-sample reuse.
+    current = {identity: sample[identity] for identity in sample.keys() & identities()}
+    return current, len(before) - len(current)
 
 
-def database_process_window(before, after):
+def database_process_window(start, end, intermediate=()):
+    samples = [start, *intermediate, end]
+    before, after = start[0], end[0]
+    identities = set().union(*(reading for reading, _ in samples))
     surviving = before.keys() & after.keys()
+    first_cpu = {}
+    last_cpu = {}
+    for reading, _ in samples:
+        for identity, (cpu, _) in reading.items():
+            first_cpu.setdefault(identity, cpu)
+            last_cpu[identity] = cpu
+
+    def rss_total(reading):
+        return sum(rss for _, rss in reading.values())
+
     return {"backendsAtStart": len(before), "backendsAtEnd": len(after),
             "survivingBackends": len(surviving),
             "survivingCpuSeconds": sum(max(0, after[p][0] - before[p][0]) for p in surviving),
-            "sumBackendRssAtEndBytes": sum(rss for _, rss in after.values())}
-
+            "sumBackendRssAtEndBytes": rss_total(after),
+            "sampleCount": len(samples),
+            "distinctObservedBackends": len(identities),
+            "observedBackendsMissingAtEnd": len(identities - after.keys()),
+            "discoveredButUnreadableSamples": sum(missed for _, missed in samples),
+            "observedBackendCpuLowerBoundSeconds": sum(max(0, last_cpu[p] - first_cpu[p]) for p in identities),
+            "peakSampledSummedBackendRssBytes": max(rss_total(reading) for reading, _ in samples)}
 
 def sample_waits(case):
     row = case.sql("postgres", """
@@ -260,7 +285,7 @@ def run_arm(enabled, count, idle_seconds, progress):
         disk_start = size_file.stat().st_size if size_file.is_file() else 0
         db_load_start = database_process_sample(case)
         db_before = database_activity(case)
-        observations, wait_samples, observer_errors = [], [], []
+        observations, wait_samples, observer_errors, db_process_samples = [], [], [], []
         progress.update(phase="load")
         cpu, first_rss = cpu_rss(pid)
         load_rss = [first_rss]
@@ -278,6 +303,7 @@ def run_arm(enabled, count, idle_seconds, progress):
                 while not done.wait(10):
                     started = time.monotonic()
                     reading = sample_waits(case)
+                    db_process_samples.append(database_process_sample(case))
                     reading.update(elapsedSecondsSinceObserverStart=started - observed_from,
                                    observerSeconds=time.monotonic() - started)
                     wait_samples.append(reading)
@@ -407,7 +433,7 @@ def run_arm(enabled, count, idle_seconds, progress):
         return {"workloadByMode": attributed_work(observations), "loadSeconds": elapsed, "warmupSeconds": warmup_seconds,
                 "fixtureInitializationSeconds": initialization_seconds, "startToReadinessSeconds": readiness_seconds,
                 "databaseBackendIdle": database_process_window(db_ready, db_idle),
-                "databaseBackendLoad": database_process_window(db_load_start, db_load_end),
+                "databaseBackendLoad": database_process_window(db_load_start, db_load_end, db_process_samples),
                 "hostBeforeIdle": host_before, "hostAfterLoad": host_after,
                 "databaseCounterDeltas": deltas, "databaseWaitSamples": wait_samples,
                 "databaseSettings": {k: db_after[k] for k in ("ioTiming", "fsync", "synchronousCommit", "sharedBuffers")},
