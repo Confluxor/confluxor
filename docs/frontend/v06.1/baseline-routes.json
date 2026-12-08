@@ -1,0 +1,530 @@
+[
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 18,
+    "method": "GET",
+    "declaration": "tasks"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 21,
+    "method": "GET",
+    "declaration": "tasks + \"/{task:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 23,
+    "method": "GET",
+    "declaration": "sources"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 28,
+    "method": "GET",
+    "declaration": "sources + \"/history\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 30,
+    "method": "POST",
+    "declaration": "sources + \"/sync\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 57,
+    "method": "PUT",
+    "declaration": "sources + \"/mapping\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/BacklogApi.cs",
+    "line": 61,
+    "method": "PUT",
+    "declaration": "tasks + \"/{task:guid}/assignment\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ClarificationApi.cs",
+    "line": 17,
+    "method": "GET",
+    "declaration": "route"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ClarificationApi.cs",
+    "line": 27,
+    "method": "POST",
+    "declaration": "route + \"/answer\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ClarificationApi.cs",
+    "line": 30,
+    "method": "POST",
+    "declaration": "route + \"/assignment\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ClarificationApi.cs",
+    "line": 38,
+    "method": "POST",
+    "declaration": "route + \"/supersede\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ConfiguredGuardrailExceptionApi.cs",
+    "line": 23,
+    "method": "POST",
+    "declaration": "\"/api/v1/governance/guardrails/{rule}/exception\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 15,
+    "method": "POST",
+    "declaration": "route"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 25,
+    "method": "POST",
+    "declaration": "route + \"/continue\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 35,
+    "method": "GET",
+    "declaration": "route + \"/graph\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 43,
+    "method": "GET",
+    "declaration": "route + \"/output\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 54,
+    "method": "POST",
+    "declaration": "route + \"/cancel\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 62,
+    "method": "GET",
+    "declaration": "route + \"/candidate\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 70,
+    "method": "GET",
+    "declaration": "route + \"/candidate/review\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 83,
+    "method": "GET",
+    "declaration": "route + \"/candidate/publication\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 92,
+    "method": "POST",
+    "declaration": "route + \"/candidate/publication/{digest}/approve\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 102,
+    "method": "POST",
+    "declaration": "route + \"/candidate/publication/{digest}/publish\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs",
+    "line": 104,
+    "method": "POST",
+    "declaration": "route + \"/candidate/publication/{digest}/reconcile\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/GuardrailExceptionApi.cs",
+    "line": 31,
+    "method": "GET",
+    "declaration": "route"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/GuardrailExceptionApi.cs",
+    "line": 41,
+    "method": "POST",
+    "declaration": "route"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 253,
+    "method": "GET",
+    "declaration": "portalProfile == \"operations\" ? \"/\" : \"/operations\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 254,
+    "method": "GET",
+    "declaration": "\"/dashboard.js\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 255,
+    "method": "GET",
+    "declaration": "\"/dashboard.css\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 259,
+    "method": "GET",
+    "declaration": "\"/health/live\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 261,
+    "method": "GET",
+    "declaration": "\"/health/ready\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 267,
+    "method": "GET",
+    "declaration": "\"/api/v1/tasks/{id:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 274,
+    "method": "PUT",
+    "declaration": "\"/api/v1/tasks/{id:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 284,
+    "method": "GET",
+    "declaration": "\"/api/v1/observability/metrics\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 291,
+    "method": "GET",
+    "declaration": "\"/api/v1/observability/operations\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 340,
+    "method": "GET",
+    "declaration": "\"/api/v1/tasks/{id:guid}/telemetry\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 342,
+    "method": "GET",
+    "declaration": "\"/api/v1/telemetry/operations\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 493,
+    "method": "GET",
+    "declaration": "\"/health/identity-crypto\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 503,
+    "method": "GET",
+    "declaration": "\"/api/v1/identity\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+    "line": 506,
+    "method": "GET",
+    "declaration": "\"/api/v1/service-identity\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 44,
+    "method": "GET",
+    "declaration": "\"/notifications\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 46,
+    "method": "GET",
+    "declaration": "\"/policies\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 48,
+    "method": "GET",
+    "declaration": "\"/policies/{rule:guid}/versions\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 50,
+    "method": "GET",
+    "declaration": "\"/incidents\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 52,
+    "method": "GET",
+    "declaration": "\"/incidents/{rule:guid}/history\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 54,
+    "method": "POST",
+    "declaration": "\"/incidents/{rule:guid}/ack\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OperationalIncidentApi.cs",
+    "line": 63,
+    "method": "POST",
+    "declaration": "\"/policies/{rule:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 29,
+    "method": "GET",
+    "declaration": "\"/self\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 30,
+    "method": "GET",
+    "declaration": "\"/self/financial\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 39,
+    "method": "GET",
+    "declaration": "\"/aggregate\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 40,
+    "method": "GET",
+    "declaration": "\"/members/{principal:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 41,
+    "method": "GET",
+    "declaration": "\"/tasks/{task:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 48,
+    "method": "POST",
+    "declaration": "\"/tasks/{task:guid}/outcomes\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 61,
+    "method": "POST",
+    "declaration": "\"/tasks/{task:guid}/signals\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 74,
+    "method": "POST",
+    "declaration": "\"/tasks/{task:guid}/redactions/{operation:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/OutcomeReportingApi.cs",
+    "line": 81,
+    "method": "GET",
+    "declaration": "\"/export\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ReconciliationApi.cs",
+    "line": 16,
+    "method": "GET",
+    "declaration": "route"
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/ReconciliationApi.cs",
+    "line": 24,
+    "method": "POST",
+    "declaration": "route + \"/{job:guid}/receipts/{dispatch:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 54,
+    "method": "GET",
+    "declaration": "\"/team\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 55,
+    "method": "GET",
+    "declaration": "\"/team/callback\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 56,
+    "method": "GET",
+    "declaration": "\"/team/app.js\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 57,
+    "method": "GET",
+    "declaration": "\"/team/callback.js\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 58,
+    "method": "GET",
+    "declaration": "\"/team/style.css\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/TeamPortal.cs",
+    "line": 59,
+    "method": "GET",
+    "declaration": "\"/team/registration\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 23,
+    "method": "GET",
+    "declaration": "route + \"/membership\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 32,
+    "method": "GET",
+    "declaration": "route + \"/membership-history\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 40,
+    "method": "POST",
+    "declaration": "route + \"/invitations/accept\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 43,
+    "method": "PUT",
+    "declaration": "route + \"/members/{principal:guid}/invitation\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 47,
+    "method": "PUT",
+    "declaration": "route + \"/members/{principal:guid}/disabled\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 51,
+    "method": "PUT",
+    "declaration": "route + \"/members/{principal:guid}/role\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 55,
+    "method": "PUT",
+    "declaration": "route + \"/funding-allowances/{operation:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 84,
+    "method": "POST",
+    "declaration": "route + \"/members/{principal:guid}/credit\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 120,
+    "method": "GET",
+    "declaration": "route + \"/activity/self\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 122,
+    "method": "GET",
+    "declaration": "route + \"/members/{principal:guid}/activity\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceApi.cs",
+    "line": 125,
+    "method": "GET",
+    "declaration": "route + \"/activity\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 21,
+    "method": "GET",
+    "declaration": "root + \"/members\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 32,
+    "method": "GET",
+    "declaration": "root + \"/balance\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 33,
+    "method": "GET",
+    "declaration": "root + \"/members/{principal:guid}/balance\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 35,
+    "method": "GET",
+    "declaration": "root + \"/work-sources\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 54,
+    "method": "GET",
+    "declaration": "root + \"/work-sources/{connection:guid}/mappings\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 67,
+    "method": "GET",
+    "declaration": "root + \"/runs\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 69,
+    "method": "GET",
+    "declaration": "root + \"/backlog/{task:guid}/runs\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 72,
+    "method": "GET",
+    "declaration": "root + \"/backlog/{task:guid}/runs/{run:guid}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 81,
+    "method": "GET",
+    "declaration": "root + \"/backlog/{task:guid}/runs/{run:guid}/history\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 92,
+    "method": "GET",
+    "declaration": "root + \"/questions\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceClientApi.cs",
+    "line": 117,
+    "method": "POST",
+    "declaration": "root + \"/members/{principal:guid}/credit-adjustments\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceObservabilityApi.cs",
+    "line": 53,
+    "method": "GET",
+    "declaration": "\"/runs\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceObservabilityApi.cs",
+    "line": 99,
+    "method": "GET",
+    "declaration": "\"/{view}\""
+  },
+  {
+    "source": "src/Orchestrix.Worker/Management/WorkspaceObservabilityApi.cs",
+    "line": 149,
+    "method": "GET",
+    "declaration": "\"/tasks/{task:guid}/runs/{run:guid}\""
+  }
+]

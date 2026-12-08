@@ -1,0 +1,13 @@
+diff --git a/scripts/verify-v02.py b/scripts/verify-v02.py
+--- a/scripts/verify-v02.py
++++ b/scripts/verify-v02.py
+@@ -145,6 +145,9 @@
+     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
+         if not (ROOT / file).is_file():
+             raise ValueError(f"Missing registered V06 fixture: {file}")
++    yield Suite("frontend-v061-static", ["bash", "frontend/portal/verify-frontend.sh", "--profile", "fast"], {
++        "Frontend deterministic cases": r"Frontend acceptance deterministic cases: ([1-9][0-9]*) passed, 0 failed, 0 skipped\."},
++        tools=("bash", "git", "node", "npm", "python3"), unit="cases")
+     yield Suite("solution-and-db-scripts", ["bash", "scripts/verify-milestone-offline.sh"], {
+         "Application": "Application offline tests: " + CASES, "Persistence": "Persistence offline tests: " + CASES,
+         "Context": "Context tests: " + CASES, "ManagedTools": "Managed tool tests: " + CASES,

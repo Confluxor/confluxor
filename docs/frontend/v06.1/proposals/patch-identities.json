@@ -1,0 +1,64 @@
+{
+  "base": "dcf70bbb828b9ea9cdd0004fffb6576071ab81de",
+  "applicationCandidate": "Pending accepted V06 integration. Hashes below describe baseline application only.",
+  "proposals": [
+    {
+      "file": "protected-registration.patch",
+      "sha256": "7ad17c2bf826648256f2ea3bcdbe57a6b7cd18eb77afa1844a417edfb693b67c",
+      "posts": [
+        {
+          "path": "scripts/verify-v02.py",
+          "gitBlob": "89e39c4c1cb4dda5f207d63776135c6389f82424",
+          "sha256": "942dc892b656cc1babc22c320118f042ef95d6e44531e2cc9860d2e87fcf8b41"
+        }
+      ]
+    },
+    {
+      "file": "shared-documentation.patch",
+      "sha256": "f0dba8752777b7f9ba3033c77e60ef49dc8079c6e054dc92686c3a624869fdf0",
+      "posts": [
+        {
+          "path": "README.md",
+          "gitBlob": "a897e21228c12f324e81ce7d5ac3510cbf58d689",
+          "sha256": "47ff9ffcfd46603e3f913408d1c39df7ee40063cc053de02b1213bb6c5644ad5"
+        },
+        {
+          "path": "ROADMAP.md",
+          "gitBlob": "b74f84e37c2d650b2246fc5c47b28d1e5b0fd7a4",
+          "sha256": "523ffb3bd97fbcbfd3766bcca4584497d738c348b8ac3c2758878515ecc03c15"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "gitBlob": "6f0dadcb0e928d5bfdfe2838eed221f8e76cba43",
+          "sha256": "c1d3d640e1a4d83ef545beb0f9d142839b4f9d598fd938ea3071794d38723a43"
+        },
+        {
+          "path": "docs/architecture/overview.md",
+          "gitBlob": "283be4380dfe676b4e04621435cc1019409f7a47",
+          "sha256": "b585e4c43ab2b01efded2f3d2b746c2d156666b07d82bdd6cd91e5088a79ad0a"
+        },
+        {
+          "path": "docs/project-context.md",
+          "gitBlob": "6de3367133b935cebb01c10d6d25c6dec7c37250",
+          "sha256": "5b8d9e339cc2c9c31e33b2e44fbe59239b58e105340235f51b3d16167f9c355f"
+        }
+      ]
+    },
+    {
+      "file": "worker-static-assets.patch",
+      "sha256": "7166e43dce17ce2926e9a980f3bcc8062fe8bd251c1708f9a6722d4f47be87ac",
+      "posts": [
+        {
+          "path": "src/Orchestrix.Worker/Management/ManagementHost.cs",
+          "gitBlob": "72f8d77dbf181d3a0586d44d27b9565eae9d3937",
+          "sha256": "c4e648b65dfd456dcffba564b9e75ef8b5ee580d77533ebf7abde94163ea517d"
+        },
+        {
+          "path": "src/Orchestrix.Worker/Management/ConsolePortal.cs",
+          "gitBlob": "5e21b92ea6e7067d65b4954e81945a31041c828e",
+          "sha256": "18b86d85fe6beeece6309fa70b3a5f2e4ee829871edb480d24ea0e968fb9797c"
+        }
+      ]
+    }
+  ]
+}
