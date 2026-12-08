@@ -2,9 +2,9 @@ diff --git a/README.md b/README.md
 --- a/README.md
 +++ b/README.md
 @@ -138,6 +138,8 @@
- 
+
  ## Capabilities
- 
+
 +V06.1 prepares three optional browser interfaces behind the existing management authority. See the [frontend architecture, verification scope and integration requirements](docs/frontend/v06.1/README.md).
 +
  - Define execution requirements, register providers and evaluate authorisation
@@ -28,32 +28,31 @@ diff --git a/CHANGELOG.md b/CHANGELOG.md
  # Changelog
 +
 +- V06.1 develops separate platform administration, workspace administration and engineer portals with scope-bound observability, versioned actions and a separately reviewed static asset integration. [Frontend status](docs/frontend/v06.1/README.md)
- 
+
  - V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
- 
+
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
 @@ -26,6 +26,8 @@
  Target deployments include native macOS, Linux and Windows on ARM64 and x64, Docker on ARM64 and x64, Kubernetes, bare metal and virtual machines. Additional architectures depend on the runtime and dependencies. A CPU-only or GPU-equipped orchestration host can use a separately selected local or remote inference host. Acceleration belongs to the inference runtime. Platform support claims require evidence for each OS, architecture and deployment mode. The recorded reference evidence covers native macOS ARM64. [Platform portability](platform-portability.md)
- 
+
  ## Components and composition
 +
 +The optional V06.1 browser assets use three isolated authority scopes over the same Management API. See the [frontend boundary diagram and packaging contract](../frontend/v06.1/README.md).
- 
+
  | Component | Current responsibility | Target direction |
  | --- | --- | --- |
 diff --git a/docs/project-context.md b/docs/project-context.md
 --- a/docs/project-context.md
 +++ b/docs/project-context.md
-@@ -3,6 +3,10 @@
+@@ -3,5 +3,9 @@
  V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)
- 
+
  Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 +
 +## V06.1 frontend handoff
 +
 +The frontend implementation and its independent evidence are recorded in the [V06.1 progress ledger](frontend/v06.1/progress.md). Final qualification uses the accepted V06 API and an exact integration candidate.
- 
+
  ## V06 development handoff
- 

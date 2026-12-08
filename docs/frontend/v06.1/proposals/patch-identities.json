@@ -15,7 +15,7 @@
     },
     {
       "file": "shared-documentation.patch",
-      "sha256": "f0dba8752777b7f9ba3033c77e60ef49dc8079c6e054dc92686c3a624869fdf0",
+      "sha256": "b65d568de69e9c811045af430e00938e3a7a338be0ab8f884d3f9071b83b5b41",
       "posts": [
         {
           "path": "README.md",
