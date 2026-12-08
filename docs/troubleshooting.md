@@ -12,6 +12,8 @@ The single-account S3 custody harness uses exit 4 for inconclusive Object Lock a
 
 For a slow workspace status or question request, identify the storage adapter and endpoint first. PostgreSQL reads one run for exact status and pages addressed open jobs for questions. Run history and run lists still read a complete snapshot. An expired source checkpoint, disabled membership or changed assignment can hide a run or question. Validate current authority before investigating SQL latency. [Read contracts and focused checks](implementation/milestone-v04-1.md#scoped-workspace-client-reads)
 
+If database-backed Windows SCM startup refuses the database credential, verify that the selected private NTFS directory and realm filename match the service configuration. Inspect effective ACLs and ownership as the restricted service account. Writable or redirected ancestors, exposed files, multiple hard links, malformed or oversized input, and multiple configured sources must fail. For a local NuGet HTTP cache permission error, direct `NUGET_HTTP_CACHE_PATH` to an owned disposable directory and keep package vulnerability auditing enabled. [Database-backed SCM](deployment/windows-native-qualification.md#database-backed-scm-follow-up)
+
 ## Hosted acceptance and remote integrity
 
 The six native portable jobs passed on the P candidate. A failed

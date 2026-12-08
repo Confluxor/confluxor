@@ -46,7 +46,56 @@ At a London standard gp3 planning rate of USD 0.0928 per GiB-month, a 100 GiB di
 
 ### Exact-revision invocation
 
-On Intel macOS, set a private disk-backed `TMPDIR`, select the native pinned tools and run `scripts/platform/verify-v06-intel-macos.sh <full-revision>`. The command checks the checkout, SDK and native architecture, exercises listener-key permissions and a disposable launchd service, runs the new archive and isolated restore fixtures, and checks the standalone CLI. Prepare a usable unprivileged launchd user domain before starting.
+### Intel macOS one-host execution package
+
+The host workload is staged. Native execution and its duration are unverified. Allocate only after mandatory implementation is complete, the exact candidate and artifact manifest are frozen, and the owner approves the host, network placement and cost. The workload requires one x86 EC2 Mac Dedicated Host and one Sequoia guest. The targeted batch is independent of the later cumulative run. [EC2 Mac tenancy](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-mac-instances.html)
+
+1. **Reserve only with authority.** Confirm eu-west-2 AZ inventory, `mac1.metal` On-Demand Dedicated Host quota, private subnet and private access from the designated verifier network. Use 100 GiB encrypted gp3 with deletion on termination and keep SIP and host protections enabled. Resolve the Amazon-owned x86_64 AMI at reservation and record its ID, build and allowed subnet/AZ. The operator needs read access to the public SSM parameter and scoped EC2 permission to describe, allocate, launch with tags, terminate and release the designated resources, plus access to the selected EBS encryption key where applicable. The verifier only needs the authorized private SSH or interactive session and a dedicated unprivileged account. The workload uses no instance IAM role for inference, S3 or provisioning. [Public AMI parameter](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/macos-ami-ids-parameter-store.html)
+
+   ```sh
+   aws ssm get-parameter --region eu-west-2 --name /aws/service/ec2-macos/sequoia/x86_64_mac/latest/image_id --query Parameter.Value --output text
+   ```
+
+2. **Stage versioned dependencies.** Pre-stage the approved native x64 .NET SDK 10.0.404 and both .NET and ASP.NET Core runtimes 10.0.15 in a dedicated verifier prefix. The SDK contains these runtimes. Stage the complete native PostgreSQL 17.12 tool set (`postgres`, `initdb`, `pg_ctl`, `psql`, `pg_dump`, `pg_restore`), OpenSSL 3.5.10, native Python 3.12 or newer (including tar extraction filtering), Node 24.23.0, Git and system launchd/plutil. Use signed vendor packages or pre-approved source builds in the verifier prefix and pin artifact checksums and the exact resolved Python/Git builds in the run manifest. Stage compiler tools only if the chosen verified package method builds from source. Check the package and runtime hashes before installation. Use the fixture's source-pinned NuGet build inputs and record resolved dependencies. Stage Playwright 1.65.2 and Chromium 159.0.8154.6 build 1255 with the existing verifier. Package downloads can occur before reboot or live test execution with scoped endpoints. No install needs a production credential. [OpenSSL 3.5 releases](https://www.openssl-library.org/news/openssl-3.5-notes/) · [Browser installation](https://playwright.dev/docs/browsers)
+
+3. **Transfer the exact candidate privately.** Export a full single-branch bundle so encrypted rollback can build prior V05 commit `c4088d84b8ce9f28846b138abba3ae5d2a51d727` without a private remote login. From the clean source checkout, create the bundle and retain its digest on a separate authenticated channel. Transfer it to the pinned SSH host. On the verifier, compare its checksum against that independent digest before trusting it.
+
+   ```sh
+   git bundle create /path/to/staging/v06.bundle refs/heads/milestone/v06
+   shasum -a 256 /path/to/staging/v06.bundle
+   # On the host, set APPROVED_BUNDLE_SHA256 and CANDIDATE_SHA from the authenticated manifest.
+   printf '%s  %s\n' "$APPROVED_BUNDLE_SHA256" v06.bundle | shasum -a 256 -c -
+   git clone --branch milestone/v06 v06.bundle candidate
+   cd candidate
+   git bundle verify ../v06.bundle
+   git fsck --full
+   test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+   test -z "$(git status --porcelain=v1)"
+   git cat-file -e c4088d84b8ce9f28846b138abba3ae5d2a51d727^{commit}
+   ```
+
+4. **Prepare private state and the native launchd session.** Put the checkout and disposable state on owned APFS with ownership enabled. Preserve a real 0700 disk-backed `TMPDIR` outside managed execution restrictions. Keep runtime and migration secrets separate, use disposable database roles and synthetic listener grants with 0600 files or pre-opened input, and use fixture-issued loopback certificates. Permit local fixture processes and IPC. Require `user/<uid>` for the unattended qualification. Check bootstrap with a minimal private test plist before the main batch. The previously proven `gui/<uid>` route requires the designated interactive user and only qualifies that narrower route. A failed user domain followed by a successful GUI run leaves the unattended gate open. Keep the listener and PostgreSQL on loopback. Use pinned SSH forwarding where the test explicitly exercises remote access.
+
+   ```sh
+   umask 077
+   export ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN=user
+   export ORCHESTRIX_INTEL_OPENSSL_VERSION=3.5.10
+   export DOTNET_ROOT="$HOME/v06-tools/dotnet"
+   export PATH="$DOTNET_ROOT:$HOME/v06-tools/pgsql/bin:$HOME/v06-tools/openssl/bin:$HOME/v06-tools/node/bin:$HOME/v06-tools/python/bin:$PATH"
+   mkdir -p "$HOME/v06-private/tmp" "$HOME/v06-private/evidence"
+   chmod 700 "$HOME/v06-private" "$HOME/v06-private/tmp" "$HOME/v06-private/evidence"
+   export TMPDIR="$(cd "$HOME/v06-private/tmp" && pwd -P)"
+   python3 -I -B scripts/browser_tools.py --install
+   scripts/platform/verify-v06-intel-macos.sh "$CANDIDATE_SHA" --preflight
+   scripts/platform/verify-v06-intel-macos.sh "$CANDIDATE_SHA" >"$HOME/v06-private/evidence/intel-native.log" 2>&1
+   ```
+
+5. **Verify and export evidence.** The wrapper checks native hardware and runtime identity, exact checkout, package tree digests and the launchd domain. It runs descriptor-safe listener keys, actual HTTPS and native launchd shutdown/crash recovery, PostgreSQL TLS/SCRAM and secret rotation, both-lineage governance archive checks, CMS input/recipient negatives and interrupted rotation, isolated encrypted V05-to-V06 upgrade and separate rollback with recovered credentials, and an installed authenticated API/CLI/Chromium journey. The standalone CLI must also refuse noninteractive approval. Capture the wrapper's actual exit, final Git state, AMI/runtime/build digests, per-step counts, isolated restore measurements and redacted outcomes. Keep raw logs, synthetic credentials, cluster data, private keys, blobs and protocol payloads on the verifier. Use the exact-label diagnostic below for launchd failure. A valid syntax check, preflight or package digest supplies no native verification credit.
+6. **Clean up inside the approved allocation.** Confirm disposable jobs, browsers and PostgreSQL clusters stopped, their listeners and launchd labels are gone, and the fixture storage and temporary ingress are retired under the approved cleanup authority. Export only the redacted summary and hashes before terminating the instance. Confirm encrypted temporary storage deletion and retained snapshots only if explicitly authorized. Wait for host scrubbing and the 24-hour minimum before releasing the Dedicated Host. Verify the host is released and that no chargeable volumes, addresses or snapshots remain. [AWS scrub and release procedure](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/mac-instance-stop.html)
+
+The Intel browser archive hashes were derived from byte-identical Playwright CDN and Google Chrome for Testing origin archives. SHA-256 for Chromium is `6864109aa423785d5d52fd06bc1138e02b002fcd400955a2011358c5a8321f`; for Headless Shell it is `89c56fb080ab4e9ba76656d5669af2b2dfc313c11434871e8f4e351c08a5ffca`. Both executables identify as x86_64. Both artifacts failed local `codesign --verify` because they were unsigned. Treat these as individually pinned synthetic test dependencies. Validate execution under existing Sequoia host controls and stop if blocked. Record the native preflight and treat browser signing/redistribution as separate supply-chain gates. Browser trees are pinned in `tools/browser-verification/browser-trees.json`. [Chrome artifact origin](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-x64/chrome-mac-x64.zip)
+
+### Remaining host-specific batches
 
 On Windows, use the same [revision-pinned PowerShell script](../deployment/windows-native-qualification.md#revision-pinned-invocation) with `-Architecture x64` and `-Architecture arm64` on their respective hosts. Supply the synthetic certificate and predesignated service inputs from that runbook. Preserve command output, exact revision and exit code from each designated host.
 
@@ -75,3 +124,5 @@ except subprocess.CalledProcessError as error:
     raise
 PYTHON
 ```
+
+When authorized and after the missing Windows capabilities are ready, run one batch on each retained Windows architecture for the new NTFS and installed database profile, migrated encrypted restore and recovery, authenticated standalone CLI and drain/uncertain effects with the selected containment. The original stock qualification belongs to its prior revisions. A hardened compatible remote backend can serve the Windows CLI without demonstrating Windows engineering-host parity. For retained Linux hosts, qualify only unresolved paired cross-host and installed topology cases after the necessary changes. On the reference Mac, retain the earlier GUI receipt and qualify the missing unattended domain independently. The cumulative wrapper runs on the designated reference host after these targeted prerequisites and closure checks. [Milestone report](../implementation/milestone-v06.md#mandatory-requirement-reconciliation)

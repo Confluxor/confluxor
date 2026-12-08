@@ -1376,3 +1376,15 @@ flowchart LR
 The three-client journey ran on Linux x64. The encrypted restore ran separately on Linux ARM64. A joined end-to-end acceptance run remains open. [Scoped evidence](../implementation/milestone-v06.md)
 
 The Windows management path has separate native evidence on ARM64 and x64. SCM starts the Worker under a restricted identity, which reads its private NTFS grant, selects the pinned machine certificate and opens the loopback listener over the private queue. The qualified Windows profile disables the workspace and PostgreSQL paths shown above. [Windows ARM64 evidence](../verification/v06-windows-arm64.md) · [Windows x64 evidence](../verification/v06-windows-x64.md)
+
+```mermaid
+flowchart LR
+  SCM[Restricted Windows SCM account] --> Worker[Management Worker]
+  Worker --> Grants[Private NTFS management grants]
+  Worker --> Cert[Pinned LocalMachine listener certificate]
+  Worker --> Realm[Configured database realm]
+  Realm --> Secret[Private NTFS runtime credential]
+  Secret --> PostgreSQL[(Shared PostgreSQL connection boundary)]
+```
+
+The SCM grant and listener paths have native development evidence. The database credential branch has build evidence and awaits native installed qualification. [Database-backed SCM](../deployment/windows-native-qualification.md#database-backed-scm-follow-up)

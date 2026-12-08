@@ -108,6 +108,8 @@ Workspace administrators can inspect uncertain team executions and apply a match
 
 ### Encrypted database and artifact archives
 
+Native CMS protection and recovery currently use the checked POSIX descriptor path. A Windows product recovery claim requires an equivalent protected native path or qualified isolated recovery tooling and a securely controlled transfer to the target, including prior-version recovery and rollback. Keep the authenticated ciphertext/digest approval, distinct recovery authority and original data isolation throughout. [V06 recovery disposition](../audit/v06-requirement-dispositions.md#platform-and-governance-implementation-gaps) · [Intel rehearsal](../verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
+
 The POSIX archive adapter uses OpenSSL CMS AuthEnvelopedData with AES-256-GCM and RSA-OAEP/SHA-256. Its versioned classical profile requires a separately approved recipient certificate. A strict post-quantum deployment needs another qualified recovery profile. Identifier, ciphertext hash, recipient certificate hash, archive purpose, database lineage, source commit and backup cutoff belong together in the recovery authority's protected inventory. Anyone with the public certificate can encrypt data, so an independently approved ciphertext digest is required to authenticate which backup to restore.
 
 1. Quiesce the worker and record unresolved reservations, dispatch and publication claims. Run PostgreSQL 17 `pg_dump --format=custom` for the selected database with a scoped backup identity. Archive the corresponding quiesced artifact store separately. A database-only logical dump excludes cluster roles and passwords. Check both producer exit codes before protecting their output.

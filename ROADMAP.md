@@ -6,6 +6,8 @@ Both Windows architectures passed scoped native management qualification on thei
 
 ## Approved V06–V10 sequence
 
+The V06 reconciliation records 1 implemented and verified requirement, 25 implemented requirements with verification outstanding, and 13 partial implementations. The Windows SCM credential reader is implemented with native verification pending. Intel macOS remains unrun, and the cumulative exact-candidate run remains pending. [Requirement dispositions](docs/audit/v06-requirement-dispositions.md#disposition-counts-and-integration-authority) · [Intel package](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
+
 The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and final release acceptance. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
 
 V05 covers 37 original security, accounting and recovery requirements. [Per-requirement gates](docs/audit/v05-requirement-dispositions.md)

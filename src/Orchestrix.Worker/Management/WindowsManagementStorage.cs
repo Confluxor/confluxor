@@ -1,8 +1,11 @@
 using System.Runtime.Versioning;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Orchestrix.Worker.Management;
 
@@ -62,18 +65,84 @@ internal static class WindowsManagementStorage
 
     internal static ManagementAccess LoadManagementAccess(string path)
     {
+        using var stream = OpenPrivateFile(path);
+        // Two fixed 64-character ASCII tokens, each followed by a single LF.
+        if (stream.Length != 130)
+            throw new InvalidOperationException("Invalid management grant frames.");
+        using var reader = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false);
+        return ManagementAccess.Load("stdin", _ => null, reader);
+    }
+
+    internal static string LoadDatabasePassword(string directory, bool rehearsal)
+    {
+        const int maximumBytes = 4096;
+        var bytes = new byte[maximumBytes + 1];
+        try
+        {
+            if (!Path.IsPathFullyQualified(directory) || directory != Path.GetFullPath(directory))
+                throw new InvalidOperationException();
+            var path = Path.Combine(directory, rehearsal ? "test-runtime" : "production-runtime");
+            using var stream = OpenPrivateFile(path);
+            if (!GetFileInformationByHandle(stream.SafeFileHandle, out var info) || info.LinkCount != 1 ||
+                (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+                throw new InvalidOperationException();
+            var length = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+            if (length == 0 || length > maximumBytes)
+                throw new InvalidOperationException();
+            if (bytes[length - 1] == '\n')
+            {
+                length--;
+                if (length > 0 && bytes[length - 1] == '\r')
+                    length--;
+            }
+            var password = new UTF8Encoding(false, true).GetString(bytes, 0, length);
+            if (string.IsNullOrWhiteSpace(password) || password.Any(c => char.IsControl(c) || c == '\uFEFF'))
+                throw new InvalidOperationException();
+            return password;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            DecoderFallbackException or InvalidOperationException)
+        {
+            throw new InvalidOperationException("The Windows database credential is unavailable or could not be verified.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private static FileStream OpenPrivateFile(string path)
+    {
         var file = new FileInfo(path);
         VerifyDirectory(file.Directory ?? throw new InvalidOperationException("Missing grant directory."));
         if ((file.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
             throw new InvalidOperationException("Management grants require a private regular file.");
-        using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
-        VerifyFile(stream);
-        // Two fixed 64-character ASCII tokens, each followed by a single LF.
-        if (stream.Length != 130)
-            throw new InvalidOperationException("Invalid management grant frames.");
-        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII, detectEncodingFromByteOrderMarks: false);
-        return ManagementAccess.Load("stdin", _ => null, reader);
+        var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            VerifyFile(stream);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowsFileInformation
+    {
+        internal FileAttributes Attributes;
+        private System.Runtime.InteropServices.ComTypes.FILETIME creation, access, write;
+        private uint volumeSerial, sizeHigh, sizeLow;
+        internal uint LinkCount;
+        private uint indexHigh, indexLow;
+    }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WindowsFileInformation info);
 
     internal static X509Certificate2 LoadCertificate(string pin)
     {

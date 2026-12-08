@@ -297,6 +297,7 @@ their original entry points.
 | --- | --- |
 | `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Foreground processes support `environment` or `stdin`, and native Windows can also use `windows-file`. SCM requires `windows-file`. |
 | `ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE` | Absolute path to a private NTFS file for `windows-file`. It contains the read and submit frames in the same format as `stdin`. |
+| `ORCHESTRIX_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY` | Absolute, normalized path to a dedicated private local NTFS directory. Required when the Windows SCM service enables PostgreSQL. The selected database profile reads only `production-runtime` or `test-runtime`. Supply a private UTF-8 file up to 4096 bytes with an optional final LF or CRLF. Configure this directory as the sole database credential source. |
 | `ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256` | Exact SHA-256 digest of the Windows listener certificate DER in `LocalMachine\My`. Choose this source alone and allow the service identity to use the machine key. |
 | `ORCHESTRIX_MANAGEMENT_READ_TOKEN` and `ORCHESTRIX_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
 | `ORCHESTRIX_MANAGEMENT_CERT_PEM` and `ORCHESTRIX_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
@@ -314,7 +315,7 @@ configuration. Use a dedicated account to avoid sharing process environment
 access with an unrelated service. Changes to credentials and certificate require
 a deliberate restart. The service does not change stored credentials.
 
-Native Windows ARM64 and x64 verified this SCM management configuration with a private NTFS grant and a pinned machine certificate. Unattended PostgreSQL credentials and the full authenticated workspace deployment retain separate qualification gates. [Management implementation](implementation/milestone-g.md) · [Windows SCM installation and verification](deployment/windows-native-qualification.md)
+Native Windows ARM64 and x64 verified this SCM management configuration with a private NTFS grant and a pinned machine certificate. The NTFS runtime credential backend has local build evidence. Its unattended PostgreSQL login, rotation and full authenticated workspace deployment retain separate native qualification gates. [Management implementation](implementation/milestone-g.md) · [Windows SCM installation and verification](deployment/windows-native-qualification.md)
 
 ## CORE management draft
 

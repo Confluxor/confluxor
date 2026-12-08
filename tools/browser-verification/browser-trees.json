@@ -3,6 +3,10 @@
     "chromium-1255": "234ff6ba835663b7bf6721b0448b1a093972a00a0841c07853e46425307eced5",
     "chromium_headless_shell-1255": "37b13f7aad5ec7bedf1d3f134090a17f064c895096d892bb3632b03a24dd421d"
   },
+  "darwin-x64": {
+    "chromium-1255": "9beec6f75a21c8d9e1165c31984c8f6807d1e2dd2acca7b86d0c684cdc405814",
+    "chromium_headless_shell-1255": "41f84898241b46ea82b89aa8b8636a4458350ae7bce1ec9309011d5c9f34ace4"
+  },
   "linux-arm64": {
     "chromium-1255": "20b384c02612fde8266e07d9ebdabbd9f01503aeece74a57c943f3ddec7f2b1e",
     "chromium_headless_shell-1255": "3ad17a92df9d34b311f82bab828b819f5a3955e47507a083602c99e7ee23f7c0"

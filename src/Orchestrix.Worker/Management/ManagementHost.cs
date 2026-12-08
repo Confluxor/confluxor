@@ -52,7 +52,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Clarification requires verified API identity.");
             if (databaseEnabled && scheduling is not null)
                 throw new InvalidOperationException("Select one clarification storage source.");
-            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase) : null;
+            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService) : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
             var workspaceEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") switch
             {
@@ -449,7 +449,7 @@ public static class ManagementHost
             questions.Map(app, context => Transport(context), identity);
     }
 
-    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal)
+    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService)
     {
         var host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST");
         if (rehearsal && host is not (null or "127.0.0.1"))
@@ -458,7 +458,18 @@ public static class ManagementHost
         var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
         var (database, login) = deployment.GetConnectionIdentity(purpose);
         var secretDirectory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY");
+        var windowsDirectory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY");
         var password = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_PASSWORD");
+        if (windowsService && windowsDirectory is null)
+            throw new InvalidOperationException("The Windows service requires a private database credential directory.");
+        if (windowsDirectory is not null)
+        {
+            if (secretDirectory is not null || password is not null)
+                throw new InvalidOperationException("Select one management database credential source.");
+            if (!OperatingSystem.IsWindows())
+                throw new InvalidOperationException("The Windows database credential backend is unavailable.");
+            password = WindowsManagementStorage.LoadDatabasePassword(AbsolutePath("WINDOWS_DB_SECRET_DIRECTORY"), rehearsal);
+        }
         if (secretDirectory is not null)
         {
             if (password is not null)
