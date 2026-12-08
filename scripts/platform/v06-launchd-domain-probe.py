@@ -83,9 +83,19 @@ def lifecycle(domain, session):
                                  "ORCHESTRIX_VERIFY_LAUNCHD_SESSION": session},
                             capture_output=True, text=True)
     lines = result.stdout.splitlines()
+    observations = re.findall(r"(?m)^Launchd cleanup: removed; transitional observations=(\d{1,3})\.$", result.stdout)
+    cleanup_failures = re.findall(
+        r"(?m)^(?:RuntimeError: )?Launchd cleanup: "
+        r"(persistent-registration|supervisor-inspection-unavailable|bootout-unconfirmed)"
+        r"(?:; observations=(\d{1,3}))?\.$", result.stderr)
+    cleanup = [{"outcome": "removed", "transitionalObservations": int(count)} for count in observations]
+    cleanup.extend({"outcome": outcome, "transitionalObservations": int(count) if count else None}
+                   for outcome, count in cleanup_failures)
     correct_session = session == "default" or "Launchd session: Background." in lines
-    if result.returncode == 0 and correct_session and "Launchd lifecycle: 1 passed, 0 failed, 0 skipped." in lines:
-        print(json.dumps({"domain": domain, "sessionType": session, "exit": 0, "outcome": "passed", "bodiesPassed": 1}))
+    completed = "Launchd lifecycle: 1 passed, 0 failed, 0 skipped." in lines
+    confirmed_cleanup = len(observations) == 2 and not cleanup_failures
+    if result.returncode == 0 and correct_session and completed and confirmed_cleanup:
+        print(json.dumps({"domain": domain, "sessionType": session, "exit": 0, "outcome": "passed", "bodiesPassed": 1, "cleanup": cleanup}))
         return 0
     categories = (
         ("domain", "'launchctl', 'print'"),
@@ -101,12 +111,17 @@ def lifecycle(domain, session):
         ("admission-fence", "Admission suspension did not reject"),
         ("restart-continuation", "not continued after abrupt interruption"),
         ("cleanup", "'launchctl', 'bootout'"),
+        ("cleanup", "The exact disposable launchd job remained after bootout."),
     )
     phase = next((key for key, marker in categories if marker in result.stderr), "unclassified-failure")
+    if cleanup_failures and phase in ("cleanup", "unclassified-failure"):
+        phase = cleanup_failures[-1][0]
     if result.returncode == 0 and not correct_session:
         phase = "unconfirmed-session"
+    elif result.returncode == 0 and completed and not confirmed_cleanup:
+        phase = "unconfirmed-cleanup"
     code = result.returncode or 1
-    print(json.dumps({"domain": domain, "sessionType": session, "exit": code, "outcome": phase, "bodiesPassed": 0}))
+    print(json.dumps({"domain": domain, "sessionType": session, "exit": code, "outcome": phase, "bodiesPassed": 0, "cleanup": cleanup}))
     return code
 
 
