@@ -33,11 +33,12 @@ exact() {
         git diff --check "$base" "$revision"
 }
 protected() {
-    git diff --quiet --diff-filter=CDMRTUXB "$base" "$revision" -- tests &&
+    python3 -I -B scripts/platform/v06-native-regression-observations.py protected "$base" "$revision" \
+        "${ORCHESTRIX_V06_APPROVED_FIXTURES:-}" &&
         git diff --quiet "$base" "$revision" -- governance LICENSE .github scripts/verify-v02.py \
             scripts/run-postgres-tests.py src/Orchestrix.Persistence.PostgreSql/Migrations/Sql
 }
-exact && protected || exit 2
+exact && protected >/dev/null || exit 2
 evidence=$(mktemp -d "$ORCHESTRIX_NATIVE_STATE/v06-native-regression.XXXXXXXX")
 printf '%s\n' "$revision" > "$evidence/revision.txt"
 git archive --format=tar "$revision" | shasum -a 256 > "$evidence/git-tree.sha256"
@@ -123,7 +124,7 @@ else
     done
 fi
 run final-immutable quiet python3 -I -B governance/development.py check --base "$base" --worktree || true
-run final-protected quiet protected || true
+run final-protected protected || true
 run final-core python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj || true
 run final-git quiet exact || true
 run final-objects quiet git fsck --full --no-dangling || true

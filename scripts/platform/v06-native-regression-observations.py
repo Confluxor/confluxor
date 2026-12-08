@@ -1,6 +1,7 @@
 """Project bounded observations from the exact V06 remediation workloads."""
 import csv
 from contextlib import contextmanager, suppress
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -21,6 +22,16 @@ FIXTURES = {
     "prepaid": ("engineering", "v06_prepaid_https_observer", "ProvisionedPrepaid", "ProvisionedPrepaid"),
     "joined": ("engineering", "v06_joined_pilot_restore", "JoinedPilotRecovery", None),
     "shared": ("engineering", "v06_shared_client_balances", "SharedClientBalances", None),
+}
+# Exact post-images from the unapplied proposals. The operator must supply
+# each approved identifier explicitly when verifying a candidate containing it.
+PROPOSED_FIXTURES = {
+    "portable": ("tests/independent/persistence/v06_portable_postgresql_tls.py",
+                 "f0db68bb6b8e32802c678d88d4920e47505aadab6108da6fc8cb6c0c774f4612"),
+    "joined": ("tests/independent/engineering/v06_joined_pilot_restore.py",
+               "c82a3e0826d83d0924401b99ddceb5b4e65dc1f95061b910e7f2d94e6b8d0060"),
+    "shared": ("tests/independent/engineering/v06_shared_client_balances.py",
+               "43a595afb2c35dd9685fb1379f21ec8ff0213ba6f422a5f2942cb7c7ee595cf0"),
 }
 BROWSERS = {
     "team": ("Portal", "tests/independent/clients/PortalBrowserChecks.mjs"),
@@ -231,6 +242,28 @@ def fixture(kind):
             emit(**row)
 
 
+def protected(base, revision, selected):
+    keys = selected.split(",") if selected else []
+    if len(keys) != len(set(keys)) or any(key not in PROPOSED_FIXTURES for key in keys):
+        return 2
+    expected = dict(PROPOSED_FIXTURES[key] for key in keys)
+    actual = subprocess.check_output(
+        ["git", "diff", "--no-renames", "--name-only", "-z", "--diff-filter=DMTUXB",
+         base, revision, "--", "tests"], cwd=ROOT,
+    )
+    modified = {name.decode() for name in actual.split(b"\0") if name}
+    if modified != expected.keys():
+        emit(kind="protected-fixtures", expected=len(expected), observed=len(modified), matches=False)
+        return 1
+    for path, digest in expected.items():
+        blob = subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT)
+        if hashlib.sha256(blob).hexdigest() != digest:
+            emit(kind="protected-fixtures", expected=len(expected), observed=len(modified), matches=False)
+            return 1
+    emit(kind="protected-fixtures", expected=len(expected), observed=len(modified), matches=True)
+    return 0
+
+
 def consolidate(directory):
     folder = Path(directory)
     executions = []
@@ -255,6 +288,8 @@ def consolidate(directory):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if len(args) == 4 and args[0] == "protected":
+        sys.exit(protected(*args[1:]))
     if len(args) == 2 and args[0] == "consolidate":
         sys.exit(consolidate(args[1]))
     if len(args) == 2 and args[0] == "browser" and args[1] in BROWSERS:
