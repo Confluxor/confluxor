@@ -37,6 +37,7 @@ approved_post_image() {
 }
 protected() {
     local changes path
+    [[ -z $(git diff --summary --diff-filter=DMTUXB "$base" "$revision" -- tests) ]] || return 1
     changes=$(git diff --no-renames --name-only --diff-filter=DMTUXB "$base" "$revision" -- tests) || return 1
     while IFS= read -r path; do
         case "$path" in
