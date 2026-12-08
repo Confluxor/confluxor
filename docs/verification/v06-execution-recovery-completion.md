@@ -140,7 +140,7 @@ and [recovery guidance](../deployment/recovery.md).
 
 ## Managed offline execution
 
-A .NET 10.0.404 solution build exited 0 with 14 project outputs, one
+A .NET 10.0.404 solution build exited 0 with 15 project outputs, one
 existing NU1510 warning and zero compiler errors. The independent fixture
 project built separately. The four recovery lanes exited 0 with 10 provider,
 8 continuation, 7 scratch and 8 Docker assertions. The standalone schema
