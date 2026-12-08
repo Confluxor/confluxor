@@ -119,3 +119,12 @@ The diagnostic exception can be revoked using freshly verified owner authority, 
 ### Installed prepaid qualification
 
 The additive prepaid-only HTTPS fixture stages a single synthetic signed route and scoped credential, starts the published Worker and CLI, and checks explicit funding authority and exact prepaid and member debits. It is independently discoverable. Native PostgreSQL execution remains pending. No concrete provider or hardware dependency was added, and the configurable subscription-first profile remains available. [Enforcement map](../audit/v06-enforcement-map.md#deployment-and-qualification-boundaries)
+
+
+## Overnight development continuation
+
+The protected reconciliation candidate was adopted in a standalone checkout after verifying its bundle, immediate parent, changed-path manifest and all 21 primary pending files. The original checkout retained its pending work.
+
+Changes cover scoped diagnostic restoration, verified Windows credential handles, guarded CMS key paths, selective launcher reconciliation and backend resource attribution. The additive prepaid-only HTTPS and joined pilot refusal journeys are staged as focused fixtures with explicit invocations. Neither changes product defaults. No provider SDK or host dependency entered Core. The Windows adapter uses an existing platform boundary. ADRs 0015, 0016, 0020 and the existing operational-stop and public-release contracts continue to govern capabilities and eligibility. The governance and platform diagrams and configuration, recovery and native guidance were reviewed for these changes.
+
+Native verification remains open for early restoration, both Windows SCM architectures, installed prepaid usage, joined pilot and encrypted upgrade/rollback. Strict hybrid requires a supported same-connection evidence mechanism. Secure Windows engineering storage, isolated Git and preventive containment remain implementation work. The fixture inventory assertion requires an approved exact correction. The paired workload and sealed cumulative gate remain unrun. No V06 private integration or public release is eligible. [Requirement dispositions](../audit/v06-requirement-dispositions.md) · [Native gates](../verification/v06-native-platforms.md)

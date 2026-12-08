@@ -1,6 +1,6 @@
 # Architecture overview
 
-Selected V06 controls now run at the management, persistence and worker boundaries. Shared domain contracts retain provider independence. [Enforcement map](../audit/v06-enforcement-map.md) · [Implemented paths and remaining acceptance](../implementation/milestone-v06.md)
+Selected V06 controls now run at the management, persistence and worker boundaries. Shared domain contracts retain provider independence. [Enforcement map](../audit/v06-enforcement-map.md) · [Implemented paths and remaining acceptance](../implementation/milestone-v06.md). Diagnostic restoration reuses the existing journal. Windows SCM opens a checked NTFS credential handle before reading private bytes.
 
 Future V06 trusted enforcement boundaries mediate every enabled effect and keep mandatory audit persistence independent of optional telemetry. Deployment policy selects provider, authentication, funding, hosting, execution, OS, hardware and topology. [Architecture and acceptance criteria](../audit/v1-qualification-contracts.md#v06-architecture-and-preventive-prerequisites) · [Planned governance boundary](diagrams.md#planned-governance-boundary-from-v06)
 

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For a V06 registered suite inventory failure, check the exact protected PostgreSQL prerequisite assertion and the retained transition evidence. The overnight package includes the proposed assertion update. A fixture setup refusal under the managed Mac sandbox cannot establish a PostgreSQL test result. Use the consolidated native package on the designated unprivileged verifier. [Verification transition](verification/v06-migration-test-transition.md#overnight-additive-fixtures)
+
 ## V06 database and service verification
 
 A protected test expecting fourteen migrations detects the new catalog tip. Check the exact proposed fixture updates before changing any expectation. A missing IPC inspection capability prevents native PostgreSQL qualification. A nonprivate state directory prevents worker readiness; use the designated service identity and private umask on POSIX. [Failures, remedies and exact native verification](implementation/milestone-v06.md#failures-and-remaining-gates)

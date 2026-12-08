@@ -3,6 +3,7 @@
 ## V06 in development
 
 - V06 adds early owner restoration for the isolated guardrail diagnostic. The append-only record fences the exact grant and invalidates prior previews.
+- V06 pins verified Windows credential handles, rejects hard-linked archive key material, reconciles independent launcher attempts and captures observed PostgreSQL backend turnover. Additive prepaid and pilot journeys await native qualification.
 Added a purpose-bound private NTFS reader for unattended Windows Worker PostgreSQL credentials. Native use still needs qualification. Reconciled all 39 V06 rows and staged the Intel macOS qualification workload with pinned Intel Chromium assets. [V06 dispositions](docs/audit/v06-requirement-dispositions.md) · [Intel qualification](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
 Recorded native Windows ARM64 management qualification. The stock harness and fresh SCM, NTFS grant and synthetic certificate provisioning passed on the pinned revision. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md)

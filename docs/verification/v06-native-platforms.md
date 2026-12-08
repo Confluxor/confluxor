@@ -126,3 +126,10 @@ PYTHON
 ```
 
 When authorized and after the missing Windows capabilities are ready, run one batch on each retained Windows architecture for the new NTFS and installed database profile, migrated encrypted restore and recovery, authenticated standalone CLI and drain/uncertain effects with the selected containment. The original stock qualification belongs to its prior revisions. A hardened compatible remote backend can serve the Windows CLI without demonstrating Windows engineering-host parity. For retained Linux hosts, qualify only unresolved paired cross-host and installed topology cases after the necessary changes. On the reference Mac, retain the earlier GUI receipt and qualify the missing unattended domain independently. The cumulative wrapper runs on the designated reference host after these targeted prerequisites and closure checks. [Milestone report](../implementation/milestone-v06.md#mandatory-requirement-reconciliation)
+
+
+## Overnight continuation
+
+The candidate includes separately invoked native fixtures for owner restoration, prepaid-only HTTPS, joined pilot refusals and Windows hard-link rejection. Limited offline macOS suites and cross-platform compilation provide development evidence. The managed environment denied PostgreSQL fixture setup. The primary checkout and earlier native receipts were preserved. No retained cloud or UTM guest was started.
+
+The Intel wrapper syntax and staged archives were revalidated. Matching publisher and CDN bytes, x86_64 identity and tree pins do not confer a code signature. Both staged binaries remain unsigned. The existing browser tool validates content digests and version. Independently approve the Intel pins and the use of unsigned verification dependencies under the authorized host policy before allocation. If signing is required by that policy, retain the blocker and obtain acceptable artifacts.
