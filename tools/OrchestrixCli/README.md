@@ -10,6 +10,8 @@ dotnet tool install Orchestrix.Engineer.Cli --add-source /tmp/orchestrix-package
 /tmp/orchestrix-tools/orchestrix help
 ```
 
+The macOS tool package includes the .NET 10 outbound TLS startup setting. Keep the published runtime configuration beside the executable when using an unpacked build. [Transport prerequisites](../../docs/adr/0044-macos-client-transport-initialization.md)
+
 Use a private deployment's pinned **public** registration JSON containing `origin`,
 `issuer`, `discovery`, `authorizationEndpoint`, `tokenEndpoint`, `clientId`,
 `redirectUri`, `resourceParameter`, `resource`, and `scope`. All endpoints use HTTPS

@@ -8,7 +8,7 @@ domains=${2:-both}
 [[ $# -le 2 && $revision =~ ^[0-9a-f]{40}$ && $(uname -s) == Darwin && $(id -u) != 0 ]]
 case "$domains" in gui|user|both|none) ;; *) exit 2 ;; esac
 : "${ORCHESTRIX_NATIVE_STATE:?set an existing owner-only external evidence directory}"
-for tool in python3 dotnet git openssl node; do command -v "$tool" >/dev/null; done
+for tool in python3 dotnet git openssl node shasum; do command -v "$tool" >/dev/null; done
 [[ $(dotnet --version) == 10.0.404 ]]
 python3 -I -B - "$PWD" <<'PY'
 from pathlib import Path
@@ -41,6 +41,12 @@ unset DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK
 suite() { python3 -I -B scripts/platform/v06-focused-suite.py "$@"; }
 adapter() { DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1 suite "$@"; }
 quiet() { "$@" >/dev/null 2>&1; }
+browser_suite() {
+    node "$1" 2>/dev/null | awk '
+        /^(Portal|Reporting) browser checks: [1-9][0-9]* passed, 0 failed, 0 skipped\.$/ { print; summaries++ }
+        END { if (summaries != 1) exit 1 }
+    '
+}
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a "$evidence/results.tsv"; }
 result=0
 run() {
@@ -73,8 +79,8 @@ for domain in gui user; do
 done
 browser=0
 if run browser-prerequisite quiet python3 -I -B scripts/browser_tools.py; then
-    run browser-team quiet node tests/independent/clients/PortalBrowserChecks.mjs || true
-    run browser-reporting quiet node tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs || true
+    run browser-team browser_suite tests/independent/clients/PortalBrowserChecks.mjs || true
+    run browser-reporting browser_suite tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs || true
     browser=1
 else
     blocked browser-team browser-prerequisite
