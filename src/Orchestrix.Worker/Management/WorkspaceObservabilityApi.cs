@@ -21,12 +21,8 @@ public static class WorkspaceObservabilityApi
             var retained = runtime.ForTask(workspace, task, jobs);
             return new ScopedSpanPage(retained.TakeLast(200).ToArray(), retained.Length);
         }, runtime.QuerySnapshotRows, runtime.QuerySnapshotBytes);
-        OperationalIncidentApi.Map(app, store, async (context, workspace, token) =>
-        {
-            var actor = identity.Authorize(context.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(context));
-            if (actor is null) return null;
-            return await store.HasOperationalGrantAsync(workspace, actor.PrincipalId, true, token) ? actor.PrincipalId : null;
-        }, runtime);
+        OperationalIncidentApi.Map(app, store, context => identity.Authorize(context.Request.Headers.Authorization,
+            "workspace:admin", ApiIdentityKind.User, transport(context))?.PrincipalId, runtime);
     }
 
     public static void MapViews(WebApplication app, IAtomicSchedulingStorage storage, IOperationalEvidenceStore evidence,

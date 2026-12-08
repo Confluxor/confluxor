@@ -55,7 +55,9 @@ internal static class EngineeringWorkflowApi
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            return Reply(await workflows.CancelAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted));
+            var result = await workflows.CancelAsync(workspace, task, actor.PrincipalId, run,
+                () => Actor(context) == actor, context.RequestAborted);
+            return Actor(context) == actor ? Reply(result) : Results.Unauthorized();
         });
         app.MapGet(route + "/candidate", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {

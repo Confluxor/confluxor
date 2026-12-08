@@ -16,7 +16,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence
     /// <summary>Recheck the exact acknowledged use against the current grant and database clock.</summary>
     public Task<bool> IsGuardrailUseCurrentAsync(GuardrailRequest request, CancellationToken token) =>
         request.Kind != GuardrailRequestKind.Use ? Task.FromResult(false) :
-        ReadAsync(async (db, ct) => await db.ScalarAsync("""
+        ReadAsync((db, ct) => GuardrailUseCurrentAsync(db, request, ct), token);
+
+    // The diagnostic has no external effects. Holding the same workspace lock
+    // orders its invocation against early restoration on another connection.
+    internal Task<string?> RunGuardrailDiagnosticAsync(GuardrailRequest request, Func<bool> currentOwner,
+        Func<string> diagnostic, CancellationToken token) =>
+        request.Kind != GuardrailRequestKind.Use ? Task.FromResult<string?>(null) :
+        UseAsync<string?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            var db = new Session(connection, transaction);
+            await LockGuardrailWorkspaceAsync(db, request.Workspace, ct);
+            if (!await GuardrailUseCurrentAsync(db, request, ct) || !currentOwner()) return null;
+            ct.ThrowIfCancellationRequested();
+            return diagnostic();
+        }, token);
+
+    private static async Task<bool> GuardrailUseCurrentAsync(Session db, GuardrailRequest request, CancellationToken ct) =>
+        await db.ScalarAsync("""
             SELECT EXISTS (
               SELECT FROM observability.guardrail_exception_events used
               JOIN observability.guardrail_exception_events active
@@ -26,23 +44,29 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 AND active.binding=used.binding
               WHERE used.workspace_id=$1 AND used.request_id=$2 AND used.grant_id=$3 AND used.actor_id=$4
                 AND used.policy_version=$5 AND used.rule_id=$6 AND used.operation_id=$7 AND used.binding=$8
-                AND used.kind=3 AND active.kind=2 AND active.expires_at>statement_timestamp()
+                AND used.kind=3 AND active.kind=2 AND active.expires_at>clock_timestamp()
                 AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events restored
                     WHERE restored.workspace_id=active.workspace_id AND restored.grant_id=active.grant_id AND restored.kind=5)
             )
             """, ct, Uuid(request.Workspace), Uuid(request.Request), Uuid(request.Grant), Uuid(request.Actor),
-            Int(request.PolicyVersion), Text(request.Rule), Text(request.Operation), Text(request.Binding)) is true, token);
+            Int(request.PolicyVersion), Text(request.Rule), Text(request.Operation), Text(request.Binding)) is true;
+
+    private static Task<object?> LockGuardrailWorkspaceAsync(Session db, Guid workspace, CancellationToken ct) =>
+        db.ScalarAsync("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 682831))", ct, Uuid(workspace));
 
     /// <summary>Serializes one workspace's privileged decisions and commits the evidence before returning authority.</summary>
     public Task<GuardrailDecision> RecordGuardrailRequestAsync(GuardrailRequest request, CancellationToken token) =>
+        RecordGuardrailRequestAsync(request, null, token);
+
+    internal Task<GuardrailDecision> RecordGuardrailRequestAsync(GuardrailRequest request, Func<bool>? currentOwner,
+        CancellationToken token) =>
         request.DurationSeconds is < 1 or > 300
             ? throw new ArgumentOutOfRangeException(nameof(request))
             : UseAsync(async (connection, markCommitting, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, transaction);
-            await db.ScalarAsync("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 682831))",
-                ct, Uuid(request.Workspace));
+            await LockGuardrailWorkspaceAsync(db, request.Workspace, ct);
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable.")));
             await RecordExpiredGuardrailsAsync(db, request.Workspace, now, GuardrailExpiryBatchSize, ct,
@@ -105,6 +129,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
 
             // An activation consumes the preview's exact request ID. Restoration
             // keeps the grant ID as its natural key, shared with automatic expiry.
+            if (currentOwner?.Invoke() == false)
+                return new GuardrailDecision(false, Guid.Empty, now);
             var recordId = allowed && request.Kind == GuardrailRequestKind.Activate ? request.Grant : request.Request;
             var revoking = allowed && request.Kind == GuardrailRequestKind.Revoke;
             var kind = allowed ? (revoking ? (short)5 : (short)request.Kind) : (short)4;
@@ -123,6 +149,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             else if (written != 1)
                 throw new InvalidOperationException("A guardrail decision could not be appended.");
             ct.ThrowIfCancellationRequested();
+            if (currentOwner?.Invoke() == false)
+                return new GuardrailDecision(false, Guid.Empty, now);
             markCommitting();
             await transaction.CommitAsync(ct);
             return new GuardrailDecision(allowed, allowed ? grant : Guid.Empty, allowed && !revoking ? expiry : now);

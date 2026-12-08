@@ -12,7 +12,7 @@ namespace Orchestrix.Worker.Management;
 internal static class OperationalIncidentApi
 {
     internal static void Map(WebApplication app, PostgreSqlOrchestrationPersistence store,
-        Func<HttpContext, Guid, CancellationToken, Task<Guid?>> authorizeAdmin, RuntimeTelemetry runtime, IIncidentNotificationSink? notificationSink = null)
+        Func<HttpContext, Guid?> currentAdmin, RuntimeTelemetry runtime, IIncidentNotificationSink? notificationSink = null)
     {
         const string prefix = "/api/v1/workspaces/{workspace:guid}/observability";
         var slots = new SemaphoreSlim(4);
@@ -28,9 +28,14 @@ internal static class OperationalIncidentApi
             try
             {
                 if (!Guid.TryParse(context.Request.RouteValues["workspace"]?.ToString(), out var workspace) ||
-                    await authorizeAdmin(context, workspace, deadline.Token) is not { } actor) return Results.NotFound();
+                    currentAdmin(context) is not { } actor ||
+                    !await store.HasOperationalGrantAsync(workspace, actor, true, deadline.Token) ||
+                    currentAdmin(context) != actor) return Results.NotFound();
                 context.Items[typeof(OperationalIncidentApi)] = actor;
-                return await next(invocation);
+                var result = await next(invocation);
+                return currentAdmin(context) == actor &&
+                    await store.HasOperationalGrantAsync(workspace, actor, true, deadline.Token) &&
+                    currentAdmin(context) == actor ? result : Results.NotFound();
             }
             catch (OperationalQueryCapacityException) { return Results.StatusCode(429); }
             catch (Exception e) when (e is PostgreSqlPersistenceException or OperationCanceledException) { return Results.StatusCode(503); }
@@ -50,7 +55,9 @@ internal static class OperationalIncidentApi
         {
             if (revision <= 0 || context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
-            return await store.AcknowledgeIncidentAsync(workspace, rule, revision, Actor(context), context.RequestAborted)
+            var actor = Actor(context);
+            return await store.AcknowledgeIncidentAsync(workspace, rule, revision, actor,
+                () => currentAdmin(context) == actor, context.RequestAborted)
                 ? Results.NoContent() : Results.Conflict();
         });
         routes.MapPost("/policies/{rule:guid}", async (HttpContext context, Guid workspace, Guid rule) =>
@@ -74,7 +81,9 @@ internal static class OperationalIncidentApi
                 if (measured.CohortState != "Comparable" || measured.Value != baseline.Expected || measured.Samples != baseline.ReferenceSamples)
                     return Results.UnprocessableEntity();
             }
-            return await store.AddIncidentPolicyAsync(workspace, Actor(context), policy, context.RequestAborted)
+            var actor = Actor(context);
+            return await store.AddIncidentPolicyAsync(workspace, actor, policy,
+                () => currentAdmin(context) == actor, context.RequestAborted)
                 ? Results.NoContent() : Results.Conflict();
         });
         // The management host owns this loop and its cancellation; no additional daemon or listener is needed.

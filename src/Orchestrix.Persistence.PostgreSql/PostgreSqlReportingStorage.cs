@@ -40,7 +40,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, cancellation);
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", cancellation))!);
-            if (!authorize(new SchedulingTransaction(await LoadSchedulingAsync(db, cancellation), now)))
+            var authority = new SchedulingTransaction(await LoadSchedulingAsync(db, cancellation), now);
+            if (!authorize(authority))
                 return ReportingWriteStatus.Denied;
             // Signal payloads have a validated task identity. Fence redaction under the same scheduler lock.
             if (entry.Kind == ReportingEntryKind.Signal && await db.ScalarAsync("""
@@ -62,6 +63,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
                 VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
                 """, cancellation, Uuid(entry.Workspace), Uuid(entry.EventId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind },
                 Uuid(entry.LogicalId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Bigint, Value=entry.Revision }, Time(entry.RecordedAt), Text(entry.PayloadJson));
+            // Roll back a locally prepared event if the request authority was withdrawn while SQL was pending.
+            if (!authorize(authority))
+                return ReportingWriteStatus.Denied;
             markCommitting();
             await transaction.CommitAsync(cancellation);
             return ReportingWriteStatus.Applied;

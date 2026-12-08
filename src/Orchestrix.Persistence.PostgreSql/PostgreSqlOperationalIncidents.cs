@@ -66,6 +66,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence
     }
 
     public Task<bool> AddIncidentPolicyAsync(Guid workspace, Guid actor, OperationalRule rule, CancellationToken token) =>
+        AddIncidentPolicyAsync(workspace, actor, rule, null, token);
+
+    internal Task<bool> AddIncidentPolicyAsync(Guid workspace, Guid actor, OperationalRule rule,
+        Func<bool>? hasCurrentIdentity, CancellationToken token) =>
         IncidentTransaction(workspace, rule.Rule, actor, async (db, ct) =>
         {
             if (!rule.Valid(DateTimeOffset.UtcNow)) return false;
@@ -81,7 +85,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 """, ct, Uuid(workspace), Uuid(rule.Rule), Big(rule.Version), Uuid(actor),
                 Json(JsonSerializer.Serialize(rule, IncidentPolicyJson.Default.OperationalRule)));
             return true;
-        }, token);
+        }, token, hasCurrentIdentity);
 
     public Task<ImmutableArray<OperationalIncident>> ReadIncidentsAsync(Guid workspace, CancellationToken token) =>
         ReadAsync(async (db, ct) =>
@@ -111,15 +115,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         }, token);
 
     public Task<bool> AcknowledgeIncidentAsync(Guid workspace, Guid rule, long revision, Guid actor, CancellationToken token) =>
+        AcknowledgeIncidentAsync(workspace, rule, revision, actor, null, token);
+
+    internal Task<bool> AcknowledgeIncidentAsync(Guid workspace, Guid rule, long revision, Guid actor,
+        Func<bool>? hasCurrentIdentity, CancellationToken token) =>
         IncidentTransaction(workspace, rule, actor, async (db, ct) =>
         {
             var prior = await FindIncident(db, workspace, rule, ct);
             if (prior is null || OperationalIncidentEvaluation.Acknowledge(prior, revision, DateTimeOffset.UtcNow) is not { } decision) return false;
             await RecordIncident(db, workspace, decision, actor, ct);
             return true;
-        }, token);
+        }, token, hasCurrentIdentity);
 
-    private Task<bool> IncidentTransaction(Guid workspace, Guid rule, Guid? actor, Func<Session, CancellationToken, Task<bool>> apply, CancellationToken token) =>
+    private Task<bool> IncidentTransaction(Guid workspace, Guid rule, Guid? actor,
+        Func<Session, CancellationToken, Task<bool>> apply, CancellationToken token, Func<bool>? hasCurrentIdentity = null) =>
         UseAsync(async (connection, committing, ct) =>
         {
             await using var tx = await connection.BeginTransactionAsync(ct);
@@ -134,7 +143,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             }
             // Serialize an individual fingerprint, including its first insert on concurrent evaluators.
             await db.ScalarAsync("SELECT pg_advisory_xact_lock(hashtextextended($1::text || $2::text,42))", ct, Uuid(workspace), Uuid(rule));
-            if (!await apply(db, ct)) return false;
+            if (hasCurrentIdentity?.Invoke() == false || !await apply(db, ct) ||
+                hasCurrentIdentity?.Invoke() == false) return false;
             committing();
             await tx.CommitAsync(ct);
             return true;

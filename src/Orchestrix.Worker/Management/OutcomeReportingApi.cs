@@ -34,7 +34,7 @@ public static class OutcomeReportingApi
             SelfOutcomeCost? result;
             try { result=await service.ReadSelfCostAsync(workspace,actor.PrincipalId,week,c.RequestAborted); }
             catch(Orchestrix.Core.Observability.OperationalQueryCapacityException) {return Results.StatusCode(429);}
-            return result is null ? Results.NotFound() : Results.Json(result,SelfCostJson.Default.SelfOutcomeCost);
+            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,SelfCostJson.Default.SelfOutcomeCost);
         });
         routes.MapGet("/aggregate",(HttpContext c,Guid workspace)=>Read(c,workspace,"aggregate",null));
         routes.MapGet("/members/{principal:guid}",(HttpContext c,Guid workspace,Guid principal)=>Read(c,workspace,"member",principal));
@@ -43,7 +43,7 @@ public static class OutcomeReportingApi
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(c.Request.Query.Count!=0) return Results.BadRequest();
             var result=await service.TaskAsync(workspace,actor.PrincipalId,task,c.RequestAborted);
-            return result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.ReportingTaskResponse);
+            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.ReportingTaskResponse);
         });
         routes.MapPost("/tasks/{task:guid}/outcomes",async(HttpContext c,Guid workspace,Guid task)=>
         {
@@ -52,7 +52,9 @@ public static class OutcomeReportingApi
             try
             {
                 var request=await JsonSerializer.DeserializeAsync(c.Request.Body,ReportingJson.Default.ReportingOutcomeRequest,c.RequestAborted);
-                return request is null ? Results.BadRequest() : Reply(await service.ConfirmAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted));
+                if(request is null) return Results.BadRequest();
+                var result=await service.ConfirmAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted,()=>Actor(c)==actor);
+                return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
             }
             catch(JsonException) { return Results.BadRequest(); }
         });
@@ -63,7 +65,9 @@ public static class OutcomeReportingApi
             try
             {
                 var request=await JsonSerializer.DeserializeAsync(c.Request.Body,ReportingJson.Default.ReportingSignalRequest,c.RequestAborted);
-                return request is null ? Results.BadRequest() : Reply(await service.SignalAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted));
+                if(request is null) return Results.BadRequest();
+                var result=await service.SignalAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted,()=>Actor(c)==actor);
+                return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
             }
             catch(JsonException) { return Results.BadRequest(); }
         });
@@ -71,21 +75,22 @@ public static class OutcomeReportingApi
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(c.Request.Query.Count!=0 || c.Request.ContentLength is >0 || c.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
-            return Reply(await service.RedactAsync(workspace,actor.PrincipalId,task,operation,c.RequestAborted));
+            var result=await service.RedactAsync(workspace,actor.PrincipalId,task,operation,c.RequestAborted,()=>Actor(c)==actor);
+            return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
         });
         routes.MapGet("/export",async(HttpContext c,Guid workspace)=>
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(!Week(c,out var week)) return Results.BadRequest();
             var result=await service.ExportAsync(workspace,actor.PrincipalId,week,c.RequestAborted);
-            return result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.OutcomeAggregateExport);
+            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.OutcomeAggregateExport);
         });
         async Task<IResult> Read(HttpContext c,Guid workspace,string scope,Guid? subject)
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(!Week(c,out var week)) return Results.BadRequest();
             var result=await service.ReadAsync(workspace,actor.PrincipalId,scope,subject,week,c.RequestAborted);
-            return result is null ? Results.NotFound() : ReportReply(result);
+            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : ReportReply(result);
         }
         ApiActor? Actor(HttpContext c)
         {

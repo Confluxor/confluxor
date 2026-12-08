@@ -42,24 +42,32 @@ internal static class ConfiguredGuardrailExceptionApi
                         await audit.RecordSystemDecisionAsync(SecurityDecision.AuthenticationDenied, context.RequestAborted);
                         return Results.Unauthorized();
                     }
-                    if (input is not null && await policy.DecideAsync(current, rule, input, context.RequestAborted) is { } decision)
+                    bool CurrentOwner() =>
+                        identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) == current;
+                    if (input is not null && await policy.DecideAsync(current, rule, input, CurrentOwner,
+                            context.RequestAborted) is { } decision)
                     {
+                        if (!CurrentOwner())
+                        {
+                            await audit.RecordSystemDecisionAsync(SecurityDecision.AuthenticationDenied, context.RequestAborted);
+                            return Results.Unauthorized();
+                        }
                         if (!decision.Allowed) return Results.Conflict();
                         if (input.Action == "use")
                         {
-                            if (!await policy.IsUseCurrentAsync(current, input, context.RequestAborted))
-                            {
-                                await GuardrailExceptionApi.RecordDenialAsync(audit, current.PrincipalId, rule, context.RequestAborted);
-                                return Results.Conflict();
-                            }
-                            // The durable decision can outlive the current identity
-                            // evidence while persistence is waiting for acknowledgement.
-                            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) != current)
+                            var receipt = await policy.RunDiagnosticAsync(current, input, CurrentOwner, diagnostic,
+                                context.RequestAborted);
+                            if (!CurrentOwner())
                             {
                                 await audit.RecordSystemDecisionAsync(SecurityDecision.AuthenticationDenied, context.RequestAborted);
                                 return Results.Unauthorized();
                             }
-                            context.Response.Headers["X-Orchestrix-Diagnostic"] = diagnostic();
+                            if (receipt is null)
+                            {
+                                await GuardrailExceptionApi.RecordDenialAsync(audit, current.PrincipalId, rule, context.RequestAborted);
+                                return Results.Conflict();
+                            }
+                            context.Response.Headers["X-Orchestrix-Diagnostic"] = receipt;
                         }
                         return Results.Json(decision, GuardrailRequestJson.Default.GuardrailDecision);
                     }

@@ -195,7 +195,7 @@ public sealed partial class OutcomeReportingService
     }
 
     public async Task<ReportingWriteResponse> ConfirmAsync(Guid workspace, Guid actor, Guid task,
-        ReportingOutcomeRequest request, CancellationToken token)
+        ReportingOutcomeRequest request, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
     {
         var p=Policy(workspace);
         if(p is null || Grant(p,actor)?.Confirm != true || request.Operation==Guid.Empty || request.Run==Guid.Empty ||
@@ -239,11 +239,11 @@ public sealed partial class OutcomeReportingService
         var signal=new OutcomeSignal(workspace,"human-review",request.Operation,1,stamp,stamp,task,OutcomeSignalKind.Review,
             actor,request.Operation,request.Supersedes,Review:new(request.Disposition,true,submission,request.MaterialRework,ReviewedMode:row.Inputs.Definition.Mode),Run:request.Run);
         return await Append(p,actor,new(signal,request.Run,row.Inputs.Authority.Scope.Revision,request.CandidateDigest,request.ReportDigest),
-            request.ExpectedRevision,entries,token);
+            request.ExpectedRevision,entries,token,hasCurrentIdentity);
     }
 
     public async Task<ReportingWriteResponse> SignalAsync(Guid workspace, Guid actor, Guid task,
-        ReportingSignalRequest request,CancellationToken token)
+        ReportingSignalRequest request,CancellationToken token,Func<bool>? hasCurrentIdentity = null)
     {
         var p=Policy(workspace);
         if(p is null || Grant(p,actor)?.Annotate!=true || request.Kind is not (OutcomeSignalKind.Intake or OutcomeSignalKind.Clarification or OutcomeSignalKind.FollowUp) ||
@@ -266,10 +266,10 @@ public sealed partial class OutcomeReportingService
             if(accepted?.Signal.Review is not { Disposition:OutcomeDisposition.Accepted,ReviewedMode:WorkflowMode.Build } ||
                 accepted.Run!=request.Run || accepted.TaskRevision!=row.Inputs.Authority.Scope.Revision) return new("Conflict",request.ExpectedRevision);
         }
-        return await Append(p,actor,new(signal,request.Run,row.Inputs.Authority.Scope.Revision,accepted?.CandidateDigest,accepted?.ReportDigest),request.ExpectedRevision,entries,token);
+        return await Append(p,actor,new(signal,request.Run,row.Inputs.Authority.Scope.Revision,accepted?.CandidateDigest,accepted?.ReportDigest),request.ExpectedRevision,entries,token,hasCurrentIdentity);
     }
     private async Task<ReportingWriteResponse> Append(ReportingWorkspace p,Guid actor,ReportingEvidence evidence,long expected,
-        ImmutableArray<ReportingEntry> entries,CancellationToken token)
+        ImmutableArray<ReportingEntry> entries,CancellationToken token,Func<bool>? hasCurrentIdentity)
     {
         var signal=evidence.Signal; var logical=Stream(signal.Task,signal.Kind);
         if(entries.Any(e=>e.Kind==ReportingEntryKind.Redaction && e.LogicalId==signal.Task)) return new("Denied",expected);
@@ -296,7 +296,7 @@ public sealed partial class OutcomeReportingService
         }
         var entry=new ReportingEntry(p.Workspace,signal.EventId,ReportingEntryKind.Signal,logical,expected+1,signal.ObservedAt,
             JsonSerializer.Serialize(evidence,ReportingJson.Default.ReportingEvidence));
-        var result=await store.AppendReportingAsync(entry,expected,t=>Retained(t,p,signal.Task) && Resource(t,p.Workspace,actor,signal.Task,evidence.TaskRevision) &&
+        var result=await store.AppendReportingAsync(entry,expected,t=>hasCurrentIdentity?.Invoke()!=false && Retained(t,p,signal.Task) && Resource(t,p.Workspace,actor,signal.Task,evidence.TaskRevision) &&
             (signal.Kind!=OutcomeSignalKind.Review || (t.ReadBacklogItem(p.Workspace,actor,signal.Task)?.Owner==actor ||
                 Registered(t,p.Workspace,signal.Task,evidence.Run)?.Inputs.Authority.Requester==actor)),token);
         return new(result.ToString(),result is ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied ? expected+1 : expected);
@@ -322,7 +322,7 @@ public sealed partial class OutcomeReportingService
         tx.Snapshot.Clarifications.FirstOrDefault(e=>e.JobId==run && e.Kind==ClarificationEventKind.Registered &&
             e.Inputs.Authority.Scope.Workspace==workspace.ToString("D") && e.Inputs.Authority.Scope.Task==task.ToString("D"));
 
-    public async Task<ReportingWriteResponse> RedactAsync(Guid workspace, Guid actor, Guid task, Guid operation, CancellationToken token)
+    public async Task<ReportingWriteResponse> RedactAsync(Guid workspace, Guid actor, Guid task, Guid operation, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
     {
         var p=Policy(workspace);
         if(p is null || operation==Guid.Empty || Grant(p,actor)?.Redact!=true) return new("Denied",0);
@@ -332,7 +332,7 @@ public sealed partial class OutcomeReportingService
         var previous=entries.FirstOrDefault(e=>e.Kind==ReportingEntryKind.Redaction && e.LogicalId==task);
         if(previous is not null && previous.EventId!=operation) return new("Conflict",1);
         var entry=new ReportingEntry(workspace,operation,ReportingEntryKind.Redaction,task,1,previous?.RecordedAt??clock.GetUtcNow(),"{}");
-        var result=await store.AppendReportingAsync(entry,0,t=>Resource(t,workspace,actor,task),token);
+        var result=await store.AppendReportingAsync(entry,0,t=>hasCurrentIdentity?.Invoke()!=false && Resource(t,workspace,actor,task),token);
         return new(result.ToString(),result is ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied?1:0);
     }
 

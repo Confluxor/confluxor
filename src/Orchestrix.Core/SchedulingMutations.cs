@@ -90,7 +90,10 @@ public abstract record SchedulingMutation
     {
         internal Func<bool>? HasCurrentIdentity { get; init; }
     }
-    public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation;
+    public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation
+    {
+        internal Func<bool>? HasCurrentIdentity { get; init; }
+    }
     public sealed record Settle(LeaseIdentity Lease, SettlementEvidence Evidence) : SchedulingMutation;
     public sealed record Reconcile(SettlementEvidence Evidence) : SchedulingMutation;
 
@@ -118,7 +121,8 @@ public abstract record SchedulingMutation
             { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator } &&
             c.Definition.WorkspaceFundingOwner == c.Workspace
                 ? tx.Configure(c.Definition) : new(SchedulingStatus.NotFound),
-        CancelEngineering c => tx.CancelEngineering(c.Workspace, c.Task, c.Principal, c.Run),
+        CancelEngineering c => c.HasCurrentIdentity?.Invoke() == false ? new(SchedulingStatus.NotFound)
+            : tx.CancelEngineering(c.Workspace, c.Task, c.Principal, c.Run),
         Settle s => tx.Settle(s.Lease, s.Evidence),
         Reconcile r => tx.Reconcile(r.Evidence),
         _ => throw new InvalidOperationException("Unsupported scheduling operation.")

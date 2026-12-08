@@ -139,7 +139,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     private static Guid? Actor(Guid actor) => actor == Guid.Empty ? null : actor;
 
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
-        scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run), token);
+        CancelAsync(workspace, task, principal, run, null, token);
+
+    public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Func<bool>? hasCurrentIdentity, CancellationToken token) =>
+        scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run)
+            { HasCurrentIdentity = hasCurrentIdentity }, token);
 
     public Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token) => ReadCandidateAsync(workspace, task, principal, run, token, null, null);

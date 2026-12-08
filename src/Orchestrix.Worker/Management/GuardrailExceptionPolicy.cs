@@ -11,7 +11,7 @@ internal sealed class GuardrailExceptionPolicy(Guid workspace, string rule, stri
     internal string Consequence => FormattableString.Invariant($"For {durationSeconds} seconds, the selected owner can request the selected diagnostic in this workspace. Its financial exposure is zero and it has no external effects.");
 
     internal async Task<GuardrailDecision?> DecideAsync(ApiActor actor, string selectedRule,
-        GuardrailExceptionInput input, CancellationToken token)
+        GuardrailExceptionInput input, Func<bool> currentOwner, CancellationToken token)
     {
         if (actor.Kind != ApiIdentityKind.User || actor.PrincipalId == Guid.Empty ||
             input.Workspace != workspace || workspace == Guid.Empty || selectedRule != rule ||
@@ -32,11 +32,12 @@ internal sealed class GuardrailExceptionPolicy(Guid workspace, string rule, stri
         };
         if (!action.HasValue) return null;
 
-        return await store.RecordGuardrailRequestAsync(Bind(action.Value, actor, input), token);
+        return await store.RecordGuardrailRequestAsync(Bind(action.Value, actor, input), currentOwner, token);
     }
 
-    internal Task<bool> IsUseCurrentAsync(ApiActor actor, GuardrailExceptionInput input, CancellationToken token) =>
-        store.IsGuardrailUseCurrentAsync(Bind(GuardrailRequestKind.Use, actor, input), token);
+    internal Task<string?> RunDiagnosticAsync(ApiActor actor, GuardrailExceptionInput input, Func<bool> currentOwner,
+        Func<string> diagnostic, CancellationToken token) =>
+        store.RunGuardrailDiagnosticAsync(Bind(GuardrailRequestKind.Use, actor, input), currentOwner, diagnostic, token);
 
     private GuardrailRequest Bind(GuardrailRequestKind kind, ApiActor actor, GuardrailExceptionInput input)
     {
