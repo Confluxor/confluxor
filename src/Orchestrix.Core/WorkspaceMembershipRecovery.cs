@@ -33,6 +33,9 @@ public sealed partial class SchedulingTransaction
         }
 
         var added = expected.Count;
+        if (added == 0) return 0;
+        var replay = new SchedulingTransaction(SchedulingSnapshot.Empty with
+            { MembershipEvents = membershipEvents.ToImmutableArray() }, now);
         // The database must be a prefix of each workspace stream. An inserted event before
         // already recorded authority could change the authorization of a historical action.
         var newWorkspaces = new HashSet<Guid>();
@@ -46,7 +49,7 @@ public sealed partial class SchedulingTransaction
                 continue;
             }
             newWorkspaces.Add(member.Workspace);
-            var prior = FindMembership(member.Workspace, member.Principal);
+            var prior = replay.FindMembership(member.Workspace, member.Principal);
             var change = member.Status switch
             {
                 MembershipStatus.Invited => MembershipChange.Invite,
@@ -56,11 +59,13 @@ public sealed partial class SchedulingTransaction
                 _ => throw new InvalidOperationException("Invalid authoritative membership status.")
             };
             if (row.RecordedAt <= cutoff || row.Actor is not { } actor ||
-                ChangeMembership(member.Workspace, actor, member.Principal, member.Revision - 1,
+                replay.ChangeMembership(member.Workspace, actor, member.Principal, member.Revision - 1,
                     change, change == MembershipChange.ChangeRole ? member.Role : null, row.RecordedAt) != SchedulingStatus.Applied ||
-                FindMembership(member.Workspace, member.Principal) != member)
+                replay.FindMembership(member.Workspace, member.Principal) != member)
                 throw new InvalidOperationException("Authoritative membership transition cannot be reconciled.");
         }
+        foreach (var row in replay.membershipEvents.Skip(membershipEvents.Count))
+            RecordMembership(row.Membership, row.Actor, row.RecordedAt);
         return added;
     }
 }

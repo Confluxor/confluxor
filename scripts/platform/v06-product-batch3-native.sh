@@ -45,9 +45,9 @@ exact() {
 exact || exit 2
 if [[ $revision != "$product" ]]; then
     git diff --quiet "$product" "$revision" -- . ":(exclude)$lifecycle" ":(exclude)$wrapper" ":(exclude)$verifier" || exit 2
-    approved "$lifecycle" a1fb8ea6e1e4445ffa0d0aee9a1184ec716220af4fc0f320b6be2e5d51200393 &&
-    approved "$wrapper" 5e8edb713d05d8c4cc04dae440b87741ff5b1ca8c15215cd5207c32af12e0372 &&
-    approved "$verifier" f5dda1a154014fbb88eb1a903fabe3968eafbaea0e237e3d5cde50c038b505f2 || exit 2
+    approved "$lifecycle" 9e1ab4edeb946d8d2e252c97b43f7d56bb80337de7424b9dfebd740db074c1af &&
+    approved "$wrapper" d0e938b8fa62d7ccdf6748d1e34c9dcd9c0b813dc8d8ea488ed20f16586289be &&
+    approved "$verifier" 3d324c97fe1952b28cbb07f2968b2f495c472e4e757643128a3d789f15789ab6 || exit 2
     launchd=1
 fi
 

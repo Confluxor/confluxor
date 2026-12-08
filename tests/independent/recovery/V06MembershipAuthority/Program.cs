@@ -38,6 +38,11 @@ Refuse(() => new SchedulingTransaction(snapshot, observed).ReconcileRecoveredMem
     current.SetItem(current.Length - 1, current[^1] with { RecordedAt = cutoff }), cutoff, observed));
 Refuse(() => new SchedulingTransaction(snapshot, observed).ReconcileRecoveredMembership(
     current.Add(current[^1]), cutoff, observed));
+var atomic = new SchedulingTransaction(snapshot, observed);
+var invalidTail = new MembershipEvent(new(workspace, engineer, 4, WorkspaceRole.Engineer, MembershipStatus.Invited),
+    engineer, cutoff.AddSeconds(2));
+Refuse(() => atomic.ReconcileRecoveredMembership(current.Add(invalidTail), cutoff, observed));
+Check(atomic.IsActiveMember(workspace, engineer) && atomic.Snapshot.MembershipEvents.SequenceEqual(snapshot.MembershipEvents));
 Console.WriteLine("Missing workspace, stale history, invalid authority, cutoff and duplicate denied.");
 
 static void Refuse(Action action)
