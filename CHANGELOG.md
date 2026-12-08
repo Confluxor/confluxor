@@ -1,5 +1,7 @@
 # Changelog
 
+- V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
+
 - V06 adds supervised trusted Git and artifact recovery, qualified late provider settlement, branch-only draft continuation and stronger Docker receipt custody. V11 becomes mandatory independent cybersecurity assurance before public V1. [Recovery and verification](docs/verification/v06-execution-recovery-completion.md)
 
 - V06 focused recovery adds pre-start Docker ownership, exact guest outcome replay, bounded engineering drain on polling failure and canonical draft receipt disclosure. [Evidence and open gates](docs/verification/v06-focused-recovery.md)

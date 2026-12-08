@@ -64,6 +64,8 @@ and disposable PostgreSQL acceptance; hosted draft publication remains unverifie
 [T06 clients](docs/verification/t06-clients.md) have scoped local acceptance: a separately
 installable [engineer CLI](tools/OrchestrixCli/README.md) and optional team portal.
 
+V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
+
 ## Table of Contents
 
 - [Start Here](#start-here)

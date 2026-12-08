@@ -6,6 +6,13 @@ Residual V06 on the private milestone branch adds exact publication acknowledgem
 
 ## V06 development handoff
 
+The overnight V06 candidate adds effect-time request identity checks for
+cancellation, reporting and incident writes, and serializes the isolated
+guardrail diagnostic against restoration. It adds optional NTFS CMS
+single-archive rotation and an offline HTTPS selected-group proof.
+Native qualification and five broader implementation dispositions remain
+open. [Overnight V06 evidence](verification/v06-overnight.md)
+
 The owner adopted Batch 2 through `c58747a6b210ce318645276cb5190b037cd71740`. The original installed shared-client, joined restore and reporting server passed on the reference Mac. GUI Worker lifecycle passed. A minimal explicit user-domain Background agent ran and cleaned up. The old wrapper omitted the full Background lifecycle, and the additive observer counted two exact-manifest presentations as publication-family events. Both protected corrections remain unapplied. The continuation adds an opt-in Hyper-V guest executor and portable Windows cutoff tools. Native Windows containment and recovery evidence and genuinely pre-login macOS service qualification remain open. The reference provider/funding defaults stay configurable and Core only adds a platform-neutral check contract. Reviewed ADRs 0015, 0016, 0020, 0033, 0041, 0042 and added ADR 0045. Updated deployment, recovery, architecture diagrams, troubleshooting, the requirement ledger and native handoff. [Batch 2 continuation](verification/v06-batch2-continuation.md)
 
 Batch 1 native acceptance at `cfec79cd` found seven failing consolidated steps and a separate Network.framework gateway failure. The owner adopted the remediation and all three exact protected fixture corrections. The consolidated run at `7cf3fd3` passed 23 steps, and the targeted joined pilot restore at `82b2942` passed. The shared-client Build count and unattended session stayed open.

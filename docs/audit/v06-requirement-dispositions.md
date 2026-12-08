@@ -121,3 +121,17 @@ requirements and 39 V06 assignments remain binding. V11 adds a public
 release milestone independently of this implementation reconciliation.
 Neither native acceptance nor independent private-integration eligibility
 advances with the tally. [Current evidence](../verification/v06-execution-recovery-completion.md)
+
+## Overnight implementation and qualification
+
+The tally remains **1 / 33 / 5**. The canonical 248 requirements and all
+39 V06 assignments retain their exact predicates. The following proof is
+scoped development evidence. [Verification record](../verification/v06-overnight.md)
+
+| Partial requirement | Implemented change or positive evidence | Remaining implementation |
+| --- | --- | --- |
+| R-GOV-001 | Extended the executable enforcement map with rule, principal, effect, refusal and independent acceptance attribution. | Enumerate exact route/method coverage and mandatory policy clauses across thin queue, delegated adapters and application/report disclosure. Bind each gap to its independent acceptance predicate and prove mandatory exact independent semantic review. |
+| R-GOV-002 | Cancellation, reporting writes and incident administration recheck current request identity at the commit boundary. The four-case synthetic test covers stale and current cancellation and redaction. | Complete actor/version/recipient binding and mandatory decision evidence for reporting delivery, operational disclosures and incident notifications. Cover direct and delegated containment, verification inputs and all production effect paths independently. |
+| R-GOV-003 | The configured diagnostic decision rechecks owner authority within its PostgreSQL transaction. Acknowledged use rechecks the exact active grant under the restoration lock. | Implement independently provisioned rule eligibility and a resource/exposure/operation-specific production effect boundary. Extend exact evidence to consequence version, restoration conditions, cancellation and uncertain outcomes. The stock registry remains empty. |
+| R-SEC-036 | Synthetic libcurl/OpenSSL HTTPS prerequest check demonstrated actual selected group and protected bytes on the same request. | Approve and implement connection ownership for stock provider, ingress, database, typed network source, Git and isolated execution paths. Preserve strict refusal until each has the necessary evidence. |
+| R-SEC-040 | Private NTFS single-archive staging and confirmation use the existing CMS custody format. Historic archive readability, exclusive rotation and exact recipient/receipt binding are retained by design. | Native NTFS execution, atomic archive-set and writer fence, retained reader/key policy and installed PostgreSQL login/trust, OIDC and provider credential epoch cutover with restart and session revocation. |

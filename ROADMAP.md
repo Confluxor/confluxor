@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
+
 V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](docs/verification/v06-execution-recovery-completion.md)
 
 V06 residual work adds publication database acknowledgement recovery, effect-time identity rechecks, bounded engineering drain and POSIX CMS migration resume. The owner-native Batch 3 results passed both macOS launchd lifecycle scopes. Native database fault scenarios, complete mediation, platform recovery and exact-candidate verification remain open. [Residual implementation and evidence](docs/verification/v06-residual-closure.md)

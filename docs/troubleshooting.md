@@ -4,6 +4,13 @@ For a V06 registered suite inventory failure, check the exact protected PostgreS
 
 ## V06 database and service verification
 
+If the isolated T05 exact-approval preflight stalls before any API
+response, check the fixture's host builder and use private canonical
+scratch with `DOTNET_USE_POLLING_FILE_WATCHER=1`, already selected by
+the registered macOS verifier. The concurrently retained original
+fixture still requires exact migration suffix approval.
+[Diagnostic and preflight scope](verification/v06-overnight.md#exact-approval-diagnosis)
+
 For the additive V06 authority fixture, the legacy connection must use its supported options. When the fixture revokes journal INSERT, the portable runtime rejects checkout before the application write and reports a sanitized failure without SQLSTATE. The legacy write still requires `42501`. [Evidence and unapplied corrections](verification/v06-implementation-closure.md#authority-fixture-findings)
 
 A protected test expecting fourteen migrations detects the new catalog tip. Check the exact proposed fixture updates before changing any expectation. A missing IPC inspection capability prevents native PostgreSQL qualification. A nonprivate state directory prevents worker readiness; use the designated service identity and private umask on POSIX. [Failures, remedies and exact native verification](implementation/milestone-v06.md#failures-and-remaining-gates)

@@ -1,5 +1,10 @@
 # Architecture overview
 
+The management cancellation, incident and reporting write paths pass
+the current HTTP identity into their trusted effect boundary. Native
+Windows single-archive recipient rotation reuses the existing private NTFS
+and CMS interfaces. [Actual effect boundaries](../audit/v06-enforcement-map.md#overnight-effect-inventory)
+
 Before accepting engineering work, the Worker reconciles the configured executor. Docker and the Windows-hosted guest retain exact ownership and per-operation outcomes. The Worker fences new effects and gives active work a bounded drain during host stop or polling failure. [Lifecycle diagram](diagrams.md#owned-execution-and-supervisor-restart)
 
 Selected V06 controls now run at the management, persistence and worker boundaries. Shared domain contracts retain provider independence. [Enforcement map](../audit/v06-enforcement-map.md) · [Implemented paths and remaining acceptance](../implementation/milestone-v06.md). Diagnostic restoration and expiry share the PostgreSQL workspace lock. The mandatory archive retains replay denials if the existing lifecycle key is already occupied. Windows SCM credentials, identity inputs, candidate storage and the CMS recovery adapter use verified NTFS handles. Stock Windows Git has a private scratch and object boundary. The configured Windows-hosted Linux guest supplies preventive executable isolation. The advertised Windows profile still needs native containment, service and recovery evidence. The member report derives local Build outcomes from atomic candidate settlements. [Batch 2 flows](diagrams.md#build-activity-and-windows-recovery)

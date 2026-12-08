@@ -242,3 +242,41 @@ a branch-only claim. Reconcile remains read-only remotely and can recover
 the existing exact draft. An uncertain draft stays held when no draft is
 visible. Unsupported provider observation remains unresolved and preserves
 financial exposure. [V06 verification scope](../verification/v06-execution-recovery-completion.md)
+
+## Windows single-archive CMS recipient rotation
+
+Use the same V1 CMS custody plan as the [POSIX procedure](../../deploy/recovery/rotate-cms.py).
+The old and replacement keys remain under separate custody. Specify the
+approved initial ciphertext and recoverable plaintext hashes, old key
+SPKI hash, replacement certificate hash and purpose in the plan.
+Keep the approval digest outside the rotation directory. Use an
+existing private local NTFS directory and the independently pinned
+Windows OpenSSL executable in its private tool tree.
+
+From the old custody session, run the installed Worker with:
+
+```text
+archive-windows rotate-stage --scratch PRIVATE_NTFS_DIRECTORY --plan PLAN_JSON
+  --source SOURCE_CMS --replacement-certificate NEW_CERTIFICATE --recovery-key OLD_KEY
+  --approved-plan-sha256 PLAN_SHA256 --openssl OPENSSL_EXE --openssl-sha256 TOOL_SHA256
+```
+
+Run the same parameter sequence with `rotate-confirm`, the new private
+key and `--approved-replacement-sha256 REPLACEMENT_SHA256` after its exact
+digest has been confirmed independently. The original archive is read
+under the existing custody boundary and remains recoverable. Stage and
+confirmation serialize on an exclusive private NTFS handle and publish
+same-directory receipts without replacing an existing name. A confirmed
+receipt is recoverable after restart. If ciphertext exists with no stage
+receipt, have the new custodian approve the exact digest and confirm
+decryption to the originally approved plaintext digest to recover the
+missing checkpoint. If a receipt differs from the bound operation,
+preserve the private staging state and investigate the disagreement.
+
+This command rotates one archive. A sequence with separate private
+directories preserves each plan and proof. Atomic multi-archive writer
+cutover, reader withdrawal and old-key retirement require separate
+authoritative coordination. Do not withdraw access or delete a historical
+key based on the staging message. Validate interruption, NTFS durability,
+and independent key custody on both Windows target architectures before
+operational use. [Synthetic native procedure](../../tests/independent/platform/windows-cms-rotation/rotation.ps1)
