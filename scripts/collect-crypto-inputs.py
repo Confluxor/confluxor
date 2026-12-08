@@ -1,5 +1,6 @@
 """Capture a clean, SDK-resolved compiler and managed distribution inventory for independent review."""
 import argparse
+from graphlib import TopologicalSorter
 import hashlib
 import json
 import os
@@ -26,6 +27,20 @@ def invoke(*arguments):
     if result.returncode:
         raise ValueError("SDK compilation metadata could not be collected")
     return result.stdout
+
+
+def dependency_order(projects):
+    graph = {}
+    known = set(projects)
+    for project in projects:
+        raw = invoke("dotnet", "msbuild", str(project), "-nologo", "-maxcpucount:1",
+                     "-property:Configuration=Release", "-getItem:ProjectReference")
+        resolved = json.loads(raw[raw.index("{"):])["Items"]["ProjectReference"]
+        dependencies = [Path(item["FullPath"]).relative_to(ROOT) for item in resolved]
+        if not set(dependencies) <= known:
+            raise ValueError("A resolved production project is missing from the inventory")
+        graph[project] = dependencies
+    return TopologicalSorter(graph).static_order()
 
 
 def project_inventory(project, output, scanner, policy, pin):
@@ -142,7 +157,7 @@ def main():
     projects = [Path(element.attrib["Path"]) for element in solution.findall(".//Project")
                 if element.attrib["Path"].startswith("src/")] + [CLI]
     rows = []
-    for project in projects:
+    for project in dependency_order(projects):
         try:
             rows.append(project_inventory(project, destination, scanner, policy, args.policy_sha256))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
