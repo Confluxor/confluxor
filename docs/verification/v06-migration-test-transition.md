@@ -374,3 +374,87 @@ remain distinct scopes. No permanent system installation,
 pre-login execution claim or new exception is authorised.
 
 Native acceptance requires separate execution evidence.
+
+## V06 Batch 3 bounded launchd cleanup and verifier reconciliation
+
+- Authorising principal: repository owner, Moe.
+- Approval recorded UTC: 2026-12-08T16:12:53Z
+- Exact patch base: d11c45aabdb65f10b8982d9bf8fd064ce61258c0
+- Product candidate: efd829dcbb94367973a93bb55d5dfe029fb3a865
+- Native qualification revision: 809ad9e283c33540103fffd2e5c4b761922501b4
+- Native verifier exit: 1
+
+The owner explicitly authorised the following three exact
+protected corrections in the recorded application order.
+
+### Bounded launchd cleanup
+
+- Patch: 01-launchd-bounded-cleanup.patch
+- Patch SHA-256: 15fab5b8512199b85fcf41cfe9169dce22fd01bdb42c89b5d008c18019ffa3aa
+- Protected path: tests/independent/deployment/launchd-lifecycle.py
+- Approved post-image SHA-256: 9e1ab4edeb946d8d2e252c97b43f7d56bb80337de7424b9dfebd740db074c1af
+
+The correction retains successful bootout and requires confirmed
+disappearance of the exact disposable service against a bounded
+monotonic deadline. It preserves the original lifecycle exception,
+existing functional assertions and separate session scopes.
+
+### Native lifecycle receipt classification
+
+- Patch: 02-launchd-phase-wrapper.patch
+- Patch SHA-256: 4150dc78756aa1e0132570d8181b85d81762711f61447392f24b5824b338cde1
+- Protected path: scripts/platform/v06-launchd-domain-probe.py
+- Approved post-image SHA-256: d0e938b8fa62d7ccdf6748d1e34c9dcd9c0b813dc8d8ea488ed20f16586289be
+
+The correction requires both disposable service removals,
+preserves session selection and lifecycle completion predicates,
+and records bounded cleanup outcomes.
+
+### Batch 2 verifier identity reconciliation
+
+- Patch: 03-batch2-verifier-identities.patch
+- Patch SHA-256: af04900de365f8084b6ec6db331944b3e887a7108ccdb81406cd6c1da58d30b9
+- Protected path: scripts/platform/v06-product-batch2-native.sh
+- Approved post-image SHA-256: 3d324c97fe1952b28cbb07f2968b2f495c472e4e757643128a3d789f15789ab6
+
+The correction pins the previously approved reporting observer
+replacement and the newly approved bounded lifecycle fixture.
+Exact identity validation remains mandatory.
+
+The three corrections were committed independently.
+The repository documentation recording this approval was committed
+after the native qualification execution to preserve the verifier's
+exact three-path change boundary.
+
+The earlier failed lifecycle receipts remain historical evidence.
+Native results are scoped to the recorded qualification revision.
+No mandatory registration, immutable migration, production policy
+exception or cumulative acceptance change is authorised.
+
+### Scoped native results
+
+| Workload | Exit | Disposition |
+| --- | --- | --- |
+| distribution-provenance | 0 | passed |
+| membership-transitions | 0 | passed |
+| postgres-prerequisite | 0 | passed |
+| commit-authority | 1 | failed |
+| joined-monetary | 0 | passed |
+| browser-prerequisite | 0 | passed |
+| recovered-membership | 0 | passed |
+| launchd-domain | 0 | passed |
+| launchd-gui | 0 | passed |
+| launchd-user-background | 0 | passed |
+| final-immutable | 0 | passed |
+| final-core | 0 | passed |
+| final-exact | 0 | passed |
+| final-git | 0 | passed |
+
+- Strict body receipt, distribution-provenance: passed.
+- Strict body receipt, commit-authority: open.
+- Strict body receipt, joined-monetary: passed.
+- Strict body receipt, recovered-membership: passed.
+- Strict cleanup receipt, launchd-gui: passed.
+- Strict cleanup receipt, launchd-user-background: passed.
+- Offline membership scenario count requires receipt review.
+- Cumulative acceptance and private integration remain open.
