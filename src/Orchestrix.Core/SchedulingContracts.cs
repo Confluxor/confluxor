@@ -131,9 +131,11 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
     internal Task<SchedulingResult> EnqueueEngineeringAsync(ScheduledWork work, Guid workspace, Guid task,
         Guid requester, Workflows.StepInputDefinition definition,
         ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token,
-        Workflows.EngineeringOperationalControls? controls = null, Workflows.EngineeringStageGraph? stageGraph = null, EngineeringConcurrency? capacity = null, Guid? fallbackFrom = null, RoutingDecision? routingEvidence = null) =>
+        Workflows.EngineeringOperationalControls? controls = null, Workflows.EngineeringStageGraph? stageGraph = null,
+        EngineeringConcurrency? capacity = null, Guid? fallbackFrom = null, RoutingDecision? routingEvidence = null,
+        Func<bool>? hasCurrentIdentity = null) =>
         ApplyAsync(new SchedulingMutation.RegisterEngineering(work, workspace, task, requester, definition, evidence,
-            quote, policyDigest, controls, stageGraph, capacity, fallbackFrom, routingEvidence), token);
+            quote, policyDigest, controls, stageGraph, capacity, fallbackFrom, routingEvidence, hasCurrentIdentity), token);
 
     internal static SchedulingResult Enqueue(SchedulingTransaction tx, ScheduledWork work,
         ScheduledStepInputs inputs, bool requireWorkspace)

@@ -71,7 +71,7 @@ internal static class WorkspaceApi
                 return Results.BadRequest();
             var definition = CapacityDefinition.WorkspaceFunding(operation, workspace, new(kind.Value, "USD"), limitUsd, openingConsumedUsd);
             var result = await scheduling.ConfigureWorkspaceFundingAsync(workspace, actor.PrincipalId, definition,
-                context.RequestAborted);
+                () => Actor(context, "workspace:admin") == actor, context.RequestAborted);
             return result.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.NoContent(),
@@ -105,8 +105,9 @@ internal static class WorkspaceApi
                 }
                 catch (JsonException) { return Results.BadRequest(); }
                 if (command is null) return Results.BadRequest();
-                var status = await storage.TransactAsync(tx => tx.ChangeMemberCredit(workspace,
-                    actor.PrincipalId, principal, command), context.RequestAborted);
+                var status = await storage.TransactAsync(tx => Actor(context, "workspace:admin") == actor
+                    ? tx.ChangeMemberCredit(workspace, actor.PrincipalId, principal, command)
+                    : SchedulingStatus.NotFound, context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
                     actor.PrincipalId, command.Operation, status, app.Lifetime.ApplicationStopping);
                 return status switch
@@ -162,7 +163,9 @@ internal static class WorkspaceApi
             var target = principal ?? actor.PrincipalId;
             if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return await HiddenDenial(context, actor.PrincipalId);
             var status = await storage.TransactAsync(
-                tx => tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role),
+                tx => Actor(context, scope) == actor && (change != MembershipChange.Invite || identity.IsVerifiedUser(target))
+                    ? tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role)
+                    : SchedulingStatus.NotFound,
                 context.RequestAborted);
             if (status == SchedulingStatus.Conflict && storage is IGovernanceDecisionJournal journal)
                 await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.MembershipAuthority,

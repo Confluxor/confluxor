@@ -117,7 +117,12 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
 
     public Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
         ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
-        ImmutableArray<StepInputEvidence> evidence, CancellationToken token = default)
+        ImmutableArray<StepInputEvidence> evidence, CancellationToken token = default) =>
+        EnqueueAsync(workspace, task, authenticatedRequester, work, step, action, evidence, token, null);
+
+    internal Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
+        ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
+        ImmutableArray<StepInputEvidence> evidence, CancellationToken token, Func<bool>? hasCurrentIdentity)
     {
         token.ThrowIfCancellationRequested();
         if (!StageGraphAllows(step, action))
@@ -145,7 +150,8 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
             return scheduling.DenyAdmissionAsync(SecurityDecision.AuthorityDenied, SchedulingReason.MissingEstimate, token);
 
         return scheduling.EnqueueEngineeringAsync(work, workspace, task, authenticatedRequester,
-            step.Inputs, evidence, quote, step.Bind(action), token, controls, step.StageGraph, step.Capacity, step.FallbackFrom, step.RoutingEvidence);
+            step.Inputs, evidence, quote, step.Bind(action), token, controls, step.StageGraph, step.Capacity, step.FallbackFrom,
+            step.RoutingEvidence, hasCurrentIdentity);
     }
 }
 

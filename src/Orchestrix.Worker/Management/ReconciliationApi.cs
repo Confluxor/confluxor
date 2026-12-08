@@ -28,7 +28,8 @@ public static class ReconciliationApi
             if (version < 1 || ctx.Request.Query.Count != 1 || ctx.Request.Query["version"].Count != 1 ||
                 ctx.Request.ContentLength is > 0 || ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
-            var resolution = await service.ResolveAsync(workspace, actor.PrincipalId, job, dispatch, version, ctx.RequestAborted);
+            var resolution = await service.ResolveAsync(workspace, actor.PrincipalId, job, dispatch, version,
+                () => Actor(ctx) == actor, ctx.RequestAborted);
             return resolution.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied =>

@@ -46,11 +46,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     private readonly DurableScheduling scheduler = new(storage);
     private const string Worker = "engineering-workflow";
 
+    public Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        WorkflowMode mode, CancellationToken token) =>
+        SubmitAsync(workspace, task, principal, run, mode, () => true, token);
+
     public async Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        WorkflowMode mode, CancellationToken token)
+        WorkflowMode mode, Func<bool> hasCurrentIdentity, CancellationToken token)
     {
         var request = Guid.NewGuid();
         if (!Controls.AdmissionEnabled) return await Deny(SchedulingReason.PolicyDeferred);
+        if (!hasCurrentIdentity()) return await Deny(SchedulingReason.PolicyDenied);
         if (run == Guid.Empty || !Enum.IsDefined(mode))
             return await Deny(SchedulingReason.InvalidInput);
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
@@ -66,7 +71,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return await Deny(SchedulingReason.PolicyDeferred);
         var admission = new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend, Controls);
         var result = await admission.EnqueueAsync(workspace, task, principal, proposal.Work, proposal.Step,
-            proposal.Action, proposal.Evidence, token);
+            proposal.Action, proposal.Evidence, token, hasCurrentIdentity);
         if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred))
             await RecordDenialAsync(GovernanceRule.EngineeringAdmission, principal, request, result.Reason, token);
         return result;
@@ -271,8 +276,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var claimed = !draft.Events.IsEmpty;
         var result = await publisher.PublishAsync(intent, StillApproved, async ct =>
         {
-            claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest, hasCurrentIdentity, request), ct))
-                .Status == SchedulingStatus.Applied;
+            if (claimed) return false;
+            claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest,
+                () => Controls.PublicationEnabled && hasCurrentIdentity(), request), ct)).Status == SchedulingStatus.Applied;
             return claimed;
         }, token, claimed);
         if (result.State != DraftPublishState.Published)
@@ -334,6 +340,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
         var saved = await storage.TransactAsync(tx =>
+            Controls.PublicationEnabled && hasCurrentIdentity() &&
             tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue &&
             tx.RecordDraftReceipt(digest, receipt), token);
         await ReconciliationDecision(saved ? DraftGovernanceStage.ReconciliationCompleted :

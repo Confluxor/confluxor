@@ -154,11 +154,14 @@ public sealed partial class EngineeringWorkflowService
         }
         reviewed = reviewed with { Candidate = accepted };
         using var candidateSpan = EngineTrace.Start(EngineOperation.Candidate, work.Id, workspace, task);
+        if (!await CurrentAsync(token)) return Unavailable();
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
-        return await storage.TransactAsync(tx => tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
-            authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch), token);
+        return await storage.TransactAsync(tx => Controls.MayDispatch(work.ProviderId)
+            ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
+                authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch)
+            : Unavailable(), token);
 
         JsonObject AuthorRequest(IEnumerable<string> paths)
         {
@@ -171,7 +174,8 @@ public sealed partial class EngineeringWorkflowService
 
         async Task<bool> CurrentAsync(CancellationToken ct) =>
             Controls.MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
-            (await catalog.ResolveBuildPolicyAsync(authority, work.Id, ct))?.Digest() == policy.Digest();
+            (await catalog.ResolveBuildPolicyAsync(authority, work.Id, ct))?.Digest() == policy.Digest() &&
+            Controls.MayDispatch(work.ProviderId);
 
         Task<SchedulingResult> RejectParentAsync() => storage.TransactAsync(tx => tx.RejectGeneratedBuild(parent), token);
 

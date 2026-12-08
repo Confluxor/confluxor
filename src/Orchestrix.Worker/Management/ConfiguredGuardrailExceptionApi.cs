@@ -47,6 +47,11 @@ internal static class ConfiguredGuardrailExceptionApi
                         if (!decision.Allowed) return Results.Conflict();
                         if (input.Action == "use")
                         {
+                            if (!await policy.IsUseCurrentAsync(current, input, context.RequestAborted))
+                            {
+                                await GuardrailExceptionApi.RecordDenialAsync(audit, current.PrincipalId, rule, context.RequestAborted);
+                                return Results.Conflict();
+                            }
                             // The durable decision can outlive the current identity
                             // evidence while persistence is waiting for acknowledgement.
                             if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) != current)

@@ -19,17 +19,30 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
         return (await ReadAsync(token)).ReconciliationCases(workspace, actor, after, limit);
     }
 
+    public Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
+        CancellationToken token) => ResolveAsync(workspace, actor, job, dispatch, version, () => true, token);
+
     public async Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
-        CancellationToken token)
+        Func<bool> hasCurrentIdentity, CancellationToken token)
     {
         if (job == Guid.Empty || dispatch == Guid.Empty || version < 1) return new(SchedulingStatus.Denied);
-        var initial = (await ReadAsync(token)).CheckResolution(workspace, actor, job, dispatch, version);
+        var state = await ReadAsync(token);
+        var initial = hasCurrentIdentity() ? state.CheckResolution(workspace, actor, job, dispatch, version)
+            : new ReceiptResolution(SchedulingStatus.NotFound);
         var request = Guid.NewGuid();
         await RecordEvaluation(initial);
         if (initial.Status != SchedulingStatus.Applied) return initial;
+        if (!hasCurrentIdentity())
+        {
+            var denied = new ReceiptResolution(SchedulingStatus.NotFound);
+            await RecordEvaluation(denied);
+            return denied;
+        }
         // Only trusted storage selects the immutable completion. The client supplies identifiers and an expected version.
         var record = await readExecution(dispatch, token);
-        var result = await storage.TransactAsync(tx => tx.ApplyReceipt(workspace, actor, job, dispatch, version, record, request), token);
+        var result = await storage.TransactAsync(tx => hasCurrentIdentity()
+            ? tx.ApplyReceipt(workspace, actor, job, dispatch, version, record, request)
+            : new ReceiptResolution(SchedulingStatus.NotFound), token);
         if (result.Status != SchedulingStatus.Applied)
             await RecordEvaluation(result);
         return result;

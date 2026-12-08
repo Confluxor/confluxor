@@ -29,13 +29,16 @@ public abstract record SchedulingMutation
     internal sealed record RegisterEngineering(ScheduledWork Work, Guid Workspace, Guid Task, Guid Requester,
         StepInputDefinition Definition, ImmutableArray<StepInputEvidence> Evidence, MemberUsageQuote Quote,
         string PolicyDigest, EngineeringOperationalControls? Controls, EngineeringStageGraph? StageGraph,
-        EngineeringConcurrency? Capacity, Guid? FallbackFrom, RoutingDecision? RoutingEvidence) : SchedulingMutation
+        EngineeringConcurrency? Capacity, Guid? FallbackFrom, RoutingDecision? RoutingEvidence,
+        Func<bool>? HasCurrentIdentity) : SchedulingMutation
     {
         internal SchedulingResult Register(SchedulingTransaction tx)
         {
             if (Capacity is { Valid: false }) return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
             if (Controls is not null && (!Controls.AdmissionEnabled || !Controls.MayDispatch(Work.ProviderId)))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+            if (HasCurrentIdentity?.Invoke() == false)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             var authority = tx.ResolveBacklogAuthority(Workspace, Task, Requester);
             if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
@@ -67,7 +70,10 @@ public abstract record SchedulingMutation
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
     public sealed record Cancel(Guid Job) : SchedulingMutation;
-    public sealed record ConfigureWorkspaceFunding(Guid Workspace, Guid Actor, CapacityDefinition Definition) : SchedulingMutation;
+    public sealed record ConfigureWorkspaceFunding(Guid Workspace, Guid Actor, CapacityDefinition Definition) : SchedulingMutation
+    {
+        internal Func<bool>? HasCurrentIdentity { get; init; }
+    }
     public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation;
     public sealed record Settle(LeaseIdentity Lease, SettlementEvidence Evidence) : SchedulingMutation;
     public sealed record Reconcile(SettlementEvidence Evidence) : SchedulingMutation;
@@ -89,7 +95,7 @@ public abstract record SchedulingMutation
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
         Cancel c => tx.Cancel(c.Job),
-        ConfigureWorkspaceFunding c => tx.FindMembership(c.Workspace, c.Actor) is
+        ConfigureWorkspaceFunding c => c.HasCurrentIdentity?.Invoke() != false && tx.FindMembership(c.Workspace, c.Actor) is
             { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator } &&
             c.Definition.WorkspaceFundingOwner == c.Workspace
                 ? tx.Configure(c.Definition) : new(SchedulingStatus.NotFound),
@@ -110,6 +116,11 @@ public sealed partial class DurableScheduling
 {
     public Task<SchedulingResult> ConfigureWorkspaceFundingAsync(Guid workspace, Guid actor, CapacityDefinition definition,
         CancellationToken token) => ApplyAsync(new SchedulingMutation.ConfigureWorkspaceFunding(workspace, actor, definition), token);
+
+    public Task<SchedulingResult> ConfigureWorkspaceFundingAsync(Guid workspace, Guid actor, CapacityDefinition definition,
+        Func<bool> hasCurrentIdentity, CancellationToken token) =>
+        ApplyAsync(new SchedulingMutation.ConfigureWorkspaceFunding(workspace, actor, definition)
+            { HasCurrentIdentity = hasCurrentIdentity }, token);
 
     internal Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         storage is ISchedulingMutations operations ? operations.ApplyAsync(mutation, token) :

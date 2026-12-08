@@ -83,7 +83,8 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             if (prerequisites.Status != SchedulingStatus.Applied) return prerequisites;
         }
         var candidate = await EngineeringBuild.RunWithDiffAsync(backend, plan, CurrentAsync, token);
-        if (candidate is null) return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        if (candidate is null || !await CurrentAsync(token))
+            return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var reference = candidates is IEngineeringReviewStore reviews
             ? await reviews.StageReviewAsync(candidate, token)
             : await candidates.StageAsync(candidate.Candidate, token);

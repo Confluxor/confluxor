@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
+using Orchestrix.Persistence.PostgreSql;
 
 namespace Orchestrix.Worker.Management;
 
@@ -18,7 +19,7 @@ internal static class EngineeringWorkflowApi
                 requested.ToString() != mode || !Enum.IsDefined(requested))
                 return Results.BadRequest();
             var result = await workflows.SubmitAsync(workspace, task, actor.PrincipalId, run, requested,
-                context.RequestAborted);
+                () => Actor(context) == actor, context.RequestAborted);
             return Reply(result);
         });
         app.MapPost(route + "/continue", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -107,9 +108,19 @@ internal static class EngineeringWorkflowApi
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
             bool CurrentIdentity() => PublicationActor(context) == reviewer;
-            var result = lookupOnly
-                ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted)
-                : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted);
+            DraftPublishResult result;
+            try
+            {
+                result = lookupOnly
+                    ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted)
+                    : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted);
+            }
+            catch (PostgreSqlPersistenceException error) when (error.CommitMayHaveSucceeded)
+            {
+                // Never repeat the operation to resolve an uncertain commit. The same
+                // publication identity can be inspected through the reconciliation route.
+                result = new(DraftPublishState.Retry);
+            }
             if (!CurrentIdentity()) return Results.Unauthorized();
             var status = result.State switch
             {

@@ -32,11 +32,19 @@ internal sealed class GuardrailExceptionPolicy(Guid workspace, string rule, stri
         };
         if (!action.HasValue) return null;
 
+        return await store.RecordGuardrailRequestAsync(Bind(action.Value, actor, input), token);
+    }
+
+    internal Task<bool> IsUseCurrentAsync(ApiActor actor, GuardrailExceptionInput input, CancellationToken token) =>
+        store.IsGuardrailUseCurrentAsync(Bind(GuardrailRequestKind.Use, actor, input), token);
+
+    private GuardrailRequest Bind(GuardrailRequestKind kind, ApiActor actor, GuardrailExceptionInput input)
+    {
         // The reason and consequence are deterministic policy values, never caller text.
         var binding = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             FormattableString.Invariant($"orchestrix-exception-v1\n{workspace:D}\n{actor.PrincipalId:D}\n{rule}\n{operation}\n{version}\n{input.Reason}\n{Consequence}"))));
-        return await store.RecordGuardrailRequestAsync(new(action.Value, workspace, actor.PrincipalId,
-            rule, operation, version, input.Request, input.Grant, binding, durationSeconds), token);
+        return new(kind, workspace, actor.PrincipalId, rule, operation, version,
+            input.Request, input.Grant, binding, durationSeconds);
     }
 }
 

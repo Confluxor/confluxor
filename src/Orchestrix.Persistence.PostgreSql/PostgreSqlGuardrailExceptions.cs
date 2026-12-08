@@ -13,6 +13,26 @@ public sealed partial class PostgreSqlOrchestrationPersistence
 {
     private const int GuardrailExpiryBatchSize = 128;
 
+    /// <summary>Recheck the exact acknowledged use against the current grant and database clock.</summary>
+    public Task<bool> IsGuardrailUseCurrentAsync(GuardrailRequest request, CancellationToken token) =>
+        request.Kind != GuardrailRequestKind.Use ? Task.FromResult(false) :
+        ReadAsync(async (db, ct) => await db.ScalarAsync("""
+            SELECT EXISTS (
+              SELECT FROM observability.guardrail_exception_events used
+              JOIN observability.guardrail_exception_events active
+                ON active.workspace_id=used.workspace_id AND active.grant_id=used.grant_id
+                AND active.actor_id=used.actor_id AND active.policy_version=used.policy_version
+                AND active.rule_id=used.rule_id AND active.operation_id=used.operation_id
+                AND active.binding=used.binding
+              WHERE used.workspace_id=$1 AND used.request_id=$2 AND used.grant_id=$3 AND used.actor_id=$4
+                AND used.policy_version=$5 AND used.rule_id=$6 AND used.operation_id=$7 AND used.binding=$8
+                AND used.kind=3 AND active.kind=2 AND active.expires_at>statement_timestamp()
+                AND NOT EXISTS (SELECT FROM observability.guardrail_exception_events restored
+                    WHERE restored.workspace_id=active.workspace_id AND restored.grant_id=active.grant_id AND restored.kind=5)
+            )
+            """, ct, Uuid(request.Workspace), Uuid(request.Request), Uuid(request.Grant), Uuid(request.Actor),
+            Int(request.PolicyVersion), Text(request.Rule), Text(request.Operation), Text(request.Binding)) is true, token);
+
     /// <summary>Serializes one workspace's privileged decisions and commits the evidence before returning authority.</summary>
     public Task<GuardrailDecision> RecordGuardrailRequestAsync(GuardrailRequest request, CancellationToken token) =>
         request.DurationSeconds is < 1 or > 300

@@ -210,9 +210,7 @@ public static class ManagementHost
             app.Lifetime.ApplicationStopping.Register(() =>
             {
                 queue.Stop();
-                workflow?.Controls.StopAdmission();
-                workflow?.Controls.StopDispatch();
-                workflow?.Controls.StopPublication();
+                workflow?.Controls.StopAll();
             });
             app.Use(async (context, next) =>
             {
@@ -602,25 +600,42 @@ internal sealed class ManagementPump(QueueState queue, TimeSpan interval, Manage
 
 internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval, int workers, RuntimeTelemetry? telemetry = null) : BackgroundService
 {
+    // Leave time in the 15-second host shutdown budget for cooperative cancellation
+    // and cleanup after the drain window.
+    private static readonly TimeSpan DrainWindow = TimeSpan.FromSeconds(8);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var group = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync(group)));
+        using var effects = new CancellationTokenSource();
+        using var polling = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, effects.Token);
+        using var drain = stoppingToken.Register(() =>
+        {
+            workflow.Controls.StopAll();
+            effects.CancelAfter(DrainWindow);
+        });
+        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync(polling.Token, effects)));
     }
 
-    private async Task PollAsync(CancellationTokenSource group)
+    private async Task PollAsync(CancellationToken polling, CancellationTokenSource effects)
     {
         using var timer = new PeriodicTimer(interval);
         telemetry?.WorkerReady(1);
         try
         {
-            while (await timer.WaitForNextTickAsync(group.Token))
+            while (await timer.WaitForNextTickAsync(polling))
             {
+                polling.ThrowIfCancellationRequested();
                 telemetry?.WorkerBusy(1);
-                try { await workflow.RunNextEngineeringAsync(group.Token); }
+                try { await workflow.RunNextEngineeringAsync(effects.Token); }
                 finally { telemetry?.WorkerBusy(-1); }
             }
         }
-        finally { telemetry?.WorkerReady(-1); await group.CancelAsync(); }
+        catch (OperationCanceledException) when (polling.IsCancellationRequested) { }
+        catch
+        {
+            await effects.CancelAsync();
+            throw;
+        }
+        finally { telemetry?.WorkerReady(-1); }
     }
 }
