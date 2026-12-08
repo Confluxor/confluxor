@@ -103,6 +103,8 @@ elif args[:2] == ["container", "ls"]:
             print(container)
 elif args[:3] == ["container", "rm", "--force"]:
     assert args[3] == identity
+    if mode == "cleanup-unconfirmed":
+        sys.exit(1)
     del state[identity]
     save("remove")
 else:
@@ -231,6 +233,16 @@ class Ownership(unittest.TestCase):
         self.assertFalse(attempt.exists())
         self.assertEqual("0", outcome.read_text())
         self.assertEqual(["remove"], self.calls())
+
+    def test_confirmed_result_waits_for_reconciled_ownership(self):
+        self.select("cleanup-unconfirmed")
+        self.assertEqual("unresolved", self.execute())
+        receipt, = self.owner.glob("docker-result-*")
+        self.assertEqual("0", receipt.read_text())
+        self.assertEqual("blocked", self.execute("reconcile"))
+        self.select("normal")
+        self.assertEqual("passed", self.execute())
+        self.assertEqual(["create", "start", "remove"], self.calls())
 
     def test_excess_output_refuses_a_zero_engine_exit(self):
         self.select("excess-output")

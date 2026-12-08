@@ -97,6 +97,7 @@ internal sealed class DockerBuildOwnership : IDisposable
         using var activity = OpenLock(Path.Combine(path, "launcher.lock"));
         Sync(root);
         Write(path, "intent", engine + "\n" + runId + "\n" + operation);
+        var recovered = false;
         try
         {
             var identity = await create("orchestrix-check-" + nonce, Owner(nonce, runId, operation), token);
@@ -117,10 +118,10 @@ internal sealed class DockerBuildOwnership : IDisposable
         finally
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            try { await RecoverAsync(path, nonce, runId, operation, deadline.Token); }
+            try { recovered = await RecoverAsync(path, nonce, runId, operation, deadline.Token); }
             catch (Exception error) when (IsUnavailable(error)) { }
         }
-        return Read(root, resultFile) is { } result ? ParseOutcome(result) : null;
+        return recovered && Read(root, resultFile) is { } result ? ParseOutcome(result) : null;
     }
 
     private async Task<bool> RecoverAsync(string path, string nonce, string run, string operation, CancellationToken token)
