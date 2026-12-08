@@ -259,3 +259,52 @@ Patch 03 has explicit owner approval but remains unapplied
 pending collection of the unchanged activity comparison.
 
 Native execution evidence is required separately.
+
+## V06 joined capacity-deferral reconciliation
+
+- Authorisation recorded: 2026-12-08T13:43:57Z
+- Authorising principal: repository owner, Moe.
+- Approved candidate: 69ca03684c16fb2795004c804325ab77ec5600f7
+- Approved application descendant: 7cf3fd3c359ab6c777bf325c4d22209b249c4714
+- Protected patch: 02-joined-capacity-deferral.patch
+- Patch SHA-256: 0a9e8fc2bde28c146d30281602c03e035f0fc9a1e06982533bb35e767a3308c5
+- Protected fixture: tests/independent/engineering/v06_joined_pilot_restore.py
+- Approved post-image SHA-256: c82a3e0826d83d0924401b99ddceb5b4e65dc1f95061b910e7f2d94e6b8d0060
+
+The existing clarification API maps synchronous scheduling
+deferral to HTTP 202.
+
+Native before-state evidence at 7cf3fd3c359ab6c777bf325c4d22209b249c4714 confirmed HTTP 202
+followed by HTTP 200, AwaitingClarification and CapacityExhausted.
+
+The owner explicitly authorised the exact fixture correction.
+
+The corrected fixture retains zero provider dispatches and
+unchanged financial balances, and requires a newer budget
+clarification. All downstream recovery, membership and
+publication assertions are preserved.
+
+## V06 shared activity freshness reconciliation
+
+- Authorisation recorded: 2026-12-08T13:43:57Z
+- Authorising principal: repository owner, Moe.
+- Approved candidate: 69ca03684c16fb2795004c804325ab77ec5600f7
+- Application descendant: 7cf3fd3c359ab6c777bf325c4d22209b249c4714
+- Protected patch: 03-shared-usage-freshness.patch
+- Patch SHA-256: 577f5f78b59c6e2b41642c61327ca18b9c5362370657164eb5f04f606e273861
+- Protected fixture: tests/independent/engineering/v06_shared_client_balances.py
+- Approved post-image SHA-256: 43a595afb2c35dd9685fb1379f21ec8ff0213ba6f422a5f2942cb7c7ee595cf0
+
+Native before-state evidence confirmed exact equality of every
+stable API and CLI activity response field, with independently
+generated freshness timestamps differing.
+
+The owner explicitly authorised the exact fixture correction.
+
+The corrected fixture requires UTC, bounded and ordered
+freshness timestamps and exact equality of every stable field.
+Completed Build count, financial and portal chart assertions
+remain unchanged.
+
+Native acceptance of both corrected fixtures requires separate
+execution evidence. No product acceptance requirement is waived.

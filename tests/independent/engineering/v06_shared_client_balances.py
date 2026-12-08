@@ -100,9 +100,17 @@ class SharedClientBalances(IntegratedClients):
         today = datetime.now(timezone.utc).date()
         start = (today - timedelta(days=1)).isoformat() + "T00:00:00Z"
         until = (today + timedelta(days=1)).isoformat() + "T00:00:00Z"
+        before = datetime.now(timezone.utc)
         status, summary = self.api("GET", f"{root}/activity/self?fromUtc={start}&toUtc={until}")
         self.assertEqual(200, status)
-        self.assertEqual(summary, self.cli("usage", start, until))
+        cli_summary = self.cli("usage", start, until)
+        after = datetime.now(timezone.utc)
+        api_as_of, cli_as_of = (datetime.fromisoformat(payload["balanceAsOfUtc"]) for payload in (summary, cli_summary))
+        self.assertEqual(timedelta(0), api_as_of.utcoffset())
+        self.assertEqual(timedelta(0), cli_as_of.utcoffset())
+        self.assertTrue(before <= api_as_of <= cli_as_of <= after)
+        without_freshness = lambda payload: {key: value for key, value in payload.items() if key != "balanceAsOfUtc"}
+        self.assertEqual(without_freshness(summary), without_freshness(cli_summary))
         completed = next(row for row in summary["modes"] if row["mode"] in (1, "Build"))
         self.assertEqual(1, completed["distinctCompleted"])
         mode_names = {0: "Analyze", 1: "Build", 2: "Assist"}

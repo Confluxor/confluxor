@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import secrets
 import tarfile
-import time
 import unittest
 import uuid
 
@@ -76,16 +75,14 @@ class JoinedPilotRecovery(JoinedPilotRefusals):
         path = f"{root}/backlog/{self.task}/runs/{run}"
         self.assertEqual(202, self.api("POST", path + "?mode=Analyze")[0])
         q = next(q for q in self.api("GET", root + "/questions")[1] if q["run"] == run)
-        self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer",
+        self.assertEqual(202, self.api("POST", f"/api/v1/runs/{run}/clarification/answer",
             dict(scope=q["scope"], version=q["version"], values={"acceptance": "regression"}))[0])
-        for _ in range(80):
-            status, decision = self.api("GET", path)
-            if status == 200 and decision["reason"] == "CapacityExhausted":
-                break
-            time.sleep(.1)
-        else:
-            self.fail("Exhausted provider output quota did not defer the run")
-        self.assertEqual("Deferred", decision["state"])
+        status, decision = self.api("GET", path)
+        self.assertEqual(200, status)
+        self.assertEqual(("AwaitingClarification", "CapacityExhausted"), (decision["state"], decision["reason"]))
+        follow_up, = (item for item in self.api("GET", root + "/questions")[1] if item["run"] == run)
+        self.assertGreater(follow_up["version"], q["version"])
+        self.assertEqual(["budget"], [gap["key"] for gap in follow_up["gaps"]])
         self.assertIn("dispatches=0", self.state(run))
         self.assertEqual(balances, self.balances())
 
