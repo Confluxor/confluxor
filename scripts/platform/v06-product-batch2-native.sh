@@ -28,8 +28,8 @@ exact() {
 }
 observer=tests/independent/engineering/v06_build_activity_observer.py
 lifecycle=tests/independent/deployment/launchd-lifecycle.py
-observer_post=9e1d93feb742b8ec6d407b7d841710452bbe527b97879fa1b80d31b6b97fa53b
-lifecycle_post=348ef99877be856144123e63383231fc4a3f033cd55f900eaeaf771bb422b0bf
+observer_post=139a8c8a5f5228b9acf9e3123ef171b8765cc71a4f3d62643971c9308572c7ef
+lifecycle_post=9e1ab4edeb946d8d2e252c97b43f7d56bb80337de7424b9dfebd740db074c1af
 approved_post_image() {
     local digest
     digest=$(git show "$revision:$1" | shasum -a 256) || return 1
