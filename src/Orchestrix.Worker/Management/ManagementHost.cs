@@ -39,7 +39,10 @@ public static class ManagementHost
                 throw new InvalidOperationException("The Windows service requires a private management grant file.");
             var access = await Task.Run(() => LoadManagementAccess(backend)).WaitAsync(TimeSpan.FromSeconds(5));
             var identityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
-            identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath);
+            var recoveryRevocations = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
+            if (recoveryRevocations is not null && (identity is not null || identityPath is null))
+                throw new InvalidOperationException("Recovery requires a configured identity and authoritative revocation snapshot.");
+            identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath, recoveryRevocations);
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalDatabase = databaseProfile == "portable-test-loopback";
             var databaseEnabled = databaseProfile switch

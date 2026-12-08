@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -70,16 +71,25 @@ public sealed partial class ManagementIdentity
 
     internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId);
 
-    internal static ManagementIdentity Load(string path)
+    internal static ManagementIdentity Load(string path, string? recoveryRevocationsSha256 = null)
     {
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidOperationException("An absolute identity configuration path is required.");
         using var stream = File.OpenRead(path);
-        return Load(stream);
+        return Load(stream, recoveryRevocationsSha256);
     }
 
-    internal static ManagementIdentity Load(Stream stream)
+    internal static ManagementIdentity Load(Stream stream) => Load(stream, null);
+
+    private static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256)
     {
+        byte[]? expectedRevocations = null;
+        if (recoveryRevocationsSha256 is not null)
+        {
+            if (recoveryRevocationsSha256.Length != 64 || !recoveryRevocationsSha256.All(char.IsAsciiHexDigit))
+                throw new InvalidOperationException("Invalid recovery revocation snapshot digest.");
+            expectedRevocations = Convert.FromHexString(recoveryRevocationsSha256);
+        }
         if (stream.Length > 256 * 1024)
             throw new InvalidOperationException("Identity configuration exceeds its size limit.");
         var options = new JsonSerializerOptions
@@ -111,12 +121,13 @@ public sealed partial class ManagementIdentity
                 throw new InvalidOperationException("Key withdrawal requires unique public key material within each issuer.");
             if (!Path.IsPathFullyQualified(file))
                 throw new InvalidOperationException("An absolute revocation file is required.");
-            _ = ReadRevocations(file, context);
+            var initial = ReadRevocations(file, context, expectedRevocations);
             currentRevocations = () =>
             {
                 try
                 {
-                    return ReadRevocations(file, context);
+                    var current = ReadRevocations(file, context);
+                    return expectedRevocations is null || current.Includes(initial) ? current : null;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or
                     InvalidOperationException or JsonException)
@@ -125,6 +136,8 @@ public sealed partial class ManagementIdentity
                 }
             };
         }
+        if (expectedRevocations is not null && currentRevocations is null)
+            throw new InvalidOperationException("Recovery requires an authoritative revocation file.");
         var links = new IdentityLinks(config.Links, currentRevocations);
         var boundary = new ScopedApiIdentity(links, policy, TimeProvider.System,
             currentRevocations is null ? null : (token, principal) => currentRevocations()?.Allows(token, principal) == true);
@@ -137,7 +150,7 @@ public sealed partial class ManagementIdentity
         return new(boundary, adapters, config.Resource) { Owner = config.Owner };
     }
 
-    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context)
+    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, byte[]? expectedDigest = null)
     {
         const int limit = 64 * 1024;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
@@ -148,6 +161,8 @@ public sealed partial class ManagementIdentity
         file.ReadExactly(bytes);
         if (file.ReadByte() != -1)
             throw new InvalidOperationException("Revocation data changed during read.");
+        if (expectedDigest is not null && !CryptographicOperations.FixedTimeEquals(expectedDigest, SHA256.HashData(bytes)))
+            throw new InvalidOperationException("Recovery revocation snapshot digest mismatch.");
         var value = JsonSerializer.Deserialize(bytes, context.Revocations);
         if (value is not { Version: 1, Issuers: not null, Keys: not null, Principals: not null } ||
             value.Issuers.Any(string.IsNullOrWhiteSpace) || value.Principals.Contains(Guid.Empty) ||
@@ -159,6 +174,11 @@ public sealed partial class ManagementIdentity
     private sealed record RevokedKey(string Issuer, string Id);
     private sealed record Revocations(int Version, string[] Issuers, RevokedKey[] Keys, Guid[] Principals)
     {
+        public bool Includes(Revocations baseline) =>
+            baseline.Principals.ToHashSet().IsSubsetOf(Principals) &&
+            baseline.Issuers.ToHashSet(StringComparer.Ordinal).IsSubsetOf(Issuers) &&
+            baseline.Keys.ToHashSet().IsSubsetOf(Keys);
+
         public bool Allows(VerifiedApiToken token, Guid principal) =>
             !Issuers.Contains(token.Issuer, StringComparer.Ordinal) && !Principals.Contains(principal) &&
             !Keys.Any(key => key.Issuer == token.Issuer && (token.SigningKeyId is null || key.Id == token.SigningKeyId));
