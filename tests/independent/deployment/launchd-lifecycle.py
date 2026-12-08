@@ -25,6 +25,9 @@ def verify():
     configured = os.environ.get("ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN", "user")
     if configured not in ("user", "gui"):
         raise RuntimeError("Use the verifier's user or GUI launchd domain.")
+    session = os.environ.get("ORCHESTRIX_VERIFY_LAUNCHD_SESSION", "default")
+    if session != "default" and (configured, session) != ("user", "Background"):
+        raise RuntimeError("Use the default session or the explicit user-domain Background session.")
     domain = f"{configured}/{user}"
     subprocess.run(["launchctl", "print", domain], check=True, stdout=subprocess.DEVNULL)
     dotnet = Path(shutil.which("dotnet")).resolve()
@@ -64,11 +67,14 @@ def verify():
             settings = dict(PORT=str(port), CREDENTIAL_BACKEND="stdin", KEY_PEM=str(key), CERT_PEM=str(certificate),
                             STATE_DIR=str(state), ADMISSION=admission, DISPATCH=dispatch, PUBLICATION="disabled",
                             PORTAL="disabled", POLL_MS="250")
+            service_plan = dict(Label=label, ProgramArguments=[str(dotnet), str(worker), "manage"],
+                EnvironmentVariables={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()},
+                RunAtLoad=True, Umask=0o077, StandardInPath=str(grants),
+                StandardOutPath=str(private / "service.log"), StandardErrorPath=str(private / "service.log"))
+            if session == "Background":
+                service_plan["LimitLoadToSessionType"] = session
             with plan.open("xb") as output:
-                plistlib.dump(dict(Label=label, ProgramArguments=[str(dotnet), str(worker), "manage"],
-                    EnvironmentVariables={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()},
-                    RunAtLoad=True, Umask=0o077, StandardInPath=str(grants),
-                    StandardOutPath=str(private / "service.log"), StandardErrorPath=str(private / "service.log")), output)
+                plistlib.dump(service_plan, output)
             subprocess.run(["plutil", "-lint", plan], check=True, stdout=subprocess.DEVNULL)
             try:
                 subprocess.run(["launchctl", "bootstrap", domain, plan], check=True)
@@ -88,6 +94,9 @@ def verify():
                                         stderr=subprocess.DEVNULL)
                 if loaded.returncode == 0:
                     subprocess.run(["launchctl", "bootout", job], check=True)
+                    if subprocess.run(["launchctl", "print", job], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0:
+                        raise RuntimeError("The exact disposable launchd job remained after bootout.")
 
         task = "/api/v1/tasks/" + str(uuid.uuid4())
         with service("enabled", "disabled") as (job, old_reader, submitter):
@@ -111,6 +120,8 @@ def verify():
                 time.sleep(0.15)
             else:
                 raise RuntimeError("The admitted task was not continued after abrupt interruption.")
+        if session == "Background":
+            print("Launchd session: Background.")
         print("Launchd lifecycle: 1 passed, 0 failed, 0 skipped.")
 
 

@@ -343,3 +343,34 @@ be reconciled separately. Targeted verification independently
 checks the approved replacement post-image.
 
 Native acceptance requires separate execution evidence.
+
+## V06 macOS Background launchd lifecycle reconciliation
+
+- Authorisation recorded: 2026-12-08T15:31:19Z
+- Authorising principal: repository owner, Moe.
+- Approved application candidate: 16a0dac70bcaf92cc7008b9f974bb3c384fae759
+- Application descendant: aa103aef88f816d76a5ca2f87583fb8f8b3673b3
+- Approved patch: 02-launchd-background.patch
+- Patch SHA-256: 3280788a5af769989d3672fac9984838c9581e0814cdaa9198b63c68bb3ea114
+- Protected fixture: tests/independent/deployment/launchd-lifecycle.py
+- Approved post-image SHA-256: 348ef99877be856144123e63383231fc4a3f033cd55f900eaeaf771bb422b0bf
+
+The owner-native minimal launchd probe confirmed that the
+user domain was accessible but refused default-session
+bootstrap with exit 5. Explicit Background bootstrap,
+execution and cleanup succeeded.
+
+The owner explicitly authorised session selection in the
+existing disposable lifecycle fixture.
+
+Existing readiness, admission, dispatch suspension, abrupt
+interruption, grant rotation, revoked access refusal,
+admission fencing and queued continuation assertions remain.
+
+The correction strengthens exact disposable job cleanup.
+
+GUI, user Background and system LaunchDaemon qualification
+remain distinct scopes. No permanent system installation,
+pre-login execution claim or new exception is authorised.
+
+Native acceptance requires separate execution evidence.
