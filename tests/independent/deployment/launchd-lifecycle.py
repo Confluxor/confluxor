@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import secrets
 import shutil
 import socket
@@ -16,6 +17,31 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def confirm_removal(domain, job, label):
+    deadline = time.monotonic() + 10
+    registered = 0
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            result = subprocess.run(["launchctl", "print", job], capture_output=True,
+                                    text=True, timeout=remaining)
+            if result.returncode == 0:
+                registered += 1
+                time.sleep(min(0.15, max(0, deadline - time.monotonic())))
+                continue
+            absent = re.search(r'(?m)^Could not find service "' + re.escape(label) +
+                               r'" in domain\b', result.stderr)
+            remaining = deadline - time.monotonic()
+            if not absent or remaining <= 0 or subprocess.run(
+                    ["launchctl", "print", domain], stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=remaining).returncode != 0 or time.monotonic() > deadline:
+                raise RuntimeError("Launchd cleanup: supervisor-inspection-unavailable.")
+            print(f"Launchd cleanup: removed; transitional observations={registered}.", flush=True)
+            return
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("Launchd cleanup: supervisor-inspection-unavailable.") from error
+    raise RuntimeError(f"Launchd cleanup: persistent-registration; observations={registered}.")
 
 
 def verify():
@@ -76,8 +102,11 @@ def verify():
             with plan.open("xb") as output:
                 plistlib.dump(service_plan, output)
             subprocess.run(["plutil", "-lint", plan], check=True, stdout=subprocess.DEVNULL)
+            body_error = None
+            bootstrapped = False
             try:
                 subprocess.run(["launchctl", "bootstrap", domain, plan], check=True)
+                bootstrapped = True
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
                     try:
@@ -89,14 +118,23 @@ def verify():
                 else:
                     raise RuntimeError("The qualified TLS readiness probe did not succeed.")
                 yield job, reader, submitter
+            except BaseException as error:
+                body_error = error
+                raise
             finally:
-                loaded = subprocess.run(["launchctl", "print", job], stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL)
-                if loaded.returncode == 0:
-                    subprocess.run(["launchctl", "bootout", job], check=True)
-                    if subprocess.run(["launchctl", "print", job], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL).returncode == 0:
-                        raise RuntimeError("The exact disposable launchd job remained after bootout.")
+                try:
+                    if bootstrapped or subprocess.run(
+                            ["launchctl", "print", job], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=10).returncode == 0:
+                        subprocess.run(["launchctl", "bootout", job], check=True, timeout=10)
+                        confirm_removal(domain, job, label)
+                except (OSError, subprocess.SubprocessError, RuntimeError) as cleanup:
+                    message = (str(cleanup) if str(cleanup).startswith("Launchd cleanup:")
+                               else "Launchd cleanup: bootout-unconfirmed.")
+                    if body_error is not None:
+                        body_error.add_note(message)
+                    else:
+                        raise RuntimeError(message) from None
 
         task = "/api/v1/tasks/" + str(uuid.uuid4())
         with service("enabled", "disabled") as (job, old_reader, submitter):
