@@ -339,8 +339,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
         }
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
+        // Persist an exact effect already observed under current authority. A
+        // later caller withdrawal or drain still prevents disclosure or a new lookup.
         var saved = await storage.TransactAsync(tx =>
-            Controls.PublicationEnabled && hasCurrentIdentity() &&
             tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue &&
             tx.RecordDraftReceipt(digest, receipt), token);
         await ReconciliationDecision(saved ? DraftGovernanceStage.ReconciliationCompleted :
