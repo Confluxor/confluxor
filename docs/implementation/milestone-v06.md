@@ -114,3 +114,8 @@ Existing provider and hardware defaults remain configurable. The Windows depende
 ### Owner restoration continuation
 
 The diagnostic exception can be revoked using freshly verified owner authority, the exact active grant and the original warning acknowledgement. The append-only restoration invalidates outstanding previews and prevents reuse of the grant. The implementation reuses the expiry record and preserves both migration lineages. No new provider or platform dependency was introduced. The stock policy and configurable subscription-first profile retain their existing behavior. Early restoration was built locally. The native PostgreSQL test could not enter its test body because the managed sandbox denied fixture setup. [Enforcement and verification](../audit/v06-enforcement-map.md#privileged-exception-implementation-continuation)
+
+
+### Installed prepaid qualification
+
+The additive prepaid-only HTTPS fixture stages a single synthetic signed route and scoped credential, starts the published Worker and CLI, and checks explicit funding authority and exact prepaid and member debits. It is independently discoverable. Native PostgreSQL execution remains pending. No concrete provider or hardware dependency was added, and the configurable subscription-first profile remains available. [Enforcement map](../audit/v06-enforcement-map.md#deployment-and-qualification-boundaries)
