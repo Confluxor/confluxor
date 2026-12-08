@@ -1,0 +1,87 @@
+# Envoy v1.39.6. Render host paths, ports and peer identity from deployment authority.
+static_resources:
+  listeners:
+    - name: hybrid_management
+      address: {socket_address: {address: 127.0.0.1, port_value: 9443}}
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              disable_stateless_session_resumption: true
+              disable_stateful_session_resumption: true
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_3
+                  tls_maximum_protocol_version: TLSv1_3
+                  ecdh_curves: [X25519MLKEM768]
+                alpn_protocols: [http/1.1]
+                tls_certificates:
+                  - certificate_chain: {filename: /etc/orchestrix/ingress/public-chain.pem}
+                    private_key: {filename: /etc/orchestrix/ingress/public-key.pem}
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: hybrid_management
+                codec_type: HTTP1
+                use_remote_address: true
+                generate_request_id: true
+                preserve_external_request_id: false
+                internal_address_config: {}
+                normalize_path: false
+                merge_slashes: false
+                route_config:
+                  name: management
+                  virtual_hosts:
+                    - name: management
+                      domains: ["127.0.0.1:9443"]
+                      routes:
+                        - match: {prefix: "/"}
+                          route:
+                            cluster: private_worker
+                            host_rewrite_literal: "127.0.0.1:8443"
+                            timeout: 90s
+                          request_headers_to_add:
+                            - header: {key: x-orchestrix-ingress-version, value: "1"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                            - header: {key: x-orchestrix-ingress-group, value: "%DOWNSTREAM_TLS_GROUP%"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                            - header: {key: x-orchestrix-ingress-time, value: "%START_TIME(%s)%"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                            - header: {key: x-orchestrix-ingress-nonce, value: "%REQ(X-REQUEST-ID)%"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                            - header: {key: x-orchestrix-ingress-method, value: "%REQ(:METHOD)%"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                            - header: {key: x-orchestrix-ingress-target, value: "%REQ(:PATH)%"}
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: private_worker
+      type: STATIC
+      connect_timeout: 3s
+      load_assignment:
+        cluster_name: private_worker
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address: {socket_address: {address: 127.0.0.1, port_value: 8444}}
+      transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+          common_tls_context:
+            tls_params:
+              tls_minimum_protocol_version: TLSv1_3
+              tls_maximum_protocol_version: TLSv1_3
+            tls_certificates:
+              - certificate_chain: {filename: /etc/orchestrix/ingress/hop-client-chain.pem}
+                private_key: {filename: /etc/orchestrix/ingress/hop-client-key.pem}
+            validation_context:
+              trusted_ca: {filename: /etc/orchestrix/ingress/worker-root.pem}
+              match_typed_subject_alt_names:
+                - san_type: IP_ADDRESS
+                  matcher: {exact: "127.0.0.1"}

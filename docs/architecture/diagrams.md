@@ -1526,3 +1526,23 @@ flowchart TD
 ```
 
 Docker and the Windows-hosted guest each own their runtime boundary. An SSH helper exit leaves reconciliation to the guest. Known results can replay after ownership has been recovered. [Focused recovery evidence](../verification/v06-focused-recovery.md)
+
+## Optional transport and custody boundaries
+
+```mermaid
+flowchart LR
+  user["Management client"] -->|"Hybrid TLS policy"| envoy["Optional Envoy"]
+  envoy -->|"Pinned mTLS and request evidence"| worker["Worker authentication and authority"]
+  user -->|"Direct TLS if selected"| worker
+  worker -->|"Exact scope and acknowledged intent"| journal["Mandatory governance journal"]
+  worker -->|"Scoped HTTPS request"| curl["Optional libcurl and OpenSSL"]
+  curl -->|"Verified peer and actual hybrid group"| peer["Qualified HTTPS recipient"]
+  worker -->|"Exact supervised operation"| ssh["Pinned OpenSSH guest client"]
+  ssh -->|"Host pin and singleton KEX"| guest["Isolated guest"]
+  custody["Independent operator custody"] -->|"Approved epoch"| worker
+  custody -->|"Writer fence and archive confirmations"| archive["POSIX archive set"]
+```
+
+Installed Envoy and Windows guest qualification remain separate from synthetic
+checks. PostgreSQL keeps VerifyFull/SCRAM and refuses unavailable hybrid proof.
+[Deployment options](../deployment/v06-approved-mechanisms.md)

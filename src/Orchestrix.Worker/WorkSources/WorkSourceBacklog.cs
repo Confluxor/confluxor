@@ -8,6 +8,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Worker.Transport;
 
 namespace Orchestrix.Worker.WorkSources;
 
@@ -18,6 +19,7 @@ public sealed record WorkSourceSyncResult(SchedulingStatus Status, DateTimeOffse
 public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumerable<WorkSourceAdapter> adapters,
     TimeProvider clock)
 {
+    internal Func<bool>? CredentialEpoch { get; init; }
     private readonly Dictionary<WorkSourceKey, WorkSourceAdapter> sources =
         adapters.ToDictionary(adapter => adapter.Registration.Key);
     private readonly ConcurrentDictionary<WorkSourceKey, byte> inFlight = new();
@@ -35,7 +37,8 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, Func<bool> hasCurrentIdentity,
         CancellationToken token, bool reconcile = false, Func<bool>? mayStart = null)
     {
-        if (mayStart?.Invoke() == false || !hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
+        if (mayStart?.Invoke() == false || CredentialEpoch?.Invoke() == false ||
+            !hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
         if (!inFlight.TryAdd(key, 0)) return new(SchedulingStatus.Conflict);
         try
         {
@@ -63,7 +66,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     return new(SchedulingStatus.Conflict);
                 }
             }
-            if (mayStart?.Invoke() == false || !hasCurrentIdentity())
+            if (mayStart?.Invoke() == false || CredentialEpoch?.Invoke() == false || !hasCurrentIdentity())
             {
                 await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied);
                 return new(SchedulingStatus.Denied);
@@ -117,14 +120,22 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
 
 internal static class WorkSourceConfiguration
 {
-    internal static HttpClient CreateClient() => new(new SocketsHttpHandler
+    internal static HttpClient CreateClient() => Environment.GetEnvironmentVariable("ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY") switch
+    {
+        null or "compatible" => new(CreateClassicalHandler()),
+        "hybrid-required" => new(HybridCurlTransport.RequireConfigured().Handler(uri =>
+            uri.IsDefaultPort && uri.IdnHost is "api.github.com" or "api.atlassian.com", maximumResponse: 8 * 1024 * 1024)),
+        _ => throw new InvalidOperationException("Unsupported work source HTTPS policy.")
+    };
+
+    private static SocketsHttpHandler CreateClassicalHandler() => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
         UseProxy = false,
         AutomaticDecompression = DecompressionMethods.None,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    });
+    };
 
     internal static IEnumerable<WorkSourceAdapter> Load(string json, HttpClient http, Func<string, string?> credential,
         TimeProvider clock)

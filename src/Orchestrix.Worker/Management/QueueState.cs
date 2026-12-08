@@ -13,7 +13,7 @@ public sealed class QueueState : IDisposable
     private readonly FileStream ownership;
     private readonly string snapshot;
     private readonly int capacity;
-    private Dictionary<Guid, bool> tasks;
+    private Dictionary<Guid, QueueEntry> tasks;
     private bool ready;
     private bool failed;
 
@@ -63,7 +63,9 @@ public sealed class QueueState : IDisposable
             ready = false;
     }
 
-    public int Submit(Guid id)
+    public int Submit(Guid id) => Submit(id, QueueActor.TrustedLocal, null, null);
+
+    internal int Submit(Guid id, QueueActor actor, Guid? deployment, string? policy)
     {
         lock (gate)
         {
@@ -71,7 +73,7 @@ public sealed class QueueState : IDisposable
             if (id == Guid.Empty) return 400;
             if (tasks.ContainsKey(id)) return 200;
             if (tasks.Count >= capacity) return 429;
-            Save(new(tasks) { [id] = false });
+            Save(new(tasks) { [id] = new(false, actor, deployment, policy, DateTimeOffset.UtcNow, null) });
             return 202;
         }
     }
@@ -79,7 +81,7 @@ public sealed class QueueState : IDisposable
     public TaskReceipt? Find(Guid id)
     {
         lock (gate)
-            return tasks.TryGetValue(id, out var complete) ? new(id, complete ? "completed" : "queued") : null;
+            return tasks.TryGetValue(id, out var entry) ? new(id, entry.Complete ? "completed" : "queued") : null;
     }
 
     public void ProcessOne(CancellationToken cancellationToken)
@@ -87,10 +89,10 @@ public sealed class QueueState : IDisposable
         lock (gate)
         {
             if (!ready || failed || cancellationToken.IsCancellationRequested) return;
-            var next = tasks.FirstOrDefault(task => !task.Value);
+            var next = tasks.FirstOrDefault(task => !task.Value.Complete);
             // The only operation is an idempotent queue check. No external dispatch.
             if (next.Key != Guid.Empty)
-                Save(new(tasks) { [next.Key] = true });
+                Save(new(tasks) { [next.Key] = next.Value with { Complete = true, CompletedAt = DateTimeOffset.UtcNow } });
         }
     }
 
@@ -100,20 +102,28 @@ public sealed class QueueState : IDisposable
         ownership.Dispose();
     }
 
-    private Dictionary<Guid, bool> Load()
+    private Dictionary<Guid, QueueEntry> Load()
     {
         if (!File.Exists(snapshot)) return [];
         using var input = File.OpenRead(snapshot);
         if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyFile(input);
-        if (input.Length > 256 * 1024)
+        if (input.Length > 1024 * 1024)
             throw new InvalidDataException("Management state exceeds its size limit.");
-        var entries = JsonSerializer.Deserialize(input, QueueSnapshotJsonContext.Default.TaskStates);
-        if (entries is null || entries.Count > capacity || entries.ContainsKey(Guid.Empty))
+        using var document = JsonDocument.Parse(input, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 5 });
+        var root = document.RootElement;
+        var entries = root.TryGetProperty("Version", out _)
+            ? root.Deserialize(QueueSnapshotJsonContext.Default.QueueSnapshot) is { Version: 2 } saved ? saved.Tasks : null
+            : root.Deserialize(QueueSnapshotJsonContext.Default.TaskStates)?.ToDictionary(item => item.Key,
+                item => new QueueEntry(item.Value, QueueActor.Historical, null, null, null, null));
+        if (entries is null || entries.Count > capacity || entries.ContainsKey(Guid.Empty) ||
+            entries.Values.Any(entry => !Enum.IsDefined(entry.Actor) || entry.Deployment == Guid.Empty ||
+                entry.Policy is { } policy && (policy.Length != 64 || !policy.All(char.IsAsciiHexDigit)) ||
+                entry.Actor != QueueActor.Historical && (entry.RequestedAt is null || entry.Complete != entry.CompletedAt.HasValue)))
             throw new InvalidDataException("Invalid management state.");
         return entries;
     }
 
-    private void Save(Dictionary<Guid, bool> next)
+    private void Save(Dictionary<Guid, QueueEntry> next)
     {
         var temporary = snapshot + "." + Guid.NewGuid().ToString("N");
         try
@@ -128,7 +138,7 @@ public sealed class QueueState : IDisposable
             using (var output = new FileStream(temporary, options))
             {
                 if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyFile(output);
-                JsonSerializer.Serialize(output, next, QueueSnapshotJsonContext.Default.TaskStates);
+                JsonSerializer.Serialize(output, new QueueSnapshot(2, next), QueueSnapshotJsonContext.Default.QueueSnapshot);
                 output.Flush(flushToDisk: true);
             }
             File.Move(temporary, snapshot, overwrite: true);
@@ -159,7 +169,15 @@ public sealed class QueueState : IDisposable
     }
 }
 
+internal enum QueueActor { Historical, TrustedLocal, ManagementSubmitter }
+internal sealed record QueueEntry([property: JsonPropertyName("c")] bool Complete,
+    [property: JsonPropertyName("a")] QueueActor Actor, [property: JsonPropertyName("d")] Guid? Deployment,
+    [property: JsonPropertyName("p")] string? Policy, [property: JsonPropertyName("r")] DateTimeOffset? RequestedAt,
+    [property: JsonPropertyName("f")] DateTimeOffset? CompletedAt);
+internal sealed record QueueSnapshot(int Version, Dictionary<Guid, QueueEntry> Tasks);
+
 [JsonSerializable(typeof(Dictionary<Guid, bool>), TypeInfoPropertyName = "TaskStates")]
+[JsonSerializable(typeof(QueueSnapshot))]
 internal partial class QueueSnapshotJsonContext : JsonSerializerContext
 {
 }

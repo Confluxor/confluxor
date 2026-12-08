@@ -535,3 +535,17 @@ If a .NET restore reports NU1900 for an unwritable advisory cache, use a new
 owner-only directory for `NUGET_HTTP_CACHE_PATH` and rerun restore with
 `--force-evaluate`. Confirm retrieval of the advisory index and its
 advisory data files independently of build and test results.
+
+## V06 legacy migration and qualification diagnostics
+
+A fresh legacy apply or retry at migration 19 may report execution failure
+while the portable lineage succeeds. The older runner omitted
+`orchestrix.runtime_role` from the legacy transaction. Use the candidate
+runner, preserve the existing SQL history and replay the affected workload.
+An abnormal .NET exit alone does not establish its cause.
+
+The V06 diagnostic procedure records the exact .NET exception category,
+affected child, HTTP timeout phase and known terminal job state where the
+retained logs are insufficient. Use only disposable native PostgreSQL
+fixtures. The managed sandbox cannot provide the necessary System V IPC.
+[Per-workload evidence and procedure](verification/v06-final-candidate.md)

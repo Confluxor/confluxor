@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The current V06 candidate implements operation-bound exceptions, advances four other partial requirements and fixes the legacy migration role input. The tally is 1 independently verified, 34 implemented with verification outstanding and 4 partial. [Candidate evidence](docs/verification/v06-final-candidate.md)
+
 V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
 
 V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](docs/verification/v06-execution-recovery-completion.md)

@@ -99,6 +99,12 @@ public interface IOutcomeAggregateSink
     Task DeliverAsync(OutcomeAggregateExport aggregate, CancellationToken token);
 }
 
+/// <summary>Provisioned by the deployment for a specific reporting recipient.</summary>
+public interface IRegisteredOutcomeAggregateSink : IOutcomeAggregateSink
+{
+    Guid Recipient { get; }
+}
+
 public interface IOutcomeProjection
 {
     int Version { get; }

@@ -130,12 +130,10 @@ internal sealed class PostgreSqlMigrationTransaction(
 
     public async Task ExecuteSqlAsync(MigrationDefinition migration, CancellationToken token)
     {
-        if (portable is not null)
-        {
-            using var configure = Command("SELECT pg_catalog.set_config('orchestrix.runtime_role', $1, true)");
-            configure.Parameters.Add(new NpgsqlParameter<string> { TypedValue = runtime });
-            await configure.ExecuteNonQueryAsync(token);
-        }
+        // Both lineages use this transaction-local input for continuation grants.
+        using var configure = Command("SELECT pg_catalog.set_config('orchestrix.runtime_role', $1, true)");
+        configure.Parameters.Add(new NpgsqlParameter<string> { TypedValue = runtime });
+        await configure.ExecuteNonQueryAsync(token);
         await ExecuteAsync(migration.Sql, token);
     }
 

@@ -1,0 +1,110 @@
+# Optional V06 transport and recovery mechanisms
+
+The stock configuration retains its existing direct management listener,
+configurable classical HTTP, verified PostgreSQL TLS and subscription-first
+reference preferences. Select each optional transport in trusted deployment
+configuration. Provider, authentication, funding, hosting, execution, OS,
+hardware and topology remain independent. [Current qualification](../verification/v06-final-candidate.md)
+
+## HTTPS and the management hop
+
+The deployed native library must be installed by the operator in a canonical,
+independently controlled, immutable location, together with its verified
+dependency closure. Set `ORCHESTRIX_HYBRID_CURL_LIBRARY` to its exact absolute
+path and `ORCHESTRIX_HYBRID_CURL_SHA256` to its approved file digest. Select
+`hybrid-required` in a signed qualified gateway envelope or through
+`ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY`. The handler permits one fresh HTTP/1.1
+TLS 1.3 transfer on `X25519MLKEM768`, verifies the peer before application
+bytes, and has independent redirect, proxy, resumption and reuse restrictions.
+A signed gateway's leaf pin applies to its issuer connection. The direct signed
+provider connection has independently verified endpoint hostname and trust.
+Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hybrid-transport.md)
+
+The qualification build linked exact libcurl 8.23.0 and OpenSSL 4.1.0. The
+deployment input record covers source, licence and local runtime dependencies.
+Distributions need independently verified artifact hashes, provenance,
+vulnerability decisions, appropriate runtime roots, platform-specific linkage and
+installed testing. [Native distribution inputs](../../deploy/crypto/README.md)
+
+The optional Envoy template targets the versioned 1.39.6 contract. Specify
+`ORCHESTRIX_MANAGEMENT_INGRESS_PORT`, `ORCHESTRIX_MANAGEMENT_INGRESS_ROOT_PEM`
+and `ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256` on the Worker. The private
+loopback mTLS hop pins Envoy's dedicated client leaf and its configured issuing
+root. The Worker uses a separate port from its direct listener and requires the
+original configured application Host. `ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER=disabled`
+selects ingress-only access. Envoy sets the request evidence on the forwarded
+request and the Worker compares the exact method and raw target, enforces the
+20-second lifetime, and journals each nonce before routing. Clients still
+authenticate to Orchestrix normally. The nonce file belongs to the private
+Worker state directory. A saturated journal refuses admission until its active
+nonce window drains. Use one Worker per ingress target. Before multiplexing
+across distinct Workers, qualify shared replay authority. The ingress evidence
+covers the downstream TLS connection and the authenticated forwarding hop;
+consumer authorization remains separate. [Envoy template](../../deploy/management/envoy-hybrid.yaml)
+
+The current Npgsql 10.0.4 option callback receives .NET's
+`SslClientAuthenticationOptions`. The supported surface has protocol and
+cipher policy but lacks a named-group restriction or negotiated-group accessor
+before PostgreSQL startup/authentication. A server singleton group policy on
+PostgreSQL 17 or 18 can independently restrict the server. It does not provide
+the client's same-connection proof. The product continues to reject the strict
+Npgsql profile while preserving VerifyFull and SCRAM on the classical profile.
+This is the supported-profile interpretation of R-SEC-036's existing
+“where available” requirement. [Npgsql API](https://www.npgsql.org/doc/api/Npgsql.NpgsqlSlimDataSourceBuilder.html)
+· [PostgreSQL server group policy](https://www.postgresql.org/docs/18/runtime-config-connection.html#GUC-SSL-GROUPS)
+
+For the Windows isolated guest, set the catalog's transport policy to
+`hybrid-required` and specify an existing private NTFS `evidenceDirectory`.
+The pinned client restricts KEX and each rekey to
+`mlkem768x25519-sha256` with the existing exact host pin. Evidence is captured
+from the same invocation's private OpenSSH log. Guest launch remains fenced by
+the existing checkpoint and ownership mechanism. Native Windows x64 and ARM64
+binaries and installed rekey behavior are qualification gates.
+[Guest execution settings](../../deploy/engineering/README.md)
+
+Git's local snapshot helper performs no network transfer. Git-owned HTTPS
+publication uses a separate Git process with its own network transport. Peer
+and protocol options in Git do not expose the selected group on that
+connection. A typed GitHub API request using libcurl qualifies only itself.
+Git-owned SSH needs separate host, executable, credential and repository
+binding, and a proof across the Git invocation's rekey. The supervised guest
+SSH session supplies evidence only for its own execution path. Strict Git-owned
+network transfer remains unsupported. [Git transport options](https://git-scm.com/docs/git-config)
+
+## Archive sets and credential transitions
+
+Use `deploy/recovery/archive-set.py` in an operator-owned POSIX custody
+directory. Service writers must publish through the selected set's writer
+entry point. The inventory records exact ciphertext and plaintext seals,
+reader identities, retention and the current writer. `begin` fences old writes
+and selects the proposed replacement. Stage each archive with the old reader
+and new public certificate. Confirm each replacement with the separate new
+reader and its independently retained ciphertext pin. Activate against the
+exact complete confirmation-map digest. Historical decryption requires its
+separate exact approval after normal reader withdrawal. Retirement remains
+blocked while archived data needs the historical key. Physical custody of
+recovery keys remains with the separately authorised operator.
+
+Each archive action takes an exact JSON approval and SHA-256 supplied
+independently to the command. Use `--help` for arguments and the additive
+two-archive fixture for worked synthetic approvals. The existing POSIX and
+Windows single-archive procedures continue to use their own interfaces.
+Windows archive-set coordination remains open.
+[Archive-set fixture](../../tests/independent/recovery/archive-set/check.py)
+· [Existing custody procedures](recovery.md)
+
+The optional credential epoch binds one Worker lifetime to an exact active
+operator epoch pin. Set
+`ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_FILE` and
+`ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_SHA256` under independently
+controlled deployment configuration. `deploy/recovery/credential-epoch.py`
+publishes an atomic fence before activation or rollback. A process observing
+the fence stops admission, refuses TLS and new pool checkouts and drains.
+Npgsql clears the local pool when a fenced checkout is attempted. Backend
+authorities still perform and prove server-side credential revocation and
+physical-session retirement. The typed cutover proof must show the relevant
+old-credential refusal, current trust or identity and verified replacement.
+On rollback, use an independently confirmed new epoch with verified restored
+material. The credential command deliberately depends on independently
+witnessed backend proofs. Backend automation and installed interrupted-cutover
+qualification remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)

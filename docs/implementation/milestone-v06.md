@@ -198,3 +198,13 @@ checkout refused the synthetic fault trigger. The exact fixture proposal
 preserves both fault scenarios. Platform qualification, affected native
 regression, cumulative performance and independent authority remain open.
 [Implementation and verification ledger](../verification/v06-execution-recovery-completion.md)
+
+## Approved architecture candidate
+
+The candidate supplies the role which the immutable migration 19 reads.
+It adds optional connection-owned strict HTTPS, an authenticated request-bound
+ingress, an SSH guest hybrid profile, typed disclosure and delivery evidence,
+independent exception eligibility, POSIX archive inventory rotation and
+credential process fencing. The owner/native qualification checkpoints remain
+separate. Ongoing engineering gaps and tests are tracked by requirement.
+[Candidate record](../verification/v06-final-candidate.md)

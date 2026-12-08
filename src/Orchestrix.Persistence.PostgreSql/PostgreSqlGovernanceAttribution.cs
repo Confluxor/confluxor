@@ -37,17 +37,26 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IGovernanceDeci
 
     private static string SerializeAttribution(GovernanceAttribution decision)
     {
-        if (decision.Request == Guid.Empty || decision.Actor == Guid.Empty ||
+        if (decision.Request == Guid.Empty || decision.Actor == Guid.Empty || decision.Workspace == Guid.Empty ||
+            decision.Recipient == Guid.Empty ||
             !Enum.IsDefined(decision.Rule) || !Enum.IsDefined(decision.Outcome) ||
             (decision.Resource is { } resource && !Enum.IsDefined(resource)) ||
             (decision.CapacityScope is { } scope && !Enum.IsDefined(scope)) ||
             (decision.Adapter is { } adapter && !Enum.IsDefined(adapter)) ||
             !Digest(decision.ArtifactDigest) || !Digest(decision.PolicyDigest) ||
+            decision.PrivilegedEffect is { } effect && (decision.Rule != GovernanceRule.GuardrailEligibility ||
+                effect.RegistryVersion != 1 || effect.RegistryEpoch < 1 || effect.RuleVersion < 1 ||
+                !Identifier(effect.Rule) || !Identifier(effect.Operation) || effect.Exposure is < 1 or > 2 ||
+                effect.MaximumUsd < 0 || effect.ExpiresAt.Offset != TimeSpan.Zero || effect.Restoration != 1 ||
+                !Digest(effect.ReasonSha256) || effect.ResourceId is null || effect.ResourceId == Guid.Empty ||
+                effect.ResourceKind is null or < 1 or > 4) ||
             decision.WarningVersion is < 1 || decision.Acknowledged.HasValue && !decision.WarningVersion.HasValue)
             throw new ArgumentException("Invalid governance attribution.", nameof(decision));
         return JsonSerializer.Serialize(decision, GovernanceAttributionJson.Default.GovernanceAttribution);
 
         static bool Digest(string? value) => value is null || value.Length == 64 && value.All(char.IsAsciiHexDigit);
+        static bool Identifier(string? value) => value is { Length: > 0 and <= 80 } && char.IsAsciiLetterLower(value[0]) &&
+            value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
     }
 }
 

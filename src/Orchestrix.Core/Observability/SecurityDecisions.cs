@@ -5,7 +5,7 @@ public enum SecurityDecision
 {
     AuthenticationDenied = 1, AuthorizationDenied, CryptoPolicyIncompatible, StaleLease, AuthorityDenied,
     RecoveredLease, ReconciliationRequired, FinancialReplay, ConflictingEvidence, PublicationConflict,
-    ContainmentDenied, RepeatedPublication
+    ContainmentDenied, RepeatedPublication, AuthorityAllowed
 }
 
 public interface IOperationalSecurityStore

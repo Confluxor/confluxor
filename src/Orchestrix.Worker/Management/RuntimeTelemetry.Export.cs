@@ -141,6 +141,38 @@ internal sealed partial class RuntimeTelemetry
 
     private async Task SendAsync(string signal, string rejectionField, object payload, CancellationToken token)
     {
+        if (delivery is not IGovernanceDecisionJournal journal)
+        {
+            await SendToReceiverAsync(signal, rejectionField, payload, token);
+            return;
+        }
+        var target = config.Export!;
+        var endpoint = new Uri(target.Endpoint, "v1/" + signal);
+        var content = Convert.ToHexStringLower(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"operational-delivery-v1\n{config.Deployment:D}\n{target.Workspace:D}\n{target.Destination:D}\n{endpoint.AbsoluteUri}"))));
+        var request = Guid.NewGuid();
+        await Record(GovernanceOutcome.Allowed, token);
+        try { await SendToReceiverAsync(signal, rejectionField, payload, token); }
+        catch (Exception error)
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await Record(error is ReceiverRejection ? GovernanceOutcome.Denied : GovernanceOutcome.Unconfirmed, budget.Token);
+            throw;
+        }
+        using var acknowledgement = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Record(GovernanceOutcome.Resolved, acknowledgement.Token);
+
+        Task Record(GovernanceOutcome outcome, CancellationToken ct) => journal.RecordGovernanceDecisionAsync(
+            new(GovernanceRule.DeliveryAuthority, outcome, request, ArtifactDigest: content, PolicyDigest: policy,
+                Deployment: config.Deployment)
+            { Workspace = target.Workspace, Recipient = target.Destination },
+            outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied : SecurityDecision.AuthorityAllowed, ct);
+    }
+
+    private async Task SendToReceiverAsync(string signal, string rejectionField, object payload, CancellationToken token)
+    {
         using var response = await exporter!.PostAsJsonAsync(new Uri(config.Export!.Endpoint, "v1/" + signal), payload, token);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or
             HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)

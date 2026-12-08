@@ -1,6 +1,18 @@
 # ADR 0046 · Connection-owned hybrid transport
 
-**Status** Proposed for owner decision. Strict hybrid remains unavailable in the shipped routes.
+**Current decision** Owner approved the scoped connection ownership described below. The
+installed Npgsql path remains the supported driver. An independently maintained
+pre-authentication API must supply the required group before a strict PostgreSQL
+profile can become available. The earlier proposal tables are historical.
+
+The candidate has an optional libcurl/OpenSSL adapter for signed gateway,
+signed native and typed work-source HTTPS, a loopback mutually authenticated
+Envoy hop, and a strict singleton OpenSSH profile for the existing supervised
+guest execution path. Git-owned network protocols have independent qualification.
+[Exact approval](../verification/v06-owner-approvals/owner-architecture-approval.txt)
+· [Supported surfaces and evidence](../deployment/v06-approved-mechanisms.md)
+
+**Historical proposal status** Strict hybrid was unavailable in the earlier routes.
 
 ADR 0020 requires capability-aware cryptography. R-SEC-036 covers verified transport peers and actual connections. R-SEC-038 requires downgrade refusal and R-SEC-039 covers standardized hybrid negotiation and exposure. A deployment selects where hybrid is mandatory. An explicitly compatible classical profile stays available under its existing verification requirements. Tools with no network operation have no TLS negotiation. [ADR 0020](0020-cryptographic-agility-and-post-quantum-readiness.md) · [Canonical qualification contracts](../audit/v1-qualification-contracts.md#v06-architecture-and-preventive-prerequisites)
 

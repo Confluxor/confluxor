@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
@@ -11,7 +13,7 @@ public sealed record IncidentHistory(long Revision, int PolicyVersion, DateTimeO
     int Severity, Guid? Actor, int DeliveryAttempts, string DeliveryStatus, DateTimeOffset? DeliveredAt);
 public sealed record OperationalPolicy(Guid Workspace, OperationalRule Policy);
 public sealed record OperationalPolicyVersion(Guid Actor, DateTimeOffset RecordedAt, OperationalRule Policy);
-internal sealed record PendingNotification(IncidentDelivery Message, short Attempt);
+internal sealed record PendingNotification(IncidentDelivery Message, short Attempt, int PolicyVersion);
 
 [JsonSerializable(typeof(OperationalRule))]
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -223,22 +225,41 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 UPDATE observability.incident_transitions t SET delivery_attempts=LEAST(8,t.delivery_attempts+1),
                     next_delivery_at=clock_timestamp()+interval '60 seconds'
                 FROM due WHERE (t.workspace_id,t.rule_id,t.revision)=(due.workspace_id,due.rule_id,due.revision)
-                RETURNING t.workspace_id,t.rule_id,t.revision,t.transition,t.severity,t.delivery_attempts
+                RETURNING t.workspace_id,t.rule_id,t.revision,t.transition,t.severity,t.delivery_attempts,t.policy_version
                 """);
             await using var r = await query.ExecuteReaderAsync(ct);
-            return await r.ReadAsync(ct) ? new PendingNotification(new(r.GetGuid(0), r.GetGuid(1), r.GetInt64(2), r.GetString(3), r.GetInt16(4)), r.GetInt16(5)) : null;
+            return await r.ReadAsync(ct) ? new PendingNotification(new(r.GetGuid(0), r.GetGuid(1), r.GetInt64(2), r.GetString(3), r.GetInt16(4)), r.GetInt16(5), r.GetInt32(6)) : null;
         }, token);
         if (pending is null) return false;
-        bool success;
+        var m = pending.Message;
+        var request = Guid.NewGuid();
+        var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"incident-notification-v1\n{m.Workspace:D}\n{m.Rule:D}\n{pending.PolicyVersion}"))));
+        var evidence = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"{m.Revision}\n{m.Transition}\n{m.Severity}\n{pending.Attempt}"))));
+        await Record(GovernanceOutcome.Allowed, token);
+        bool success = false, attempted = false;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            await sink.DeliverAsync(pending.Message, deadline.Token);
-            success = true;
+            success = await IncidentTransaction(m.Workspace, m.Rule, null, async (db, ct) =>
+            {
+                var latest = await db.ScalarAsync("""
+                    SELECT version=$3 AND policy->>'enabled'='true'
+                    FROM observability.incident_policies WHERE workspace_id=$1 AND rule_id=$2 ORDER BY version DESC LIMIT 1
+                    """, ct, Uuid(m.Workspace), Uuid(m.Rule), Int(pending.PolicyVersion));
+                if (latest is not true) return false;
+                ct.ThrowIfCancellationRequested();
+                attempted = true;
+                await sink.DeliverAsync(m, ct);
+                return true;
+            }, deadline.Token);
         }
-        catch (Exception) when (!token.IsCancellationRequested) { success = false; }
-        var m = pending.Message;
+        catch (Exception) when (!token.IsCancellationRequested) { }
+        using var evidenceBudget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Record(success ? GovernanceOutcome.Resolved : attempted ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied,
+            evidenceBudget.Token);
         await ReadAsync((db, ct) => db.ExecuteAsync("""
             UPDATE observability.incident_transitions SET delivery_status=$5,
                 delivered_at=CASE WHEN $5='Delivered' THEN clock_timestamp() END,
@@ -246,6 +267,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             WHERE workspace_id=$1 AND rule_id=$2 AND revision=$3 AND delivery_attempts=$4 AND delivery_status IN ('Pending','Retry')
             """, ct, Uuid(m.Workspace), Uuid(m.Rule), Big(m.Revision), Small(pending.Attempt), Text(success ? "Delivered" : pending.Attempt >= 8 ? "Exhausted" : "Retry")), token);
         return true;
+
+        Task Record(GovernanceOutcome outcome, CancellationToken ct) => RecordGovernanceDecisionAsync(
+            new(GovernanceRule.DeliveryAuthority, outcome, request, ArtifactDigest: evidence, PolicyDigest: policy,
+                Before: pending.Attempt) { Workspace = m.Workspace, Recipient = m.Workspace },
+            outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied : SecurityDecision.AuthorityAllowed, ct);
     }
 
     public Task<int> PruneDeliveredIncidentsAsync(DateTimeOffset before, CancellationToken token) =>

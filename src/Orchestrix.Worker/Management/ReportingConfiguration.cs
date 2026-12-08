@@ -10,7 +10,8 @@ public sealed record ReportingGrant(Guid Principal, bool Aggregate = false, Immu
 public sealed record ReportingHuman(Guid Principal, bool Human);
 public sealed record ReportingMeteringIdentity(Guid Attempt, string Regime);
 public sealed record ReportingWorkspace(Guid Workspace, string Notice, string Audience, int RetentionDays,
-    OutcomePolicy Policy, ImmutableArray<ReportingHuman> Humans, ImmutableArray<ReportingGrant> Grants, bool ExportEnabled = false, ImmutableArray<ReportingMeteringIdentity> Metering = default, ImmutableArray<Guid> SyntheticRuns = default);
+    OutcomePolicy Policy, ImmutableArray<ReportingHuman> Humans, ImmutableArray<ReportingGrant> Grants, bool ExportEnabled = false, ImmutableArray<ReportingMeteringIdentity> Metering = default, ImmutableArray<Guid> SyntheticRuns = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<Guid> DeliveryRecipients = default);
 public sealed record ReportingConfiguration(int Version, ImmutableArray<ReportingWorkspace> Workspaces)
 {
     public static ReportingConfiguration Load(string path)
@@ -34,6 +35,8 @@ public sealed record ReportingConfiguration(int Version, ImmutableArray<Reportin
                 w.Humans.IsDefault || w.Grants.IsDefault || w.Humans.Length > 10000 || w.Grants.Length > 10000 ||
                 w.Humans.Any(h => h.Principal == Guid.Empty) || w.Grants.Any(g => g.Principal == Guid.Empty || !g.Named.IsDefault && (g.Named.Length > 10000 || g.Named.Any(n => n == Guid.Empty) || g.Named.Distinct().Count() != g.Named.Length)) ||
                 !w.SyntheticRuns.IsDefault && (w.SyntheticRuns.Length > 10000 || w.SyntheticRuns.Any(r => r == Guid.Empty) || w.SyntheticRuns.Distinct().Count() != w.SyntheticRuns.Length) ||
+                !w.DeliveryRecipients.IsDefault && (!w.ExportEnabled || w.DeliveryRecipients.Length > 32 ||
+                    w.DeliveryRecipients.Any(id => id == Guid.Empty) || w.DeliveryRecipients.Distinct().Count() != w.DeliveryRecipients.Length) ||
                 !w.Metering.IsDefault && (w.Metering.Length > 10000 || w.Metering.Any(m => m.Attempt == Guid.Empty || !Opaque(m.Regime)) || w.Metering.Select(m => m.Attempt).Distinct().Count() != w.Metering.Length) ||
                 w.Humans.Select(h => h.Principal).Distinct().Count() != w.Humans.Length ||
                 w.Grants.Select(g => g.Principal).Distinct().Count() != w.Grants.Length)

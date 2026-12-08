@@ -1,5 +1,12 @@
 # Changelog
 
+## V06 approved mechanisms candidate
+
+- Supply the verified runtime role in the legacy migration transaction while retaining SQL identities.
+- Add optional live-session hybrid HTTPS, authenticated Envoy evidence and supervised SSH proof.
+- Add queue and disclosure evidence, independent privileged eligibility, POSIX archive-set rotation and credential epoch fencing.
+- Preserve separate product and qualification histories and the original production defaults. [Verification](docs/verification/v06-final-candidate.md)
+
 - V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
 
 - V06 adds supervised trusted Git and artifact recovery, qualified late provider settlement, branch-only draft continuation and stronger Docker receipt custody. V11 becomes mandatory independent cybersecurity assurance before public V1. [Recovery and verification](docs/verification/v06-execution-recovery-completion.md)

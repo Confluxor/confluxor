@@ -56,3 +56,7 @@ flowchart LR
     Worker -->|VerifyFull and SCRAM as runtime identity| DB
   end
 ```
+
+The optional Envoy hybrid ingress uses a separate authenticated Worker
+listener and requires per-request transport evidence and a durable replay
+fence. [Listener and deployment configuration](../../docs/deployment/v06-approved-mechanisms.md#https-and-the-management-hop)

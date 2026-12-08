@@ -5,6 +5,8 @@ namespace Orchestrix.Worker.Management;
 public sealed class ManagementApi(QueueState queue, ManagementAccess access, bool admissionEnabled)
 {
     public ManagementApi(QueueState queue, ManagementAccess access) : this(queue, access, true) { }
+    internal Guid? Deployment { get; init; }
+    internal string? PolicyDigest { get; init; }
 
     public IResult Health() => Results.StatusCode(queue.Ready ? 200 : 503);
 
@@ -23,7 +25,7 @@ public sealed class ManagementApi(QueueState queue, ManagementAccess access, boo
         if (contentLength > 0 || hasTransferEncoding) return Results.BadRequest();
         try
         {
-            code = queue.Submit(id);
+            code = queue.Submit(id, QueueActor.ManagementSubmitter, Deployment, PolicyDigest);
         }
         catch (IOException)
         {

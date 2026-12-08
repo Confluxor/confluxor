@@ -113,7 +113,8 @@ internal sealed class EngineeringGatewayRoutes
 
     internal EngineeringConcurrency Capacity(string provider) => limits[provider];
     private readonly Dictionary<string, QualifiedGateway> services;
-    internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false)
+    internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
+        Func<bool>? credentialEpoch = null)
     {
         if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: > 0 and <= 128 })
             throw new InvalidDataException("Bounded gateway qualifications and run grants are required.");
@@ -129,7 +130,7 @@ internal sealed class EngineeringGatewayRoutes
         services = new(StringComparer.Ordinal);
         foreach (var path in settings.EvidenceFiles)
         {
-            var service = QualifiedGateway.Load(path, trustKey, clock);
+            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch);
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
             service.Register(declarations);

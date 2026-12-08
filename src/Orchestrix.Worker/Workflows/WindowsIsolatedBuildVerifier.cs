@@ -14,7 +14,8 @@ using Orchestrix.Worker.Management;
 namespace Orchestrix.Worker.Workflows;
 
 public sealed record WindowsIsolatedBuildSettings(string Host, string LocalAddress, int Port, string User, string OpenSshExecutable,
-    string OpenSshSha256, string IdentityFile, string KnownHostsFile, string KnownHostsSha256, string ApprovedGuestPolicySha256, string TransportPolicy);
+    string OpenSshSha256, string IdentityFile, string KnownHostsFile, string KnownHostsSha256, string ApprovedGuestPolicySha256,
+    string TransportPolicy, string? EvidenceDirectory = null);
 
 /// <summary>Runs the supplemental executable check in a separately provisioned Hyper-V Linux guest.</summary>
 [SupportedOSPlatform("windows")]
@@ -26,9 +27,14 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
 
     internal WindowsIsolatedBuildVerifier(WindowsIsolatedBuildSettings settings)
     {
-        // This adapter cannot attest the algorithm negotiated on the running SSH connection.
-        if (settings.TransportPolicy != "classical")
-            throw new InvalidOperationException("The executable Build transport requires explicit classical approval.");
+        if ((settings.TransportPolicy, settings.EvidenceDirectory) is not (("classical", null) or ("hybrid-required", not null)))
+            throw new InvalidOperationException("Invalid executable Build transport policy.");
+        if (settings.EvidenceDirectory is { } evidenceDirectory)
+        {
+            WindowsManagementStorage.RequireCanonicalPath(evidenceDirectory);
+            if (evidenceDirectory.Any(c => char.IsControl(c) || c is '%' or '$'))
+                throw new InvalidOperationException("The SSH evidence directory must use a literal name.");
+        }
         if (!PrivateIpv4(settings.Host) || !PrivateIpv4(settings.LocalAddress) || settings.Host == settings.LocalAddress ||
             settings.Port is < 1 or > 65535 ||
             settings.User is not { Length: > 0 and <= 32 } || !char.IsAsciiLetterLower(settings.User[0]) ||
@@ -47,6 +53,8 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
         this.settings = settings;
         var binding = FormattableString.Invariant(
             $"orchestrix-windows-guest-check-v1\n{settings.Host}\n{settings.LocalAddress}\n{settings.Port}\n{settings.User}\n{settings.OpenSshSha256}\n{settings.KnownHostsSha256}\n{settings.ApprovedGuestPolicySha256}");
+        if (settings.TransportPolicy == "hybrid-required")
+            binding += "\nhybrid-required\n" + OpenSshHybridEvidence.Group;
         PolicyDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(binding)));
     }
 
@@ -81,6 +89,7 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
     private async Task<string?> ExchangeAsync(string operation, EngineeringBuildJob? job,
         Func<CancellationToken, Task<bool>>? checkpoint, CancellationToken token)
     {
+        string? evidencePath = null;
         try
         {
             if (!HasDirectInterface())
@@ -104,6 +113,17 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
             start.Environment.Clear();
             start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             start.Environment["PATH"] = toolDirectory + ";" + Environment.SystemDirectory;
+            using var evidenceDirectory = settings.EvidenceDirectory is { } directory
+                ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
+            if (settings.EvidenceDirectory is { } privateEvidence)
+            {
+                var path = Path.Combine(privateEvidence, Guid.NewGuid().ToString("N") + ".ssh-evidence");
+                WindowsManagementStorage.CreatePrivateFile(path).Dispose();
+                evidencePath = path;
+                foreach (var option in new[] { "-v", "-E", path, "-o", "KexAlgorithms=" + OpenSshHybridEvidence.Group,
+                    "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ForwardAgent=no" })
+                    start.ArgumentList.Add(option);
+            }
             foreach (var argument in new[]
             {
                 "-F", "none", "-T", "-b", settings.LocalAddress, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
@@ -125,6 +145,19 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
             var error = ReadResultAsync(process.Error, process.Stop, token);
             await using (var input = process.Input)
             {
+                if (evidencePath is not null && job is not null)
+                {
+                    using var proofDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    proofDeadline.CancelAfter(TimeSpan.FromSeconds(8));
+                    while (true)
+                    {
+                        var evidence = ReadEvidence(evidencePath);
+                        if (evidence is OpenSshHybridEvidence.Result.Refused || process.Completion.IsCompleted)
+                            return null;
+                        if (evidence == OpenSshHybridEvidence.Result.Verified) break;
+                        await Task.Delay(25, proofDeadline.Token);
+                    }
+                }
                 if (job is not null)
                 {
                     await using var payload = new MemoryStream();
@@ -151,6 +184,8 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
             }
 
             var exit = await process.Completion.WaitAsync(token);
+            if (evidencePath is not null && ReadEvidence(evidencePath) != OpenSshHybridEvidence.Result.Verified)
+                return null;
             return await error is not null && exit == 0 ? await output : null;
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or
@@ -158,6 +193,24 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
         {
             return null;
         }
+        finally
+        {
+            if (evidencePath is not null)
+            {
+                try { File.Delete(evidencePath); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private static OpenSshHybridEvidence.Result ReadEvidence(string file)
+    {
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        WindowsManagementStorage.VerifyFile(input);
+        var bytes = new byte[128 * 1024];
+        var count = input.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        return count == bytes.Length ? OpenSshHybridEvidence.Result.Refused :
+            OpenSshHybridEvidence.Read(Encoding.ASCII.GetString(bytes, 0, count));
     }
 
     private static async Task<string?> ReadResultAsync(Stream stream, Action stop, CancellationToken token)

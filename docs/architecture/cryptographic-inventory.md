@@ -118,3 +118,11 @@ For each release/profile, select the complete compiler inventory and resolved as
 ### Residual migration and transport
 
 The POSIX custody migration command records an independently pinned intent, the exact staged CMS ciphertext and a separately verified receipt. Both recovery keys remain controlled by their designated custodians. The procedure covers the archive formats already supported by CMS. Application authentication, runtime credential custody, TLS policy and backend-specific writer cutovers remain separate. The new native OpenSSL library check measures the selected group on the connection sending its exact synthetic request. Product transport ownership is still pending. [Resume procedure](../deployment/recovery.md#resume-posix-cms-recipient-migration) · [Transport decision](../adr/0046-connection-owned-hybrid-transport.md)
+
+## V06 approved optional transports
+
+The source and dependency input records now include libcurl/OpenSSL and the
+Envoy image contract. Native guest SSH provides a separate versioned evidence
+input. No PostgreSQL driver changed. Git and indirect network recipients
+retain separate qualification obligations. [Distribution inputs](../../deploy/crypto/README.md)
+· [Peer boundary coverage](../deployment/v06-approved-mechanisms.md)

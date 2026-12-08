@@ -157,3 +157,11 @@ The Worker restores `Microsoft.Extensions.Hosting.WindowsServices` 10.0.15 and `
 ### Private workspace sidecars
 
 The private workspace verification fixture pulls the original NGINX Unprivileged and official PostgreSQL OCI images by architecture-specific manifest digest. Orchestrix's image does not contain their layers. NGINX Unprivileged's build repository declares Apache-2.0. The NGINX server and PostgreSQL server retain their upstream licences, and the images include operating system packages under their own licences. A distribution that bundles or republishes the sidecar images needs a dependency and notice review of its exact manifests before redistribution. [NGINX Unprivileged](https://github.com/nginx/docker-nginx-unprivileged) · [NGINX source licence](https://github.com/nginx/nginx/blob/master/LICENSE) · [PostgreSQL licence](https://www.postgresql.org/about/licence/) · [Verified image digests](docs/verification/v06-continuation.md#linux-verification-and-cryptographic-transport)
+
+## V06 optional transport distribution inputs
+
+Optional libcurl/OpenSSL, Envoy and OpenSSH remain outside the managed
+dependency graph. The source and candidate runtime dependencies, licence
+obligations and missing exact distribution inputs are recorded with the
+native bridge. No third-party binary is shipped by the standard solution.
+[Native provenance and notice inputs](deploy/crypto/README.md)

@@ -73,3 +73,7 @@ The version 2 catalog supports scoped context, optional disjoint parallel author
 [Route settings, strategy names and fallback](../../docs/verification/v03-routing-and-scheduling.md) · [Context settings](../../docs/verification/v03-context-intelligence.md) · [Parallel source configuration](../../docs/verification/v03-multi-agent-coordination.md) · [Provider protocols](../../docs/verification/v03-provider-contracts.md)
 
 The optional direct Docker Build backend requires a dedicated approved engine and a private durable ownership directory. The Windows-hosted executor requires the matching guest broker and Worker because the executable check frame carries its exact operation digest. [Recovery and qualification](../../docs/verification/v06-focused-recovery.md)
+
+The supervised Windows guest also supports an optional strict hybrid profile
+with a pinned OpenSSH executable and dedicated private evidence path.
+[Guest transport settings and native gates](../../docs/deployment/v06-approved-mechanisms.md#https-and-the-management-hop)

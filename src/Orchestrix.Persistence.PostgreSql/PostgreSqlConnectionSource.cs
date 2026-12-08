@@ -11,6 +11,7 @@ namespace Orchestrix.Persistence.PostgreSql;
 public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 {
     private NpgsqlDataSource? _dataSource;
+    private readonly Func<bool>? credentialEpoch;
 
     internal PostgreSqlConnectionPurpose Purpose { get; }
     internal TimeSpan OperationTimeout { get; }
@@ -19,9 +20,13 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 
     /// <summary>Builds a pool using an externally supplied password without opening a connection.</summary>
     public PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password)
+        : this(options, password, null) { }
+
+    internal PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password, Func<bool>? credentialEpoch)
     {
         ArgumentNullException.ThrowIfNull(options);
         var host = options.ValidateAndGetHost(password);
+        this.credentialEpoch = credentialEpoch;
         Purpose = options.Purpose;
         Lineage = options.Lineage;
         PortableBoundary = Lineage == PostgreSqlMigrationLineage.PortableV1 ? new(options) : null;
@@ -76,9 +81,27 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 
         if (cancellationToken.IsCancellationRequested)
             return ValueTask.FromCanceled<NpgsqlConnection>(cancellationToken);
+        if (credentialEpoch is not null)
+            return OpenCurrentEpochAsync(dataSource, cancellationToken);
         return PortableBoundary is { } boundary
             ? OpenVerifiedRuntimeAsync(dataSource, boundary, cancellationToken)
             : dataSource.OpenConnectionAsync(cancellationToken);
+    }
+
+    private async ValueTask<NpgsqlConnection> OpenCurrentEpochAsync(NpgsqlDataSource dataSource, CancellationToken token)
+    {
+        if (!credentialEpoch!())
+        {
+            dataSource.Clear();
+            throw new InvalidOperationException("The PostgreSQL credential epoch was fenced.");
+        }
+        var connection = PortableBoundary is { } boundary
+            ? await OpenVerifiedRuntimeAsync(dataSource, boundary, token)
+            : await dataSource.OpenConnectionAsync(token);
+        if (credentialEpoch()) return connection;
+        dataSource.Clear();
+        await connection.DisposeAsync();
+        throw new InvalidOperationException("The PostgreSQL credential epoch changed during checkout.");
     }
 
     private async ValueTask<NpgsqlConnection> OpenVerifiedRuntimeAsync(NpgsqlDataSource dataSource,

@@ -12,9 +12,10 @@ internal partial class SelfCostJson : JsonSerializerContext;
 
 public sealed partial class OutcomeReportingService
 {
-    public async Task<SelfOutcomeCost?> ReadSelfCostAsync(Guid workspace, Guid actor, DateOnly week, CancellationToken token)
+    public async Task<SelfOutcomeCost?> ReadSelfCostAsync(Guid workspace, Guid actor, DateOnly week, CancellationToken token,
+        Func<bool>? currentIdentity = null)
     {
-        var response = await ReadAsync(workspace, actor, "self", actor, week, token);
+        var response = await ReadAsync(workspace, actor, "self", actor, week, token, currentIdentity);
         if (response is null) return null;
         if (response.Report is not { } report) return new("suppressed", "USD", null, null, null, null, null, true);
         var state = scheduling is IOperationalSnapshotReader reader
@@ -43,7 +44,13 @@ public sealed partial class OutcomeReportingService
         }
         var current = await Current(token);
         if (!current.IsActiveMember(workspace, actor) || report.Tasks.Any(t => !Resource(current, workspace, actor, t.Task)) ||
-            await Redacted(workspace, report.Tasks.Select(t => t.Task), token)) return null;
+            !await RecordDisclosureAsync(Policy(workspace)!, actor, "financial", actor, week, null, null, true,
+                async () =>
+                {
+                    var latest = await Current(token);
+                    return latest.IsActiveMember(workspace, actor) && report.Tasks.All(t => Resource(latest, workspace, actor, t.Task)) &&
+                        !await Redacted(workspace, report.Tasks.Select(t => t.Task), token);
+                }, currentIdentity, token)) return null;
         var complete = !ambiguous && unknown == 0 && covered == expected;
         return new(complete ? "complete" : "incomplete", "USD", ids.Count, accepted, unknown, complete ? known : null,
             complete && accepted > 0 ? known / accepted : null, report.Provisional);

@@ -1,5 +1,7 @@
 # Orchestrix
 
+The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the five remaining implementation requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)
+
 V06 adds durable trusted Git and artifact recovery, qualified late provider settlement and branch-only publication continuation. The adopted Mac publication cases stopped before readiness on the proxy restarts. Native recovery qualification and V06 private integration remain open. [V06 recovery evidence](docs/verification/v06-execution-recovery-completion.md)
 
 V06 adds cutoff-bound workspace recovery, current-authority rechecks, bounded engineering drain and exact publication reconciliation after uncertain database commits. The reference Mac passed both GUI and explicit user/Background Worker lifecycles. Native commit fault injection and independent qualification remain open. [V06 residual evidence](docs/verification/v06-residual-closure.md)

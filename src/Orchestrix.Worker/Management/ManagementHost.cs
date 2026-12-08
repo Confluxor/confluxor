@@ -33,6 +33,17 @@ public static class ManagementHost
         try
         {
             var operationConfiguration = ManagementOperationalConfiguration.Read(Environment.GetEnvironmentVariable);
+            var epochPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_FILE");
+            var epochPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_SHA256");
+            if ((epochPath is null) != (epochPin is null))
+                throw new InvalidOperationException("Credential epochs require an independently approved pin.");
+            var epoch = epochPath is null ? null : new CredentialEpochFence(epochPath, epochPin!);
+            var eligibilityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_EXCEPTION_ELIGIBILITY_FILE");
+            var eligibilityPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_EXCEPTION_ELIGIBILITY_SHA256");
+            if ((eligibilityPath is null) != (eligibilityPin is null))
+                throw new InvalidOperationException("Exception eligibility requires independent exact approval.");
+            // Stock composition registers zero exception effects. Adding an effect requires trusted product composition.
+            var eligibility = eligibilityPath is null ? null : new OperationExceptionRegistry(eligibilityPath, eligibilityPin!, []);
             var backend = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND");
             if (backend == "stdin" && !Console.IsInputRedirected)
                 return 2;
@@ -57,8 +68,10 @@ public static class ManagementHost
                 throw new InvalidOperationException("Clarification requires verified API identity.");
             if (databaseEnabled && scheduling is not null)
                 throw new InvalidOperationException("Select one clarification storage source.");
-            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService) : null;
+            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
+            if (eligibility is not null && (identity?.Owner is null || scheduling is not PostgreSqlOrchestrationPersistence))
+                throw new InvalidOperationException("Exception eligibility requires durable evidence and separate owner identity.");
             var workspaceEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") switch
             {
                 null => false,
@@ -105,7 +118,8 @@ public static class ManagementHost
             if (engineeringFile is not null)
             {
                 catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
-                    Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"));
+                    Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"),
+                    credentialEpoch: epoch is null ? null : epoch.Current);
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
@@ -138,7 +152,8 @@ public static class ManagementHost
                 workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
             if (workSources is not null && scheduling is not IScopedGovernanceJournal)
                 throw new InvalidOperationException("Management work sources require a durable governance journal.");
-            var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock);
+            var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
+            { CredentialEpoch = epoch is null ? null : epoch.Current };
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
@@ -154,8 +169,25 @@ public static class ManagementHost
             };
             var engineeringFault = 0;
             using var certificate = LoadListenerCertificate();
-            using var queue = new QueueState(AbsolutePath("STATE_DIR"), capacity);
-            var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled);
+            var stateDirectory = AbsolutePath("STATE_DIR");
+            using var queue = new QueueState(stateDirectory, capacity);
+            var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
+            {
+                null or "enabled" => true,
+                "disabled" => false,
+                _ => throw new InvalidOperationException("Invalid direct listener selection.")
+            };
+            var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
+            if (ingressPort == port || !directListener && ingressPort == 0)
+                throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
+                AbsolutePath("INGRESS_ROOT_PEM"),
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "");
+            var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
+            {
+                Deployment = operationConfiguration.Deployment,
+                PolicyDigest = operationConfiguration.PolicyDigest()
+            };
             var telemetry = CreateTelemetry(queue, access);
 
             var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
@@ -175,6 +207,9 @@ public static class ManagementHost
             builder.WebHost.UseKestrel().PreferHostingUrls(false);
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
+            if (epoch is not null)
+                builder.Services.AddHostedService(services => new CredentialEpochMonitor(epoch,
+                    services.GetRequiredService<IHostApplicationLifetime>()));
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
@@ -200,16 +235,25 @@ public static class ManagementHost
                 options.Limits.MaxConcurrentConnections = 32;
                 options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
                 options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(15);
-                options.Listen(IPAddress.Loopback, port, listen =>
+                if (directListener) options.Listen(IPAddress.Loopback, port, listen =>
                 {
                     listen.Protocols = HttpProtocols.Http1;
                     listen.UseHttps(https =>
                     {
                         https.ServerCertificate = certificate;
                         https.SslProtocols = protocols;
-                        if (identity is not null)
-                            https.OnAuthenticate = (_, ssl) => ssl.AllowTlsResume = false;
+                        if (identity is not null || epoch is not null)
+                            https.OnAuthenticate = (_, ssl) =>
+                            {
+                                if (epoch?.Current() == false) throw new AuthenticationException("The TLS credential epoch was fenced.");
+                                ssl.AllowTlsResume = false;
+                            };
                     });
+                });
+                if (ingress is not null) options.Listen(IPAddress.Loopback, ingress.Port, listen =>
+                {
+                    listen.Protocols = HttpProtocols.Http1;
+                    listen.UseHttps(https => ingress.Configure(https, certificate, epoch));
                 });
             });
 
@@ -225,10 +269,20 @@ public static class ManagementHost
             });
             app.Use(async (context, next) =>
             {
+                if (epoch?.Current() == false)
+                {
+                    context.Response.StatusCode = 503;
+                    return;
+                }
                 if (!string.Equals(context.Request.Host.Host, "127.0.0.1", StringComparison.Ordinal) ||
                     context.Request.Host.Port != port || !context.Request.IsHttps)
                 {
                     context.Response.StatusCode = 400;
+                    return;
+                }
+                if (context.Connection.LocalPort == ingress?.Port ? !ingress.Admit(context) : HybridIngress.HasHeaders(context))
+                {
+                    context.Response.StatusCode = 403;
                     return;
                 }
 
@@ -320,6 +374,8 @@ public static class ManagementHost
                 MapIdentity(app, identity, questions);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
+                if (eligibility is not null)
+                    OperationExceptionApi.Map(app, identity, (PostgreSqlOrchestrationPersistence)scheduling!, eligibility, Transport);
                 if (workspaceEnabled)
                 {
                     if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
@@ -485,6 +541,7 @@ public static class ManagementHost
     }
 
     private static CryptoEvidence Transport(HttpContext context) =>
+        context.Features.Get<HybridIngress>() is not null ? CryptoEvidence.VerifiedHybrid :
         context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
             ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
 
@@ -510,7 +567,7 @@ public static class ManagementHost
             questions.Map(app, context => Transport(context), identity);
     }
 
-    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService)
+    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch)
     {
         var host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST");
         if (rehearsal && host is not (null or "127.0.0.1"))
@@ -555,7 +612,7 @@ public static class ManagementHost
                 _ => throw new InvalidOperationException("Unknown PostgreSQL transport policy.")
             },
             ApplicationName = "Orchestrix Management"
-        }, password ?? "");
+        }, password ?? "", epoch is null ? null : epoch.Current);
     }
 
     private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)

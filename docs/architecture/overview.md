@@ -430,3 +430,11 @@ flowchart LR
 Provider and OS primitives stay behind trusted composition. Unavailable
 evidence leaves the matching dispatch, reservation or publication claim
 unresolved. [Recovery and native gates](../verification/v06-execution-recovery-completion.md)
+
+## Optional strict transports and custody epochs
+
+The Worker owns HTTPS selection and authenticates a separately trusted ingress.
+The supervised guest path can select its own hybrid KEX requirement. The same
+application controls continue after the transport checks. The operator owns
+archive and credential epochs, with durable acknowledgement before the active
+writer or credential generation can change. [Deployment topology and boundaries](diagrams.md#optional-transport-and-custody-boundaries)

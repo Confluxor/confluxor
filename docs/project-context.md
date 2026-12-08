@@ -1037,3 +1037,24 @@ governance finding block release. Medium and Low findings require independently
 reviewed disposition. The owner gives separate explicit release authority.
 The current decision changes neither the canonical inventory nor V06
 dispositions. [V11 specification](implementation/milestone-v11.md)
+
+## V06 approved mechanisms candidate
+
+The adopted product started at `dcf70bbb828b9ea9cdd0004fffb6576071ab81de` and the approved
+qualification branch remains at `d256661154c1ef012ac050afb3b926667e336571`. The
+checkpoint receipts and protection approvals remain exact. The phase was
+limited to private V06 source development and disposable synthetic evidence.
+The candidate records the legacy migration role correction, optional transport,
+privileged operation eligibility, disclosure/delivery journals and recovery
+epochs. R-GOV-003 moves to implemented with independent verification outstanding. The current tally is 1 independently verified, 34 implemented with verification outstanding and 4 partial.
+[Exact native workload findings](verification/v06-final-candidate.md)
+
+Documentation coverage includes the root README status and existing onboarding
+entry points, roadmap, changelog, product architecture and diagrams, deployment
+settings, ADRs 0046 through 0048, enforcement map, troubleshooting and
+transport/attribution inventory. The original deployment preferences and
+eight independent selection axes remain configurable. New native dependencies
+are optional infrastructure. Provider/platform dependencies in Core stay
+outside the product boundary. Npgsql, Envoy, libcurl/OpenSSL, platform custody
+and OpenSSH remain replaceable adapter dependencies. V11 and R-OBS-026 retain
+their existing independent gates.

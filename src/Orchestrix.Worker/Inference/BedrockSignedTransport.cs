@@ -86,7 +86,7 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         string timestamp = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var headers = new SortedDictionary<string,string>(StringComparer.Ordinal)
         {
-            ["host"] = uri.IdnHost, ["x-amz-date"] = timestamp
+            ["host"] = uri.Authority, ["x-amz-date"] = timestamp
         };
         if (identity.SessionToken != null) headers.Add("x-amz-security-token", identity.SessionToken);
         string canonicalPath = string.Join('/', uri.AbsolutePath.Split('/').Select(Uri.EscapeDataString));

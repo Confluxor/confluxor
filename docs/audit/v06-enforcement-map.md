@@ -163,3 +163,16 @@ history identify local state changes. Neither alone constitutes the
 universal versioned governance receipt. Test and evidence write authority
 must be held outside the agent for independent verification. These gaps
 retain the partial dispositions for R-GOV-001 and R-GOV-002.
+
+### Executable boundaries added in the approved architecture candidate
+
+| Boundary | Authority and action point | Durable evidence and refusal |
+| --- | --- | --- |
+| Thin management queue | [ManagementApi.Submit](../../src/Orchestrix.Worker/Management/ManagementApi.cs), [QueueState](../../src/Orchestrix.Worker/Management/QueueState.cs). The management credential may admit only a local queue check and the dispatch profile gates its effect. | Versioned per-task actor, deployment control digest, durable admission and outcome. Failure to publish the snapshot withdraws readiness. Historied v1 queue records preserve their original scope. |
+| Reporting and delivery | [OutcomeReportingService](../../src/Orchestrix.Worker/Management/OutcomeReportingService.cs). Current workspace authorization and scope are checked again at disclosure; recipient authority is separate at delegated delivery. | Typed, scope-bound decisions reach the mandatory system journal. Recorded intent precedes delegated delivery. Missing acknowledgement remains uncertain. Optional report data retention does not prune mandatory decisions. |
+| Operational notifications | [DeliverIncidentAsync](../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalIncidents.cs). Durable claim precedes invocation. Latest rule version is checked under the same incident lock as policy updates. | Attempt and typed mandatory audit retain the outcome independently of the workspace inbox. A shifted policy prevents the pending transition from invoking the sink. |
+| Operational export | [RuntimeTelemetry.Export](../../src/Orchestrix.Worker/Management/RuntimeTelemetry.Export.cs). The configured workspace and recipient code own disclosure. | Mandatory intent records bounded payload digest, endpoint/configuration identity and exact recipient before outbound send. Receiver acknowledgement or uncertainty is recorded under system scope. Optional telemetry owns neither the right to disclose elsewhere nor the retention of mandatory evidence. |
+| Privileged operations | [OperationExceptions](../../src/Orchestrix.Worker/Management/OperationExceptions.cs), [PostgreSqlGuardrailExceptions](../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlGuardrailExceptions.cs). Independently pinned eligibility, ordinary effect authority and separate owner reauthentication are required. | The same workspace lock orders admission, invocation and restoration. The admission commits typed operation/resource and warning evidence first. Repeated use is denied. Disclosure checks separate current permission. |
+
+These rows record the executable changes. The current list of known incomplete
+mediation and evidence paths remains in the [candidate requirement record](../verification/v06-final-candidate.md#requirement-dispositions).

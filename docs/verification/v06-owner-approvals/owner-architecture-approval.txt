@@ -1,0 +1,19 @@
+Owner explicitly approved:
+
+- Optional libcurl/OpenSSL HTTPS transport.
+- Optional authenticated Envoy ingress with request-bound evidence.
+- Retention of Npgsql with maintained same-connection hybrid investigation.
+- Hybrid OpenSSH for the existing supervised guest path.
+- Separate Git transport qualification.
+- Authoritative archive-set and credential epochs.
+- Independently controlled exception eligibility with an empty stock registry.
+
+Preserve classical configurable profiles, fail-closed strict profiles,
+Core independence, dependency provenance and all existing security
+and governance boundaries.
+
+Implementation and disposable synthetic qualification only.
+
+No unrestricted driver replacement, production credential changes,
+external provisioning, spending, live inference, actual production
+exception, Daybreak execution or release.

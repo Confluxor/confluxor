@@ -1,4 +1,5 @@
 using Orchestrix.Core.Scheduling;
+using System.Text.Json.Serialization;
 
 namespace Orchestrix.Core.Observability;
 
@@ -7,7 +8,7 @@ public enum GovernanceRule
     EngineeringAdmission = 1, EngineeringContinuation, DraftReview, DraftApproval, DraftPublication,
     DraftReconciliation, Cancellation, WorkspaceAuthorization, GuardrailEligibility, DeploymentControls,
     SourceAuthority, MembershipAuthority, FinancialAuthority, DispatchAuthority, ClarificationAuthority,
-    RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority
+    RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority, DeliveryAuthority
 }
 
 public enum GovernanceAdapter { Filesystem = 1, Process, Network, Credentials, Git }
@@ -21,7 +22,18 @@ public sealed record GovernanceAttribution(GovernanceRule Rule, GovernanceOutcom
     ResourceKind? Resource = null, CapacityScope? CapacityScope = null, GovernanceAdapter? Adapter = null)
 {
     public int Version => 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? Workspace { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? Recipient { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrivilegedEffectEvidence? PrivilegedEffect { get; init; }
 }
+
+/// <summary>Versioned redacted authority details for a registered privileged operation.</summary>
+public sealed record PrivilegedEffectEvidence(int RegistryVersion, long RegistryEpoch, int RuleVersion,
+    string Rule, string Operation, int Exposure, decimal MaximumUsd, DateTimeOffset ExpiresAt, int Restoration,
+    string ReasonSha256, Guid? ResourceId = null, int? ResourceKind = null);
 
 public interface IGovernanceDecisionJournal
 {

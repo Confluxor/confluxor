@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Orchestrix.Core;
+using Orchestrix.Worker.Transport;
 
 namespace Orchestrix.Worker.Inference;
 
@@ -30,6 +31,7 @@ public sealed class QualifiedGateway
     };
     internal readonly Document Evidence;
     internal readonly TimeProvider Clock;
+    internal bool RequiresHybrid => Evidence.TransportPolicy == "hybrid-required";
     internal SslProtocols TlsProtocols => Evidence.TransportPolicy switch
     {
         null or "compatible" => SslProtocols.Tls12 | SslProtocols.Tls13,
@@ -68,7 +70,8 @@ public sealed class QualifiedGateway
     public RouteComparison Comparison { get; }
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
-    internal bool Current => VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    private Func<bool>? CredentialEpoch { get; init; }
+    internal bool Current => CredentialEpoch?.Invoke() != false && VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
 
     private QualifiedGateway(Document evidence, string digest, ExecutionFunding funding, InferenceLocation location,
         Uri endpoint, TimeProvider clock)
@@ -86,7 +89,10 @@ public sealed class QualifiedGateway
                 o.ReviewedAt, o.Passed, TimeSpan.FromMilliseconds(o.LatencyMs), o.TotalTokens))]);
     }
 
-    public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null)
+    public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>
+        Load(evidencePath, publicKeyPath, clock, null);
+
+    internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch)
     {
         try
         {
@@ -102,8 +108,7 @@ public sealed class QualifiedGateway
             var e = JsonSerializer.Deserialize<Document>(envelope.Payload, Json) ?? throw Invalid();
             var time = clock ?? TimeProvider.System;
             // The signed envelope controls both transports of a funded native invocation.
-            // No supported handler can attest a negotiated hybrid group, so stricter profiles deny admission.
-            if (e.TransportPolicy is not (null or "compatible" or "tls13")) throw Invalid();
+            if (e.TransportPolicy is not (null or "compatible" or "tls13" or "hybrid-required")) throw Invalid();
             var funding = e.Funding switch
             {
                 "local" => ExecutionFunding.Local, "metered" => ExecutionFunding.MeteredMonetary,
@@ -181,10 +186,14 @@ public sealed class QualifiedGateway
                 using var root = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(der);
                 if (!der.AsSpan().SequenceEqual(root.RawData)) throw Invalid();
             }
-            return new(e, Convert.ToHexString(SHA256.HashData(envelope.Payload)), funding, location, endpoint, time);
+            if (e.TransportPolicy == "hybrid-required")
+                _ = HybridCurlTransport.RequireConfigured();
+            return new(e, Convert.ToHexString(SHA256.HashData(envelope.Payload)), funding, location, endpoint, time)
+            { CredentialEpoch = credentialEpoch };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
-            or CryptographicException or ArgumentException)
+            or CryptographicException or ArgumentException or InvalidOperationException or DllNotFoundException or
+            EntryPointNotFoundException or BadImageFormatException)
         {
             throw Invalid();
         }

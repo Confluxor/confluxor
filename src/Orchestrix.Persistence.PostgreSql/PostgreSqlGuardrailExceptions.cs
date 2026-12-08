@@ -5,7 +5,11 @@ namespace Orchestrix.Persistence.PostgreSql;
 public enum GuardrailRequestKind { Preview = 1, Activate = 2, Use = 3, Revoke = 6 }
 
 public sealed record GuardrailRequest(GuardrailRequestKind Kind, Guid Workspace, Guid Actor,
-    string Rule, string Operation, int PolicyVersion, Guid Request, Guid Grant, string Binding, int DurationSeconds);
+    string Rule, string Operation, int PolicyVersion, Guid Request, Guid Grant, string Binding, int DurationSeconds)
+{
+    internal DateTimeOffset? AbsoluteExpiry { get; init; }
+    internal IReadOnlyList<GovernanceAttribution>? ApprovalEvidence { get; init; }
+}
 
 public sealed record GuardrailDecision(bool Allowed, Guid Grant, DateTimeOffset ExpiresAt);
 
@@ -31,6 +35,47 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             if (!await GuardrailUseCurrentAsync(db, request, ct) || !currentOwner()) return null;
             ct.ThrowIfCancellationRequested();
             return diagnostic();
+        }, token);
+
+    /// <summary>Orders a committed, single-use admission against restoration through the actual invocation.</summary>
+    internal Task<bool> InvokeGuardrailEffectAsync(GuardrailRequest request, Func<CancellationToken, Task<bool>> authorize,
+        Func<bool> currentIdentityAndRegistry, Func<CancellationToken, Task> invoke, CancellationToken token) =>
+        request.Kind != GuardrailRequestKind.Use ? Task.FromResult(false) :
+        UseAsync(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            var db = new Session(connection, transaction);
+            await LockGuardrailWorkspaceAsync(db, request.Workspace, ct);
+            if (!await GuardrailUseCurrentAsync(db, request, ct) || !await authorize(ct) ||
+                !await GuardrailUseCurrentAsync(db, request, ct) || !currentIdentityAndRegistry()) return false;
+            ct.ThrowIfCancellationRequested();
+            await invoke(ct);
+            return true;
+        }, token);
+
+    /// <summary>Observe a previously admitted use without consulting it as new execution authority.</summary>
+    internal Task<int?> ObserveGuardrailEffectAsync(GuardrailRequest request, Func<CancellationToken, Task<bool>> authorize,
+        Func<CancellationToken, Task<int>> observe, Func<int, GovernanceAttribution> evidence, CancellationToken token) =>
+        UseAsync<int?>(async (connection, committing, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            var db = new Session(connection, transaction);
+            await LockGuardrailWorkspaceAsync(db, request.Workspace, ct);
+            var admitted = await db.ScalarAsync("""
+                SELECT EXISTS (SELECT FROM observability.guardrail_exception_events
+                    WHERE workspace_id=$1 AND request_id=$2 AND grant_id=$3 AND actor_id=$4
+                      AND policy_version=$5 AND rule_id=$6 AND operation_id=$7 AND binding=$8 AND kind=3)
+                """, ct, Uuid(request.Workspace), Uuid(request.Request), Uuid(request.Grant), Uuid(request.Actor),
+                Int(request.PolicyVersion), Text(request.Rule), Text(request.Operation), Text(request.Binding));
+            if (admitted is not true || !await authorize(ct)) return null;
+            int outcome = await observe(ct);
+            var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct))!);
+            await AppendOperationalEventsAsync(db,
+                [SecurityEvent(SecurityDecision.ReconciliationRequired, null, null, null, null, null, now)
+                    with { Governance = evidence(outcome) }], ct);
+            committing();
+            await transaction.CommitAsync(ct);
+            return outcome;
         }, token);
 
     private static async Task<bool> GuardrailUseCurrentAsync(Session db, GuardrailRequest request, CancellationToken ct) =>
@@ -79,9 +124,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence
 
             var grant = request.Kind is GuardrailRequestKind.Preview or GuardrailRequestKind.Activate
                 ? Guid.NewGuid() : request.Grant;
-            var expiry = now.AddSeconds(request.DurationSeconds);
+            var limit = now.AddSeconds(request.DurationSeconds);
+            var expiry = request.AbsoluteExpiry is { } exact && exact < limit ? exact : limit;
             var allowed = false;
-            if (!alreadySeen)
+            if (!alreadySeen && expiry > now)
             {
                 switch (request.Kind)
                 {
@@ -148,6 +194,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             }
             else if (written != 1)
                 throw new InvalidOperationException("A guardrail decision could not be appended.");
+            if (allowed && request.ApprovalEvidence is { } approval)
+                await AppendOperationalEventsAsync(db, approval.Select(evidence =>
+                    SecurityEvent(SecurityDecision.AuthorityAllowed, null, null, null, null, null, now) with
+                    { Governance = evidence }), ct);
             ct.ThrowIfCancellationRequested();
             if (currentOwner?.Invoke() == false)
                 return new GuardrailDecision(false, Guid.Empty, now);

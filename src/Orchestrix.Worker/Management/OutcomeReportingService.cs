@@ -59,6 +59,23 @@ public sealed partial class OutcomeReportingService
     private static Guid Stream(Guid task, OutcomeSignalKind kind) => Key($"{task:D}:{kind}");
 
     public async Task<ReportingResponse?> ReadAsync(Guid workspace, Guid actor, string scope, Guid? subject,
+        DateOnly week, CancellationToken token, Func<bool>? currentIdentity = null)
+    {
+        var result = await ReadReportAsync(workspace, actor, scope, subject, week, token);
+        var policy = Policy(workspace);
+        if (policy is null) return null;
+        var tasks = result?.Report?.Tasks.Select(task => task.Task).ToArray() ?? [];
+        if (!await RecordDisclosureAsync(policy, actor, scope, subject, week, null, result?.ReleaseId, result is not null,
+            async () =>
+            {
+                var authority = await Current(token);
+                return Allowed(authority, policy, actor, scope, scope == "self" ? actor : subject) &&
+                    tasks.All(task => Resource(authority, workspace, actor, task)) && !await Redacted(workspace, tasks, token);
+            }, currentIdentity, token)) return null;
+        return result;
+    }
+
+    private async Task<ReportingResponse?> ReadReportAsync(Guid workspace, Guid actor, string scope, Guid? subject,
         DateOnly week, CancellationToken token)
     {
         var p = Policy(workspace);
@@ -165,7 +182,18 @@ public sealed partial class OutcomeReportingService
             Count(report.Outcomes.FirstReviews) && Count(report.Outcomes.UnknownFirstReview);
     }
 
-    public async Task<ReportingTaskResponse?> TaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token)
+    public async Task<ReportingTaskResponse?> TaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token,
+        Func<bool>? currentIdentity = null)
+    {
+        var result = await ReadTaskAsync(workspace, actor, task, token);
+        var policy = Policy(workspace);
+        if (policy is null || !await RecordDisclosureAsync(policy, actor, "task", null, null, task, null, result is not null,
+            async () => TaskReader(await Current(token), policy, actor, task) && !await Redacted(workspace, [task], token),
+            currentIdentity, token)) return null;
+        return result;
+    }
+
+    private async Task<ReportingTaskResponse?> ReadTaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token)
     {
         var p=Policy(workspace); if(p is null) return null;
         var tx=await Current(token); if(!TaskReader(tx,p,actor,task)) return null;
@@ -343,22 +371,74 @@ public sealed partial class OutcomeReportingService
         ArgumentNullException.ThrowIfNull(sink);
         var p=Policy(workspace);
         if(sink.Version!=1 || p is null || !p.ExportEnabled || Grant(p,actor)?.Export!=true) return false;
+        var journal = store as IGovernanceDecisionJournal;
+        Guid? recipient = (sink as IRegisteredOutcomeAggregateSink)?.Recipient;
+        if (journal is not null && (recipient is null || p.DeliveryRecipients.IsDefaultOrEmpty ||
+            !p.DeliveryRecipients.Contains(recipient.Value))) return false;
         var aggregate=await ExportAsync(workspace,actor,week,token);
         if(aggregate is null || (await store.ReadReportingAsync(workspace,token)).Any(e=>e.Kind==ReportingEntryKind.Redaction) ||
             !Allowed(await Current(token),p,actor,"aggregate",null)) return false;
+        var request = Guid.NewGuid();
+        var binding = Hash(JsonSerializer.Serialize(aggregate, ReportingJson.Default.OutcomeAggregateExport));
+        var policy = Hash(JsonSerializer.Serialize(p, ReportingJson.Default.ReportingWorkspace));
+        await Record(GovernanceOutcome.Allowed, token);
+        if (!Allowed(await Current(token),p,actor,"aggregate",null) ||
+            (await store.ReadReportingAsync(workspace,token)).Any(e=>e.Kind==ReportingEntryKind.Redaction) ||
+            recipient != (sink as IRegisteredOutcomeAggregateSink)?.Recipient)
+        {
+            await Record(GovernanceOutcome.Denied, token);
+            return false;
+        }
         token.ThrowIfCancellationRequested();
-        await sink.DeliverAsync(aggregate,token);
+        try { await sink.DeliverAsync(aggregate,token); }
+        catch (Exception)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await Record(GovernanceOutcome.Unconfirmed, deadline.Token);
+            throw;
+        }
+        using var outcomeBudget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Record(GovernanceOutcome.Resolved, outcomeBudget.Token);
         return true;
+
+        Task Record(GovernanceOutcome outcome, CancellationToken ct) => journal?.RecordGovernanceDecisionAsync(
+            new(GovernanceRule.DeliveryAuthority, outcome, request, actor, binding, policy)
+            { Workspace = workspace, Recipient = recipient },
+            outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied : SecurityDecision.AuthorityAllowed, ct)
+            ?? Task.CompletedTask;
     }
 
-    public async Task<OutcomeAggregateExport?> ExportAsync(Guid workspace,Guid actor,DateOnly week,CancellationToken token)
+    public async Task<OutcomeAggregateExport?> ExportAsync(Guid workspace,Guid actor,DateOnly week,CancellationToken token,
+        Func<bool>? currentIdentity = null)
     {
         var p=Policy(workspace); if(p is null || !p.ExportEnabled || Grant(p,actor)?.Export!=true) return null;
-        var response=await ReadAsync(workspace,actor,"aggregate",null,week,token);
+        var response=await ReadAsync(workspace,actor,"aggregate",null,week,token,currentIdentity);
         if(response?.Report is not { } r || response.ReleaseId is not { } id ||
-            !Allowed(await Current(token),p,actor,"aggregate",null)) return null;
+            !await RecordDisclosureAsync(p, actor, "export", null, week, null, id, true,
+                async () => Allowed(await Current(token),p,actor,"aggregate",null), currentIdentity, token)) return null;
         return new(1,id,workspace,r.FromUtc,r.ToUtc,r.AsOfUtc,"outcome-v1",r.Adoption.EligibleHumans,r.Adoption.ActiveHumans,
             r.Outcomes.Admitted,r.Outcomes.Accepted,r.Metering.KnownAttempts,r.Metering.ExpectedAttempts,r.Metering.KnownTokens,r.Metering.TokensPerAcceptedTask);
+    }
+
+    private async Task<bool> RecordDisclosureAsync(ReportingWorkspace policy, Guid actor, string scope, Guid? subject,
+        DateOnly? week, Guid? task, Guid? release, bool allowed, Func<Task<bool>> authorize,
+        Func<bool>? currentIdentity, CancellationToken token)
+    {
+        var current = allowed && currentIdentity?.Invoke() != false && await authorize();
+        if (store is not IGovernanceDecisionJournal journal) return current;
+        var policyDigest = Hash(JsonSerializer.Serialize(policy, ReportingJson.Default.ReportingWorkspace));
+        var resourceDigest = Hash(FormattableString.Invariant($"report-disclosure-v1\n{scope}\n{subject:D}\n{week:yyyy-MM-dd}\n{task:D}\n{release:D}"));
+        var request = Guid.NewGuid();
+        await Record(current ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied);
+        if (!current) return false;
+        if (currentIdentity?.Invoke() != false && await authorize()) return true;
+        await Record(GovernanceOutcome.Denied);
+        return false;
+
+        Task Record(GovernanceOutcome outcome) => journal.RecordGovernanceDecisionAsync(
+            new(GovernanceRule.OutcomeReporting, outcome, request, actor, resourceDigest, policyDigest)
+            { Workspace = policy.Workspace, Recipient = actor },
+            outcome == GovernanceOutcome.Allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, token);
     }
 }
 public sealed record ReportingAccess(Guid Actor,Guid Subject,DateTimeOffset Week,Guid? Task=null);

@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using Orchestrix.Core;
 using Orchestrix.Providers.OpenAICompatible;
+using Orchestrix.Worker.Transport;
 
 namespace Orchestrix.Worker.Inference;
 
@@ -34,9 +35,24 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     {
         this.gateway = gateway;
         Capabilities = capabilities;
-        transport = fixtureTransport ?? CreateTransport;
-        this.nativeTransport = nativeTransport ?? (endpoint => NativeInferenceRoute.Transport(endpoint, gateway.TlsProtocols));
+        transport = fixtureTransport ?? (gateway.RequiresHybrid
+            ? () => HybridCurlTransport.RequireConfigured().Handler(PermitsIssuerRequest,
+                gateway.Evidence.TlsRootDer, gateway.Evidence.CertificateSha256)
+            : CreateTransport);
+        this.nativeTransport = nativeTransport ?? (gateway.RequiresHybrid
+            ? endpoint => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint)
+            : endpoint => NativeInferenceRoute.Transport(endpoint, gateway.TlsProtocols));
         credential = fixtureCredential ?? (() => Environment.GetEnvironmentVariable(gateway.CredentialVariable));
+    }
+
+    private bool PermitsIssuerRequest(Uri uri)
+    {
+        if (!gateway.Current) return false;
+        if (uri == gateway.Endpoint) return true;
+        var prefix = gateway.Endpoint.AbsolutePath + "/";
+        return gateway.Evidence.Native is not null && uri.Authority == gateway.Endpoint.Authority &&
+            uri.Query.Length == 0 && uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal) &&
+            Guid.TryParseExact(uri.AbsolutePath[prefix.Length..], "D", out var dispatch) && dispatch != Guid.Empty;
     }
 
     public Task<QuotaSnapshot> ReadQuotaAsync(CancellationToken cancellationToken = default)
