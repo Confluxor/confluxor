@@ -60,7 +60,12 @@ SELECT json_build_object(
     'settlementEvents', (SELECT count(*) FROM events WHERE kind='settlement'),
     'successfulVerificationEvents', (SELECT count(*) FROM events WHERE kind='verification' AND state=1),
     'approvalEvents', (SELECT count(*) FROM events WHERE kind='draft-approval'),
-    'publicationEvents', (SELECT count(*) FROM events WHERE kind='draft-publication')
+    -- DraftPublisher.cs reserves states 0/1 for claims/confirmed receipts.
+    -- ReviewPresented (8) shares the kind but carries no external effect.
+    'publicationEvents', (SELECT count(*) FROM events WHERE kind='draft-publication'),
+    'publicationReviewPresented', (SELECT count(*) FROM events WHERE kind='draft-publication' AND state=8),
+    'publicationClaims', (SELECT count(*) FROM events WHERE kind='draft-publication' AND state=0),
+    'confirmedPublicationEffects', (SELECT count(*) FROM events WHERE kind='draft-publication' AND state=1)
 );
 ROLLBACK;
 """).stdout.strip()
@@ -78,7 +83,12 @@ ROLLBACK;
             self.assertEqual(1, counts[name], name)
         self.assertEqual(0, counts["parentCoordinatorCompletions"])
         self.assertGreater(counts["approvalEvents"], 0)
-        self.assertEqual(0, counts["publicationEvents"])
+        for name in ("distinctRequested", "distinctProduced", "distinctCompleted"):
+            self.assertEqual(1, counts[name], name)
+        self.assertGreater(counts["publicationReviewPresented"], 0)
+        self.assertEqual(counts["publicationReviewPresented"], counts["publicationEvents"])
+        self.assertEqual(0, counts["publicationClaims"])
+        self.assertEqual(0, counts["confirmedPublicationEffects"])
 
 
 def load_tests(loader, tests, pattern):

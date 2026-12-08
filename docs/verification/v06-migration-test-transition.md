@@ -308,3 +308,38 @@ remain unchanged.
 
 Native acceptance of both corrected fixtures requires separate
 execution evidence. No product acceptance requirement is waived.
+
+## V06 reporting observer publication classification reconciliation
+
+- Authorisation recorded: 2026-12-08T15:31:19Z
+- Authorising principal: repository owner, Moe.
+- Approved application candidate: 16a0dac70bcaf92cc7008b9f974bb3c384fae759
+- Approved patch: 01-reporting-observer-preserve-period.patch
+- Patch SHA-256: 43936032b746b35735f32837a4efbe490ce306b006284d82aeb56f6a3520ce3d
+- Protected fixture: tests/independent/engineering/v06_build_activity_observer.py
+- Approved post-image SHA-256: 139a8c8a5f5228b9acf9e3123ef171b8765cc71a4f3d62643971c9308572c7ef
+
+The original observer conflated publication-related operational
+events with confirmed external publication.
+
+Owner-native evidence recorded two publication-kind events and
+one completed Build. Source review identified review-presentation
+events without an external publication request.
+
+The owner explicitly authorised the replacement correction,
+which preserves the candidateSettlementsInUtcPeriod assertion
+and all other unaffected predicates.
+
+The replacement independently asserts distinct requested,
+produced and completed Builds, review presentation, zero
+publication claims and zero confirmed publication effects.
+
+The earlier proposal removing the settlement-period assertion
+is superseded and was not authorised or applied.
+
+The consolidated Batch 2 verifier still references that
+superseded proposal's post-image. Its integrity check must
+be reconciled separately. Targeted verification independently
+checks the approved replacement post-image.
+
+Native acceptance requires separate execution evidence.
