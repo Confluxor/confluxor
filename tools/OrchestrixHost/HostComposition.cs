@@ -27,6 +27,10 @@ internal sealed class HostComposition : IAsyncDisposable
 
     internal static HostComposition Create(DeploymentConfiguration config)
     {
+        // Both portable entry points use this composition root before creating network clients.
+        if (OperatingSystem.IsMacOS())
+            AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+
         // Validate registrations before constructing the registry. Unknown disabled adapters are
         // representable for planning, but can neither register nor be enabled.
         foreach (var provider in config.Providers)

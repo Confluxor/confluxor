@@ -65,7 +65,11 @@ internal enum DatabaseIdentityName { Legacy, Orchestrix, Custom }
 internal enum CredentialBackend { None, Environment, LegacyKeychain, MountedSecret }
 
 internal sealed record DatabaseConnection(
-    PostgreSqlConnectionPurpose Purpose, string Host, int Port, PostgreSqlTlsMode TlsMode, string? CredentialReference = null);
+    PostgreSqlConnectionPurpose Purpose, string Host, int Port, PostgreSqlTlsMode TlsMode, string? CredentialReference = null)
+{
+    public PostgreSqlTransportPolicy TransportPolicy { get; init; } = PostgreSqlTransportPolicy.Compatible;
+    public string? RootCertificateFile { get; init; }
+}
 
 internal sealed record DatabaseConfiguration
 {
@@ -92,6 +96,8 @@ internal sealed record DatabaseConfiguration
         {
             Host = connection.Host,
             Port = connection.Port,
+            TransportPolicy = connection.TransportPolicy,
+            RootCertificateFile = connection.RootCertificateFile,
             Database = database,
             Username = login,
             ApplicationName = "Orchestrix"
