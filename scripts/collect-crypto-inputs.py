@@ -36,6 +36,7 @@ def project_inventory(project, output, scanner, policy, pin):
     args = ("dotnet", "msbuild", str(project), "-maxcpucount:1", "-nologo",
             "-property:Configuration=Release", "-property:BuildProjectReferences=false",
             "-property:EmitCompilerGeneratedFiles=true", f"-property:CompilerGeneratedFilesOutputPath={output_path}",
+            f"-property:PathMap={output_path}=/_/orchestrix-crypto-generated",
             "-target:Rebuild", "-getProperty:" + ",".join(PROPERTIES),
             "-getItem:Compile,ReferencePathWithRefAssemblies,IntermediateAssembly")
     raw = invoke(*args)
