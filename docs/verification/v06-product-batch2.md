@@ -81,3 +81,5 @@ Review the three additive entries after their required bodies pass. The determin
 Historical approved fixture post-images, in application order, have SHA-256 digests `f0db68bb6b8e32802c678d88d4920e47505aadab6108da6fc8cb6c0c774f4612`, `c82a3e0826d83d0924401b99ddceb5b4e65dc1f95061b910e7f2d94e6b8d0060` and `43a595afb2c35dd9685fb1379f21ec8ff0213ba6f422a5f2942cb7c7ee595cf0`. The protected post-image validator independently matched all three.
 
 The maintained reporting server wrapper entered one test body and reported a timeout at the fixture's SDK invocation. This blocked that receipt, which is now included in the owner-native procedure. No test protocol payloads were retained in the handoff.
+
+The wrapper timed out again with the writable NuGet cache. A separate baseline build exited 0. Direct invocation of the compiled server on both `82b2942` and the Batch 2 implementation timed out before a check receipt in the same 15-second managed diagnostic window. This comparison places the observed stall on both revisions independent of SDK invocation. The precise runtime phase remains open.
