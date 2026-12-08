@@ -2,6 +2,8 @@
 
 ## V06 in development
 
+Recorded native Windows ARM64 management qualification. The stock harness and fresh SCM, NTFS grant and synthetic certificate provisioning passed on the pinned revision. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md)
+
 Recorded native Windows x64 management lifecycle, loopback TLS, ACL denial, queue recovery and standalone CLI evidence at the pinned candidate. The corrected stock verifier passed using restricted SCM queries and an explicit private fixture ACL. [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
 Added governance decision retention, purpose-bound database mounts, transport policy, protected cryptographic discovery, authenticated archive recovery and installed cross-client verification. Scoped member listing reduced SQL rows at 10,000 historical jobs from 70,198 to 179. [V06 development evidence](docs/implementation/milestone-v06.md)

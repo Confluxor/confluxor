@@ -76,6 +76,12 @@ The ARM64 encrypted recovery, upgrade and isolated rollback fixture at `ed337853
 
 The owner approved the exact protected fixture updates and designated a fixture-only diagnostic for positive exception qualification. The current work adds a durable owner-scoped exception journal, bounded Unix listener key access and a joined synthetic pilot harness. Verification and outstanding gates are recorded by exact tested revision. [Continuation evidence](../verification/v06-continuation.md)
 
+## Native Windows ARM64 management evidence
+
+The local UTM Windows 11 ARM64 guest passed fresh supervisor provisioning and the stock restricted harness at `373ef34a0834a577f9221d64a274e04d129dd032`. Native queue and listener fixtures passed 4/4. The installed SCM service passed startup, stop, restart and exclusive lock release. Focused rotation, revocation, saved-state, denied startup, private forwarded HTTPS and TLS 1.3 floor checks passed. The standalone CLI refused unattended publication approval with exit 5. The service ended stopped. Windows unattended database credentials, encrypted recovery/upgrade, authenticated workspace journeys and engineering drain/effect recovery remain open. [Exact commands, attempts and hashes](../verification/v06-windows-arm64.md)
+
+The batch adds no runtime, provider or platform dependencies and leaves the configurable subscription-first reference workflow intact. SCM, LocalMachine keys and NTFS ACLs remain Windows deployment boundaries. The provider-disabled management run passed independently of PostgreSQL. Cumulative provider/platform independence remains due. The review covered ADRs 0015, 0016 and 0020, the architecture overview and diagrams, platform matrix, configuration, runbook and troubleshooting. No ADR decision changed.
+
 ## Native Windows x64 management evidence
 
 At `351b04aefcbf21fa998be2b227ce2388c7609537`, native queue checks passed 3/3 and the supplemented listener passed 1/1 under the restricted verifier. The installed SCM service under its separate identity passed TLS readiness, state recovery, stopped and revoked-key cases, and credential replacement. The CLI refused unattended approval with exit 5. The corrected stock harness subsequently exited 0 at `e34b83fea684aefdfea7eb2fe90bc56e69d89b1a` under the same restricted accounts. It uses native SCM metadata and an explicit private DACL before creating synthetic grants. Windows database, engineering and authenticated workspace journeys retain their own gates. [Commands, failures and exact artifact hashes](../verification/v06-windows-x64.md)

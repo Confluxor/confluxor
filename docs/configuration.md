@@ -314,7 +314,7 @@ configuration. Use a dedicated account to avoid sharing process environment
 access with an unrelated service. Changes to credentials and certificate require
 a deliberate restart. The service does not change stored credentials.
 
-[Management implementation](implementation/milestone-g.md) · [Windows SCM installation and verification](deployment/windows-native-qualification.md)
+Native Windows ARM64 and x64 verified this SCM management configuration with a private NTFS grant and a pinned machine certificate. Unattended PostgreSQL credentials and the full authenticated workspace deployment retain separate qualification gates. [Management implementation](implementation/milestone-g.md) · [Windows SCM installation and verification](deployment/windows-native-qualification.md)
 
 ## CORE management draft
 

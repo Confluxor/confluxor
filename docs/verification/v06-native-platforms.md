@@ -10,11 +10,13 @@ Use a clean, revision-pinned checkout. A build establishes compilation only. Kee
 | Two existing Linux hosts | R-DEP-003/004/006/007, R-SEC-036/040/043/044, R-T06-001/004 | Keep ingress private and authenticate both SSH hosts. The cross-host harness uses protected tunnels; report the tunnel and application transport separately. |
 | Intel macOS | R-PLT-002, R-SEC-036/040/043/044/047/048, R-DEP-001–006, R-T06-001/004 | Native tools, private mounts, launchd, PostgreSQL, certificate, recovery and client fixtures still require execution. |
 | Windows x64 | R-PLT-006, R-SEC-036/040/043/044/047/048, R-DEP-003–006, R-T06-004 | At `351b04aefcbf21fa998be2b227ce2388c7609537`, native queue, SCM, listener, key and grant denials, private forwarded HTTPS, process restart and standalone CLI refusal have scoped evidence. The corrected stock harness passed on `e34b83fea684aefdfea7eb2fe90bc56e69d89b1a`. Full remote workspace CLI and Windows database/engineering capabilities retain separate gates. [Windows x64 evidence](v06-windows-x64.md) |
-| Windows ARM64 | R-PLT-005 and the same lifecycle/security cases as Windows x64 | Verify OS, process and .NET architecture all report ARM64. Keep separate evidence for any x64 dependency running under emulation. |
+| Windows ARM64, local UTM | R-PLT-005 and the same lifecycle/security cases as Windows x64 | At `373ef34a0834a577f9221d64a274e04d129dd032`, fresh provisioning, stock native SCM/NTFS/TLS/CLI, focused recovery, key and grant denials and private forwarded HTTPS passed. Windows unattended database credentials, encrypted database recovery and upgrade, authenticated workspace journeys and engineering drain remain open. [Windows ARM64 evidence](v06-windows-arm64.md) |
 
 R-T07-004 and the R-SEC-051 provenance review require documentary evidence alongside executed tests. Each startup involving funds, credentials or effect authority must also satisfy the corresponding financial, isolation and journal gates. The private reference machine supplies controlled performance qualification; burstable EC2 throughput is descriptive.
 
-## Additional environment preparation
+## Original additional environment planning
+
+The ARM64 management qualification used the designated local UTM guest. The following planning estimates describe alternative environments and unexercised workloads.
 
 The outstanding service and credential implementations and exact candidate must be ready before reserving a paid verification window. The following are planning inputs for a single owner-provisioned batch. No allocation or purchase is requested.
 
