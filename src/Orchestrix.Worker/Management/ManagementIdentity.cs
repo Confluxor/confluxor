@@ -71,7 +71,9 @@ public sealed partial class ManagementIdentity
 
     internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId);
 
-    internal static ManagementIdentity Load(string path, string? recoveryRevocationsSha256 = null)
+    internal static ManagementIdentity Load(string path) => Load(path, null);
+
+    internal static ManagementIdentity Load(string path, string? recoveryRevocationsSha256)
     {
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidOperationException("An absolute identity configuration path is required.");
