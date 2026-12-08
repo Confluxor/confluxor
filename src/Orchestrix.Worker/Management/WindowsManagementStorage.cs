@@ -18,13 +18,15 @@ internal static class WindowsManagementStorage
         FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes |
         FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
 
+    private const uint ReadAttributes = 0x0080;
+    private const uint GenericRead = 0x80000000;
+    private const uint OpenExisting = 3;
+    private const uint OpenReparsePoint = 0x00200000;
+    private const uint BackupSemantics = 0x02000000;
+
     internal static void VerifyDirectory(DirectoryInfo directory)
     {
-        var root = directory.Root;
-        if (root.FullName.Length != 3 || !char.IsAsciiLetter(root.FullName[0]) ||
-            directory.FullName.AsSpan(2).Contains(':') || new DriveInfo(root.FullName).DriveType != DriveType.Fixed ||
-            !string.Equals(new DriveInfo(root.FullName).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Management state requires a fixed local NTFS volume.");
+        RequireLocalNtfs(directory);
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
         for (DirectoryInfo? node = directory; node is not null; node = node.Parent)
@@ -32,6 +34,55 @@ internal static class WindowsManagementStorage
             if ((node.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Management state includes a reparse point.");
             VerifyAcl(node.GetAccessControl(), user, privateObject: node == directory);
+        }
+    }
+
+    private static void RequireLocalNtfs(DirectoryInfo directory)
+    {
+        var root = directory.Root;
+        if (root.FullName.Length != 3 || !char.IsAsciiLetter(root.FullName[0]) ||
+            directory.FullName.AsSpan(2).Contains(':') || new DriveInfo(root.FullName).DriveType != DriveType.Fixed ||
+            !string.Equals(new DriveInfo(root.FullName).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Management state requires a fixed local NTFS volume.");
+    }
+
+    private static DirectoryHandles HoldDirectory(DirectoryInfo directory, SecurityIdentifier user)
+    {
+        RequireLocalNtfs(directory);
+        var ancestors = new Stack<DirectoryInfo>();
+        for (DirectoryInfo? node = directory; node is not null; node = node.Parent)
+            ancestors.Push(node);
+
+        var handles = new DirectoryHandles();
+        try
+        {
+            while (ancestors.TryPop(out var node))
+            {
+                // Hold the checked ancestor without delete sharing before resolving its child.
+                var handle = OpenHandle(node.FullName, ReadAttributes, FileShare.Read | FileShare.Write, BackupSemantics);
+                handles.Add(handle);
+                var info = FileInformation(handle);
+                if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory)
+                    throw new InvalidOperationException("Management state includes an invalid directory component.");
+                VerifyAcl(node.GetAccessControl(), user, privateObject: node == directory);
+            }
+            return handles;
+        }
+        catch
+        {
+            handles.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class DirectoryHandles : IDisposable
+    {
+        private readonly Stack<SafeFileHandle> handles = new();
+        internal void Add(SafeFileHandle handle) => handles.Push(handle);
+        public void Dispose()
+        {
+            while (handles.TryPop(out var handle))
+                handle.Dispose();
         }
     }
 
@@ -83,9 +134,6 @@ internal static class WindowsManagementStorage
                 throw new InvalidOperationException();
             var path = Path.Combine(directory, rehearsal ? "test-runtime" : "production-runtime");
             using var stream = OpenPrivateFile(path);
-            if (!GetFileInformationByHandle(stream.SafeFileHandle, out var info) || info.LinkCount != 1 ||
-                (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
-                throw new InvalidOperationException();
             var length = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
             if (length == 0 || length > maximumBytes)
                 throw new InvalidOperationException();
@@ -113,22 +161,53 @@ internal static class WindowsManagementStorage
 
     private static FileStream OpenPrivateFile(string path)
     {
+        if (!Path.IsPathFullyQualified(path) || path != Path.GetFullPath(path) || path.AsSpan(2).Contains(':'))
+            throw new InvalidOperationException("Management grants require a canonical local path.");
         var file = new FileInfo(path);
-        VerifyDirectory(file.Directory ?? throw new InvalidOperationException("Missing grant directory."));
-        if ((file.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
-            throw new InvalidOperationException("Management grants require a private regular file.");
-        var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
+        using var chain = HoldDirectory(file.Directory ?? throw new InvalidOperationException("Missing grant directory."), user);
+        var handle = OpenHandle(file.FullName, GenericRead, FileShare.Read);
         try
         {
-            VerifyFile(stream);
-            return stream;
+            var info = FileInformation(handle);
+            if (info.LinkCount != 1 ||
+                (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+                throw new InvalidOperationException("Management grants require a private regular file with one link.");
+            var stream = new FileStream(handle, FileAccess.Read);
+            try
+            {
+                VerifyAcl(stream.GetAccessControl(), user, privateObject: true);
+                return stream;
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
         }
         catch
         {
-            stream.Dispose();
+            handle.Dispose();
             throw;
         }
     }
+
+    private static SafeFileHandle OpenHandle(string path, uint access, FileShare share, uint options = 0)
+    {
+        var handle = CreateFile(path, access, share, IntPtr.Zero, OpenExisting, OpenReparsePoint | options, IntPtr.Zero);
+        if (!handle.IsInvalid) return handle;
+        handle.Dispose();
+        throw new IOException("Could not open the private NTFS path.");
+    }
+
+    private static WindowsFileInformation FileInformation(SafeFileHandle handle) =>
+        GetFileInformationByHandle(handle, out var info)
+            ? info : throw new IOException("Could not verify the open NTFS object.");
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share,
+        IntPtr security, uint creation, uint flags, IntPtr template);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowsFileInformation

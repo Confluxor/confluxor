@@ -101,3 +101,14 @@ dotnet "$fixture/bin/Release/net10.0/WindowsDatabaseCredentialChecks.dll" $State
 A complete unattended database receipt also requires an installed SCM run with a synthetic trusted issuer, a separate disposable PostgreSQL 17.12 target, native restricted SCM identity, and verified TLS/SCRAM for the portable production-shaped profile on that disposable database. Keep the existing independent migration and runtime roles. Set `ORCHESTRIX_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY` to the dedicated normalized local NTFS path. Provision only the selected realm's credential in that directory. Give the Worker account read access and reserve write authority for the authorized supervisor. Configure no password environment value or POSIX mount alongside it. Use separate paths, SCM identities and database grants for test and production. Apply the credential change by atomic file replacement, revoke the old PostgreSQL access and restart the service to terminate its old physical connections. Check startup and actual connection as the SCM account, along with rejection of a missing realm leaf, exposed files or ancestors, file/ancestor reparse points, hard links, conflicting sources and revoked login. Keep the listener and test database privately reachable.
 
 The component fixture exercises purpose selection, missing leaf, rotation, UTF-8/size controls and private file permission. The installed database run, authenticated workspaces, encrypted upgrade/restore and engineering effect recovery retain separate gates. Keep both Windows architectures stopped after capturing redacted exit status, revision, artifact digest and permission outcomes.
+
+
+Candidate credential reads additionally pin verified NTFS directory handles without delete sharing while opening the leaf. The leaf opens without reparse traversal and must be regular with one link. Its ACL is checked and the bytes are read from the same handle. Run the independent hard-link fixture as the same unprivileged verifier after preparing the private NTFS parent.
+
+```powershell
+$links = 'tests/independent/platform/windows-credential-links'
+dotnet build "$links/WindowsCredentialLinkChecks.csproj" -c Release -m:1 --disable-build-servers
+dotnet "$links/bin/Release/net10.0/WindowsCredentialLinkChecks.dll" $StateParent
+```
+
+The stricter open path applies to the Windows grant file and database secret. It compiles on the maintenance Mac. Restricted-account execution, SCM behavior and compatibility with Windows system-volume ownership rules require native x64 and ARM64 verification.
