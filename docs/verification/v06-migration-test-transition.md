@@ -529,3 +529,79 @@ The seven remaining partial V06 requirements remain binding.
 ## Focused recovery protected preflights
 
 The owner-native publication setup reached the inherited Seed build but neither selected body. The focused delivery contains an exact unapplied correction for the nested companion Compile glob, a separate protected Workflow synthetic Docker protocol correction, and an exact RecoveryChecks nested-project Compile exclusion. The financial correction was prompted by an actual affected-suite failure in this batch. No proposal changes registrations or immutable SQL. Each complete diff and every expected post-image are pinned in the delivery manifest. [Evidence and application procedure](v06-focused-recovery.md)
+
+## V06 focused execution recovery and fixture reconciliation
+
+```text
+Authorising principal: Repository owner, Moe
+Recorded UTC: 2026-12-08T20:05:34Z
+Exact protected base: 7cf0d7e8a8ada256263b6f3b71d118bca00664e3
+Application candidate: 62ed282c1d5af7d7210232553981c5923cff669b
+
+The owner explicitly approved the publication, Docker and financial
+fixture patches in that order, with the following exact identities.
+
+Publication patch:
+56ed8c1be801d772347e8f3b8a784ffa72a01d6e023130081e5d3b84e6b05d58
+
+Docker patch:
+bfca2f295b8d00e9c5d3991395b33c9faf83022cbbb12cd2d712dd2bfc2da088
+
+Financial patch:
+3b9795fb7175554ab0ae24805c599aaafbe8f4e5836774a56e403b27efe9e2b8
+
+Approved post-images:
+0bc9930c729b8414787d3281342c790f30683be327dbf9680bc4ad45bcab603b  tests/independent/engineering/Seed.csproj
+a46277979e7c7154b20915f9d9334625e653b26dc0716d58de427b4fb5090e8d  tests/independent/engineering/V06PublicationCommit/Program.cs
+89fb2e29bd46a9c984fd3dc514e253c1afc099d27fb2354ab221fcd61513d621  tests/independent/engineering/v06_publication_commit_ack_postgresql.py
+a00c83aea67d0d63149f2ba417cd55aa749d488854a9cc9ecbc367477da107e3  tests/Orchestrix.Workflows.Tests/DockerContainment.cs
+4edb4a85d4b6c7014fc5f4d7c64d939ddc71abbc7f8e147ce20581a289390c8d  tests/independent/recovery/RecoveryChecks.csproj
+
+Operational recovery script:
+scripts/recover-container-launcher.py
+
+Previous SHA-256: cda33a1a303410aeaeef944f54c2835c2bccaf899c9de823502b016cf6a60161
+Candidate SHA-256: ac7e70c9ed5bde713394a764900e6fdd670cb4ffc35f7928c717ec678170dc1a
+
+The existing private development classifier reports only three
+additive protected fixtures and no immutable violations.
+The operational recovery component is not classified as a protected
+verification runner. Its exact transition is independently pinned.
+
+No other existing protected change, registration change, new
+exception or private integration is authorised.
+```
+
+- Qualification revision: 9d2a9425677442528d37f980f4f59ae668630e84
+- Approved publication commit: 015ec2ee1d1719eb4616f414522bad9ab3b56401
+- Approved docker commit: 4f74496f51ee75383fcd18416867d93c2e49418f
+- Approved financial commit: 9d2a9425677442528d37f980f4f59ae668630e84
+
+The publication correction preserves the original fault predicates and strengthens exact draft and commit evidence. The Docker correction verifies durable intent and exact create/start/removal ownership. The financial correction excludes only the nested companion source subtree.
+
+The operational recovery script transition is pinned under standing development authority. The existing verification mechanisms and immutable assets remain protected.
+
+The preliminary archive digest comparison was inconclusive because its representation differed from the delivered tree manifest. Adoption verified the pinned bundle, exact commit, Git tree object, ancestry and original adoption procedure.
+
+### Native results
+
+| Workload | Exit or disposition |
+| --- | --- |
+| postgres-preflight | 0 |
+| publication | 1 |
+| docker-ownership | 0 |
+| polling-failure | 0 |
+| guest-effect-receipts | 0 |
+| historical-launcher-ownership | 0 |
+| guest-ownership | 0 |
+| supervisor-drain | 0 |
+| affected-regressions | 0 |
+
+- Strict body receipt, publication: open.
+- Strict body receipt, docker-ownership: passed.
+- Strict body receipt, polling-failure: passed.
+- Strict body receipt, guest-effect-receipts: passed.
+- Strict body receipt, historical-launcher-ownership: passed.
+- Strict body receipt, guest-ownership: passed.
+
+Individual executable and registered regression receipts require review. Historical failures remain preserved. Native engine containment, cumulative acceptance and private integration remain open.
