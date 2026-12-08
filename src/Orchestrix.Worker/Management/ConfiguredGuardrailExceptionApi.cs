@@ -46,7 +46,16 @@ internal static class ConfiguredGuardrailExceptionApi
                     {
                         if (!decision.Allowed) return Results.Conflict();
                         if (input.Action == "use")
+                        {
+                            // The durable decision can outlive the current identity
+                            // evidence while persistence is waiting for acknowledgement.
+                            if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) != current)
+                            {
+                                await audit.RecordSystemDecisionAsync(SecurityDecision.AuthenticationDenied, context.RequestAborted);
+                                return Results.Unauthorized();
+                            }
                             context.Response.Headers["X-Orchestrix-Diagnostic"] = diagnostic();
+                        }
                         return Results.Json(decision, GuardrailRequestJson.Default.GuardrailDecision);
                     }
                 }

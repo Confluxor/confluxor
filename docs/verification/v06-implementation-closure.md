@@ -28,8 +28,9 @@ authority. Every successful decision requires exactly one lifecycle append.
 A denied repeat with an occupied lifecycle key appends a typed operational
 security event within the same transaction with the original request ID,
 actor, attempted action and policy binding. Commit acknowledgement is
-required before the method returns authority. The stock exception registry
-has no eligible rule.
+required before the method returns authority. The HTTP boundary rechecks
+the same authenticated owner immediately before invoking the diagnostic.
+The stock exception registry has no eligible rule.
 
 The independent native driver covers both lineages, exact binding, wrongful
 scope, actor, operation and policy, one concurrent winner, fresh previews,
