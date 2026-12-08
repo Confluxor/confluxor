@@ -37,6 +37,7 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             .ThenBy(row => row.Job.Work.Id);
         var accounts = snapshot.Accounts.ToDictionary(a => a.Definition.Id);
         var rows = snapshot.Reservations.ToLookup(r => r.JobId);
+        var settlements = snapshot.Settlements.ToLookup(s => s.Evidence.JobId);
         var previouslyAttempted = new HashSet<(string? Project, string Task, WorkflowMode Mode)>();
         var activity = new List<Activity>();
         foreach (var row in jobs)
@@ -45,7 +46,9 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             var mode = row.Events[0].Inputs.Definition!.Mode;
             var item = (job.Work.ProjectId, job.Work.TaskId, mode);
             var inPeriod = job.EnqueuedAt >= fromUtc && job.EnqueuedAt < toUtc;
-            var execution = job.DispatchId is { } dispatch && executions is not null
+            var localBuild = mode == WorkflowMode.Build && job.Work.Funding == ExecutionFunding.Local &&
+                row.Events[0].Inputs.EngineeringPolicyDigest is not null;
+            var execution = !localBuild && job.DispatchId is { } dispatch && executions is not null
                 ? await executions.GetExecutionAsync(dispatch, token).ConfigureAwait(false) : null;
             if (execution is not null && (execution.TaskId != job.Work.TaskId ||
                 execution.ProjectId != job.Work.ProjectId || execution.ProviderId != job.Work.ProviderId))
@@ -60,11 +63,17 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
                 key.Kind == SchedulingTransaction.ProviderCostKind(job.Work.Funding)).Select(r => r.Actual).Distinct().ToArray();
             if (costs.Length > 1) throw new InvalidOperationException("Provider cost evidence disagrees.");
             var outcome = completion?.Outcome;
+            var build = localBuild ? BuildOutcome(job, settlements[job.Work.Id]) : null;
+            // Generated inference stages remain visible as attempts. They are not separate engineering tasks.
+            var taskRequest = !job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal);
+            var produced = build is not null || completion?.ProviderStatus == ExecutionStatus.Succeeded;
+            var completed = build?.Passed ?? outcome == CoordinatedExecutionOutcome.Succeeded;
+            var finished = build?.At ?? execution?.FinishedAt;
+            var known = build is not null || outcome.HasValue;
             activity.Add(new(item, job.Work.Funding, job.DispatchId is not null, invoked, retry,
-                completion?.ProviderStatus == ExecutionStatus.Succeeded,
-                outcome == CoordinatedExecutionOutcome.Succeeded, outcome.HasValue,
+                taskRequest, produced, completed, known,
                 row.Events.Any(e => e.Kind is ClarificationEventKind.Opened or ClarificationEventKind.FollowUp),
-                execution?.FinishedAt is { } finish && outcome.HasValue && finish >= job.EnqueuedAt
+                finished is { } finish && known && finish >= job.EnqueuedAt
                     ? (finish - job.EnqueuedAt).Ticks / (decimal)TimeSpan.TicksPerSecond : null,
                 costs.SingleOrDefault()));
         }
@@ -81,9 +90,10 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             var known = g.Count(a => a.KnownOutcome);
             var failed = g.Count(a => a.KnownOutcome && !a.Completed);
             var clarified = g.Count(a => a.Clarified);
-            return new MemberModeActivity(g.Key, g.Select(a => a.Item).Distinct().Count(),
-                g.Where(a => a.Produced).Select(a => a.Item).Distinct().Count(),
-                g.Where(a => a.Completed).Select(a => a.Item).Distinct().Count(),
+            var tasks = g.Where(a => a.TaskRequest);
+            return new MemberModeActivity(g.Key, tasks.Select(a => a.Item).Distinct().Count(),
+                tasks.Where(a => a.Produced).Select(a => a.Item).Distinct().Count(),
+                tasks.Where(a => a.Completed).Select(a => a.Item).Distinct().Count(),
                 g.Count(a => a.Dispatched), g.Count(a => a.Invoked == 1), g.Count(a => a.Retry),
                 g.Count(a => a.Dispatched && a.Invoked is null), failed, known, clarified,
                 known == 0 ? null : failed / (decimal)known, clarified / (decimal)g.Count(),
@@ -102,6 +112,31 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             : state.IsWorkspaceAdministrator(workspace, actor);
     }
 
+    private static (bool Passed, DateTimeOffset At)? BuildOutcome(ScheduledJob job,
+        IEnumerable<RecordedSettlement> settlements)
+    {
+        if (job is not { Governed: true, State: ScheduledState.Completed, TerminalConfirmed: true,
+                Work.Funding: ExecutionFunding.Local }) return null;
+        const string accepted = "t04-candidate:";
+        const string failed = "v02-verification-failed:";
+        // The local Build publishes the candidate reference in its terminal scheduler transaction.
+        // It has no coordinator completion for its synthetic local-check dispatch.
+        foreach (var receipt in settlements.Where(s => s.Evidence.TerminalConfirmed &&
+                     s.RecordedAt >= job.EnqueuedAt).OrderByDescending(s => s.RecordedAt))
+        {
+            var reference = receipt.Evidence.EvidenceReference;
+            if (job.Reason == SchedulingReason.None && IsArtifact(reference, accepted))
+                return (true, receipt.RecordedAt);
+            if (job.Reason == SchedulingReason.WorkUnavailable && IsArtifact(reference, failed))
+                return (false, receipt.RecordedAt);
+        }
+        return null;
+
+        static bool IsArtifact(string reference, string prefix) =>
+            reference.StartsWith(prefix, StringComparison.Ordinal) &&
+            reference.Length == prefix.Length + 64 && reference[prefix.Length..].All(char.IsAsciiHexDigit);
+    }
+
     private static MemberCreditBalance Rollup(IEnumerable<MemberCreditBalance> balances) =>
         balances.Aggregate(new MemberCreditBalance(0, 0, 0, 0, 0, null), (sum, b) =>
             new(sum.AvailableUsd + b.AvailableUsd, sum.ReservedUsd + b.ReservedUsd,
@@ -109,6 +144,6 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
                 sum.UnresolvedUsd + b.UnresolvedUsd, null));
 
     private sealed record Activity((string? Project, string Task, WorkflowMode Mode) Item, ExecutionFunding Funding,
-        bool Dispatched, decimal? Invoked, bool Retry, bool Produced, bool Completed, bool KnownOutcome,
+        bool Dispatched, decimal? Invoked, bool Retry, bool TaskRequest, bool Produced, bool Completed, bool KnownOutcome,
         bool Clarified, decimal? Seconds, decimal? Cost);
 }
