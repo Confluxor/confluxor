@@ -215,3 +215,20 @@ modifications, external operations or integration into main.
 
 This entry records adoption authority, not successful native
 verification. Native evidence must be recorded separately.
+
+## V05 checkout migration inventory reconciliation
+
+- Authorisation date: 2026-12-08T12:25:12Z
+- Authorising principal: repository owner, Moe.
+- Approved base: 6fe32cfbab454bc552c5941177fc02d4850e0f51
+- Approved patch: 01-checkout-migration-inventory.patch
+- SHA-256: 98bb8d8767af1ca4b7889fc5bf169f14315c9a43108a3969f2a7e2e23402f0e5
+
+The owner explicitly authorised changing the exact expected
+migration count from 16 to 18 per lineage.
+
+Legacy migrations 1–18 and portable migrations 1001–1018
+remain independently specified.
+
+All other fixture assertions and historical migrations remain
+unchanged. Native acceptance requires separate execution evidence.
