@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
+using Orchestrix.Worker.Management;
 
 namespace Orchestrix.Worker.Workflows;
 
@@ -14,7 +15,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     public FileEngineeringCandidateStore(string directory)
     {
-        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ||
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()) ||
             !Path.IsPathFullyQualified(directory))
             throw new ArgumentException("A private absolute candidate directory is required.");
 
@@ -25,7 +26,18 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     internal bool PrivateDirectory()
     {
-        if (OperatingSystem.IsWindows()) return false;
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var ancestry = WindowsManagementStorage.HoldPrivateDirectory(directory);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
         for (var ancestor = new DirectoryInfo(directory); ancestor is not null; ancestor = ancestor.Parent)
         {
             if (!ancestor.Exists || ancestor.LinkTarget is not null ||
@@ -44,22 +56,42 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     {
         try
         {
-            if (OperatingSystem.IsWindows() || Path.GetDirectoryName(path) != directory || !PrivateDirectory()) return null;
-            var info = new FileInfo(path);
-            if (!info.Exists || info.LinkTarget is not null ||
-                (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (Path.GetDirectoryName(path) != directory) return null;
+            await using var file = OperatingSystem.IsWindows()
+                ? WindowsManagementStorage.OpenPrivateFile(path) : OpenUnixArtifact(path);
+            if (file is null) return null;
             var length = file.Length;
-            if (length < min || length > max || File.GetUnixFileMode(file.SafeFileHandle) != PrivateFile) return null;
+            if (length < min || length > max) return null;
             var bytes = new byte[(int)length];
             await file.ReadExactlyAsync(bytes, token);
             if (file.ReadByte() != -1) return null;
             return bytes;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private FileStream? OpenUnixArtifact(string path)
+    {
+        if (!PrivateDirectory()) return null;
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget is not null ||
+            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (File.GetUnixFileMode(file.SafeFileHandle) == PrivateFile) return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+        file.Dispose();
+        return null;
     }
 
     public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
@@ -114,16 +146,19 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
-        if (Path.GetDirectoryName(target) != directory || !PrivateDirectory())
+        if (Path.GetDirectoryName(target) != directory || !OperatingSystem.IsWindows() && !PrivateDirectory())
             throw new InvalidDataException("Candidate storage boundary changed.");
+        // Keep all Windows ancestors pinned across creation, flush, publication and cleanup.
+        using var ancestry = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
         var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            await using (var file = new FileStream(temporary, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew, Access = FileAccess.Write,
-                UnixCreateMode = PrivateFile
-            }))
+            await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary)
+                : new FileStream(temporary, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew, Access = FileAccess.Write,
+                    UnixCreateMode = PrivateFile
+                }))
             {
                 await file.WriteAsync(bytes, token);
                 file.Flush(flushToDisk: true);

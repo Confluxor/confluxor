@@ -159,10 +159,46 @@ internal static class WindowsManagementStorage
         }
     }
 
-    private static FileStream OpenPrivateFile(string path)
+    internal static IDisposable HoldPrivateDirectory(string path)
+    {
+        RequireCanonicalPath(path);
+        using var identity = WindowsIdentity.GetCurrent();
+        return HoldDirectory(new DirectoryInfo(path),
+            identity.User ?? throw new InvalidOperationException("Missing service identity."));
+    }
+
+    internal static FileStream CreatePrivateFile(string path)
+    {
+        RequireCanonicalPath(path);
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
+        var acl = new FileSecurity();
+        acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+        var stream = new FileInfo(path).Create(FileMode.CreateNew,
+            FileSystemRights.Write | FileSystemRights.ReadPermissions, FileShare.None, 4096, FileOptions.None, acl);
+        try
+        {
+            VerifyPrivateLeaf(stream.SafeFileHandle);
+            VerifyAcl(stream.GetAccessControl(), user, privateObject: true);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static void RequireCanonicalPath(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path != Path.GetFullPath(path) || path.AsSpan(2).Contains(':'))
-            throw new InvalidOperationException("Management grants require a canonical local path.");
+            throw new InvalidOperationException("A canonical local NTFS path is required.");
+    }
+
+    internal static FileStream OpenPrivateFile(string path)
+    {
+        RequireCanonicalPath(path);
         var file = new FileInfo(path);
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
@@ -170,10 +206,7 @@ internal static class WindowsManagementStorage
         var handle = OpenHandle(file.FullName, GenericRead, FileShare.Read);
         try
         {
-            var info = FileInformation(handle);
-            if (info.LinkCount != 1 ||
-                (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
-                throw new InvalidOperationException("Management grants require a private regular file with one link.");
+            VerifyPrivateLeaf(handle);
             var stream = new FileStream(handle, FileAccess.Read);
             try
             {
@@ -191,6 +224,14 @@ internal static class WindowsManagementStorage
             handle.Dispose();
             throw;
         }
+    }
+
+    private static void VerifyPrivateLeaf(SafeFileHandle handle)
+    {
+        var info = FileInformation(handle);
+        if (info.LinkCount != 1 ||
+            (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+            throw new InvalidOperationException("A private regular NTFS file with one link is required.");
     }
 
     private static SafeFileHandle OpenHandle(string path, uint access, FileShare share, uint options = 0)
