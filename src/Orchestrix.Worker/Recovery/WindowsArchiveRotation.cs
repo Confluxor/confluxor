@@ -70,7 +70,7 @@ internal static class WindowsArchiveRotation
         var statement = Receipt(planPin, ciphertext, replacementKey);
         var hasStage = MatchReceipt(staged, statement);
         var hasVerification = MatchReceipt(verified, statement);
-        if ((hasStage || hasVerification) && ciphertext is null || hasVerification && !hasStage)
+        if (((hasStage || hasVerification) && ciphertext is null) || (hasVerification && !hasStage))
             throw new InvalidDataException("Migration progress is incomplete.");
 
         if (confirm)
@@ -143,12 +143,22 @@ internal static class WindowsArchiveRotation
     private static void Publish(string path, byte[] bytes)
     {
         var pending = Path.Combine(Path.GetDirectoryName(path)!, Guid.NewGuid().ToString("N") + ".receipt-stage");
-        using (var output = WindowsManagementStorage.CreatePrivateFile(pending))
+        var created = false;
+        try
         {
-            output.Write(bytes);
-            output.Flush(flushToDisk: true);
+            using (var output = WindowsManagementStorage.CreatePrivateFile(pending))
+            {
+                created = true;
+                output.Write(bytes);
+                output.Flush(flushToDisk: true);
+            }
+            WindowsManagementStorage.PublishPrivateFile(pending, path);
+            created = false;
         }
-        WindowsManagementStorage.PublishPrivateFile(pending, path);
+        finally
+        {
+            if (created) File.Delete(pending);
+        }
     }
 
     private static async Task<string> DigestAsync(string path, CancellationToken token)

@@ -34,7 +34,7 @@ internal static class WindowsArchive
                     arguments[10], arguments[12], arguments[14], deadline.Token));
             return 0;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException)
         {
             Console.Error.WriteLine(error is OperationCanceledException or TimeoutException
