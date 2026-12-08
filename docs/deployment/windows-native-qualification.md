@@ -154,7 +154,7 @@ Guest policy example. Substitute the exact approved values before hashing the po
 }
 ```
 
-Add this object to the stock Windows engineering catalog. SHA-256 strings use lowercase hex. The executable check is optional and the default profile is unchanged. One guest runs one check at a time. Use one engineering Worker initially.
+Add this object to the stock Windows engineering catalog. SHA-256 strings use lowercase hex. The executable check is optional and the default profile is unchanged. The adapter requires explicit `classical` transport approval. It does not supply connection-bound hybrid evidence and refuses a hybrid-required policy. One guest runs one check at a time. Use one engineering Worker initially.
 
 ```json
 {
@@ -168,7 +168,8 @@ Add this object to the stock Windows engineering catalog. SHA-256 strings use lo
     "identityFile": "D:\\orchestrix\\executor-keys\\check-identity",
     "knownHostsFile": "D:\\orchestrix\\executor-keys\\known_hosts",
     "knownHostsSha256": "KNOWN_HOSTS_SHA256",
-    "approvedGuestPolicySha256": "GUEST_POLICY_SHA256"
+    "approvedGuestPolicySha256": "GUEST_POLICY_SHA256",
+    "transportPolicy": "classical"
   }
 }
 ```

@@ -14,7 +14,7 @@ using Orchestrix.Worker.Management;
 namespace Orchestrix.Worker.Workflows;
 
 public sealed record WindowsIsolatedBuildSettings(string Host, string LocalAddress, int Port, string User, string OpenSshExecutable,
-    string OpenSshSha256, string IdentityFile, string KnownHostsFile, string KnownHostsSha256, string ApprovedGuestPolicySha256);
+    string OpenSshSha256, string IdentityFile, string KnownHostsFile, string KnownHostsSha256, string ApprovedGuestPolicySha256, string TransportPolicy);
 
 /// <summary>Runs the supplemental executable check in a separately provisioned Hyper-V Linux guest.</summary>
 [SupportedOSPlatform("windows")]
@@ -26,6 +26,9 @@ internal sealed class WindowsIsolatedBuildVerifier : IEngineeringExecutableCheck
 
     internal WindowsIsolatedBuildVerifier(WindowsIsolatedBuildSettings settings)
     {
+        // This adapter cannot attest the algorithm negotiated on the running SSH connection.
+        if (settings.TransportPolicy != "classical")
+            throw new InvalidOperationException("The executable Build transport requires explicit classical approval.");
         if (!PrivateIpv4(settings.Host) || !PrivateIpv4(settings.LocalAddress) || settings.Host == settings.LocalAddress ||
             settings.Port is < 1 or > 65535 ||
             settings.User is not { Length: > 0 and <= 32 } || !char.IsAsciiLetterLower(settings.User[0]) ||
