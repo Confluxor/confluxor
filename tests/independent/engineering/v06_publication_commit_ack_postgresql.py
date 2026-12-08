@@ -22,6 +22,7 @@ NOTICE = b"Morchestrix-fixture-publication-commit"
 class PublicationCommitConnection(socketserver.BaseRequestHandler):
     def handle(self):
         armed = False
+        commit_completed = False
         with socket.create_connection(("127.0.0.1", self.server.backend), timeout=20) as postgres:
             self.request.settimeout(20)
 
@@ -52,13 +53,17 @@ class PublicationCommitConnection(socketserver.BaseRequestHandler):
                             return
                         if header[:1] == b"N" and NOTICE in body.split(b"\0"):
                             armed = True
-                        if header[:1] == b"C":
-                            if armed and body == b"COMMIT\0":
+                        if commit_completed:
+                            # Neither CommandComplete nor the following idle status reaches Npgsql.
+                            if header[:1] == b"Z" and body == b"I":
                                 with self.server.lock:
                                     self.server.drops += 1
-                                return
-                            if body == b"ROLLBACK\0":
-                                armed = False
+                            return
+                        if armed and header[:1] == b"C" and body == b"COMMIT\0":
+                            commit_completed = True
+                            continue
+                        if header[:1] == b"E" or header[:1] == b"C" and body == b"ROLLBACK\0":
+                            armed = False
                         self.request.sendall(header + body)
             except OSError:
                 pass
@@ -79,6 +84,7 @@ class PublicationCommitAcknowledgements(JoinedMonetaryPilot):
     def prepare_databases(cls):
         super().prepare_databases()
         project = Path(__file__).resolve().parent / "V06PublicationCommit/V06PublicationCommit.csproj"
+        cls.lifecycle_phase = "publication-companion-publish"
         cls.command("dotnet", "publish", str(project), "-c", "Release", "--no-self-contained",
                     "--disable-build-servers", "-m:1", "-o", str(cls.root / "publication-commit"))
 
@@ -240,6 +246,9 @@ class PublicationCommitAcknowledgements(JoinedMonetaryPilot):
         self.assertTrue(draft["draft"])
         self.assertEqual(review["manifest"]["git"]["candidateCommit"], draft["head"]["sha"])
         self.assertIn(digest, draft["body"])
+        self.assertEqual("orchestrix/draft/" + digest.lower(), draft["head"]["ref"])
+        self.assertEqual({"Name": draft["head"]["ref"], "Commit": draft["head"]["sha"]},
+                         json.loads((self.remote / "branch.json").read_bytes()))
         self.start_worker()
         with ThreadPoolExecutor(max_workers=2) as pool:
             first, second = pool.map(lambda _: self.api("POST", destination + "/reconcile"), range(2))
