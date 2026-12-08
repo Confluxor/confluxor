@@ -1,5 +1,7 @@
 # Orchestrix
 
+The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery and evidence](docs/verification/v06-focused-recovery.md)
+
 V06 adds cutoff-bound workspace recovery, current-authority rechecks, bounded engineering drain and exact publication reconciliation after uncertain database commits. The reference Mac passed both GUI and explicit user/Background Worker lifecycles. Native commit fault injection and independent qualification remain open. [V06 residual evidence](docs/verification/v06-residual-closure.md)
 
 The reference Mac passed joined pilot restore, reporting server and the original installed reporting parity journey at the adopted V06 Batch 2 revision. The minimal macOS Background probe passed at that checkpoint. Windows can select Hyper-V isolated executable checks and an encrypted cutoff procedure. Native qualification of the complete Windows profiles remains open. [Batch 2 continuation](docs/verification/v06-batch2-continuation.md)

@@ -1,5 +1,7 @@
 # Changelog
 
+- V06 focused recovery adds pre-start Docker ownership, exact guest outcome replay, bounded engineering drain on polling failure and canonical draft receipt disclosure. [Evidence and open gates](docs/verification/v06-focused-recovery.md)
+
 ## V06 residual implementation
 
 - Retry exact draft reconciliation after an uncertain database acknowledgement. Keep the one durable create fence and retain observed receipts across caller withdrawal.

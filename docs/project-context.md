@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery ledger](verification/v06-focused-recovery.md)
+
 Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 
 ## V06 development handoff

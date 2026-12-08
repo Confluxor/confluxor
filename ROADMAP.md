@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery ledger](docs/verification/v06-focused-recovery.md)
+
 V06 residual work adds publication database acknowledgement recovery, effect-time identity rechecks, bounded engineering drain and POSIX CMS migration resume. The owner-native Batch 3 results passed both macOS launchd lifecycle scopes. Native database fault scenarios, complete mediation, platform recovery and exact-candidate verification remain open. [Residual implementation and evidence](docs/verification/v06-residual-closure.md)
 
 V06 Batch 2 adds an optional Windows guest executor and portable Windows cutoff capture, verification and runtime-state restore. The exposed Windows profile still requires installed containment, crash, credential and recovery evidence on x64 and ARM64. The reference Mac's original reporting journey and minimal Background probe passed at the adopted Batch 2 revision. Later scoped Background lifecycle evidence and exact cumulative acceptance are tracked in the residual V06 record. [Continuation and owner-native checks](docs/verification/v06-batch2-continuation.md)

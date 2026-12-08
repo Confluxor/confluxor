@@ -525,3 +525,7 @@ The seven remaining partial V06 requirements remain binding.
 - OwnerGuardrails executable exit: passed.
 - OwnerGuardrails scenario count requires receipt review.
 - Cumulative verification and private integration remain open.
+
+## Focused recovery protected preflights
+
+The owner-native publication setup reached the inherited Seed build but neither selected body. The focused delivery contains an exact unapplied correction for the nested companion Compile glob, a separate protected Workflow synthetic Docker protocol correction, and an exact RecoveryChecks nested-project Compile exclusion. The financial correction was prompted by an actual affected-suite failure in this batch. No proposal changes registrations or immutable SQL. Each complete diff and every expected post-image are pinned in the delivery manifest. [Evidence and application procedure](v06-focused-recovery.md)
