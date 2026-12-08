@@ -77,7 +77,8 @@ public sealed partial class ManagementIdentity
     {
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidOperationException("An absolute identity configuration path is required.");
-        using var stream = File.OpenRead(path);
+        using var stream = OperatingSystem.IsWindows()
+            ? WindowsManagementStorage.OpenPrivateFile(path) : File.OpenRead(path);
         return Load(stream, recoveryRevocationsSha256);
     }
 
@@ -155,7 +156,9 @@ public sealed partial class ManagementIdentity
     private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, byte[]? expectedDigest = null)
     {
         const int limit = 64 * 1024;
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var file = OperatingSystem.IsWindows()
+            ? WindowsManagementStorage.OpenPrivateFile(path)
+            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var length = file.Length;
         if (length is < 1 or > limit)
             throw new InvalidOperationException("Invalid revocation data size.");

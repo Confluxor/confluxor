@@ -1,6 +1,7 @@
 using System.Text;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
+using Orchestrix.Worker.Management;
 
 namespace Orchestrix.Worker.Workflows;
 
@@ -15,8 +16,12 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
     {
         this.catalog = catalog;
         this.store = store;
+        if (OperatingSystem.IsWindows())
+        {
+            objects = WindowsManagementStorage.EnsurePrivateChildDirectory(catalog.OutputDirectory, "git-objects");
+            return;
+        }
         objects = Path.Combine(catalog.OutputDirectory, "git-objects");
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         Directory.CreateDirectory(objects, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (new DirectoryInfo(objects).LinkTarget is not null || File.GetUnixFileMode(objects) !=
             (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
@@ -57,7 +62,9 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         var changes = build.ReadChanges();
         using var time = CancellationTokenSource.CreateLinkedTokenSource(token);
         time.CancelAfter(TimeSpan.FromSeconds(15));
-        using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository, revision.Length, time.Token);
+        using var privateObjects = HoldWindowsObjects(time.Token);
+        using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository,
+            revision.Length, time.Token, catalog.OutputDirectory);
         if (await git.SourceRefAsync("refs/heads/" + target.TargetBranch, time.Token) != revision ||
             (await git.RunWithInputAsync(default, objects, time.Token, "rev-list", "--parents", "-1", head))?.TrimEnd() != head + " " + revision)
             return null;
@@ -71,9 +78,21 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         build.Candidate.BaseRevisions.Count == 1 && revision.Length is 40 or 64 && revision.All(char.IsAsciiHexDigit) &&
         build.Candidate.DiffDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit);
 
-    private bool PrivateObjects() => !OperatingSystem.IsWindows() && store.PrivateDirectory() &&
+    private bool PrivateObjects() => store.PrivateDirectory() && (OperatingSystem.IsWindows() ||
         new DirectoryInfo(objects) is { Exists: true, LinkTarget: null } &&
-        File.GetUnixFileMode(objects) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.GetUnixFileMode(objects) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+
+    private IDisposable? HoldWindowsObjects(CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var directory = WindowsManagementStorage.HoldPrivateDirectory(objects);
+        try
+        {
+            WindowsManagementStorage.VerifyPrivateTree(objects, token);
+            return directory;
+        }
+        catch { directory.Dispose(); throw; }
+    }
 
     private async Task<string?> MaterializeAsync(ReviewedBuild build, CancellationToken token)
     {
@@ -83,7 +102,9 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         var changes = build.ReadChanges();
         using var time = CancellationTokenSource.CreateLinkedTokenSource(token);
         time.CancelAfter(TimeSpan.FromSeconds(15));
-        using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository, revision.Length, time.Token);
+        using var privateObjects = HoldWindowsObjects(time.Token);
+        using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository,
+            revision.Length, time.Token, catalog.OutputDirectory);
         if (!await git.SourceIsBareAsync(time.Token) ||
             await git.SourceRefAsync("refs/heads/" + catalog.DraftTarget!.TargetBranch, time.Token) != revision ||
             await git.RunWithInputAsync(default, objects, time.Token, "read-tree", revision) is null) return null;

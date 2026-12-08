@@ -190,7 +190,13 @@ public static class ManagementHost
 
             await using var app = builder.Build();
             app.Lifetime.ApplicationStarted.Register(queue.Start);
-            app.Lifetime.ApplicationStopping.Register(queue.Stop);
+            app.Lifetime.ApplicationStopping.Register(() =>
+            {
+                queue.Stop();
+                workflow?.Controls.StopAdmission();
+                workflow?.Controls.StopDispatch();
+                workflow?.Controls.StopPublication();
+            });
             app.Use(async (context, next) =>
             {
                 if (!string.Equals(context.Request.Host.Host, "127.0.0.1", StringComparison.Ordinal) ||

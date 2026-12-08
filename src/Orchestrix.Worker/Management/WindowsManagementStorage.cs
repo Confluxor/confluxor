@@ -61,6 +61,7 @@ internal static class WindowsManagementStorage
                 // Hold the checked ancestor without delete sharing before resolving its child.
                 var handle = OpenHandle(node.FullName, ReadAttributes, FileShare.Read | FileShare.Write, BackupSemantics);
                 handles.Add(handle);
+                VerifyOpenedName(handle, node.FullName);
                 var info = FileInformation(handle);
                 if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory)
                     throw new InvalidOperationException("Management state includes an invalid directory component.");
@@ -167,6 +168,56 @@ internal static class WindowsManagementStorage
             identity.User ?? throw new InvalidOperationException("Missing service identity."));
     }
 
+    internal static string EnsurePrivateChildDirectory(string parent, string name)
+    {
+        using var ancestry = HoldPrivateDirectory(parent);
+        var path = Path.Combine(parent, name);
+        RequireCanonicalPath(path);
+        if (!string.Equals(Path.GetDirectoryName(path), parent, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("A direct private NTFS child is required.");
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
+        var acl = new DirectorySecurity();
+        acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(path).Create(acl);
+        using var child = HoldPrivateDirectory(path);
+        return path;
+    }
+
+    internal static void VerifyPrivateTree(string path, CancellationToken token)
+    {
+        var pending = new Stack<(string Path, int Depth)>();
+        pending.Push((path, 0));
+        int entries = 0;
+        while (pending.TryPop(out var next))
+        {
+            using var directory = HoldPrivateDirectory(next.Path);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(next.Path))
+            {
+                token.ThrowIfCancellationRequested();
+                if (++entries > 32768 || next.Depth >= 32)
+                    throw new IOException("The private NTFS tree exceeds the verification limit.");
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("A private NTFS tree contains a redirected entry.");
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push((entry, next.Depth + 1));
+                else using (OpenPrivateFile(entry)) { }
+            }
+        }
+    }
+
+    internal static void PublishPrivateFile(string source, string destination)
+    {
+        // Same-volume rename only. Existing names, including reparse points, are never replaced.
+        RequireCanonicalPath(source);
+        RequireCanonicalPath(destination);
+        if (!string.Equals(Path.GetDirectoryName(source), Path.GetDirectoryName(destination), StringComparison.OrdinalIgnoreCase) ||
+            !MoveFileEx(source, destination, 0x00000008)) // MOVEFILE_WRITE_THROUGH
+            throw new IOException("Could not publish the private NTFS file.");
+    }
+
     internal static FileStream CreatePrivateFile(string path)
     {
         RequireCanonicalPath(path);
@@ -179,6 +230,7 @@ internal static class WindowsManagementStorage
             FileSystemRights.Write | FileSystemRights.ReadPermissions, FileShare.None, 4096, FileOptions.None, acl);
         try
         {
+            VerifyOpenedName(stream.SafeFileHandle, path);
             VerifyPrivateLeaf(stream.SafeFileHandle);
             VerifyAcl(stream.GetAccessControl(), user, privateObject: true);
             return stream;
@@ -191,10 +243,22 @@ internal static class WindowsManagementStorage
         }
     }
 
-    private static void RequireCanonicalPath(string path)
+    internal static void RequireCanonicalPath(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || path != Path.GetFullPath(path) || path.AsSpan(2).Contains(':'))
+        if (!Path.IsPathFullyQualified(path) || path.Length < 3 || !char.IsAsciiLetter(path[0]) ||
+            path[1] != ':' || path[2] != '\\' || path != Path.GetFullPath(path) || path.AsSpan(2).Contains(':') ||
+            path.AsSpan(2).Contains('/') || path.Length > 3 && path[3..].Split('\\').Any(InvalidPart))
             throw new InvalidOperationException("A canonical local NTFS path is required.");
+
+        static bool InvalidPart(string part)
+        {
+            if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
+                part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return true;
+            var stem = part.Split('.', 2)[0].TrimEnd(' ').ToUpperInvariant();
+            return stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
+                stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) ||
+                    stem.StartsWith("LPT", StringComparison.Ordinal)) && "123456789¹²³".Contains(stem[3]);
+        }
     }
 
     internal static FileStream OpenPrivateFile(string path)
@@ -207,6 +271,7 @@ internal static class WindowsManagementStorage
         var handle = OpenHandle(file.FullName, GenericRead, FileShare.Read);
         try
         {
+            VerifyOpenedName(handle, path);
             VerifyPrivateLeaf(handle);
             var stream = new FileStream(handle, FileAccess.Read);
             try
@@ -247,9 +312,25 @@ internal static class WindowsManagementStorage
         GetFileInformationByHandle(handle, out var info)
             ? info : throw new IOException("Could not verify the open NTFS object.");
 
+    private static void VerifyOpenedName(SafeFileHandle handle, string path)
+    {
+        var name = new StringBuilder(path.Length + 8);
+        var length = GetFinalPathNameByHandle(handle, name, (uint)name.Capacity, 0);
+        if (length == 0 || length >= name.Capacity ||
+            !string.Equals(name.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The opened NTFS object has a different canonical path.");
+    }
+
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share,
         IntPtr security, uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileEx(string source, string destination, uint flags);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint size, uint flags);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowsFileInformation

@@ -7,6 +7,14 @@ if (args is [var operation, var directory, var provider, var model] && operation
 if (args is ["ready"])
     return await ManagementReadinessProbe.RunAsync();
 
+if (args.Length > 0 && args[0] == "archive-windows")
+{
+    if (OperatingSystem.IsWindows())
+        return await Orchestrix.Worker.Recovery.WindowsArchive.RunAsync(args[1..]);
+    Console.Error.WriteLine("The Windows CMS archive adapter requires native Windows.");
+    return 2;
+}
+
 if (args is ["manage"])
     return await ManagementHost.RunAsync();
 

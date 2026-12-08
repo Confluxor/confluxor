@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Orchestrix.Worker.Management;
 
 namespace Orchestrix.Worker.Workflows;
 
@@ -12,33 +13,87 @@ internal sealed class IsolatedGitRepository : IDisposable
     private readonly string executable;
     private readonly string source;
     private readonly string directory;
+    private readonly IDisposable? sourceAuthority;
+    private readonly IDisposable? scratchAuthority;
+    private readonly IDisposable? toolAuthority;
+    private readonly FileStream? executableAuthority;
 
-    private IsolatedGitRepository(string executable, string source, string directory)
+    private IsolatedGitRepository(string executable, string source, string directory,
+        IDisposable? sourceAuthority = null, FileStream? executableAuthority = null,
+        IDisposable? scratchAuthority = null, IDisposable? toolAuthority = null)
     {
         this.executable = executable;
         this.source = source;
         this.directory = directory;
+        this.sourceAuthority = sourceAuthority;
+        this.executableAuthority = executableAuthority;
+        this.scratchAuthority = scratchAuthority;
+        this.toolAuthority = toolAuthority;
     }
 
     internal static async Task<IsolatedGitRepository> OpenAsync(string executable, string source, int oidLength,
-        CancellationToken token)
+        CancellationToken token, string? windowsScratchParent = null)
     {
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(source) ||
-            oidLength is not (40 or 64) || source.Any(char.IsControl) ||
-            !DirectObjectStore(Path.Combine(source, "objects")) || ExistsOrLinked(Path.Combine(source, "commondir")))
+            oidLength is not (40 or 64) || source.Any(char.IsControl))
             throw new IOException("Unsupported Git object source.");
-        var temporary = Path.Combine(Path.GetTempPath(), "orchestrix-publish-" + Guid.NewGuid().ToString("N"));
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(temporary);
-        else Directory.CreateDirectory(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var repository = new IsolatedGitRepository(executable, Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)), temporary);
+        if (OperatingSystem.IsWindows()) WindowsManagementStorage.RequireCanonicalPath(source);
+        source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+        var name = "orchestrix-publish-" + Guid.NewGuid().ToString("N");
+        IsolatedGitRepository repository;
+        if (OperatingSystem.IsWindows())
+            repository = OpenWindows(executable, source, windowsScratchParent, name, token);
+        else
+        {
+            CheckObjectSource(source);
+            var temporary = Path.Combine(Path.GetTempPath(), name);
+            Directory.CreateDirectory(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            repository = new(executable, source, temporary);
+        }
         try
         {
             if (await repository.RunAsync(token, "init", "--quiet", "--bare", "--template=",
-                    "--object-format=" + (oidLength == 40 ? "sha1" : "sha256"), temporary) is null)
+                    "--object-format=" + (oidLength == 40 ? "sha1" : "sha256"), repository.directory) is null)
                 throw new IOException("Could not initialize isolated Git metadata.");
             return repository;
         }
         catch { repository.Dispose(); throw; }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static IsolatedGitRepository OpenWindows(string executable, string source, string? scratch,
+        string name, CancellationToken token)
+    {
+        if (scratch is null) throw new IOException("A private Windows Git scratch root is required.");
+        var sourceAuthority = WindowsManagementStorage.HoldPrivateDirectory(source);
+        FileStream? executableAuthority = null;
+        IDisposable? scratchAuthority = null;
+        IDisposable? toolAuthority = null;
+        try
+        {
+            WindowsManagementStorage.VerifyPrivateTree(source, token);
+            CheckObjectSource(source);
+            WindowsManagementStorage.RequireCanonicalPath(executable);
+            toolAuthority = WindowsManagementStorage.HoldPrivateDirectory(Path.GetDirectoryName(executable)!);
+            executableAuthority = WindowsManagementStorage.OpenPrivateFile(executable);
+            scratchAuthority = WindowsManagementStorage.HoldPrivateDirectory(scratch);
+            var temporary = WindowsManagementStorage.EnsurePrivateChildDirectory(scratch, name);
+            return new(executable, source, temporary, sourceAuthority, executableAuthority, scratchAuthority, toolAuthority);
+        }
+        catch
+        {
+            executableAuthority?.Dispose();
+            toolAuthority?.Dispose();
+            scratchAuthority?.Dispose();
+            sourceAuthority.Dispose();
+            throw;
+        }
+    }
+
+    private static void CheckObjectSource(string source)
+    {
+        if (!DirectObjectStore(Path.Combine(source, "objects")) || ExistsOrLinked(Path.Combine(source, "commondir")))
+            throw new IOException("Unsupported Git object source.");
     }
 
     private static bool ExistsOrLinked(string path)
@@ -70,6 +125,13 @@ internal sealed class IsolatedGitRepository : IDisposable
         start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["GIT_ALLOW_PROTOCOL"] = "";
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        if (OperatingSystem.IsWindows())
+        {
+            start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            start.Environment["PATH"] = Path.GetDirectoryName(executable) + ";" + Environment.SystemDirectory;
+            start.Environment["TMP"] = start.Environment["TEMP"] = directory;
+        }
         // Git's quoted-path list syntax handles path separators and quotes without splitting grants.
         var objects = Path.Combine(source, "objects");
         start.Environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = "\"" + objects.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
@@ -86,6 +148,9 @@ internal sealed class IsolatedGitRepository : IDisposable
         CancellationToken token, params string[] arguments)
     {
         var start = Start(arguments);
+        using var scratch = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
+        using var output = OperatingSystem.IsWindows() && objectDirectory is not null
+            ? WindowsManagementStorage.HoldPrivateDirectory(objectDirectory) : null;
         if (objectDirectory is not null)
         {
             if (!DirectObjectStore(objectDirectory)) throw new IOException("Private Git object storage is unavailable.");
@@ -95,25 +160,55 @@ internal sealed class IsolatedGitRepository : IDisposable
             start.Environment["GIT_AUTHOR_EMAIL"] = start.Environment["GIT_COMMITTER_EMAIL"] = "candidate@localhost";
             start.Environment["GIT_AUTHOR_DATE"] = start.Environment["GIT_COMMITTER_DATE"] = "2000-01-01T00:00:00Z";
         }
-        using var process = Process.Start(start) ?? throw new IOException("Could not open Git.");
+        if (OperatingSystem.IsWindows())
+        {
+            using var process = WindowsTrustedProcess.Start(start);
+            try
+            {
+                var result = await ReadAsync(process.Input, process.Output, process.Error);
+                return result is not null && await process.Completion.WaitAsync(token) == 0 ? result : null;
+            }
+            finally
+            {
+                process.Stop();
+                await process.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        using var unix = Process.Start(start) ?? throw new IOException("Could not open Git.");
         try
         {
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
-            await process.StandardInput.BaseStream.WriteAsync(input, token);
-            process.StandardInput.Close();
-            var buffer = new char[8192];
-            var output = new StringBuilder();
-            int count;
-            while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), token)) > 0)
-            {
-                if (output.Length + count > 8 * 1024 * 1024) return null;
-                output.Append(buffer, 0, count);
-            }
-            await errors;
-            await process.WaitForExitAsync(token);
-            return process.ExitCode == 0 ? output.ToString() : null;
+            var result = await ReadAsync(unix.StandardInput.BaseStream, unix.StandardOutput.BaseStream,
+                unix.StandardError.BaseStream);
+            if (result is null) return null;
+            await unix.WaitForExitAsync(token);
+            return unix.ExitCode == 0 ? result : null;
         }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        finally
+        {
+            if (!unix.HasExited)
+            {
+                unix.Kill(entireProcessTree: true);
+                await unix.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        async Task<string?> ReadAsync(Stream stdin, Stream stdout, Stream stderr)
+        {
+            var errors = stderr.CopyToAsync(Stream.Null, token);
+            await stdin.WriteAsync(input, token).AsTask().WaitAsync(token);
+            stdin.Close();
+            using var reader = new StreamReader(stdout, Encoding.UTF8, leaveOpen: true);
+            var buffer = new char[8192];
+            var result = new StringBuilder();
+            int count;
+            while ((count = await reader.ReadAsync(buffer.AsMemory(), token).AsTask().WaitAsync(token)) > 0)
+            {
+                if (result.Length + count > 8 * 1024 * 1024) return null;
+                result.Append(buffer, 0, count);
+            }
+            await errors.WaitAsync(token);
+            return result.ToString();
+        }
     }
 
     internal async Task<bool> SourceIsBareAsync(CancellationToken token)
@@ -143,5 +238,15 @@ internal sealed class IsolatedGitRepository : IDisposable
         return matches.Length == 1 ? matches[0].Split(' ')[0] : null;
     }
 
-    public void Dispose() => Directory.Delete(directory, recursive: true);
+    public void Dispose()
+    {
+        try { Directory.Delete(directory, recursive: true); }
+        finally
+        {
+            executableAuthority?.Dispose();
+            toolAuthority?.Dispose();
+            scratchAuthority?.Dispose();
+            sourceAuthority?.Dispose();
+        }
+    }
 }

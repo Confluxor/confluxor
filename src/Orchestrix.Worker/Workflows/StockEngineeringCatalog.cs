@@ -132,10 +132,19 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
         Orchestrix.Core.Persistence.IOrchestrationPersistence? executionHistory = null)
     {
-        if (!Path.IsPathFullyQualified(path) || !TrustedParents(path) ||
-            !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null })
+        if (!Path.IsPathFullyQualified(path) || !OperatingSystem.IsWindows() && (!TrustedParents(path) ||
+            !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null }))
             throw new InvalidDataException("Invalid engineering catalog path.");
-        var bytes = File.ReadAllBytes(path);
+        byte[] bytes;
+        if (OperatingSystem.IsWindows())
+        {
+            using var stream = Management.WindowsManagementStorage.OpenPrivateFile(path);
+            if (stream.Length is <= 0 or > 65536) throw new InvalidDataException("Invalid engineering catalog size.");
+            bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1) throw new InvalidDataException("Engineering catalog changed during read.");
+        }
+        else bytes = File.ReadAllBytes(path);
         var settings = JsonSerializer.Deserialize(bytes, StockEngineeringJson.Default.StockEngineeringSettings)
             ?? throw new InvalidDataException("Missing engineering catalog.");
         if (settings.Version is not (1 or 2) || settings.Profile is not (RehearsalProvider or SubscriptionProfile or AppleFoundationModelsProvider.ProviderId or QualifiedProfile) ||
@@ -145,8 +154,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             string.IsNullOrWhiteSpace(settings.Container) || settings.Container.Length > 256 ||
             !Segment(settings.Repository) || !FullPath(settings.BareRepository) ||
             !FullPath(settings.GitExecutable) || !FullPath(settings.OutputDirectory) ||
-            !File.Exists(settings.GitExecutable) || !Directory.Exists(settings.BareRepository) ||
-            !TrustedParents(settings.BareRepository) || !TrustedParents(settings.OutputDirectory) ||
+            !OperatingSystem.IsWindows() && (!File.Exists(settings.GitExecutable) || !Directory.Exists(settings.BareRepository) ||
+                !TrustedParents(settings.BareRepository) || !TrustedParents(settings.OutputDirectory)) ||
             Overlaps(settings.BareRepository, settings.OutputDirectory) ||
             settings.BaseRevision is not { Length: 40 or 64 } || !settings.BaseRevision.All(c => char.IsAsciiHexDigit(c) && !char.IsUpper(c)) ||
             settings.ReadPaths is not { Length: > 0 and <= 32 } || !Paths(settings.ReadPaths) ||
@@ -155,6 +164,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             settings.Checks is null || settings.Checks.Length > 16 || !settings.Checks.All(Segment) ||
             !ValidChecks(settings) || !ValidContextSettings(settings))
             throw new InvalidDataException("Invalid engineering catalog configuration.");
+        if (OperatingSystem.IsWindows())
+        {
+            using var source = Management.WindowsManagementStorage.HoldPrivateDirectory(settings.BareRepository);
+            using var output = Management.WindowsManagementStorage.HoldPrivateDirectory(settings.OutputDirectory);
+            using var git = Management.WindowsManagementStorage.OpenPrivateFile(settings.GitExecutable);
+        }
         if (settings.NativeRoutes is { } native)
         {
             if (native.Length > 32 || native.Any(route => route is null) ||
@@ -478,7 +493,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         { result = Refused(GovernanceAdapter.Git, GovernanceOutcome.Unavailable); }
         catch (System.ComponentModel.Win32Exception)
         { result = Refused(GovernanceAdapter.Process, GovernanceOutcome.Unavailable); }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is UnauthorizedAccessException ||
+            OperatingSystem.IsWindows() && error is InvalidOperationException)
         { result = Refused(GovernanceAdapter.Filesystem); }
         catch (IOException)
         { result = Refused(GovernanceAdapter.Git, GovernanceOutcome.Unavailable); }
@@ -492,7 +508,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             if (!TrustedParents(info) || File.Exists(Path.Combine(info, "alternates")) ||
                 File.Exists(Path.Combine(info, "http-alternates"))) return Refused(GovernanceAdapter.Git);
             using var git = await IsolatedGitRepository.OpenAsync(settings.GitExecutable, settings.BareRepository,
-                settings.BaseRevision.Length, ct);
+                settings.BaseRevision.Length, ct, settings.OutputDirectory);
             if (!await git.SourceIsBareAsync(ct) || await git.RunAsync(ct, "cat-file", "-t", settings.BaseRevision) != "commit\n")
                 return Refused(GovernanceAdapter.Git);
             var result = ImmutableArray.CreateBuilder<EngineeringSourceText>();

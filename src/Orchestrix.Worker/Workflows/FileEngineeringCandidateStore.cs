@@ -166,7 +166,11 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
                 file.Flush(flushToDisk: true);
             }
             token.ThrowIfCancellationRequested();
-            try { File.Move(temporary, target); }
+            try
+            {
+                if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateFile(temporary, target);
+                else File.Move(temporary, target);
+            }
             catch (IOException) when (File.Exists(target))
             {
                 var existing = await ReadArtifactAsync(target, bytes.Length, bytes.Length, token);
