@@ -9,14 +9,14 @@ namespace Orchestrix.Worker.Recovery;
 [SupportedOSPlatform("windows")]
 internal static class WindowsArchive
 {
-    private const string Profile = "cms-rsa-oaep-sha256-aes256gcm-v1";
+    internal const string Profile = "cms-rsa-oaep-sha256-aes256gcm-v1";
 
     internal static async Task<int> RunAsync(string[] arguments)
     {
-        if (arguments is not [var action, "--profile", Profile,
-            "--input", var input, "--output", var output, "--key-material", var key,
-            "--approved-sha256", var approved, "--openssl", var openssl, "--openssl-sha256", var executableDigest] ||
-            action is not ("protect" or "recover") || !ValidDigest(approved) || !ValidDigest(executableDigest))
+        var rotation = arguments is ["rotate-stage" or "rotate-confirm", ..];
+        if (!rotation && (arguments is not ["protect" or "recover", "--profile", Profile, "--input", _,
+                "--output", _, "--key-material", _, "--approved-sha256", var approved, "--openssl", _,
+                "--openssl-sha256", var toolPin] || !ValidDigest(approved) || !ValidDigest(toolPin)))
         {
             Console.Error.WriteLine("Invalid Windows CMS archive arguments.");
             return 2;
@@ -27,12 +27,15 @@ internal static class WindowsArchive
         Console.CancelKeyPress += cancel;
         try
         {
-            Console.WriteLine(await TransformAsync(action, input, output, key, approved, openssl, executableDigest,
-                deadline.Token));
+            if (rotation)
+                await WindowsArchiveRotation.RunAsync(arguments, deadline.Token);
+            else
+                Console.WriteLine(await TransformAsync(arguments[0], arguments[4], arguments[6], arguments[8],
+                    arguments[10], arguments[12], arguments[14], deadline.Token));
             return 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
-            ArgumentException or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException)
+            ArgumentException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException)
         {
             Console.Error.WriteLine(error is OperationCanceledException or TimeoutException
                 ? "Windows CMS archive operation exceeded its time limit or was cancelled."
@@ -42,7 +45,7 @@ internal static class WindowsArchive
         finally { Console.CancelKeyPress -= cancel; }
     }
 
-    private static async Task<string> TransformAsync(string action, string input, string output, string key,
+    internal static async Task<string> TransformAsync(string action, string input, string output, string key,
         string approved, string openssl, string executableDigest, CancellationToken token)
     {
         var outputDirectory = Parent(output);
@@ -63,25 +66,11 @@ internal static class WindowsArchive
         var protect = action == "protect";
         await VerifyDigestAsync(protect ? keyMaterial : archive, approved, token);
 
-        var start = new ProcessStartInfo(openssl)
-        {
-            WorkingDirectory = toolDirectory,
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        start.Environment.Clear();
-        start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        start.Environment["PATH"] = toolDirectory + ";" + Environment.SystemDirectory;
-        start.Environment["OPENSSL_CONF"] = "NUL";
-        start.Environment["OPENSSL_MODULES"] = toolDirectory;
         string[] command = protect ?
             ["cms", "-binary", "-provider", "default", "-encrypt", "-stream", "-outform", "DER", "-aes-256-gcm",
              "-recip", key, "-keyopt", "rsa_padding_mode:oaep", "-keyopt", "rsa_oaep_md:sha256"] :
             ["cms", "-binary", "-provider", "default", "-decrypt", "-inform", "DER", "-inkey", key, "-passin", "pass:"];
-        foreach (var argument in command) start.ArgumentList.Add(argument);
+        var start = OpenSslCommand(openssl, toolDirectory, command);
 
         var temporary = Path.Combine(outputDirectory, Guid.NewGuid().ToString("N") + ".cms-stage");
         var created = false;
@@ -108,6 +97,57 @@ internal static class WindowsArchive
         {
             if (created) File.Delete(temporary);
         }
+    }
+
+    internal static async Task<string> KeyPinAsync(string path, bool certificate, string? approved,
+        string openssl, string executableDigest, CancellationToken token)
+    {
+        var toolDirectory = Parent(openssl);
+        using var toolAuthority = WindowsManagementStorage.HoldPrivateDirectory(toolDirectory);
+        WindowsManagementStorage.VerifyPrivateTree(toolDirectory, token);
+        await using var tool = WindowsManagementStorage.OpenPrivateFile(openssl);
+        await VerifyDigestAsync(tool, executableDigest, token);
+        await using var material = WindowsManagementStorage.OpenPrivateFile(path);
+        if (material.Length is <= 0 or > 65536)
+            throw new InvalidDataException("Invalid key material size.");
+        if (approved is not null)
+            await VerifyDigestAsync(material, approved, token);
+        using var publicKey = new MemoryStream();
+        using var der = new MemoryStream();
+        if (certificate)
+        {
+            await RunCmsAsync(OpenSslCommand(openssl, toolDirectory, ["x509", "-pubkey", "-noout"]),
+                material, publicKey, token);
+            publicKey.Position = 0;
+        }
+        await RunCmsAsync(OpenSslCommand(openssl, toolDirectory, certificate ?
+            ["pkey", "-pubin", "-pubout", "-outform", "DER"] :
+            ["pkey", "-passin", "pass:", "-pubout", "-outform", "DER"]),
+            certificate ? publicKey : material, der, token);
+        if (der.Length is <= 0 or > 65536)
+            throw new InvalidDataException("Invalid public key identity.");
+        der.Position = 0;
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(der, token));
+    }
+
+    private static ProcessStartInfo OpenSslCommand(string openssl, string toolDirectory, string[] arguments)
+    {
+        var start = new ProcessStartInfo(openssl)
+        {
+            WorkingDirectory = toolDirectory,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        start.Environment.Clear();
+        start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        start.Environment["PATH"] = toolDirectory + ";" + Environment.SystemDirectory;
+        start.Environment["OPENSSL_CONF"] = "NUL";
+        start.Environment["OPENSSL_MODULES"] = toolDirectory;
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        return start;
     }
 
     private static async Task RunCmsAsync(ProcessStartInfo start, Stream archive, Stream staged, CancellationToken token)
@@ -149,7 +189,7 @@ internal static class WindowsArchive
         source.Position = 0;
     }
 
-    private static bool ValidDigest(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigit);
+    internal static bool ValidDigest(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigit);
 
     private static string Parent(string path)
     {
