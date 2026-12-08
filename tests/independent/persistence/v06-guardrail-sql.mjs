@@ -16,9 +16,8 @@ const source = await readFile(new URL("../../PostgreSqlGuardrailExceptions.cs", 
 const expirySql = source.split('"""').map(part => part.trim()).find(
     sql => sql.startsWith("INSERT INTO observability.guardrail_exception_events") &&
         sql.includes("SELECT active.workspace_id"));
-const fixture = await readFile(new URL("./V06GuardrailRevocation/Program.cs", import.meta.url), "utf8");
-const invalidBinding = /binding = "([0-9a-f]+)"/.exec(fixture)[1];
 const validBinding = "a".repeat(64);
+const invalidBinding = validBinding + "b";
 const writeSql = `INSERT INTO observability.guardrail_exception_events
     (workspace_id,request_id,actor_id,rule_id,operation_id,policy_version,kind,grant_id,binding,recorded_at,expires_at)
     VALUES ($1,$2,$3,'isolated-diagnostic','read-fixture-marker',1,$4,$2,$5,$6,$7)`;

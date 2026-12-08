@@ -40,14 +40,17 @@ class ObservedPrepaid(PrepaidHttps):
 class ProvisionedPrepaid(ObservedPrepaid):
     log_directory = "v06/prepaid-https-provisioned"
 
-    @classmethod
-    def prepare_databases(cls):
-        super().prepare_databases()
-        cls.sql("orchestrix_test", """
+    def start_worker(self, *args, **kwargs):
+        self.sql("orchestrix_test", """
             INSERT INTO accounting.capacity_accounts
               (account_id,scope,scope_id,resource_kind,currency,capacity,initial_consumed,consumed,reserved)
-            VALUES (gen_random_uuid(),1,'fixture-prepaid',10,NULL,1,0,0,0)
+            SELECT gen_random_uuid(),1,'fixture-prepaid',10,NULL,1,0,0,0
+            WHERE NOT EXISTS (
+                SELECT FROM accounting.capacity_accounts
+                WHERE scope=1 AND scope_id='fixture-prepaid' AND resource_kind=10
+            )
             """)
+        return super().start_worker(*args, **kwargs)
 
 
 def load_tests(loader, tests, pattern):
