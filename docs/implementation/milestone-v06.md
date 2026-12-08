@@ -152,3 +152,7 @@ restoration, journal refusal, restart, expiry and database cardinality.
 The protected replacement registration proposal binds nine Python body
 entries and four executable HTTP outcomes to the cumulative registry.
 It passed isolated offline accounting checks and awaits adoption. [Corrected evidence and proposals](../verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
+
+## Product completion batch 1
+
+The product configures the outbound .NET 10 macOS transport at startup, adds portable per-purpose CA and TLS policy, verifies a separately supplied withdrawal snapshot before recovered management startup and handles overlapping portal requests by session generation. Product security and enforcement checks retain their original provider and platform boundary. Verification evidence distinguishes the owner receipts on two incoming revisions, current scoped functional checks, blocked native runs and later exact-candidate cumulative acceptance. [Batch record](../verification/v06-implementation-closure.md#product-completion-batch-1)

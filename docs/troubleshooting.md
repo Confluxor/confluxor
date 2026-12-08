@@ -480,3 +480,9 @@ prerequisite marker makes later database suites unavailable. A fixture
 assertion fails its suite and execution continues for other eligible
 suites. The native prepaid observer has two independent fixture lifecycle
 records. [Registration and verification procedure](verification/v06-local-verification-schedule.md#registration-proposal)
+
+## macOS .NET 10 client transport
+
+A historical ARM64 PostgreSQL run failed TLS authentication with the default backend. The same unchanged fixture passed with `DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1`. Current product artifacts and portable tools select Network.framework on startup. Check the actual running .NET version, published runtime configuration, peer chain, hostname and configured floor when diagnosing a failure. The packaged client path needs no shell setting.
+
+A legacy synthetic HTTPS peer that closes before the response is observed may yield an interrupted transport with Network.framework. The bounded macOS gateway client observes the reply before disposing its single-use handler. A timeout, partial reply or unexpected peer close still requires the normal receipt and reconciliation procedure. Keep the native failure receipt and use the focused verifier to distinguish a framed TLS peer from the historical test. [Batch evidence](verification/v06-implementation-closure.md#product-completion-batch-1)

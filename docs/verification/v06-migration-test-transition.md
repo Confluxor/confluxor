@@ -232,3 +232,5 @@ remain independently specified.
 
 All other fixture assertions and historical migrations remain
 unchanged. Native acceptance requires separate execution evidence.
+
+The approved change landed at `5aa6ea07091d8eb04465baaabdf1814e978b6796`. The owner checkout/crash and opt-in PostgreSQL suites each reported exit 0 and two passed bodies. The separately retained pre-correction failure and independent crash-boundary receipt remain attributable to `6fe32cfbab454bc552c5941177fc02d4850e0f51`. [Receipt reconciliation](v06-implementation-closure.md#reconciled-owner-receipts)

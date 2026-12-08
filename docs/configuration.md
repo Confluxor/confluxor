@@ -82,6 +82,10 @@ Auth and quota discovery can expose account data. Keep command output private an
 
 ## PostgreSQL
 
+On supported macOS releases, Orchestrix .NET 10 processes select Network.framework for outbound TLS at startup. Keep each published application's `.runtimeconfig.json` with its binaries. Standard launchd and framework-dependent execution select the same shipped configuration. The portable host and file-based database operations select the backend during shared composition. A direct adapter fixture has its own process configuration. The consolidated verifier applies the documented .NET environment setting to those fixtures. [Runtime scope and version](adr/0044-macos-client-transport-initialization.md)
+
+In a portable database connection, `transportPolicy` accepts `compatible` (the default) or `tls13`. `rootCertificateFile` is an absolute public CA path. Both an explicit root and a stricter TLS policy require `tlsMode: "verifyFull"`. Requests for `hybridRequired` fail closed. Configure the selected test/production runtime or migration purpose independently. [Portable PostgreSQL configuration](deployment/portable-postgresql.md)
+
 Use one `database.identity` for the deployment. Without an explicit lineage,
 `legacy` configures the identities accepted by migrations 1 and 2. A fresh
 PostgreSQL 17 database can use `identity: "orchestrix"` or `"custom"` with
@@ -343,6 +347,8 @@ Operators can configure `RevocationFile` as an absolute path owned by the truste
 An `Issuers` entry is the exact configured issuer. A `Keys` entry has an `Issuer` and its case-sensitive key `Id`. A `Principals` entry is an internal user or service UUID. After signature and scope verification, each new authorization checks the current file. An unavailable, invalid or oversized file denies authorization. The maximum size is 64 KiB. Workspace user lookup also denies revoked principals and mappings whose issuers have all been withdrawn. Removing a key affects tokens signed by that key. A user with an alternative verified link can still use a trusted issuer.
 
 Use trusted parent directories and allow only the supervisor to replace either file. Stage a new pinned public key alongside the old key, then perform a controlled worker restart to load the pins. Confirm a synthetic or separately authorized session using the new key before switching the issuer. Atomically replace the revocation file to withdraw the old key, retaining every earlier withdrawal. Restoring an older or empty file restores its trust decisions. During disaster recovery verify the current withdrawal set before admitting traffic. A replacement takes effect for authorizations reading the new file. In-flight effects retain their separate lease, membership, cancellation and reconciliation contracts. With no revocation file configured, trust changes to the pinned issuer file take effect on controlled restart. The worker never fetches keys or sends token contents to issuers.
+
+For an isolated restore, set `ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` to the independently confirmed current withdrawal file digest and configure `RevocationFile` in the identity file. The management process verifies the exact file before serving. While that process runs, a missing, malformed or rolled-back withdrawal floor denies identity authorization. An updated withdrawal file must include the original recovered floor. Restart in the recovery profile with a fresh authoritative digest when qualifying a new cutoff. [Isolated recovery procedure](deployment/recovery.md#reconcile-authority-before-restored-access)
 
 ## Workspace identity draft
 

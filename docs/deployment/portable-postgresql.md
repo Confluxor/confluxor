@@ -97,6 +97,10 @@ and `allow_production=yes`, along with production names. Production
 application writes additionally require both `--allow-migration` and
 `--allow-production`. Test and production passwords must be independent.
 
+## Select transport for a connection purpose
+
+Keep `tlsMode: "verifyFull"` for remote or TLS-only connections. Set `transportPolicy: "tls13"` where the PostgreSQL peer requires TLS 1.3. For a privately issued peer certificate, set `rootCertificateFile` to the trusted absolute CA file path for that purpose. Use the configured hostname covered by the certificate. Unset optional fields preserve the compatible floor and default trust. [PostgreSQL policy](../configuration.md#postgresql)
+
 ## Run authorised test migration and runtime checks
 
 Run these Bash commands from the checkout after test provisioning. The

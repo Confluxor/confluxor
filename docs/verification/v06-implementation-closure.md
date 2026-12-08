@@ -290,3 +290,25 @@ type check and preserves the redaction check. Further draft failures came
 from an overbroad Git mock and a native error matcher that omitted
 `or stale`. The corrected independent suites passed on the final patch
 stack.
+
+## Product completion batch 1
+
+### Reconciled owner receipts
+
+All four owner evidence directories were readable. At `6fe32cfbab454bc552c5941177fc02d4850e0f51`, the registration and local qualification manifests record 43 distinct suites, with 41 initial passes and two failures. All eight new mandatory registrations passed. Nine native governance/attribution suites and both installed clients/pilot suites passed. Browser checks passed 23 team and 14 reporting assertions. The installed provider profile receipt records one selected, started and entered passing body. The crash receipt records all nine boundaries with `passed=true`.
+
+The combined checkout/crash invocation failed that revision because its checkout fixture expected 16 migrations. The standalone crash result remains valid for its exercised boundaries. PostgreSQL transport initially failed TLS authentication on the default macOS backend. The unchanged test then passed two bodies at the same revision and input digest with `DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1`.
+
+The owner-approved checkout patch SHA-256 is `98bb8d8767af1ca4b7889fc5bf169f14315c9a43108a3969f2a7e2e23402f0e5`. Its digest was independently recomputed from the retained patch file. Legacy migrations 1–18 and portable migrations 1001–1018 are independently specified in the two lineages. At `5aa6ea07091d8eb04465baaabdf1814e978b6796`, the combined checkout/crash and opt-in PostgreSQL transport each exited zero with two passing bodies. Git, protected and immutable integrity passed and primary main remained at `c4088d84b8ce9f28846b138abba3ae5d2a51d727`. The 43 results remain scoped across two revisions. [Approved transition](v06-migration-test-transition.md#v05-checkout-migration-inventory-reconciliation)
+
+### Implementation and requirement boundaries
+
+The portable runtime scopes subscription controls to the selected registration and preserves no-purchase policy. The installed catalog and route grants cover the eligible independent provider, authentication, funding, host, execution mechanism, OS, hardware and topology axes. Supported execution uses verified capabilities. Native provider auth/funding evidence covers API-key and scoped AWS in synthetic .NET paths. Approved launch profiles, platform availability, egress, fresh funding evidence and exact grants still control deployed behavior. The Mac TLS change is confined to composition and adapter/runtime processes. No provider dependency, third-party library, Core platform dependency or reference default changed.
+
+R-ARC-001 moves from disposition 3 to 2 because supported deployment choices are implemented and the portable host now applies the subscription controls only to the selected subscription registration. Cross-target installed evidence, explicit capability and fallback refusals on the installed candidate and final acceptance still remain. The tally is 1 verified, 26 implemented with verification outstanding and 12 partial. Other touched dispositions retain their classification. Native Windows engineering and recovery, negotiated hybrid and comprehensive governance assurance have independent implementation gates.
+
+The installed pilot recovery fixture archives a database and artifacts while a draft effect has no receipt, exercises the existing reconciliation and refusal path on the source, and tests isolated restore against newer revocation authority. It uses existing product storage, accounting and publication mechanisms. The startup digest check proves a supplied withdrawal snapshot matches the independently confirmed bytes. Review and reconciliation of workspace-specific post-cutoff membership remain operator obligations. The fixture covers output quota and resource settlement. A monetary reservation and settlement on the imported draft trajectory remains separate.
+
+Portal selection now clears state before membership validation, allows newer selection to supersede in-flight requests and ignores stale results. Separate synthetic and installed tests cover the published CLI, exact digest, direct refusals, credits and shared totals. The native browser comparison of chart totals on that same installed database and authenticated Windows CLI verification remain open.
+
+[Requirements and classifications](../audit/v06-requirement-dispositions.md) · [Native platform obligations](v06-native-platforms.md) · [Transport ADR](../adr/0044-macos-client-transport-initialization.md)

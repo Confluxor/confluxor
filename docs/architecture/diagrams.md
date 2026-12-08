@@ -1423,3 +1423,22 @@ flowchart LR
     REVIEW --> NTFS["D · Private NTFS file handles and directory ancestry"]
     NTFS --> GATE["P · Native Git, containment and recovery qualification"]
 ```
+
+## Native client transport and recovery admission
+
+```mermaid
+flowchart LR
+    Worker["Worker, readiness probe and installed service"] --> Runtime[".NET startup configuration"]
+    Cli["Standalone engineer CLI and legacy migrator"] --> Runtime
+    Host["Portable host and database administration"] --> Runtime
+    Runtime --> Mac["macOS client Network.framework"]
+    Runtime --> Other["Linux and Windows native backends"]
+    Mac --> Peers["Configured HTTPS and PostgreSQL peer policies"]
+    Other --> Peers
+    Snapshot["Independent current withdrawal digest and document"] --> Identity["Recovered Worker verifies exact document before listener"]
+    Identity --> Check["Identity authorization rechecks current withdrawals"]
+    Check --> Workspace["Current scoped membership and durable workflow"]
+    Workspace --> Fence["Unknown effects remain fenced for reconciliation"]
+```
+
+[Transport decision](../adr/0044-macos-client-transport-initialization.md) · [Recovery procedure](../deployment/recovery.md#reconcile-authority-before-restored-access)

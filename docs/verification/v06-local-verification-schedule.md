@@ -296,3 +296,14 @@ private integration and public-release authority remain separate.
 python3 -I -B scripts/verify-native-candidate.py milestone/v06 "$(git rev-parse HEAD)" \
   --postgres-bin "$ORCHESTRIX_POSTGRES_BIN" --browser-tools "$ORCHESTRIX_BROWSER_TOOLS"
 ```
+
+## Product batch 1 normal-terminal verification
+
+Use the adopted clean candidate, .NET SDK 10.0.404, its supported .NET 10 servicing runtime, PostgreSQL 17 tools, OpenSSL, Python 3.12 or newer and staged browser tools. Point `ORCHESTRIX_NATIVE_STATE` to a canonical existing owner-only directory outside the checkout. The script records its revision and Git archive digest and invokes the existing prerequisite checker for staged Playwright and Chromium. It carries the historical adapter environment only for that child process.
+
+```sh
+export ORCHESTRIX_NATIVE_STATE=/absolute/private/native-evidence
+bash scripts/platform/v06-product-batch1-native.sh "$(git rev-parse HEAD)" both
+```
+
+Use `gui`, `user` or `none` to select supervised launchd scope. Run the installed profile and hosted/container obligations on already-authorized non-Apple targets separately. The focused batch leaves the cumulative and performance gates for the exact integration candidate.

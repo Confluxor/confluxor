@@ -31,6 +31,8 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 
 The [composition probe](../../tools/OrchestrixHost/OrchestrixHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
 
+Native macOS products opt into Network.framework at the outbound client boundary before network initialization. The Worker, CLI and migrator use published runtime settings. The portable host and database commands share startup composition. The backend remains outside Core. [ADR 0044](../adr/0044-macos-client-transport-initialization.md) · [Updated flows](diagrams.md#native-client-transport-and-recovery-admission)
+
 ## Workspace identity draft
 
 CORE verifies the API access token and resolves a canonical actor. The T01

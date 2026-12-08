@@ -27,6 +27,10 @@ This decision supersedes readings of [ADR 0002](0002-subscription-first-provider
 
 Milestone P audits the foundation and accepted Milestone A before dependent work. Correct confirmed inappropriate coupling, preserve legitimate adapters and applied migrations, and collect fresh regression and cross-platform evidence for affected behaviour. Validate the abstraction using two substantially different execution mechanisms. The [roadmap acceptance criteria](../../ROADMAP.md#milestone-p-acceptance-criteria) record the verified checks and remaining gates.
 
+## V06 client transport
+
+The macOS outbound TLS backend is selected at process startup through distribution and portable composition. Linux and Windows retain their native backends, and provider, authentication and funding choices remain deployment decisions. [ADR 0044](0044-macos-client-transport-initialization.md)
+
 ## V02.8 operator clarification
 
 The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)

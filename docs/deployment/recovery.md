@@ -133,3 +133,11 @@ python3 -I -B scripts/postgresql/backup_archive.py recover \
 ```
 
 For recipient rotation, direct new backups to the newly approved certificate. Preserve authorized old-key recovery for retained archives until they have been independently recovered, re-encrypted, inventoried and verified. Loss of every authorized copy of a recovery key makes its archives unrecoverable. The deployment owner sets retention, recovery time and recovery point commitments using measurements from the actual topology.
+
+## Reconcile authority before restored access
+
+Keep the restored listener private and its admission, dispatch and publication disabled during recovery. Obtain the current identity withdrawal document from the trusted supervisor or authority outside the backup. Reconcile workspace-specific membership changes issued after the backup cutoff against authoritative records before reopening workspace access. Use the existing membership administration path and check the restored durable workflow and accounting before changing operational controls.
+
+Configure the recovered Worker's identity `RevocationFile` with the current withdrawal document. Give the recovered Worker the separately confirmed document hash through `ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256`. Startup compares the exact bytes before opening the management listener. Per-request authorization rereads the file and requires it to include the startup withdrawals. A file missing at runtime or omitting a startup withdrawal denies identity authorization. Record the current authoritative digest again before each recovered restart. The digest is a supervisor-controlled input and does not establish the authority or completeness of the supplied membership reconciliation.
+
+Resume a confirmed workflow only after the existing receipt and membership checks allow it. Keep uncertain effects fenced. Reconcile their external outcomes before attempting another invocation or draft publication. [Configuration](../configuration.md#identity-policy-and-trust-withdrawal)

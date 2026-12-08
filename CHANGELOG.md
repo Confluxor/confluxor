@@ -6,6 +6,10 @@
 
 ## V06 in development
 
+- Select .NET 10 Network.framework for outbound macOS TLS and expose TLS policy and public CA selection per portable database purpose.
+- Verify the supervisor-supplied current revocation digest before restored management access opens. Retain that withdrawal floor for the life of the recovered Worker.
+- Discard superseded portal membership results and prevent late requests from repopulating or replacing signed-out workspace state.
+
 - Recorded both corrected native authority bodies at `35081cf` and verified an unapplied proposal for eight cumulative registrations with exact Python body accounting. [V06 closure evidence](docs/verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
 
 - V06 adds early owner restoration for the isolated guardrail diagnostic. The append-only record fences the exact grant and invalidates prior previews.
