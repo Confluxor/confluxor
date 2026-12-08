@@ -6,6 +6,8 @@
 
 ## V06 in development
 
+- Recorded both corrected native authority bodies at `35081cf` and verified an unapplied proposal for eight cumulative registrations with exact Python body accounting. [V06 closure evidence](docs/verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
+
 - V06 adds early owner restoration for the isolated guardrail diagnostic. The append-only record fences the exact grant and invalidates prior previews.
 - V06 pins verified Windows credential handles, rejects hard-linked archive key material, reconciles independent launcher attempts and captures observed PostgreSQL backend turnover. The owner’s native Mac batches verified the installed prepaid and joined pilot journeys at `8dad2175` and recorded two guardrail authority failures. [Receipts and proposals](docs/verification/v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175)
 Added a purpose-bound private NTFS reader for unattended Windows Worker PostgreSQL credentials. Native use still needs qualification. Reconciled all 39 V06 rows and staged the Intel macOS qualification workload with pinned Intel Chromium assets. [V06 dispositions](docs/audit/v06-requirement-dispositions.md) · [Intel qualification](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)

@@ -2,6 +2,16 @@
 
 ## V06 development handoff
 
+The corrected legacy and portable guardrail authority bodies passed on the owner's reference Mac at `35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. The owner independently confirmed one occurrence of each expected refusal classification. The proposed eight-entry cumulative expansion passed isolated Python verification and awaits adoption. The 248 canonical requirements and 39 V06 dispositions retain their counts and acceptance predicates. [Native evidence and proposal](verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
+
+The reconciliation reviewed the native verification decision (ADR 0042),
+the architecture overview and diagrams, and the reference verification
+schedule. The proposal is restricted to verification and adds no product
+provider, platform, configuration or deployment dependency. The original
+configurable reference defaults are preserved. The scoped Core dependency
+check passed. Exact-candidate platform and provider independence remain
+separately governed.
+
 The 8 December 2026 owner runs at `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1` recorded 18 passing test bodies and two failures in the additive guardrail authority fixture. The original restoration, installed prepaid and joined pilot checks passed. Closure remains open at the same 1/25/13 dispositions. [Receipts and proposals](verification/v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175) · [Local follow-up](verification/v06-local-verification-schedule.md)
 
 The closure batch starts from the owner-reconciled `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e`. It isolates the two baseline native failures and adds bounded synthetic evidence, guardrail acknowledgement and expiry hardening, Windows candidate storage, and exact SDK compiler input collection. The 248-ID inventory and the 39 V06 dispositions retain their original counts. Refer to the [execution ledger](verification/v06-implementation-closure.md) for exact revisions, preserved historical evidence, native prerequisites and outstanding decisions.

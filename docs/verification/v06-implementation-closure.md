@@ -201,11 +201,12 @@ See the [39-row ledger](../audit/v06-closure-ledger.csv) and
   success, restart, expiry, one-winner, exact journal rows and seven archived
   denials remain required. Commit acknowledgement fault injection is separate.
 
-### Exact proposals awaiting owner approval
+### Historical proposal identities at 8dad2175
 
-All three are based on `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1`.
-The correction pair is ordered. Apply the registration proposal after the
-corrected authority fixture passes its focused native run.
+All three historical proposals were prepared against
+`8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1`. The owner authorized and applied
+the two ordered fixture corrections. Patch 03 remains deferred. The
+replacement proposal below starts from the reconciled revision.
 
 | Patch | Files and intent | SHA-256 |
 | --- | --- | --- |
@@ -215,14 +216,77 @@ corrected authority fixture passes its focused native run.
 
 The proposals passed `git apply --check`. Discovery found nine Python test
 cases through the proposed registrations. The amended exact PostgreSQL set
-matched the new suite inventory in memory. The proposed native cases have yet
-to run with the corrected fixture. [Registration details and adoption](v06-local-verification-schedule.md#registration-proposal)
+matched the new suite inventory in memory. The corrected authority fixture
+later passed in a separate owner run. [Registration details and adoption](v06-local-verification-schedule.md#registration-proposal)
 
-### Documentation and proposal verification
+### Historical documentation and proposal verification
 
 On the unchanged tracked implementation at `8dad2175`, the offline
 `test_regression_runner.py` and `test_native_closure.py` suites exited 0
 with seven and five passing bodies respectively, and zero failures or
 skips. The proposal's first draft failed Python syntax validation in a
 receipt regex. The corrected patch passed syntax and applicability checks.
-The documentation checks confirmed unchanged acceptance predicates and dispositions for all 39 V06 rows, all 248 canonical IDs, and the owner manifest totals. Git integrity, the protected-path diff against the starting revision and the Core dependency check each exited 0. The proposed native fixture corrections remain unverified on PostgreSQL.
+The documentation checks confirmed unchanged acceptance predicates and dispositions for all 39 V06 rows, all 248 canonical IDs, and the owner manifest totals. Git integrity, the protected-path diff against the starting revision and the Core dependency check each exited 0. At that checkpoint, the proposed native fixture corrections had yet to run on PostgreSQL.
+
+### Corrected native authority evidence at 35081cf
+
+The owner approved the two fixture corrections and reconciled them in
+`110afe971fecadd780f9ff0dd34c4bc1f61085aa` and
+`35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. The following native receipts are
+bound to the latter revision in the owner's retained evidence directory
+`~/orchestrix-v06-authority.e7r7iM81`.
+
+| Check | Exit | Evidence |
+| --- | ---: | --- |
+| Disposable PostgreSQL preflight | 0 | Owner `results.tsv`. |
+| Focused guardrail authority | 0 | Two selected and two entered bodies, zero errors, failures and skips. Both lineages completed restoration, journal refusal, restart, expiry and final database cardinality, including one early restoration among two kind-5 rows and seven correlated archived denials per lineage. |
+| Separate owner cardinality check | 0 | Exactly one legacy journal SQLSTATE `42501` rollback marker and exactly one portable checkout refusal marker with no reported SQLSTATE and no attempted commit. |
+
+`guardrail-authority.log` SHA-256 is
+`a1d77c0074e4aed0b2974119259e06a46500d4f2aaf2c2a4770b99ac2a07d96e`.
+`results.tsv` SHA-256 is
+`4941630e83d1578c24a3118e0413905aa134ba12ebdd485715d0dedc2e534846`.
+The historical receipt predates the proposed `testsRun` field.
+The two failures at `8dad2175` remain historical evidence. The corrected
+run leaves post-checkout journal failure, commit-acknowledgement
+uncertainty, exact-candidate cumulative regression and the remaining
+canonical acceptance predicates open. The 39 V06 dispositions stay at
+1 verified, 25 implemented with verification outstanding and 13 partial.
+
+### Replacement registration proposal
+
+Exact base `35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. The patches are
+unapplied on the working branch. The owner can verify `SHA256SUMS` and
+apply A, B and C in order in an isolated clean checkout. A supplies the
+receipt contract, B consumes it and C independently verifies the full
+registration and reporting behavior. [Adoption and verification commands](v06-local-verification-schedule.md#registration-proposal)
+
+| Patch | Scope | SHA-256 |
+| --- | --- | --- |
+| `A-focused-execution.patch` | Focused count agreement, shared redacted prerequisite and receipt handling, native PostgreSQL fixture cardinality. | `be65c6bbadd4526af92c788081c9854159b097527d5eefe050f406f075ea5931` |
+| `B-mandatory-registrations.patch` | Seven explicit focused Python registrations and the clarification executable. | `5627cd2de8f0b3ecdc6e2f8346645f7a4e9bf7115880ea928b02857593889f4e` |
+| `C-independent-verification.patch` | Registration inventory oracle and synthetic ordinary and native verification cases. | `4bf15cd7fe1356f4b82303e18229c09d60d4cbd1e301d0da54e0f4205e5ccd0e` |
+
+On the isolated patch stack, the ordinary registry exited 0 for four
+suites. The regression and receipt modules passed 15 and 18 bodies,
+respectively. The two offline V06 fixtures passed one body each. The
+existing PostgreSQL runner redaction case separately passed. No tests
+failed or skipped in these final invocations. Both independent modules also passed
+under Python 3.15. Discovery selected nine bodies across all seven added
+Python registrations. The widened inventory contained 112 entries,
+36 PostgreSQL-dependent entries and five browser-dependent entries. The
+old runner incorrectly exited 0 after one of two selected bodies.
+The proposed runner exited 1 with one unittest run and one entered body.
+Synthetic native capture and reevaluation confirmed both lifecycle records,
+shared prerequisite handling, redaction and rejection of invalid evidence.
+The new registered PostgreSQL and browser workloads and the clarification
+executable await an exact-candidate native run. No performance or live
+provider workload was run.
+
+Draft verification exposed a shared unittest description bug when a
+failing method was named `test_case`. It mistook that method for a
+subtest's parent and prevented error reporting. The proposal corrects the
+type check and preserves the redaction check. Further draft failures came
+from an overbroad Git mock and a native error matcher that omitted
+`or stale`. The corrected independent suites passed on the final patch
+stack.

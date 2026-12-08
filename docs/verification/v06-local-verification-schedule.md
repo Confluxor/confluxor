@@ -4,9 +4,11 @@ The [39-row closure ledger](../audit/v06-closure-ledger.csv) carries the
 unchanged acceptance predicates. This schedule identifies what each existing
 test can establish on the reference Mac and the remaining conditions that
 need other work. The two [owner batches at 8dad2175](v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175)
-already cover their individual passing workloads on that revision. Repeat
-them when the candidate changes or when a required combined scenario calls
-for the same host and state.
+already cover their individual passing workloads on that revision. The
+corrected authority bodies separately passed at
+`35081cf6237e4dce4f1c798ebc80fda50b5d62e1`.
+Repeat the applicable checks when the candidate changes or a combined
+scenario calls for the same host and state. [Corrected native receipt](v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
 
 Use an exact clean candidate on the approved Apple Silicon Mac in the
 designated owner's normal unprivileged terminal. Keep the evidence in an
@@ -83,9 +85,11 @@ entry refers to the exact invocation in the lettered command block.
 
 ### A. Guardrail authority
 
-Run after the two exact fixture corrections are approved and adopted.
-Expect 2 selected and executed bodies, zero failures, zero errors, zero
-skips. Retain the respective legacy and portable refusal markers.
+The owner completed this group on the corrected base. Repeat it on the
+adopted candidate. Expect 2 selected cases, 2 unittest runs and 2 entered
+bodies with zero failures, errors or skips. Retain one of each legacy
+and portable refusal marker. The owner's earlier receipt reports the
+selected and entered counts in the preceding format.
 
 ```bash
 suite tests/independent/persistence v06_guardrail_authority_postgresql.py
@@ -187,7 +191,7 @@ turnover and sampled backend CPU and memory as scoped observations.
 | --- | --- |
 | R-ARC-001 | Full eight-axis installed variation across applicable hosts, including non-Apple/non-Codex and missing capability/purchase denials. Live provider qualification remains in its separately authorized gates. |
 | R-GOV-001/002 | Complete the mandatory rule/effect map for all enabled direct, indirect and delegated paths, finish applicable containment and bind independent review to the exact rule, mechanism, test and evidence artifacts. |
-| R-GOV-003/004/005/006 | Approve exact fixture changes. Add targeted commit-before-acknowledgement fault injection and check exact restart reconciliation. Verify the full telemetry-off lifecycle and all foundation denials on the final applicable profiles. Any production exception rule needs a separate eligibility and warning decision. Independent custody and definitive attribution for the two S3 denials remain governed by the existing private-integration exception and mandatory release gates. |
+| R-GOV-003/004/005/006 | Record the corrected scoped authority receipt. Add targeted commit-before-acknowledgement fault injection and check exact restart reconciliation. Verify the full telemetry-off lifecycle and all foundation denials on the final applicable profiles. Any production exception rule needs a separate eligibility and warning decision. Independent custody and definitive attribution for the two S3 denials remain governed by the existing private-integration exception and mandatory release gates. |
 | R-SEC-036/040 | Complete actual-connection named-group proof where applicable, all enabled nested transport tests and interrupted key migration on applicable backends and formats. Preserve strict refusal when trusted proof is unavailable. |
 | R-SEC-043/044, R-DEP-003 | Qualify Windows restricted SCM PostgreSQL credential delivery, rotation and denial on both architectures, and finish applicable Git/recovery path isolation. Service-account and host actions require applicable operator authority. |
 | R-SEC-050/051 | Independent policy and licence/provenance review, actual resolved/shipped/native input coverage, and exact-artifact approval. |
@@ -205,14 +209,15 @@ turnover and sampled backend CPU and memory as scoped observations.
 
 ## Registration proposal
 
-The earlier deferred proposal renamed five fixtures into the default
-`test_*.py` set. The updated proposal registers those five under their
-existing focused filenames. This preserves existing commands, imports and
-diagnostic receipt identifiers. It also registers the subsequently added
-authority and prepaid observer fixtures, and the in-process clarification
-executable. It retains the automatic exact-set checks for the existing
-`test_*.py` inventory. The exact PostgreSQL oracle adds only the five new
-database-dependent suites.
+The updated proposal keeps the existing focused filenames and their
+explicit loaders. Seven Python entries use the V06 focused runner. Each
+requires one successful bounded receipt, zero failures, errors and skips,
+and equality of its registered count, discovery count, unittest runs
+and entered bodies. The ordinary and witnessed native verifiers use the
+same corroboration. The five PostgreSQL entries retain shared preflight,
+redacted diagnostics and native class lifecycle evidence. The prepaid
+observer requires two fixture lifecycle records. Existing registrations
+keep their current contracts. The former patch 03 remains deferred.
 
 | Registration | Expected count | Prerequisites beyond Python and private fixture state |
 | --- | ---: | --- |
@@ -221,7 +226,7 @@ database-dependent suites.
 | `tests-independent-engineering-v06_prepaid_https_postgresql` | 1 body | .NET, Git, OpenSSL and disposable PostgreSQL 17. |
 | `tests-independent-engineering-v06_prepaid_https_observer` | 2 bodies | Same installed prepaid prerequisites. |
 | `tests-independent-persistence-v06_guardrail_revocation_postgresql` | 1 body | .NET and disposable PostgreSQL 17. |
-| `tests-independent-persistence-v06_guardrail_authority_postgresql` | 2 bodies | .NET, disposable PostgreSQL 17 and prior approval and successful native execution of the correction pair. |
+| `tests-independent-persistence-v06_guardrail_authority_postgresql` | 2 bodies | .NET, disposable PostgreSQL 17 and the corrected fixture pair, already applied at the proposal base. |
 | `tests-independent-pilot-archive_key_links` | 1 body | OpenSSL and POSIX hard links. |
 | `v06-clarification-capacity` | 4 HTTP status checks in 1 executable | .NET with existing restored dependencies. Additional fixture assertions still gate executable success. |
 
@@ -240,23 +245,35 @@ native NTFS.
 node tests/independent/persistence/v06-guardrail-sql.mjs /absolute/path/to/pglite/dist/index.js
 ```
 
-After explicit approval, verify the three digests against the [proposal table](v06-implementation-closure.md#exact-proposals-awaiting-owner-approval)
-in an authenticated handoff. Use a clean isolated checkout of the stated
-base, verify patch applicability, and apply corrections in order. Preserve
-the owner receipts and backups. Record the approved changes on a new local
-revision and run group A. After it passes and registration is approved,
-apply the registration patch, then run the inventory oracle and focused
-registrations on the new exact revision.
+After explicit approval, use a clean isolated checkout of the exact base.
+The working branch already contains both approved fixture fixes. Verify
+the digests against the [replacement proposal table](v06-implementation-closure.md#replacement-registration-proposal).
+Apply the three new patches in order. Use an exact clean local revision
+for native focused receipts and the approved tool and fixture-state paths
+listed above.
 
 ```bash
-(cd "$PATCH_DIR" && shasum -a 256 -c SHA256SUMS)
-git apply --check "$PATCH_DIR/01-guardrail-lineage.patch" "$PATCH_DIR/02-guardrail-journal-refusal.patch"
-git apply "$PATCH_DIR/01-guardrail-lineage.patch" "$PATCH_DIR/02-guardrail-journal-refusal.patch"
-# After successful group A verification and explicit registration approval.
-git apply --check "$PATCH_DIR/03-register-v06-fixtures.patch"
-git apply "$PATCH_DIR/03-register-v06-fixtures.patch"
+# Set PATCH_DIR to the directory containing the approved A/B/C files.
+test "$(git rev-parse HEAD)" = 35081cf6237e4dce4f1c798ebc80fda50b5d62e1 || exit 1
+test -z "$(git status --porcelain)" || exit 1
+(cd "$PATCH_DIR" && shasum -a 256 -c SHA256SUMS) || exit 1
+for patch in A-focused-execution.patch B-mandatory-registrations.patch C-independent-verification.patch; do
+  git apply --check --index "$PATCH_DIR/$patch" &&
+    git apply --index "$PATCH_DIR/$patch" || exit 1
+done
+git diff --cached --check || exit 1
+
 python3 -I -B scripts/verify-v02.py --list
-suite tests/independent/governance test_regression_runner.py
+regression --only tests-independent-governance-test_regression_runner \
+  --only tests-independent-governance-test_verification_receipts
+```
+
+On the approved reference host, check the prerequisites above and run the
+focused registered workloads on the clean adopted revision. The four
+clarification status checks and process exit must all pass. Successful
+focused runs remain scoped to their exact revision.
+
+```bash
 regression --only tests-independent-containers-launcher_receipt_isolation \
   --only tests-independent-engineering-v06_joined_pilot_refusals_postgresql \
   --only tests-independent-engineering-v06_prepaid_https_postgresql \

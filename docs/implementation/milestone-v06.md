@@ -145,3 +145,10 @@ complete mediation, matched performance and cumulative acceptance remain open.
 The configurable subscription-first reference profile remains available. No
 provider SDK or platform dependency entered Core. [Commands, findings and open
 gates](../verification/v06-implementation-closure.md)
+
+The owner ran the corrected legacy and portable authority bodies on the
+reference Mac at `35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. Both completed
+restoration, journal refusal, restart, expiry and database cardinality.
+The protected replacement registration proposal binds nine Python body
+entries and four executable HTTP outcomes to the cumulative registry.
+It passed isolated offline accounting checks and awaits adoption. [Corrected evidence and proposals](../verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)

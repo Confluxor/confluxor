@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. The two additive authority cases, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain integration gates. [Closure ledger](docs/verification/v06-implementation-closure.md)
+V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. Both corrected authority cases passed on the reference Mac at `35081cf`. Registration adoption, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain open. [Closure ledger](docs/verification/v06-implementation-closure.md)
 
 V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 

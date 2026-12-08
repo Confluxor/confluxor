@@ -469,3 +469,14 @@ persistence error at the wrapper line supplies limited origin information. Use
 the bounded [V06 verification observers](verification/v06-implementation-closure.md)
 to capture the numeric status, invariant, SQLSTATE and commit outcome where
 available.
+
+### V06 focused execution receipts
+
+For the proposed registrations, use the selected-case, unittest-run and
+entered-body counts together. A successful unittest result can still
+follow an early stop. All three counts must match the registered body
+count, with zero errors, failures and skips. A recognized PostgreSQL
+prerequisite marker makes later database suites unavailable. A fixture
+assertion fails its suite and execution continues for other eligible
+suites. The native prepaid observer has two independent fixture lifecycle
+records. [Registration and verification procedure](verification/v06-local-verification-schedule.md#registration-proposal)
