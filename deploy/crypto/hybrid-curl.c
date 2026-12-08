@@ -27,10 +27,10 @@ EXPORT int ox_curl_initialize(void)
 {
     const curl_version_info_data *version = curl_version_info(CURLVERSION_NOW);
     if (!version || version->version_num != 0x081700 || !version->ssl_version ||
-        strcmp(version->ssl_version, "OpenSSL/4.1.0"))
+        strcmp(version->ssl_version, "OpenSSL/4.1.1"))
         return 0;
     /* Compare the loaded OpenSSL library as well as curl's reported backend. */
-    return OpenSSL_version_num() == 0x40100000L &&
+    return OpenSSL_version_num() == 0x40100010L &&
         (version->features & CURL_VERSION_ASYNCHDNS) &&
         curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
 }

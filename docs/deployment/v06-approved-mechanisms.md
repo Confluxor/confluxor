@@ -20,7 +20,7 @@ A signed gateway's leaf pin applies to its issuer connection. The direct signed
 provider connection has independently verified endpoint hostname and trust.
 Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hybrid-transport.md)
 
-The qualification build linked exact libcurl 8.23.0 and OpenSSL 4.1.0. The
+The qualification build linked exact libcurl 8.23.0 and OpenSSL 4.1.1. The
 deployment input record covers source, licence and local runtime dependencies.
 Distributions need independently verified artifact hashes, provenance,
 vulnerability decisions, appropriate runtime roots, platform-specific linkage and
