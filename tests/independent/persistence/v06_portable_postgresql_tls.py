@@ -23,7 +23,7 @@ class PortableDatabaseTls(PostgreSqlTransport):
         env = {k: v for k, v in self.env.items() if k != OVERRIDE}
         install = self.root / "portable-database"
         self.command("dotnet", "publish", str(ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
-                     "-c", "Release", "--no-self-contained", "--disable-build-servers", "-m:1",
+                     "-c", "Release", "--no-self-contained", "--disable-build-servers",
                      "-o", str(install), env=env)
         worker = install / "DatabaseOperations.dll"
         settings = json.loads((ROOT / "docs/deployment/examples/portable-postgresql-test.json").read_text())

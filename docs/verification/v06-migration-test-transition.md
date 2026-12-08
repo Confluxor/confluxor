@@ -234,3 +234,28 @@ All other fixture assertions and historical migrations remain
 unchanged. Native acceptance requires separate execution evidence.
 
 The approved change landed at `5aa6ea07091d8eb04465baaabdf1814e978b6796`. The owner checkout/crash and opt-in PostgreSQL suites each reported exit 0 and two passed bodies. The separately retained pre-correction failure and independent crash-boundary receipt remain attributable to `6fe32cfbab454bc552c5941177fc02d4850e0f51`. [Receipt reconciliation](v06-implementation-closure.md#reconciled-owner-receipts)
+
+## V06 portable file-based publish reconciliation
+
+- Authorisation recorded: 2026-12-08T13:37:49Z
+- Authorising principal: repository owner, Moe.
+- Approved application candidate: 69ca03684c16fb2795004c804325ab77ec5600f7
+- Approved patch: 01-portable-file-publish.patch
+- Patch SHA-256: 912b2d111412ad7bbfa6a74244d305b4c308de140625c78997428da224c82ab8
+- Protected fixture: tests/independent/persistence/v06_portable_postgresql_tls.py
+- Approved post-image SHA-256: f0db68bb6b8e32802c678d88d4920e47505aadab6108da6fc8cb6c0c774f4612
+
+The owner explicitly authorised removal of the unsupported
+-m:1 argument from the file-based SDK publish invocation.
+
+All existing functional, TLS, migration inventory, credential
+purpose, peer authentication and hybrid refusal assertions
+remain unchanged.
+
+Patch 02 remains unauthorised pending native clarification
+checkpoint evidence.
+
+Patch 03 has explicit owner approval but remains unapplied
+pending collection of the unchanged activity comparison.
+
+Native execution evidence is required separately.
