@@ -98,6 +98,9 @@ internal sealed class HostComposition : IAsyncDisposable
         var scope = authorisation.GrantedAccess;
         var limit = TimeSpan.FromSeconds(config.Resources.MaximumDurationSeconds);
         var budget = request.Budget;
+        var usesSubscription = registry.ListEnabled().Any(registration =>
+            registration.Capabilities.ProviderId == request.ProviderId &&
+            registration.Capabilities.Funding == ExecutionFunding.Subscription);
         return request with
         {
             ExecutionAuthorisation = authorisation with
@@ -111,12 +114,14 @@ internal sealed class HostComposition : IAsyncDisposable
             Budget = budget with
             {
                 MaximumDuration = budget.MaximumDuration is { } current && current < limit ? current : limit,
-                MaximumAttempts = Math.Min(budget.MaximumAttempts, 1)
+                MaximumAttempts = Math.Min(budget.MaximumAttempts, 1),
+                MaximumAdditionalUsageCredits = 0
             },
             SpendingAuthorisation = new()
             {
-                SubscriptionInference = config.Resources.AllowSubscription && request.SpendingAuthorisation.SubscriptionInference,
-                RequireNoUsageCreditConsumption = true
+                SubscriptionInference = usesSubscription && config.Resources.AllowSubscription &&
+                    request.SpendingAuthorisation.SubscriptionInference,
+                RequireNoUsageCreditConsumption = usesSubscription
             },
             LocalComputeSlotsAvailable = config.Resources.AllowLocal ? request.LocalComputeSlotsAvailable : 0
         };
