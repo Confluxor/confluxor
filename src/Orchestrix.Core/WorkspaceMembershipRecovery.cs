@@ -8,7 +8,7 @@ public sealed partial class SchedulingTransaction
     public int ReconcileRecoveredMembership(ImmutableArray<MembershipEvent> authoritative, DateTimeOffset cutoff,
         DateTimeOffset observedAt)
     {
-        if (authoritative.IsDefaultOrEmpty || cutoff >= observedAt || observedAt > now)
+        if (authoritative.IsDefaultOrEmpty || cutoff <= DateTimeOffset.UnixEpoch || cutoff >= observedAt || observedAt > now)
             throw new InvalidOperationException("Invalid recovered membership observation.");
 
         var expected = new Dictionary<(Guid, Guid, long), MembershipEvent>();

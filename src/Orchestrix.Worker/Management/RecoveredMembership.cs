@@ -27,7 +27,9 @@ internal sealed record RecoveredMembership(int Version, string CutoffSha256, Dat
         var options = new JsonSerializerOptions
         {
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            AllowDuplicateProperties = false
+            AllowDuplicateProperties = false,
+            RespectRequiredConstructorParameters = true,
+            RespectNullableAnnotations = true
         };
         var data = JsonSerializer.Deserialize<RecoveredMembership>(bytes, options);
         if (data is not { Version: 1 } || !string.Equals(data.CutoffSha256, cutoff, StringComparison.OrdinalIgnoreCase) ||
