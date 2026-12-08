@@ -1318,6 +1318,10 @@ The PostgreSQL transaction commits job, accounting and event mutations together.
 
 ## Interrupted execution and publication
 
+The V06 execution recovery diagram shows the current provider observation,
+branch-specific and draft-specific intent, and native scratch ownership
+boundaries. [Current recovery diagram](overview.md#v06-durable-execution-recovery)
+
 ```mermaid
 flowchart TD
   lease[Admitted lease and resource holds] --> intent[Durable fenced dispatch]

@@ -37,3 +37,16 @@ POST. [T05 acceptance and limits](../verification/t05-acceptance.md).
 ## V05 candidate evidence
 
 Git commands reject nested alternate object directories before executing against the approved repository or writing private Git objects. The publisher verifies current authorization before resolving credentials and again before the first remote read. An approved intent still requires a unique durable create claim and a validated receipt. A success flag alone cannot yield a successful API response. Source object storage and its directories must remain inaccessible to workloads. Hosted ref movement and lost external acknowledgements still require qualification.
+
+## V06 helper and scratch ownership
+
+The Worker records exact scope ownership before private Git metadata or
+artifact staging is created. It acknowledges the created directory identity,
+records each helper intent, and checks native lifetime before retirement.
+POSIX uses a Python supervisor, a nonblocking descriptor lock shared with
+the trusted Git process, and a bounded process group. Windows keeps
+preventive Job Object assignment and gives each invocation a unique
+queryable native object. A durable retirement marker supports interrupted
+deletion. Product startup refuses ambiguous ownership and leaves historical
+unattributed scratch for specific operator review.
+[Windows Job Object lifetime](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)

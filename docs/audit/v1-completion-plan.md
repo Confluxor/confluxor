@@ -130,13 +130,10 @@ The registered regression includes both the synthetic four-profile instrumentati
 
 V05 candidate implementation now includes receipt-bound reconciliation, signing-key lifecycle, two-tenant workspace reads, exact draft lookup, security events, fenced period rollover and interrupted local Build verification. [Implementation and remaining gates](../implementation/milestone-v05.md)
 
-## Optional subsequent milestone V11
+## V11 · Mandatory independent cybersecurity assurance
 
-V11 provides extended independent cybersecurity assurance after
-public V1, or earlier when explicitly scheduled by the owner.
-
-It does not expand the existing 248-requirement V1 acceptance
-inventory, replace mandatory security qualification, or permit
-release with known unresolved mandatory security defects.
-
-See [V11 specification](../implementation/milestone-v11.md).
+V10 freezes the independently verified private candidate. V11 assesses the
+complete release candidate on the authorised scope, validates findings
+independently and requalifies the exact candidate after remediation.
+Public V1 requires successful V11 acceptance, closure of both custody
+exceptions and explicit release authorisation. [V11 specification](../implementation/milestone-v11.md)

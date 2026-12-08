@@ -1,5 +1,10 @@
 # V06 focused execution and effect recovery
 
+This ledger retains its original evidence and patch status at the time.
+The owner subsequently adopted all three corrections. The [current
+reconciliation](v06-execution-recovery-completion.md) records the native
+outcomes and the remaining protected proposals.
+
 Starting revision `7cf0d7e8a8ada256263b6f3b71d118bca00664e3`. This work addresses R-DEP-006 and R-SEC-047. Product implementation, managed evidence, owner-native qualification and independent acceptance are separate. R-OBS-026 and the 248 canonical requirements with 39 V06 assignments remain binding. The five other partial requirements and both existing custody exceptions retain their recorded dispositions.
 
 ## Adopted reference Mac evidence

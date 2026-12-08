@@ -1,6 +1,6 @@
 # External qualification and real-world acceptance
 
-V08.3 closure feeds V09 cleanup and V10 independent release qualification. All live and provisioning authority is operation-specific. [Current acceptance contracts](../audit/v1-qualification-contracts.md)
+V08.3 closure feeds V09 cleanup and V10 deterministic governance and exact private candidate freeze, followed by mandatory V11 independent cybersecurity assurance. All live and provisioning authority is operation-specific. [Current acceptance contracts](../audit/v1-qualification-contracts.md)
 
 The operator moved real-provider and deployment acceptance behind integrated local acceptance (V08). Keep eight independent statuses for each candidate: implementation, deterministic verification, local infrastructure integration, native verification, provider qualification, live provider acceptance, live deployment acceptance and public release eligibility. A fixture may exercise a supported wire contract. Qualification must cover the actual endpoint, model, credentials, data boundary, capacity and funding terms.
 
@@ -15,7 +15,7 @@ The operator moved real-provider and deployment acceptance behind integrated loc
 | Work sources and context | Verify tenant-scoped Jira/GitHub identities, pagination, mapping/revocation latency and view isolation. Qualify external retrieval identity, path and disclosure policy separately if an external connector is selected. | Tenant and connector specific. |
 | V08.2 hosted system | Deploy the complete control plane, persistence, identity, worker, admin functions, portal, CLI, containment, observability, operations, backup/recovery and secure ingress on the selected EC2 topology. Verify remote CLI operation from an authorized engineer machine. | Planned. V06 selects OS, instance size, database placement, ingress, IAM, TLS, backup and funding. |
 | V08.3 remediation | Repair defects observed on either reference system, reproduce their failure locally, rerun affected real checks and the complete regression at the exact candidate. | Pending V08.1 and V08.2. |
-| Distribution and publication | Separate authority for hosted draft creation, release-governance restoration, independent enforcement verification at V10 and public release. | Open. Private integration confers no release authority. |
+| Distribution and publication | Separate authority for hosted draft creation, release-governance restoration, independent enforcement verification at V10, successful V11 acceptance and separately authorised public release. | Open. Private integration confers no release authority. |
 
 V03 used no live provider, entitlement, hosted publication, production database or cloud resource. A missing implementation or a missing preventive mechanism stays open in the [requirements matrix](../audit/v1-requirements-matrix.csv) independently of this register.
 

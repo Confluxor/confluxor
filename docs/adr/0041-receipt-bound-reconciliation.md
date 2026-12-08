@@ -11,3 +11,19 @@ A second effect journal, user-entered zero consumption and blind retries would e
 ## Confirmed observations after withdrawal
 
 A confirmed exact draft receipt uses the original claim and a separate bounded recording token. The reconciliation transition commits the receipt and attributed decision together. Reply from the canonical stored receipt only after checking current identity and workspace authority. A failed response or a lost database acknowledgement leaves the original claim authoritative. A branch-only claim remains unresolved until a separately implemented transition can establish the exact remaining effect. [Focused recovery](../verification/v06-focused-recovery.md)
+
+## V06 continuations and qualified late outcomes
+
+A provider outcome authority authenticates observations outside Core.
+A scheduler checkpoint binds the original qualification, dispatch, lease,
+work, model and reservation set. A qualified observation settles from the
+same ledger after cancellation or restart, with no caller admission or
+output authority. Missing verifiable evidence keeps exposure unresolved.
+
+The branch intent and draft-specific intent are distinct. An exact branch
+may be independently confirmed under a publisher with an approved exclusive
+namespace, provided its durable state establishes that this workflow has
+never attempted the draft effect. Current authority and one acknowledged
+draft intent precede the POST. A negative lookup on a legacy or uncertain
+draft claim cannot authorise another attempt.
+[Verification scope](../verification/v06-execution-recovery-completion.md)

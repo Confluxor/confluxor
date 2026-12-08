@@ -605,3 +605,14 @@ The preliminary archive digest comparison was inconclusive because its represent
 - Strict body receipt, guest-ownership: passed.
 
 Individual executable and registered regression receipts require review. Historical failures remain preserved. Native engine containment, cumulative acceptance and private integration remain open.
+
+### Focused execution evidence reconciliation
+
+The final native receipt records publication as two selected and entered,
+two failures, zero errors and skips. Checkout rejected the fixture's
+fault-injection function and trigger on the proxy restarts. Initial import
+and both qualified-catalog launches reached readiness. The independent
+Docker (11), polling-failure (2), guest-effect (3), historical launcher (1),
+guest lifecycle (12), supervisor drain (2) and six affected registered
+regressions passed on the qualification revision. See the [complete scoped
+evidence and proposed fixture correction](v06-execution-recovery-completion.md).

@@ -402,3 +402,26 @@ V05 binds uncertain financial and publication effects to their original durable 
 Reference-host acceptance derives a complete inventory from the candidate. Checkout-local verifier state binds suite outcomes and the final native decision. This adds no product execution or provider dependency. [ADR 0042](../adr/0042-revision-bound-native-verification.md)
 
 PostgreSQL reads an exact status from the job, its first checkpoint, settlement flags, current source task and relevant current memberships in one read-only repeatable-read transaction. The questions endpoint selects addressed open jobs after the cursor and applies current source and membership authority before filling the page. Run history, other listings and storage adapters without the projection retain the snapshot implementation. [Scheduling read contracts](../adr/0040-operation-specific-scheduling.md)
+
+
+## V06 durable execution recovery
+
+```mermaid
+flowchart LR
+    Job[Authorised dispatch and lease] --> Binding[Exact provider and reservation binding]
+    Binding --> Invoke[Provider adapter]
+    Invoke --> Observe[Qualified terminal observation]
+    Observe --> Ledger[Existing scheduler and settlement]
+    Approval[Exact publication approval] --> Branch[Durable branch intent]
+    Branch --> Confirm[Exact remote branch reconciliation]
+    Confirm --> Draft[Single acknowledged draft intent]
+    Draft --> Receipt[Canonical receipt]
+    Receipt --> Rights[Current disclosure authority]
+    Work[Trusted Git or artifact stage] --> Ticket[Durable scratch ownership]
+    Ticket --> Lifetime[POSIX descriptor or Windows Job Object]
+    Lifetime --> Retire[Exact inactivity before cleanup]
+```
+
+Provider and OS primitives stay behind trusted composition. Unavailable
+evidence leaves the matching dispatch, reservation or publication claim
+unresolved. [Recovery and native gates](../verification/v06-execution-recovery-completion.md)

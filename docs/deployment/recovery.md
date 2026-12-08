@@ -217,3 +217,28 @@ The first action records the approved intent and creates one staged archival cip
 Keep a dedicated engine and its private durable launcher directory together. The optional Docker Build configuration requires an absolute mode-0700 ownership directory on durable local storage and the exact approved engine ID. Keep the same directory and socket when restarting. Linux checks require confirmed rootless mode. The next Worker startup recovers acknowledged objects by label and immutable ID. An absent object with an unacknowledged creation, or any ambiguous owner record, keeps execution closed. Preserve the intent and investigate through the exact engine; do not remove arbitrary records to reopen dispatch. Linux operators can use the existing launcher recovery command for an already stopped, approved instance. Preserve durable operation results, including an explicit unknown, separately from scratch.
 
 The Windows SCM stop controls only the Windows host and SSH helper. Keep the paired Linux guest broker and Worker together and retain broker evidence on the guest. Broker readiness requires its exact engine and orphan reconciliation. An unconfirmed resource result gives no authority to launch the same operation again. [Focused procedure](../verification/v06-focused-recovery.md#owner-native-focused-procedure)
+
+## V06 trusted Git and publication continuation
+
+Enable trusted POSIX Git only with a service-owned private output root and a
+trusted Python 3.9+ interpreter. The Worker selects `/usr/bin/python3` by
+default. A deployment can set `ORCHESTRIX_ENGINEERING_POSIX_PYTHON` to an
+approved absolute path. Windows uses the existing private NTFS roots and
+Job Objects. Git and the interpreter run under the service identity.
+
+Use the exact candidate Worker during restart. Private `git-scratch-v1`
+tickets, acknowledged directory identities and native locks establish
+ownership. An active or ambiguous scope blocks deletion. Historical
+unticketed scratch requires individual review. Leave confirmed, immutable
+candidate artifacts available to the recovered scheduler.
+
+Apply migration 19 or portable 1019 through the existing migrator before
+enabling new draft publication. An existing branch claim can continue only
+when the configured trusted GitHub publisher explicitly approves
+`BranchContinuationApproved` for an exclusive mutation namespace, with
+current caller/workspace authority, exact approval and current remote
+repository/base/branch checks. The explicit publish operation can continue
+a branch-only claim. Reconcile remains read-only remotely and can recover
+the existing exact draft. An uncertain draft stays held when no draft is
+visible. Unsupported provider observation remains unresolved and preserves
+financial exposure. [V06 verification scope](../verification/v06-execution-recovery-completion.md)

@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery ledger](docs/verification/v06-focused-recovery.md)
+V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](docs/verification/v06-execution-recovery-completion.md)
 
 V06 residual work adds publication database acknowledgement recovery, effect-time identity rechecks, bounded engineering drain and POSIX CMS migration resume. The owner-native Batch 3 results passed both macOS launchd lifecycle scopes. Native database fault scenarios, complete mediation, platform recovery and exact-candidate verification remain open. [Residual implementation and evidence](docs/verification/v06-residual-closure.md)
 
@@ -12,28 +12,30 @@ V06 is in development on its milestone branch. The 39 dispositions, intermediate
 
 Both Windows architectures passed scoped native management qualification on their recorded revisions. ARM64 also passed the complete fresh fixture provisioning path. Broader Windows workspace, database and engineering acceptance gates remain open. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md) · [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
-## V11 - Extended Independent Cybersecurity Assurance
+## Approved V06 to public V1 sequence
 
-Owner-approved conditional milestone following public V1.
-It may be brought forward if suitable authorised assessment
-capabilities become available before V10 completes.
+| Milestone | Deliverable |
+| --- | --- |
+| V06 | Architecture, governance and security completion |
+| V07 | Installation, packaging and distribution |
+| V08 | Integrated local verification |
+| V08.1 | Authorised native ChatGPT subscription and Bedrock verification |
+| V08.2 | Hosted EC2 portal and engineer CLI verification |
+| V08.3 | Integrated remediation and retest |
+| V09 | Subtractive engineering, documentation, SBOM and CBOM |
+| V10 | Release preparation, independent deterministic governance and exact private candidate freeze |
+| V11 | Mandatory independent cybersecurity assurance of the complete release candidate |
+| Public V1 | Successful V11 acceptance and explicit owner authorisation for the exact candidate |
 
-OpenAI Daybreak is a proposed additional assessment capability,
-subject to external eligibility, approval and availability.
-
-Daybreak access is not a mandatory V1 release dependency.
-All existing V06–V10 security, governance and release requirements
-remain mandatory and unchanged.
-
-[Milestone V11 specification](docs/implementation/milestone-v11.md)
-
-## Approved V06–V10 sequence
+The owner has obtained Daybreak access. Validate capabilities and permitted
+scope before any assessment. Both private-integration custody exceptions
+must be closed before release. [V11 specification](docs/implementation/milestone-v11.md)
 
 The owner adopted the Batch 1 remediation and three exact fixture changes. The joined restore passed. Batch 2 repairs the Build activity projection and adds private NTFS Git storage, service stop fencing and native CMS archive protection/recovery. Installed reporting parity, pre-login launchd, Windows preventive execution, recovery and native lifecycle acceptance remain open. [Exact evidence and native procedures](docs/verification/v06-product-batch2.md)
 
 The V06 reconciliation records 1 implemented and verified requirement, 27 implemented requirements with verification outstanding, and 11 partial implementations. Windows SCM credential opens now pin verified NTFS handles. The diagnostic exception has an early owner restoration path, and the additive prepaid and joined-pilot fixtures have scoped native Mac passes. The first V06 product batch adds macOS client TLS startup, before-access revocation checks for restored identity, and workspace session invalidation. Intel macOS remains unrun, and cumulative exact-candidate acceptance remains pending. [Batch evidence](docs/verification/v06-implementation-closure.md#product-completion-batch-1) [Requirement dispositions](docs/audit/v06-requirement-dispositions.md#disposition-counts-and-integration-authority) · [Intel package](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
-The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and final release acceptance. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
+The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and the exact private candidate freeze. V11 owns independent cybersecurity assurance before public release. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
 
 V05 covers 37 original security, accounting and recovery requirements. [Per-requirement gates](docs/audit/v05-requirement-dispositions.md)
 
@@ -41,7 +43,7 @@ V04.1 and V05 are integrated for private development. Mandatory performance qual
 
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 
-V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and the original release gate (now V10). [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
+V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and the private candidate freeze (V10) and mandatory pre-publication assurance (V11). [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
 
 V02 progresses the [V01 completion plan](docs/audit/v1-completion-plan.md). See [implementation and current evidence](docs/implementation/milestone-v02.md) for the verified scope and remaining live gate.
 
@@ -227,9 +229,11 @@ and [durable context](docs/project-context.md).
 
 ## Mandatory public release governance gate
 
-GitHub repository-level enforcement is deferred until public release
-because the current private repository plan does not support the
-required branch protection and ruleset features.
+The earlier private hosting plan deferred repository-level enforcement.
+The V10 pre-release boundary now requires independent verification of strict
+remote enforcement in a suitable authorised private environment. If enforcement
+is unavailable, the release candidate remains private and release eligibility
+stays open.
 
 During private development, deterministic local verification and
 explicit operator approval remain mandatory. Local verification
@@ -250,6 +254,10 @@ Public release is not complete until:
       existing behavioural contracts.
 - [ ] Governance self-modification and bypass attempts are tested.
 - [ ] Third-party licensing and security audits are complete.
+- [ ] V10 freezes the approved private candidate and distribution identities.
+- [ ] V11 acceptance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
+- [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
+- [ ] The owner authorises public release of the exact V11-accepted candidate.
 
 These are mandatory Milestone H acceptance criteria.
 

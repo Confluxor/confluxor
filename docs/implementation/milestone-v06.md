@@ -180,3 +180,14 @@ The owner-native Batch 3 receipts close the scoped GUI and explicit Background l
 ## Focused durable execution and recovery
 
 The Worker reconciles the configured external workload backend before serving. Docker and the Linux guest journal the exact attempt before container creation and the immutable ID before start. They recover verified check outcomes and preserve uncertainty. Polling failure shares the supervisor drain window. Exact draft receipts can record an observation after caller withdrawal while disclosure still requires current authority. Both focused requirements retain disposition 3 for the specific remaining implementation gaps. Native platform and PostgreSQL acceptance remain separate. [Focused evidence and requirement predicates](../verification/v06-focused-recovery.md)
+
+## Execution recovery completion
+
+The product adds durable trusted Git and artifact scratch ownership,
+provider-qualified late outcome reconciliation and branch-only draft
+continuation. It also binds Docker result replay to the workspace and
+policy and requires bounded attachment evidence. Native publication fixture
+checkout refused the synthetic fault trigger. The exact fixture proposal
+preserves both fault scenarios. Platform qualification, affected native
+regression, cumulative performance and independent authority remain open.
+[Implementation and verification ledger](../verification/v06-execution-recovery-completion.md)

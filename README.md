@@ -1,6 +1,6 @@
 # Orchestrix
 
-The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery and evidence](docs/verification/v06-focused-recovery.md)
+V06 adds durable trusted Git and artifact recovery, qualified late provider settlement and branch-only publication continuation. The adopted Mac publication cases stopped before readiness on the proxy restarts. Native recovery qualification and V06 private integration remain open. [V06 recovery evidence](docs/verification/v06-execution-recovery-completion.md)
 
 V06 adds cutoff-bound workspace recovery, current-authority rechecks, bounded engineering drain and exact publication reconciliation after uncertain database commits. The reference Mac passed both GUI and explicit user/Background Worker lifecycles. Native commit fault injection and independent qualification remain open. [V06 residual evidence](docs/verification/v06-residual-closure.md)
 
@@ -251,12 +251,9 @@ through the [private security process](SECURITY.md#reporting-a-vulnerability).
 Apache License, Version 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE),
 [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
-### Extended cybersecurity assurance
+## Public release
 
-An optional subsequent V11 milestone provides additional
-independent cybersecurity assessment, subject to approved tooling
-and owner authority. It does not replace or delay existing
-mandatory V1 security acceptance solely because external tool
-access is pending.
-
-See [V11 roadmap specification](docs/implementation/milestone-v11.md).
+V10 freezes the private release candidate and verifies deterministic release
+governance. V11 is mandatory independent cybersecurity assurance of the complete
+candidate. Public V1 requires successful V11 acceptance and explicit owner
+authorisation for the exact candidate. [V11 specification](docs/implementation/milestone-v11.md)

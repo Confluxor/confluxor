@@ -1002,6 +1002,11 @@ operator authority.
 
 ## Public release gates
 
+V10 verifies deterministic governance and freezes the exact private
+candidate and artifacts. Mandatory V11 independently assesses that complete
+candidate before an explicit owner decision authorises public release.
+[Acceptance criteria](implementation/milestone-v11.md)
+
 The following are acceptance requirements. Check the current plan, rulesets and evidence before treating a control as enforced.
 
 Source: [ROADMAP.md](../ROADMAP.md).

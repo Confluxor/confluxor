@@ -508,3 +508,23 @@ If the unattended launchd fixture gives no startup evidence, use the temporary d
 A publication fixture setup error at `tests/independent/persistence/test_t05_postgresql.py:136` is a generic child-exit projection. When the bounded receipt shows two successful database-preparation `psql` steps followed by the first failed `dotnet`, isolate the inherited Seed build first. CS8802 and missing companion namespaces indicate the nested companion was captured by Seed's default Compile glob. Verify the exact owner-approved fixture post-image, build Seed, then publish the companion independently before running the two PostgreSQL acknowledgement bodies. [Root cause and protected procedure](verification/v06-focused-recovery.md)
 
 Executor startup may refuse readiness when its local receipt directory, approved engine, immutable ID or ownership labels cannot be reconciled. Keep the original engine and private state together. Review the fixed failure category in the local receipt. An empty listing alone cannot prove a create request with a lost acknowledgement had no effect. [Recovery procedure](deployment/recovery.md#restore-executable-ownership-before-reopening-dispatch)
+
+## V06 publication rehearsal and recovery receipts
+
+When an installed publication fixture exits before readiness, inspect the
+structured launch sequence and the stage of the failed restart. A disposable
+portable checkout refuses application triggers and functions added by a
+fixture. Use the authorised exact commit proxy fixture with the normal
+portable checkout and both publication assertions. The retained focused
+result reached readiness with the qualified catalog before both failing
+proxy restarts. [V06 evidence](verification/v06-execution-recovery-completion.md)
+
+A refused Git scratch or Docker receipt requires exact custody and inactivity
+evidence. Keep the receipt and check the approved root, effective service
+ownership, native lifetime and exact scope before removing any residue.
+[Recovery procedure](deployment/recovery.md)
+
+If a .NET restore reports NU1900 for an unwritable advisory cache, use a new
+owner-only directory for `NUGET_HTTP_CACHE_PATH` and rerun restore with
+`--force-evaluate`. Confirm retrieval of the advisory index and its
+advisory data files independently of build and test results.

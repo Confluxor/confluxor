@@ -1,6 +1,6 @@
 # Orchestrix project context
 
-The V06 focused recovery work persists exact container ownership before start, reconciles on Worker startup, and preserves confirmed effects during bounded drain. The reference Mac's three commit-authority bodies and four OwnerGuardrails groups passed at the prior qualification revision. Both publication bodies await the protected fixture correction and native execution. [Focused recovery ledger](verification/v06-focused-recovery.md)
+V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)
 
 Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 
@@ -998,7 +998,7 @@ V05 candidate work is stacked over V04.1. The 37-row crosswalk and execution led
 
 V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Owner disposition and revision-specific evidence](verification/overnight-performance.md#v05-private-integration-decision)
 
-## V11 owner-approved roadmap extension
+## Historical V11 conditional roadmap decision
 
 On 8 December 2026, the owner approved V11, Extended Independent
 Cybersecurity Assurance, as a conditional milestone normally
@@ -1019,4 +1019,14 @@ acceptance contracts or private integration authority.
 The assessment capability does not constitute independent
 certification or official OpenAI endorsement.
 
-See [V11 specification](implementation/milestone-v11.md).
+This plan was superseded when the owner confirmed Daybreak access and selected
+mandatory independent cybersecurity assurance as the final milestone before
+public V1. V10 freezes the private candidate and supplies its independently
+verified deterministic governance evidence. V11 assesses the complete exact
+candidate and requires independent findings validation, remediation, affected
+correctness and performance regression and re-verification. Both existing
+custody exceptions and every unresolved Critical, High or foundational
+governance finding block release. Medium and Low findings require independently
+reviewed disposition. The owner gives separate explicit release authority.
+The current decision changes neither the canonical inventory nor V06
+dispositions. [V11 specification](implementation/milestone-v11.md)
