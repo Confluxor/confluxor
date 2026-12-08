@@ -4,6 +4,8 @@ For a V06 registered suite inventory failure, check the exact protected PostgreS
 
 ## V06 database and service verification
 
+For the additive V06 authority fixture, the legacy connection must use its supported options. When the fixture revokes journal INSERT, the portable runtime rejects checkout before the application write and reports a sanitized failure without SQLSTATE. The legacy write still requires `42501`. [Evidence and unapplied corrections](verification/v06-implementation-closure.md#authority-fixture-findings)
+
 A protected test expecting fourteen migrations detects the new catalog tip. Check the exact proposed fixture updates before changing any expectation. A missing IPC inspection capability prevents native PostgreSQL qualification. A nonprivate state directory prevents worker readiness; use the designated service identity and private umask on POSIX. [Failures, remedies and exact native verification](implementation/milestone-v06.md#failures-and-remaining-gates)
 
 Windows SCM error 1069 can indicate a missing scoped service logon right. The older stock harness failed when a restricted SSH network token could not query WMI. The corrected script reads SCM and registry metadata. Its listener fixture also sets the verifier’s explicit SID on Python-created temporary state before any grants are written. If the pinned `dotnet --info` still fails with an SCM access error, use the file-based native SDK under the verifier. [Windows prerequisites and failure evidence](verification/v06-windows-x64.md)

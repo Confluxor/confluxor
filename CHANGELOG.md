@@ -7,7 +7,7 @@
 ## V06 in development
 
 - V06 adds early owner restoration for the isolated guardrail diagnostic. The append-only record fences the exact grant and invalidates prior previews.
-- V06 pins verified Windows credential handles, rejects hard-linked archive key material, reconciles independent launcher attempts and captures observed PostgreSQL backend turnover. Additive prepaid and pilot journeys await native qualification.
+- V06 pins verified Windows credential handles, rejects hard-linked archive key material, reconciles independent launcher attempts and captures observed PostgreSQL backend turnover. The owner’s native Mac batches verified the installed prepaid and joined pilot journeys at `8dad2175` and recorded two guardrail authority failures. [Receipts and proposals](docs/verification/v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175)
 Added a purpose-bound private NTFS reader for unattended Windows Worker PostgreSQL credentials. Native use still needs qualification. Reconciled all 39 V06 rows and staged the Intel macOS qualification workload with pinned Intel Chromium assets. [V06 dispositions](docs/audit/v06-requirement-dispositions.md) · [Intel qualification](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
 Recorded native Windows ARM64 management qualification. The stock harness and fresh SCM, NTFS grant and synthetic certificate provisioning passed on the pinned revision. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md)
@@ -290,3 +290,11 @@ Durable workflow and identity integration remain open.
 - Added ADR 0032 and client configuration/verification documentation.
 
 Registered native verification now resumes witnessed suites on the same revision, reports progress and preserves structured failures. [Verification contract](docs/verification/native-closure.md)
+
+### Planned V11 assurance
+
+- Record the owner-approved conditional extended cybersecurity
+  assurance milestone.
+- Preserve all existing V1 requirements and release gates.
+- Treat Daybreak as optional assessment tooling, subject to access
+  approval, rather than a mandatory product dependency.

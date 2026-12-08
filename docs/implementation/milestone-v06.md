@@ -132,6 +132,8 @@ Native verification remains open for early restoration, both Windows SCM archite
 
 ## Focused implementation closure
 
+The owner’s native Mac evidence at `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1` includes 18 passing test bodies and two authority-fixture failures. It supersedes only the pending status of the individual workloads it ran. The 39 dispositions and independent acceptance gates retain their existing counts. [Receipt breakdown and proposals](../verification/v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175) · [Remaining schedule](../verification/v06-local-verification-schedule.md)
+
 The closure batch established the synthetic guardrail binding constraint failure
 and the missing local verification capacity behind the prepaid clarification
 deferral. The guardrail product change serializes restoration against expiry and

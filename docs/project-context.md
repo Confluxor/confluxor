@@ -2,6 +2,8 @@
 
 ## V06 development handoff
 
+The 8 December 2026 owner runs at `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1` recorded 18 passing test bodies and two failures in the additive guardrail authority fixture. The original restoration, installed prepaid and joined pilot checks passed. Closure remains open at the same 1/25/13 dispositions. [Receipts and proposals](verification/v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175) · [Local follow-up](verification/v06-local-verification-schedule.md)
+
 The closure batch starts from the owner-reconciled `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e`. It isolates the two baseline native failures and adds bounded synthetic evidence, guardrail acknowledgement and expiry hardening, Windows candidate storage, and exact SDK compiler input collection. The 248-ID inventory and the 39 V06 dispositions retain their original counts. Refer to the [execution ledger](verification/v06-implementation-closure.md) for exact revisions, preserved historical evidence, native prerequisites and outstanding decisions.
 
 The overnight continuation starts at reconciliation commit `309e4fdd9f074924f55f88af5ebe31d9d6b4b02f`. It adds exact diagnostic restoration, hardened Windows credential opens, independent installed prepaid and joined pilot fixtures, archive key link rejection, isolated launcher receipt reconciliation and sampled PostgreSQL backend turnover. The registered cumulative test oracle contains a pre-existing PostgreSQL suite inventory mismatch. Native targeted execution and independent governance acceptance remain open. [Implementation and gates](implementation/milestone-v06.md#overnight-development-continuation)
@@ -971,3 +973,26 @@ V04 implementation `402e790313271e1e26858ee162f358eab4ce0a7a` remains a private 
 V05 candidate work is stacked over V04.1. The 37-row crosswalk and execution ledger cover trust, scoped workspace authority, UTC dispatch fencing, unknown exposure, operator recovery, exact drafts and diagnostic redaction. Architecture review included ADRs 0016, 0020, 0021, 0031 and 0038–0041. The authentication and funding choices remain configurable. [V05 status](implementation/milestone-v05.md) · [Execution ledger](implementation/v04-1-v05-ledger.md)
 
 V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Owner disposition and revision-specific evidence](verification/overnight-performance.md#v05-private-integration-decision)
+
+## V11 owner-approved roadmap extension
+
+On 8 December 2026, the owner approved V11, Extended Independent
+Cybersecurity Assurance, as a conditional milestone normally
+following public V1.
+
+ChatGPT recommended evaluating OpenAI Daybreak after authorised
+Orchestrix regression and security verification encountered a
+Codex cybersecurity restriction.
+
+The application is postponed until the owner obtains the required
+hardware security key. Approval and availability remain external
+dependencies and are not assumed.
+
+V11 may be brought forward if appropriate access becomes available.
+It does not modify the 248 canonical V1 requirements, existing
+acceptance contracts or private integration authority.
+
+The assessment capability does not constitute independent
+certification or official OpenAI endorsement.
+
+See [V11 specification](implementation/milestone-v11.md).

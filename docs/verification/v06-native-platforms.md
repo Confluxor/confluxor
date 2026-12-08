@@ -16,6 +16,18 @@ Use a clean, revision-pinned checkout. A build establishes compilation only. Kee
 
 R-T07-004 and the R-SEC-051 provenance review require documentary evidence alongside executed tests. Each startup involving funds, credentials or effect authority must also satisfy the corresponding financial, isolation and journal gates. The private reference machine supplies controlled performance qualification; burstable EC2 throughput is descriptive.
 
+## Reference Mac follow-up at 8dad2175
+
+The two owner-run Apple Silicon batches at
+`8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1` completed 17 invocations.
+Sixteen exited 0 and one exited 1. There were 18 passing bodies, two failing
+authority cases and zero blocked invocations. The native issuer, PostgreSQL
+retention and archive, installed synthetic provider, joined refusal and
+isolated encrypted recovery receipts expand functional coverage on this Mac.
+Earlier launchd evidence still belongs to its recorded GUI candidate. User-domain
+launchd, matched performance and exact-candidate cumulative verification
+require separate receipts. [Batch ledger](v06-implementation-closure.md#owner-executed-mac-evidence-at-8dad2175) · [Exact local follow-up](v06-local-verification-schedule.md)
+
 ## Original additional environment planning
 
 The ARM64 management qualification used the designated local UTM guest. The following planning estimates describe alternative environments and unexercised workloads.

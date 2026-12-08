@@ -1,14 +1,29 @@
 # Orchestrix roadmap
 
-V06 closure is in development. Native guardrail and prepaid-only checks, Windows engineering and recovery, independent cryptographic coverage, matched performance, and exact cumulative verification remain integration gates. [Closure ledger](docs/verification/v06-implementation-closure.md)
+V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. The two additive authority cases, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain integration gates. [Closure ledger](docs/verification/v06-implementation-closure.md)
 
 V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 
 Both Windows architectures passed scoped native management qualification on their recorded revisions. ARM64 also passed the complete fresh fixture provisioning path. Broader Windows workspace, database and engineering acceptance gates remain open. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md) · [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
+## V11 - Extended Independent Cybersecurity Assurance
+
+Owner-approved conditional milestone following public V1.
+It may be brought forward if suitable authorised assessment
+capabilities become available before V10 completes.
+
+OpenAI Daybreak is a proposed additional assessment capability,
+subject to external eligibility, approval and availability.
+
+Daybreak access is not a mandatory V1 release dependency.
+All existing V06–V10 security, governance and release requirements
+remain mandatory and unchanged.
+
+[Milestone V11 specification](docs/implementation/milestone-v11.md)
+
 ## Approved V06–V10 sequence
 
-The V06 reconciliation records 1 implemented and verified requirement, 25 implemented requirements with verification outstanding, and 13 partial implementations. Windows SCM credential opens now pin verified NTFS handles. The diagnostic exception has an early owner restoration path, and additive prepaid and joined-pilot fixtures await native execution. Intel macOS remains unrun, and the cumulative exact-candidate run remains pending. [Requirement dispositions](docs/audit/v06-requirement-dispositions.md#disposition-counts-and-integration-authority) · [Intel package](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
+The V06 reconciliation records 1 implemented and verified requirement, 25 implemented requirements with verification outstanding, and 13 partial implementations. Windows SCM credential opens now pin verified NTFS handles. The diagnostic exception has an early owner restoration path, and the additive prepaid and joined-pilot fixtures have scoped native Mac passes. Intel macOS remains unrun, and the cumulative exact-candidate run remains pending. [Requirement dispositions](docs/audit/v06-requirement-dispositions.md#disposition-counts-and-integration-authority) · [Intel package](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
 The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and final release acceptance. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
 

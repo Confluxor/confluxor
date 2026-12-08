@@ -1,6 +1,6 @@
 # V06 focused implementation closure
 
-The clean starting checkout was `milestone/v06` at
+The earlier focused implementation checkout was `milestone/v06` at
 `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e`. Primary main was
 `c4088d84b8ce9f28846b138abba3ae5d2a51d727`. The owner-authorized
 reconciliation receipts are retained under
@@ -68,6 +68,8 @@ or platform dependency.
 
 ## Protected transition proposals
 
+The status in this subsection is historical. The two exact corrections were subsequently approved and applied in `8dad2175`. The deferred registration remains a separate proposal. [Recorded owner approval](v06-migration-test-transition.md#v06-native-fixture-input-corrections)
+
 Both proposals are in the local adoption kit and were checked with
 `git apply --check`. They remain unapplied.
 
@@ -110,7 +112,7 @@ collector itself supplies no approval.
 
 ## Native command
 
-Use the guarded adoption kit and preserve that revision clean. On the approved
+For this historical package, use its guarded adoption kit and preserve that revision clean. On the approved
 Apple Silicon Mac normal terminal, run the following with a canonical owner-only
 existing directory outside the checkout for persistent evidence.
 
@@ -134,3 +136,93 @@ On an already-authorized Windows x64 or ARM64 native target, build the additive
 and run its DLL under the designated restricted identity with the existing
 private state parent as the only argument. A local cross-build is compilation
 evidence. Existing native host start and SCM authority rules apply.
+
+## Owner-executed Mac evidence at 8dad2175
+
+Both owner manifests name `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1`
+on `milestone/v06`. The prior binding and local verifier capacity
+corrections are part of that commit. Earlier results in this document
+remain attributed to their original revisions.
+
+| Batch retained by the owner | Invocations | Exit 0 | Exit 1 | Passing bodies | Failing bodies | Blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `~/orchestrix-v06-native-closure.AmGhFJEP` | 12 | 11 | 1 | 14 | 2 | 0 |
+| `~/orchestrix-v06-focused.x9TI9fHU` | 5 | 5 | 0 | 4 | 0 | 0 |
+| Total | 17 | 16 | 1 | 18 | 2 | 0 |
+
+The successful invocations include two PostgreSQL preflights and one pinned
+browser prerequisite. Those three contribute zero test bodies. The first
+batch's `results.tsv` SHA-256 is
+`1c738347e09da1de9211301a903d4efd6a47ebffdd22f08dd993ec81ac5f3782`.
+The second batch's is
+`a3bbda6342c9aae5fadb8768dc8c1b6fb1a42cd2a24c6bfc10a4ad4a1894de75`.
+The owner’s before and after governance receipts in the first batch matched
+byte for byte.
+
+| Workload | Bodies and observed scope |
+| --- | --- |
+| Original guardrail revocation | 1 passed. Exact early restoration under the isolated diagnostic. |
+| Additive guardrail authority | 2 failed. Legacy stopped before restore. The portable driver reported cancellation before transaction and a successful restore, then failed during journal refusal. The later restart, expiry and archive-count assertions did not complete. |
+| Installed prepaid-only HTTPS | 1 passed. Local verifier capacity was seeded in the tested commit. The installed authenticated journey retained its exact author/reviewer charges and CLI/API checks. |
+| Prepaid observers | 2 passed. Observed and provisioned each returned HTTP 204. The observed case inherited the corrected parent capacity, so retain the earlier in-process HTTP 202 as the missing-capacity observation. |
+| Existing guardrail lifecycle | 1 passed. Separate existing privileged-exception lifecycle evidence. |
+| Governance retention, archive and attribution | 2, 3 and 1 passed, respectively. Setup applied both complete lineages. Exercised portable boundary refusal, archive durability and write fencing, and typed archived attribution. |
+| Joined pilot refusals | 1 passed. No-portal access, disabled provider, member removal, replay and accounting. Joined quota exhaustion and lost acknowledgement followed by recovery remain open. |
+| Stock HTTPS issuer | 2 passed. Stock HTTPS and synthetic handshake routes. |
+| CMS authority links and launcher receipt isolation | 1 passed each. Synthetic key-link and receipt eligibility. Live launcher interruption retains its separate historical receipt. |
+| Installed provider profiles | 1 passed. Synthetic subscription, metered, mixed and local funding paths. Prepaid has its own installed evidence above. |
+| Encrypted recovery | 1 passed. Synthetic workflow restored in isolation with separately staged recovery material, obsolete DB credentials denied, prior V05 portable data upgraded through 1018 and rollback rehearsed at the original cutoff. |
+
+The batches establish scoped functional verification on the reference Mac.
+Full platform coverage, independent review and the exact-candidate cumulative
+run remain open. The requirement dispositions remain 1 verified, 25
+implemented with verification outstanding and 13 partially implemented.
+See the [39-row ledger](../audit/v06-closure-ledger.csv) and
+[remaining verification schedule](v06-local-verification-schedule.md).
+
+### Authority fixture findings
+
+- **Legacy construction.** `test_legacy_restoration` passes
+  `RequireDecisionRetention=true` to a legacy `PostgreSqlConnectionSource`.
+  Constructor validation requires the portable lineage for that option and
+  throws before a connection opens, outside the driver's phase try block.
+  The fixture already provisions the complete legacy catalog. The first
+  proposal selects this option only on the portable lineage. The legacy
+  retention, journal and archival assertions still run on the legacy schema.
+- **Portable checkout.** `test_portable_restoration` revokes journal INSERT.
+  The portable checkout verifies the minimum relation grants and refuses the
+  connection after the read-only check. The persistence wrapper sanitizes that
+  state failure, supplying a null SQLSTATE and an unattempted application commit.
+  The receipt reports `sqlstate=unreported commit=rollback`. The second proposal
+  checks the specific checkout refusal directly and requires the guardrail API
+  to fail without returning authority, SQLSTATE or commit uncertainty. The
+  legacy branch retains the actual database `42501` requirement. Both fixed
+  diagnostic filters allow the new synthetic checkout marker. The phase
+  success, restart, expiry, one-winner, exact journal rows and seven archived
+  denials remain required. Commit acknowledgement fault injection is separate.
+
+### Exact proposals awaiting owner approval
+
+All three are based on `8dad2175f86e8eb0346f91dc2210b7aa6d3b6ed1`.
+The correction pair is ordered. Apply the registration proposal after the
+corrected authority fixture passes its focused native run.
+
+| Patch | Files and intent | SHA-256 |
+| --- | --- | --- |
+| `01-guardrail-lineage.patch` | Synthetic C# driver selects the lineage-compatible setting. | `35919b671e4d51012b519000fb8cefb94cd22fc1d36ce7802bf7290d8fdc9d01` |
+| `02-guardrail-journal-refusal.patch` | Synthetic C# driver and the two fixed receipt filters preserve and distinguish journal refusal by lineage. | `dd040455a9e198a3a69df26252ab8a7e23ad16b5310cbdb1d8858c993382cb27` |
+| `03-register-v06-fixtures.patch` | Explicit suite registrations and additive changes to the exact PostgreSQL prerequisite oracle. | `5c682454c745507297e37cf2083e24ba330e31f592ad9b9b517dd151ec241736` |
+
+The proposals passed `git apply --check`. Discovery found nine Python test
+cases through the proposed registrations. The amended exact PostgreSQL set
+matched the new suite inventory in memory. The proposed native cases have yet
+to run with the corrected fixture. [Registration details and adoption](v06-local-verification-schedule.md#registration-proposal)
+
+### Documentation and proposal verification
+
+On the unchanged tracked implementation at `8dad2175`, the offline
+`test_regression_runner.py` and `test_native_closure.py` suites exited 0
+with seven and five passing bodies respectively, and zero failures or
+skips. The proposal's first draft failed Python syntax validation in a
+receipt regex. The corrected patch passed syntax and applicability checks.
+The documentation checks confirmed unchanged acceptance predicates and dispositions for all 39 V06 rows, all 248 canonical IDs, and the owner manifest totals. Git integrity, the protected-path diff against the starting revision and the Core dependency check each exited 0. The proposed native fixture corrections remain unverified on PostgreSQL.
