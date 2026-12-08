@@ -458,3 +458,70 @@ exception or cumulative acceptance change is authorised.
 - Strict cleanup receipt, launchd-user-background: passed.
 - Offline membership scenario count requires receipt review.
 - Cumulative acceptance and private integration remain open.
+
+## V06 residual commit-authority and OwnerGuardrails reconciliation
+
+- Authorising principal: repository owner, Moe.
+- Recorded UTC: 2026-12-08T16:56:58Z
+- Exact protected base: b6a665ea375d91591bcc970883941001437cd712
+- Product candidate: d76f47a4f38cf28564c22bc963e5f7069b2f9cbb
+- Qualification revision: 694ab1656626c8de98e3d71f348262274c23dc80
+
+### Commit-authority fixture
+
+- Approved patch: proposals/01-commit-authority-fixture.patch
+- Patch SHA-256: 47a9d662d629ef4dd3df6b85b4a559e853496e7bc224f4e36890cbc6ff76e20d
+- Application commit: eca45f6ff29669c2bd7be9f497355c5a269990e5
+- Protected Python fixture: tests/independent/persistence/v06_commit_authority_postgresql.py
+- Approved post-image SHA-256: 557df6a439ec49a808a0340a625e848a68653e55c8b77b0c5571d8eafd626f8d
+- Protected C# driver: tests/independent/persistence/V06CommitAuthority/Program.cs
+- Approved post-image SHA-256: 4036ef39f6b3f72cccb4685ecc14b96cd4587cd91356b447ad5eebca7d01260b
+
+The historical native suite entered three bodies and reported
+four failures. The portable guardrail journal case passed.
+The four scheduler fault scenarios failed at prerequisite
+admission because the standalone task was not registered.
+
+The owner authorised the exact fixture correction to seed
+the required task and strengthen reservation cardinality,
+lease identity, replay, settlement evidence and accounting
+assertions.
+
+The correction retains both journal refusal predicates,
+commit acknowledgement uncertainty and the original fault
+injection boundaries.
+
+### OwnerGuardrails fixture build
+
+- Approved patch: proposals/02-owner-guardrails-build.patch
+- Patch SHA-256: be1c980123bfad70fd5bb45b790e889875872f81f8ba686c0fd0949a8d7bf86b
+- Application commit: 694ab1656626c8de98e3d71f348262274c23dc80
+- Protected project: tests/independent/governance/OwnerGuardrails/OwnerGuardrails.csproj
+- Approved post-image SHA-256: d9bc0bca1c823ae200ee90667a4bbd0cb8ac8ef20ccb8cac520e36e2baeab244
+
+The owner authorised inclusion of the two existing production
+source dependencies required by the linked identity code.
+
+No original scenario body or acceptance predicate changed.
+
+### Scope
+
+All ten active approved post-images were independently checked.
+The original historical receipts remain preserved.
+No mandatory registration or immutable migration was changed.
+The seven remaining partial V06 requirements remain binding.
+
+### Targeted native results
+
+| Workload | Exit | Disposition |
+| --- | --- | --- |
+| postgres-prerequisite | 0 | passed |
+| commit-authority | 0 | passed |
+| publication-commit-authority | 1 | failed |
+| owner-guardrails | 0 | passed |
+
+- Strict body receipt, commit-authority: passed.
+- Strict body receipt, publication-commit-authority: open.
+- OwnerGuardrails executable exit: passed.
+- OwnerGuardrails scenario count requires receipt review.
+- Cumulative verification and private integration remain open.
