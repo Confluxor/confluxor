@@ -1,10 +1,77 @@
 """Use the same installed workflow database for exact client review, quota changes and reporting."""
+import base64
+import hashlib
+import json
+import subprocess
 from datetime import datetime, timedelta, timezone
 import unittest
 import uuid
 
 from test_v06_clients_postgresql import IntegratedClients
 
+
+BROWSER = r"""
+const assert = require("node:assert/strict");
+const {createHash, randomUUID} = require("node:crypto");
+const {readFileSync} = require("node:fs");
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE);
+const {origin, issuer, workspace, token, spki, from, until, expected} = JSON.parse(readFileSync(0, "utf8"));
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+assert.equal(new URL(issuer).hostname, "issuer.fixture.invalid");
+(async () => {
+  const browser = await chromium.launch({args: ["--ignore-certificate-errors-spki-list=" + spki]});
+  try {
+    const context = await browser.newContext({serviceWorkers: "block"});
+    let challenge;
+    const code = randomUUID();
+    await context.route("**/*", async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === origin) return route.continue();
+      if (url.origin !== new URL(issuer).origin) return route.abort();
+      const headers = {"Access-Control-Allow-Origin": origin};
+      if (url.pathname === "/discovery") return route.fulfill({headers, json: {
+        issuer, authorization_endpoint: issuer + "authorize", token_endpoint: issuer + "token",
+        code_challenge_methods_supported: ["S256"]
+      }});
+      if (url.pathname === "/authorize") {
+        assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+        challenge = url.searchParams.get("code_challenge");
+        const callback = new URL("/team/callback", origin);
+        callback.search = new URLSearchParams({state: url.searchParams.get("state"), code});
+        return route.fulfill({contentType: "text/html",
+          body: "<script>location.replace(" + JSON.stringify(callback.href) + ")</script>"});
+      }
+      if (url.pathname === "/token") {
+        const form = new URLSearchParams(request.postData());
+        assert.equal(form.get("code"), code);
+        assert.equal(createHash("sha256").update(form.get("code_verifier")).digest("base64url"), challenge);
+        return route.fulfill({headers, json: {access_token: token, token_type: "Bearer"}});
+      }
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(origin + "/team");
+    const activate = async id => { await page.locator(id).focus(); await page.keyboard.press("Enter"); };
+    await activate("#login");
+    await page.getByRole("status").filter({hasText: "Signed in. Select your workspace."}).waitFor();
+    await page.locator("#workspace").fill(workspace);
+    await activate("#select-workspace");
+    await page.getByRole("heading", {name: "Current membership", exact: true}).waitFor();
+    await page.locator("#from").fill(from);
+    await page.locator("#to").fill(until);
+    await activate("#usage");
+    await page.getByRole("heading", {name: "Completed tasks by mode"}).waitFor();
+    const chart = await page.locator("#results meter").evaluateAll(meters =>
+      Object.fromEntries(meters.map(meter => [meter.getAttribute("aria-label").split(":")[0], meter.value])));
+    assert.deepEqual(chart, expected);
+    await activate("#logout");
+    assert.equal(await page.locator("#results meter").count(), 0);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error.name); process.exitCode = 1; });
+"""
 
 class SharedClientBalances(IntegratedClients):
     log_directory = "v06/shared-client-balances"
@@ -38,6 +105,18 @@ class SharedClientBalances(IntegratedClients):
         self.assertEqual(summary, self.cli("usage", start, until))
         completed = next(row for row in summary["modes"] if row["mode"] in (1, "Build"))
         self.assertEqual(1, completed["distinctCompleted"])
+        mode_names = {0: "Analyze", 1: "Build", 2: "Assist"}
+        expected = {mode_names.get(row["mode"], row["mode"]): row["distinctCompleted"]
+                    for row in summary["modes"]}
+        public = self.openssl("x509", "-in", str(self.tls_cert), "-pubkey", "-noout")
+        der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
+        request = {"origin": f"https://127.0.0.1:{self.web_port}", "issuer": "https://issuer.fixture.invalid/",
+                   "workspace": self.workspace, "token": self.jwt("owner"),
+                   "spki": base64.b64encode(hashlib.sha256(der).digest()).decode(),
+                   "from": start[:10], "until": until[:10], "expected": expected}
+        browser = subprocess.run(["node", "-e", BROWSER], input=json.dumps(request),
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, browser.returncode, "Installed portal and API/CLI usage totals differ or were unavailable.")
 
 
 def load_tests(loader, tests, pattern):
