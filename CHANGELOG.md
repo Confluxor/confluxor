@@ -6,6 +6,8 @@
 
 ## V06 in development
 
+- Preserve complete qualified HTTPS responses during macOS .NET 10 peer shutdown and announce discarded portal responses within the current sign-in session. Add a bounded owner-native regression runner.
+
 - Select .NET 10 Network.framework for outbound macOS TLS and expose TLS policy and public CA selection per portable database purpose.
 - Verify the supervisor-supplied current revocation digest before restored management access opens. Retain that withdrawal floor for the life of the recovered Worker.
 - Discard superseded portal membership results and prevent late requests from repopulating or replacing signed-out workspace state.

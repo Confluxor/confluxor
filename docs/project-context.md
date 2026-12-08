@@ -2,6 +2,8 @@
 
 ## V06 development handoff
 
+Batch 1 native acceptance at `cfec79cd` found seven failing consolidated steps and a separate Network.framework gateway failure. Qualified HTTPS shutdown and portal announcement corrections have managed verification. Three protected fixture corrections await exact approval. Installed accounting, restored workspace authority, unattended launchd and the native candidate rerun remain open. [Failure analysis and evidence](verification/v06-batch1-native-regressions.md)
+
 Product batch 1 starts at `5aa6ea07091d8eb04465baaabdf1814e978b6796`. The owner-adopted registration and checkout correction have scoped evidence across two revisions. The batch applies Network.framework at macOS process startup, retains withdrawal evidence at the recovered management boundary, and fixes overlapped portal workspace selection. The original reference defaults remain configurable. Core dependency validation and the individual platform receipts establish their respective scopes. [Reconciliation, verification and documentation coverage](verification/v06-implementation-closure.md#product-completion-batch-1)
 
 The corrected legacy and portable guardrail authority bodies passed on the owner's reference Mac at `35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. The owner independently confirmed one occurrence of each expected refusal classification. The proposed eight-entry cumulative expansion passed isolated Python verification and awaits adoption. The 248 canonical requirements and 39 V06 dispositions retain their counts and acceptance predicates. [Native evidence and proposal](verification/v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)

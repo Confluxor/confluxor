@@ -1433,7 +1433,10 @@ flowchart LR
     Host["Portable host and database administration"] --> Runtime
     Runtime --> Mac["macOS client Network.framework"]
     Runtime --> Other["Linux and Windows native backends"]
-    Mac --> Peers["Configured HTTPS and PostgreSQL peer policies"]
+    Mac --> Gateway["Qualified HTTPS · pending records stay available to TLS"]
+    Gateway --> Validate["Complete HTTP framing or authenticated TLS close within request deadline"]
+    Validate --> Peers["Configured HTTPS and PostgreSQL peer policies"]
+    Mac --> Peers
     Other --> Peers
     Snapshot["Independent current withdrawal digest and document"] --> Identity["Recovered Worker verifies exact document before listener"]
     Identity --> Check["Identity authorization rechecks current withdrawals"]

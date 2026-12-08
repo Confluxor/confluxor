@@ -293,6 +293,8 @@ stack.
 
 ## Product completion batch 1
 
+The owner's exact Batch 1 receipt reported seven failed consolidated steps and a separate historical gateway failure. Current findings, remediation and the normal-terminal script are recorded in the [native regression report](v06-batch1-native-regressions.md). The managed fixes do not close the installed acceptance gate.
+
 ### Reconciled owner receipts
 
 All four owner evidence directories were readable. At `6fe32cfbab454bc552c5941177fc02d4850e0f51`, the registration and local qualification manifests record 43 distinct suites, with 41 initial passes and two failures. All eight new mandatory registrations passed. Nine native governance/attribution suites and both installed clients/pilot suites passed. Browser checks passed 23 team and 14 reporting assertions. The installed provider profile receipt records one selected, started and entered passing body. The crash receipt records all nine boundaries with `passed=true`.

@@ -54,6 +54,8 @@ The [closure evidence ledger](../verification/v06-implementation-closure.md) rec
 
 ## Disposition counts and integration authority
 
+R-ARC-001 retains disposition 2 after the qualified transport correction. Managed receipt tests cover the implementation repair. Owner-native installed profiles, refusal results and cross-platform evidence remain open. [Batch 1 failure dependencies and rerun](../verification/v06-batch1-native-regressions.md)
+
 1. **Implemented and verified** · 1.
 2. **Implemented but not fully verified** · 26.
 3. **Partially implemented** · 12.

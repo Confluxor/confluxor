@@ -8,6 +8,10 @@ The [39 individual dispositions](../audit/v06-requirement-dispositions.md) cover
 
 The reported single-account S3 run recorded 13 conclusive successes, including exact-version integrity and encrypted recovery, and two inconclusive Object Lock attributions. R-GOV-006 remains partially verified. The owner authorizes private integration with definitive Object Lock attribution and independent organizational custody outstanding, conditional on all other mandatory V06 acceptance requirements passing. Both remain mandatory public-release blockers. [Custody evidence](../verification/v06-continuation.md#single-account-s3-custody-verification)
 
+## Batch 1 native regression remediation
+
+The qualified gateway retains authenticated HTTP response data through Network.framework shutdown. The team portal announces a discarded same-session workspace response while keeping the current workspace and logout state isolated. The installed provider and client journeys await exact native evidence. The portable publish, joined quota deferral and shared freshness fixture proposals remain unapplied. [Requirements, root causes and verification](../verification/v06-batch1-native-regressions.md)
+
 ## Workstreams
 
 - **Architecture and governance.** The [enforcement map](../audit/v06-enforcement-map.md) identifies the trusted authorities for authorization, credentials, finance, Git, execution, security decisions and review. New pre-admission failures flow through the existing mandatory store. Owner-sensitive requests require independently configured issuer/client binding and recent interactive authentication. Production exception activation requires a designated non-foundational policy with exact scope, maximum exposure and expiry. The deployed rule registry currently denies every proposed exception. Complete mediation and an independently held, tamper-evident governance history remain open.

@@ -8,11 +8,13 @@ changes still require operator authorisation. This documentation update runs no
 database commands. [P closure and retained evidence](../verification/milestone-p-closure.md)
 
 The approved SDK-project correction covers the two portable Python runners.
-The database CLI below retains its file-based entry point, including its
-`MigratorCli.cs` include; it is not covered by the isolated runner execution
-claim. Do not substitute checkout-source conversion. Retain a complete approved
-source snapshot and capture CLI build/source-preservation evidence before a
-separately authorised live acceptance run.
+The database CLI retains its file-based entry point and its `MigratorCli.cs`
+include. The isolated runner evidence scopes to the two Python entry points.
+SDK 10.0.404 rejects `-m:1` when publishing a file-based app and returns an
+MSBuild project error before database connection or configuration validation.
+Retain a complete approved source snapshot and capture CLI build and
+source-preservation evidence before a separately authorised live acceptance
+run. [Native portable database diagnosis](../verification/v06-batch1-native-regressions.md)
 
 `portableV1` targets a fresh PostgreSQL 17 database. Local native,
 container-hosted, remote and managed PostgreSQL use the same migration
