@@ -10,7 +10,7 @@ namespace Orchestrix.Worker.Management;
 public static class BacklogApi
 {
     public static void Map(WebApplication app, IAtomicSchedulingStorage storage, WorkSourceBacklog backlog,
-        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, TimeProvider clock)
+        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, TimeProvider clock, CancellationToken effectDrain = default)
     {
         const string root = "/api/v1/workspaces/{workspace:guid}";
         const string tasks = root + "/backlog";
@@ -31,8 +31,19 @@ public static class BacklogApi
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            var result = await backlog.SyncAsync(new(workspace, connection, container), actor.PrincipalId,
-                () => Actor(context, "workspace:admin") == actor, context.RequestAborted, reconcile ?? false);
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            WorkSourceSyncResult result;
+            try
+            {
+                result = await backlog.SyncAsync(new(workspace, connection, container), actor.PrincipalId,
+                    () => Actor(context, "workspace:admin") == actor, effect.Token, reconcile ?? false,
+                    () => !app.Lifetime.ApplicationStopping.IsCancellationRequested);
+            }
+            catch (Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException error) when (error.CommitMayHaveSucceeded)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+            if (Actor(context, "workspace:admin") != actor) return Results.Unauthorized();
             await RecordRejectedChangeAsync(actor.PrincipalId, result.Status);
             if (result.RetryAt is { } retry)
                 context.Response.Headers["Retry-After"] = retry.ToString("R", CultureInfo.InvariantCulture);

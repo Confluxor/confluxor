@@ -31,7 +31,7 @@ public sealed class ScheduledExecution(
     DurableScheduling scheduling, IOrchestrationPersistence persistence, ProviderRegistry registry,
     IScheduledExecutionResolver resolver, TimeProvider timeProvider, EngineeringOperationalControls? controls = null,
     Func<Guid, CoordinatedExecutionResult, CancellationToken, Task>? stageOutput = null,
-    Func<CoordinatedExecutionResult, bool>? acceptsOutput = null)
+    Func<CoordinatedExecutionResult, bool>? acceptsOutput = null, Func<bool>? hasCurrentIdentity = null)
 {
     private readonly DurableScheduling scheduling = scheduling ?? throw new ArgumentNullException(nameof(scheduling));
     private readonly ExecutionCoordinator coordinator = new(registry, timeProvider,
@@ -52,6 +52,8 @@ public sealed class ScheduledExecution(
     public async Task<ScheduledExecutionResult> RunAsync(Guid jobId, string worker, TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
+        if (hasCurrentIdentity?.Invoke() == false)
+            return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
         if (controls is not null)
         {
             var pending = (await scheduling.ReadCheckpointAsync(jobId, 0, cancellationToken).ConfigureAwait(false)).Job;
@@ -139,6 +141,9 @@ public sealed class ScheduledExecution(
                     .ConfigureAwait(false);
             creditLimit = new(dispatchId, creditGrant, proof.EvidenceDigest);
         }
+        if (!MayInvoke(starting: true))
+            return await RefusePreparationAsync(SchedulingReason.PolicyDeferred, CoordinationReason.ExecutionPolicy, inputs)
+                .ConfigureAwait(false);
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.DispatchGovernedAsync(job, dispatchId, inputs, cancellationToken).ConfigureAwait(false);
@@ -160,8 +165,8 @@ public sealed class ScheduledExecution(
                 result = await coordinator.ExecuteAsync(
                     request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit },
-                    inputs?.MembershipRevision is null && controls is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
-                    controls is null ? null : () => controls.MayDispatch(job.Work.ProviderId)).ConfigureAwait(false);
+                    inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
+                    controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true)).ConfigureAwait(false);
 
             }
             finally
@@ -224,7 +229,7 @@ public sealed class ScheduledExecution(
                 while (true)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), finished).ConfigureAwait(false);
-                    if (!await CheckCurrentDispatchAsync(finished).ConfigureAwait(false)) break;
+                    if (!await CheckCurrentDispatchAsync(finished, starting: false).ConfigureAwait(false)) break;
                 }
             }
             catch (OperationCanceledException) when (finished.IsCancellationRequested) { return; }
@@ -259,13 +264,17 @@ public sealed class ScheduledExecution(
             return allowed;
         }
 
-        async Task<bool> CheckCurrentDispatchAsync(CancellationToken token)
+        bool MayInvoke(bool starting) => hasCurrentIdentity?.Invoke() != false &&
+            (controls is null || (starting ? controls.MayDispatch(job.Work.ProviderId) : !controls.ProviderDisabled(job.Work.ProviderId)));
+
+        async Task<bool> CheckCurrentDispatchAsync(CancellationToken token, bool starting = true)
         {
-            if (controls?.MayDispatch(job.Work.ProviderId) == false) return false;
+            if (!MayInvoke(starting)) return false;
             if (inputs?.MembershipRevision is null) return true;
             return await scheduling.MayInvokeTeamDispatchAsync(job.Lease!, dispatchId, clock, token).ConfigureAwait(false) &&
-                (controls?.MayDispatch(job.Work.ProviderId) ?? true);
+                MayInvoke(starting);
         }
+
     }
 
     private bool Matches(ScheduledWork work, CoordinatedExecutionRequest request)

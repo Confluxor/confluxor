@@ -84,11 +84,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     public async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueAsync(Guid workspace,
-        Guid task, Guid principal, Guid run, CancellationToken token)
+        Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
     {
         var request = Guid.NewGuid();
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        if (authority is null || hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
         if (context.Job is not { Governed: true } job ||
@@ -99,14 +99,14 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        if (!Controls.MayDispatch(job.Work.ProviderId))
+        if (!Controls.MayDispatch(job.Work.ProviderId) || hasCurrentIdentity?.Invoke() == false)
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         if (definition.Mode == WorkflowMode.Build)
         {
             if (plans is IGeneratedEngineeringCatalog)
-                return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token), null);
+                return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, hasCurrentIdentity), null);
             SchedulingResult result = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
-                await build.RunAsync(job.Work, Worker, token, Controls);
+                await build.RunAsync(job.Work, Worker, token, Controls, hasCurrentIdentity);
             return (result, null);
         }
 
@@ -115,7 +115,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             outputs is null ? null : (dispatch, receipt, ct) =>
                 outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
             outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
-                EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null);
+                EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null, hasCurrentIdentity);
         var resultInference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
         var output = resultInference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
             ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
@@ -270,7 +270,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (prior is not null)
         {
             await PublicationDecision(DraftGovernanceStage.PublicationReplayed, intent.Manifest, DraftPublishState.Published, GovernanceOutcome.Replayed);
-            return new(DraftPublishState.Published, prior.Receipt);
+            return await DiscloseReceiptAsync(workspace, task, principal, run, digest, hasCurrentIdentity, token);
         }
         await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
@@ -290,10 +290,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 claimed ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied);
             return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
         }
-        if (result.PullRequest is not { } receipt ||
-            (await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request), token)).Status != SchedulingStatus.Applied)
+        if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
+        using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        if ((await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request),
+                recording.Token)).Status != SchedulingStatus.Applied)
             return new(DraftPublishState.Conflict);
-        return result;
+        return await DiscloseReceiptAsync(workspace, task, principal, run, digest, hasCurrentIdentity, recording.Token);
 
         Task PublicationDecision(DraftGovernanceStage stage, DraftReviewManifest? manifest,
             DraftPublishState? state, GovernanceOutcome outcome) =>
@@ -319,11 +321,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             await ReconciliationDecision(DraftGovernanceStage.ReconciliationUnresolved, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
-        if (claim.Value.Receipt is { } recorded)
+        if (claim.Value.Receipt is not null)
         {
             await ReconciliationDecision(DraftGovernanceStage.ReconciliationCompleted, claim.Value.Intent.Manifest,
                 DraftPublishState.Published, GovernanceOutcome.Replayed);
-            return new(DraftPublishState.Published, recorded);
+            return await DiscloseReceiptAsync(workspace, task, principal, run, digest, hasCurrentIdentity, token);
         }
         if (!Controls.PublicationEnabled || publisher is not IDraftPublicationLookup lookup)
         {
@@ -341,14 +343,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
         // Persist an exact effect already observed under current authority. A
         // later caller withdrawal or drain still prevents disclosure or a new lookup.
-        var saved = await storage.TransactAsync(tx =>
-            tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue &&
-            tx.RecordDraftReceipt(digest, receipt), token);
-        await ReconciliationDecision(saved ? DraftGovernanceStage.ReconciliationCompleted :
-            DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent.Manifest,
-            saved ? DraftPublishState.Published : DraftPublishState.Conflict,
-            saved ? GovernanceOutcome.Resolved : GovernanceOutcome.Unconfirmed);
-        return saved ? result : new(DraftPublishState.Conflict);
+        using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var saved = await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request)
+            { IsReconciliation = true }, recording.Token);
+        return saved.Status == SchedulingStatus.Applied
+            ? await DiscloseReceiptAsync(workspace, task, principal, run, digest, hasCurrentIdentity, recording.Token)
+            : new(DraftPublishState.Conflict);
 
         Task ReconciliationDecision(DraftGovernanceStage stage, DraftReviewManifest? manifest,
             DraftPublishState? state, GovernanceOutcome outcome) =>
@@ -357,6 +357,15 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         async Task<bool> StillAuthorized(CancellationToken ct) => Controls.PublicationEnabled && hasCurrentIdentity() &&
             await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue, ct) &&
             Controls.PublicationEnabled && hasCurrentIdentity();
+    }
+
+    private async Task<DraftPublishResult> DiscloseReceiptAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        string digest, Func<bool> hasCurrentIdentity, CancellationToken token)
+    {
+        if (!hasCurrentIdentity()) return new(DraftPublishState.Conflict);
+        var stored = await storage.TransactAsync(tx =>
+            tx.FindClaimForReconciliation(workspace, task, principal, run, digest)?.Receipt, token);
+        return stored is not null && hasCurrentIdentity() ? new(DraftPublishState.Published, stored) : new(DraftPublishState.Conflict);
     }
 
     private Task JournalDraftAsync(DraftGovernanceStage stage, DraftReviewManifest? manifest,

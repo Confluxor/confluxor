@@ -32,6 +32,9 @@ public sealed partial class SchedulingTransaction
         return true;
     }
 
+    internal bool RecordDraftReceipt(Guid run, string digest, PublishedDraft receipt) =>
+        draftIntents.TryGetValue(digest, out var intent) && intent.Manifest.Run == run && RecordDraftReceipt(digest, receipt);
+
     internal bool RecordDraftReceipt(string digest, PublishedDraft receipt)
     {
         if (receipt.Id <= 0 || receipt.Number <= 0 || receipt.Status is not ("draft" or "ready" or "closed") ||

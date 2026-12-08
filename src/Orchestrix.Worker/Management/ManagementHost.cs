@@ -28,6 +28,8 @@ public static class ManagementHost
         Func<IDraftPublisher>? rehearsalPublisher = null)
     {
         IDisposable? publisherLifetime = null;
+        ProviderRegistry? engineeringProviders = null;
+        using var shutdownBudget = new CancellationTokenSource();
         try
         {
             var operationConfiguration = ManagementOperationalConfiguration.Read(Environment.GetEnvironmentVariable);
@@ -95,7 +97,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
-            await using var engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
+            engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
             if (rehearsalPublisher is not null && (!rehearsalDatabase || engineeringFile is null))
@@ -104,8 +106,6 @@ public static class ManagementHost
             {
                 catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"));
-                if (catalog.ExecutableCheck is { } isolated && !await isolated.ReadyAsync(CancellationToken.None))
-                    throw new InvalidOperationException("The approved Windows executable Build guest is unavailable or requires reconciliation.");
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
@@ -181,7 +181,10 @@ public static class ManagementHost
                 builder.Services.AddHostedService(_ => new GuardrailRestoration(guardrails));
             builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry, operationConfiguration.DispatchEnabled));
             if (engineeringFile is not null && workflow is not null)
-                builder.Services.AddHostedService<EngineeringPump>(_ => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry));
+                builder.Services.AddHostedService<EngineeringPump>(services => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry)
+                {
+                    StopHost = services.GetRequiredService<IHostApplicationLifetime>().StopApplication
+                });
             builder.WebHost.ConfigureKestrel(options =>
             {
                 // Use the explicit listener exclusively, including when hosting configuration is present.
@@ -206,11 +209,14 @@ public static class ManagementHost
             });
 
             await using var app = builder.Build();
+            using var requestEffects = new CancellationTokenSource();
             app.Lifetime.ApplicationStarted.Register(queue.Start);
-            app.Lifetime.ApplicationStopping.Register(() =>
+            using var stopping = app.Lifetime.ApplicationStopping.Register(() =>
             {
+                shutdownBudget.CancelAfter(TimeSpan.FromSeconds(15));
                 queue.Stop();
                 workflow?.Controls.StopAll();
+                requestEffects.CancelAfter(EngineeringPump.DrainWindow);
             });
             app.Use(async (context, next) =>
             {
@@ -320,9 +326,9 @@ public static class ManagementHost
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
                 }
                 if (workflow is not null)
-                    EngineeringWorkflowApi.Map(app, workflow, identity, Transport);
+                    EngineeringWorkflowApi.Map(app, workflow, identity, Transport, requestEffects.Token);
                 if (backlog is not null)
-                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock);
+                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token);
             }
             if (telemetry is not null)
             {
@@ -360,6 +366,12 @@ public static class ManagementHost
                 if ((await scheduling!.ReadAsync(deadline.Token)).WorkSources.Any(source => source.Enabled))
                     await new WorkSourceBacklog(scheduling, [], clock).InitializeAsync(deadline.Token);
             }
+            if (workflow is not null)
+            {
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                if (!await workflow.ReconcileExecutionAsync(startup.Token))
+                    throw new InvalidOperationException("The approved engineering executor is unavailable or requires reconciliation.");
+            }
             if (scheduling is PostgreSqlOrchestrationPersistence durableControl)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -393,6 +405,16 @@ public static class ManagementHost
         finally
         {
             publisherLifetime?.Dispose();
+            if (engineeringProviders is not null)
+            {
+                using var disposal = CancellationTokenSource.CreateLinkedTokenSource(shutdownBudget.Token);
+                disposal.CancelAfter(TimeSpan.FromSeconds(15));
+                try { await engineeringProviders.DisposeAsync().AsTask().WaitAsync(disposal.Token); }
+                catch (OperationCanceledException) when (disposal.IsCancellationRequested)
+                {
+                    Console.Error.WriteLine("Engineering provider shutdown left outstanding operations for reconciliation.");
+                }
+            }
         }
     }
 
@@ -602,40 +624,50 @@ internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeS
 {
     // Leave time in the 15-second host shutdown budget for cooperative cancellation
     // and cleanup after the drain window.
-    private static readonly TimeSpan DrainWindow = TimeSpan.FromSeconds(8);
+    internal static readonly TimeSpan DrainWindow = TimeSpan.FromSeconds(8);
+
+    internal Action? StopHost { get; init; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var effects = new CancellationTokenSource();
-        using var polling = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, effects.Token);
-        using var drain = stoppingToken.Register(() =>
+        using var polling = new CancellationTokenSource();
+        var drainStarted = 0;
+        using var drain = stoppingToken.Register(BeginDrain);
+        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync()));
+
+        void BeginDrain()
         {
             workflow.Controls.StopAll();
+            if (Interlocked.Exchange(ref drainStarted, 1) != 0) return;
             effects.CancelAfter(DrainWindow);
-        });
-        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync(polling.Token, effects)));
-    }
+            polling.Cancel();
+        }
 
-    private async Task PollAsync(CancellationToken polling, CancellationTokenSource effects)
-    {
-        using var timer = new PeriodicTimer(interval);
-        telemetry?.WorkerReady(1);
-        try
+        async Task PollAsync()
         {
-            while (await timer.WaitForNextTickAsync(polling))
+            using var timer = new PeriodicTimer(interval);
+            telemetry?.WorkerReady(1);
+            try
             {
-                polling.ThrowIfCancellationRequested();
-                telemetry?.WorkerBusy(1);
-                try { await workflow.RunNextEngineeringAsync(effects.Token); }
-                finally { telemetry?.WorkerBusy(-1); }
+                while (await timer.WaitForNextTickAsync(polling.Token))
+                {
+                    polling.Token.ThrowIfCancellationRequested();
+                    telemetry?.WorkerBusy(1);
+                    try { await workflow.RunNextEngineeringAsync(effects.Token); }
+                    finally { telemetry?.WorkerBusy(-1); }
+                }
             }
+            catch (OperationCanceledException) when (polling.IsCancellationRequested) { }
+            catch
+            {
+                // A broken iteration closes the same fences as a supervisor stop.
+                // Sibling iterations get the same opportunity to record effects.
+                BeginDrain();
+                StopHost?.Invoke();
+                throw;
+            }
+            finally { telemetry?.WorkerReady(-1); }
         }
-        catch (OperationCanceledException) when (polling.IsCancellationRequested) { }
-        catch
-        {
-            await effects.CancelAsync();
-            throw;
-        }
-        finally { telemetry?.WorkerReady(-1); }
     }
 }

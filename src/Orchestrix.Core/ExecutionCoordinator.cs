@@ -381,8 +381,9 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
     private sealed class OperationalDispatchStoppedException : Exception;
 
-    private Task<T> RunProviderOperationAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken token) =>
-        registry.RunBorrowedAsync(async () =>
+    private async Task<T> RunProviderOperationAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken token)
+    {
+        var borrowed = registry.RunBorrowedAsync(async () =>
         {
             // Propagate the signal asynchronously so provider cancellation callbacks cannot block the coordinator.
             using var providerCancellation = new CancellationTokenSource();
@@ -399,7 +400,14 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 if (cancellation is not null)
                     await cancellation.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
-        }, token).WaitAsync(token);
+        }, token);
+        try { return await borrowed.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (borrowed.IsCompletedSuccessfully)
+        {
+            // Preserve a response already received at the cancellation boundary.
+            return await borrowed.ConfigureAwait(false);
+        }
+    }
 
     private static CoordinatedExecutionOutcome FinalBudgetOutcome(BudgetEvaluationResult decision) =>
         decision.Outcome == BudgetOutcome.Deferred ? BudgetDeferred :

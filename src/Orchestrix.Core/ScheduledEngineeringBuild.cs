@@ -38,10 +38,10 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             Task.FromResult<ReviewedBuild?>(null);
 
     public async Task<SchedulingResult> RunAsync(ScheduledWork work, string worker, CancellationToken token,
-        EngineeringOperationalControls? operationControls = null)
+        EngineeringOperationalControls? operationControls = null, Func<bool>? hasCurrentIdentity = null)
     {
         bool MayDispatch() => (controls?.MayDispatch(work.ProviderId) ?? true) &&
-            (operationControls?.MayDispatch(work.ProviderId) ?? true);
+            (operationControls?.MayDispatch(work.ProviderId) ?? true) && hasCurrentIdentity?.Invoke() != false;
         token.ThrowIfCancellationRequested();
         if (!MayDispatch()) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var context = await scheduler.ReadCheckpointAsync(work.Id, 0, token);

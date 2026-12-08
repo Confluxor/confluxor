@@ -121,7 +121,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
 
         if (operation is SchedulingMutation.DraftReceipt receipt &&
             stored.DraftIntents.SingleOrDefault(i => i.Digest == receipt.Digest && i.Manifest.Run == receipt.Run) is { } receiptIntent)
-            return Draft(receiptIntent.Manifest, receipt.Request, GovernanceRule.DraftPublication,
+            return Draft(receiptIntent.Manifest, receipt.Request,
+                receipt.IsReconciliation ? GovernanceRule.DraftReconciliation : GovernanceRule.DraftPublication,
                 result.Status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : outcome, "draft-publication");
 
         return DeniedTransition(operation, result, stored, now);

@@ -33,9 +33,9 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
         SyncAsync(key, actor, () => true, token, reconcile);
 
     public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, Func<bool> hasCurrentIdentity,
-        CancellationToken token, bool reconcile = false)
+        CancellationToken token, bool reconcile = false, Func<bool>? mayStart = null)
     {
-        if (!hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
+        if (mayStart?.Invoke() == false || !hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
         if (!inFlight.TryAdd(key, 0)) return new(SchedulingStatus.Conflict);
         try
         {
@@ -63,12 +63,20 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     return new(SchedulingStatus.Conflict);
                 }
             }
-            if (!hasCurrentIdentity())
+            if (mayStart?.Invoke() == false || !hasCurrentIdentity())
             {
                 await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied);
                 return new(SchedulingStatus.Denied);
             }
-            var page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
+            WorkSourcePage page;
+            try { page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await RecordAsync(GovernanceOutcome.Unconfirmed, null, recording.Token);
+                throw;
+            }
+            using var import = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var status = await storage.TransactAsync(transaction =>
             {
                 if (!hasCurrentIdentity()) return SchedulingStatus.Denied;
@@ -78,13 +86,13 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     ? transaction.ApplyWorkSourcePage(key, actor, checkpoint.Version,
                         new([], Availability: IssueAvailability.Inaccessible), requestedAt, since)
                     : result;
-            }, token);
+            }, import.Token);
             await RecordAsync(status switch
             {
                 SchedulingStatus.Applied => GovernanceOutcome.Resolved,
                 SchedulingStatus.Denied => GovernanceOutcome.Denied,
                 _ => GovernanceOutcome.Conflict
-            }, status);
+            }, status, import.Token);
             if (status != SchedulingStatus.Applied) return new(status);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
             var committed = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
@@ -93,11 +101,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                 new(status, More: committed.Cursor is not null,
                     Unavailable: committed.Availability != IssueAvailability.Visible);
 
-            Task RecordAsync(GovernanceOutcome outcome, SchedulingStatus? result) =>
+            Task RecordAsync(GovernanceOutcome outcome, SchedulingStatus? result, CancellationToken? recording = null) =>
                 storage is IScopedGovernanceJournal journal
                 ? journal.AppendGovernanceAsync(new OperationalEvent(0, 1, "source-authority", key.Workspace, null, null, null,
                     null, null, key.Connection, checkpoint.Version, null, (int?)result, clock.GetUtcNow(), default, null, null)
-                    { Governance = new(GovernanceRule.SourceAuthority, outcome, request, actor, PolicyDigest: policy) }, token)
+                    { Governance = new(GovernanceRule.SourceAuthority, outcome, request, actor, PolicyDigest: policy) }, recording ?? token)
                 : Task.CompletedTask;
         }
         finally

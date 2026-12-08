@@ -62,7 +62,10 @@ public abstract record SchedulingMutation
 
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
-    public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt, Guid Request = default) : SchedulingMutation;
+    public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt, Guid Request = default) : SchedulingMutation
+    {
+        public bool IsReconciliation { get; init; }
+    }
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation;
@@ -87,7 +90,7 @@ public abstract record SchedulingMutation
         RegisterEngineering e => e.Register(tx),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
         ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
-        DraftReceipt r => new(tx.RecordDraftReceipt(r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
+        DraftReceipt r => new(tx.RecordDraftReceipt(r.Run, r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs),

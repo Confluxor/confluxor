@@ -11,7 +11,7 @@ namespace Orchestrix.Core.Workflows;
 public sealed partial class EngineeringWorkflowService
 {
     private async Task<SchedulingResult> ContinueGeneratedBuildAsync(Guid workspace, Guid task, Guid principal,
-        ScheduledJob parent, ClarificationEvent checkpoint, CancellationToken token)
+        ScheduledJob parent, ClarificationEvent checkpoint, CancellationToken token, Func<bool>? hasCurrentIdentity)
     {
         if (parent.State == ScheduledState.Deferred)
         {
@@ -131,7 +131,9 @@ public sealed partial class EngineeringWorkflowService
                     findings.Count(f => f.Severity == "error")), token)
                 : Task.FromResult(true);
 
-        async Task<bool> SourceCurrentAsync(CancellationToken ct) => Controls.MayDispatch(work.ProviderId) &&
+        bool MayDispatch(string provider) => Controls.MayDispatch(provider) && hasCurrentIdentity?.Invoke() != false;
+
+        async Task<bool> SourceCurrentAsync(CancellationToken ct) => MayDispatch(work.ProviderId) &&
             (await scheduler.CheckPrerequisitesAsync(parent, checkpoint.Inputs, WorkflowBoundary.Dispatch, ct)).Status == SchedulingStatus.Applied &&
             (await catalog.ResolveBuildPolicyAsync(authority, work.Id, ct))?.Digest() == policy.Digest();
 
@@ -158,7 +160,7 @@ public sealed partial class EngineeringWorkflowService
         var reference = await generatedCandidates.StageReviewAsync(reviewed, token);
         if (!await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
-        return await storage.TransactAsync(tx => Controls.MayDispatch(work.ProviderId)
+        return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
             ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
                 authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch)
             : Unavailable(), token);
@@ -173,9 +175,9 @@ public sealed partial class EngineeringWorkflowService
         }
 
         async Task<bool> CurrentAsync(CancellationToken ct) =>
-            Controls.MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
+            MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
             (await catalog.ResolveBuildPolicyAsync(authority, work.Id, ct))?.Digest() == policy.Digest() &&
-            Controls.MayDispatch(work.ProviderId);
+            MayDispatch(work.ProviderId);
 
         Task<SchedulingResult> RejectParentAsync() => storage.TransactAsync(tx => tx.RejectGeneratedBuild(parent), token);
 
@@ -206,7 +208,7 @@ public sealed partial class EngineeringWorkflowService
                 original.Work.WorkVersion != work.WorkVersion || estimates.Find(original.Work) is not { Enforceable: true } quote ||
                 quote.MaximumUsd > original.Step.MaximumAllowanceUsd ||
                 quote.MaximumUsd > (grant?.MaximumUsd ?? admitted.Step.MaximumAllowanceUsd / (policy.ProposalVersion == 2 ? 4 : 2)) ||
-                !Controls.MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
+                !MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
 
             var inputs = checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) };
             var baseResolver = new InferenceResolver(plans, registry, inputs, clock, work.Id, role);
@@ -224,7 +226,8 @@ public sealed partial class EngineeringWorkflowService
                 new(ContextOrigin.Repository, source.Key, clock.GetUtcNow(), source.Value));
             if (!step.Allows(original.Action, registry.FindRegistration(child.ProviderId)?.Capabilities)) return (Unavailable(), default, null);
             var received = await scheduler.EnqueueEngineeringAsync(child, workspace, task, principal, definition, [evidence],
-                quote, step.Bind(original.Action), ct, Controls, capacity: step.Capacity, routingEvidence: step.RoutingEvidence);
+                quote, step.Bind(original.Action), ct, Controls, capacity: step.Capacity,
+                routingEvidence: step.RoutingEvidence, hasCurrentIdentity: hasCurrentIdentity);
             if (received.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return (received, default, null);
             if (received.Job?.Work.Id != stageId) return (new(SchedulingStatus.Conflict, SchedulingReason.Replay, parent), default, null);
             var stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
@@ -244,7 +247,7 @@ public sealed partial class EngineeringWorkflowService
                 });
                 var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
                     (id, result, cancel) => result.FinalResponse is { Length: > 0 and <= 32768 } response
-                        ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask);
+                        ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask, hasCurrentIdentity: hasCurrentIdentity);
                 var done = await execution.RunAsync(stageId, Worker, TimeSpan.FromMinutes(6), ct);
                 if (done.Scheduling.Job?.State != ScheduledState.Completed) return (done.Scheduling, default, null);
                 stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);

@@ -27,6 +27,14 @@ public sealed partial class EngineeringWorkflowService
             scheduler.ReadAuthorizedOutputAsync(workspace, task, principal, run, token);
     }
 
+    public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
+    {
+        if (backend is IEngineeringExecutionRecovery recoverable && !await recoverable.ReconcileExecutionAsync(token) ||
+            executableCheck is not null && !await executableCheck.ReadyAsync(token)) return false;
+        await scheduler.RecoverAsync(token);
+        return true;
+    }
+
     private readonly object pumpSelection = new();
     private Guid lastPumpSelection;
     private readonly HashSet<Guid> inspecting = [];

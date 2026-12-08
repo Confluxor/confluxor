@@ -9,7 +9,7 @@ namespace Orchestrix.Worker.Management;
 internal static class EngineeringWorkflowApi
 {
     public static void Map(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport)
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain = default)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/backlog/{task:guid}/runs/{run:guid}";
         app.MapPost(route, async (HttpContext context, Guid workspace, Guid task, Guid run, string mode) =>
@@ -26,9 +26,10 @@ internal static class EngineeringWorkflowApi
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            var (result, output) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run,
-                context.RequestAborted);
-            return Reply(result, output);
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            var (result, output) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effect.Token,
+                () => Actor(context) == actor);
+            return Actor(context) == actor ? Reply(result, output) : Results.Unauthorized();
         });
 
         app.MapGet(route + "/graph", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -108,12 +109,13 @@ internal static class EngineeringWorkflowApi
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
             bool CurrentIdentity() => PublicationActor(context) == reviewer;
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             DraftPublishResult result;
             try
             {
                 result = lookupOnly
-                    ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted)
-                    : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, context.RequestAborted);
+                    ? await workflows.ReconcilePublicationAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, effect.Token)
+                    : await workflows.PublishApprovedAsync(workspace, task, reviewer.PrincipalId, run, digest, CurrentIdentity, effect.Token);
             }
             catch (PostgreSqlPersistenceException error) when (error.CommitMayHaveSucceeded)
             {
