@@ -63,6 +63,8 @@ class CommitAuthority(retention.GovernanceRetention):
         cls.command("dotnet", "build", str(project), "--disable-build-servers", "-m:1")
         cls.driver = project / "bin/Debug/net10.0/V06CommitAuthority.dll"
         cls.sql("orchestrix_test", """
+            INSERT INTO orchestration.tasks (task_key,task_id,project_id,registered_at)
+            VALUES (gen_random_uuid(),'synthetic',NULL,statement_timestamp());
             INSERT INTO accounting.capacity_accounts
                 (account_id,scope,scope_id,resource_kind,capacity,initial_consumed,consumed,reserved)
             VALUES (gen_random_uuid(),0,NULL,9,5,0,0,0), (gen_random_uuid(),1,'fixture',9,5,0,0,0),

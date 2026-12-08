@@ -40,13 +40,14 @@ var output = new ResourceKey(ResourceKind.OutputTokens);
 var work = new ScheduledWork(operation.Request, "fixture", "synthetic", null, "fixture", "v1",
     ExecutionFunding.Local, [new(output, 10)], now.AddSeconds(-5));
 var dispatch = operation.Actor;
-var proof = new SettlementEvidence(operation.Workspace, work.Id, true, [new(output, 4)], "fixture:confirmed");
+var proof = new SettlementEvidence(Guid.NewGuid(), work.Id, true, [new(output, 4)], "fixture:confirmed");
 if (mode != "enqueue")
     Check((await scheduler.EnqueueAsync(work)).Status == SchedulingStatus.Applied, "admitted work");
 LeaseIdentity? lease = null;
 if (mode is "dispatch" or "dispatch-journal" or "settlement")
 {
     var claimed = await scheduler.AcquireAsync(work.Id, "fixture-worker", Guid.NewGuid(), TimeSpan.FromMinutes(1));
+    Check(claimed.Status == SchedulingStatus.Applied, "fixture acquisition");
     lease = claimed.Job?.Lease ?? throw new InvalidOperationException("Fixture lease missing.");
     if (mode == "settlement")
         Check((await scheduler.DispatchAsync(lease, dispatch)).Status == SchedulingStatus.Applied, "dispatch claim");
@@ -61,9 +62,9 @@ if (mode == "dispatch-journal")
     catch (PostgreSqlPersistenceException error) when (!error.CommitMayHaveSucceeded && error.SqlState == "23514") { }
     var beforeDispatch = await store.ReadAsync();
     var leased = beforeDispatch.Jobs.Single(row => row.Work.Id == work.Id);
-    Check(leased.State == ScheduledState.Leased && leased.DispatchId is null &&
-        beforeDispatch.Reservations.Any(row => row.JobId == work.Id && row.Held == 10 && row.Actual is null),
-        "journal failure rolled back dispatch and preserved lease hold");
+    Check(leased.State == ScheduledState.Leased && leased.DispatchId is null && leased.Lease == lease,
+        "journal failure rolled back dispatch and preserved lease");
+    CheckReservations(beforeDispatch, lease!, settled: false);
     Console.WriteLine("scheduler journal statement refused; dispatch uncommitted and hold retained");
     return 0;
 }
@@ -85,29 +86,50 @@ var durable = await store.ReadAsync();
 var job = durable.Jobs.Single(row => row.Work.Id == work.Id);
 if (mode == "enqueue")
 {
-    Check(job.State == ScheduledState.Queued && (await scheduler.EnqueueAsync(work)).Status == SchedulingStatus.AlreadyApplied,
+    Check(job.State == ScheduledState.Queued && !durable.Reservations.Any(row => row.JobId == work.Id) &&
+        (await scheduler.EnqueueAsync(work)).Status == SchedulingStatus.AlreadyApplied,
         "exact admission replay");
 }
 else if (mode == "dispatch")
 {
-    Check(job.State == ScheduledState.Dispatching && job.DispatchId == dispatch &&
-        durable.Reservations.Any(row => row.JobId == work.Id && row.Held == 10 && row.Actual is null),
-        "acknowledgement uncertainty retains exact fence and hold");
-    Check((await scheduler.DispatchAsync(lease!, dispatch)).Status != SchedulingStatus.Applied, "dispatch replay returned authority");
-    Check((await scheduler.DispatchAsync(lease!, Guid.NewGuid())).Status != SchedulingStatus.Applied, "conflicting dispatch returned authority");
+    Check(job.State == ScheduledState.Dispatching && job.DispatchId == dispatch && job.Lease == lease,
+        "acknowledgement uncertainty retains exact fence");
+    CheckReservations(durable, lease!, settled: false);
+    Check((await scheduler.DispatchAsync(lease!, dispatch)).Status == SchedulingStatus.AlreadyApplied, "exact dispatch replay");
+    Check((await scheduler.DispatchAsync(lease!, Guid.NewGuid())).Status == SchedulingStatus.Conflict, "conflicting dispatch returned authority");
 }
 else
 {
-    Check(job.State == ScheduledState.Completed && durable.Settlements.Single(row => row.Evidence.Id == proof.Id).Evidence.JobId == work.Id,
-        "settlement receipt survives lost acknowledgement");
+    var recorded = durable.Settlements.Single(row => row.Evidence.Id == proof.Id).Evidence;
+    Check(job.State == ScheduledState.Completed && job.TerminalConfirmed && recorded.JobId == work.Id &&
+        recorded.TerminalConfirmed && recorded.Observations.SequenceEqual(proof.Observations) &&
+        recorded.EvidenceReference == proof.EvidenceReference && recorded.FormatVersion == proof.FormatVersion,
+        "exact settlement receipt survives lost acknowledgement");
     Check((await scheduler.ReconcileAsync(proof)).Status == SchedulingStatus.AlreadyApplied, "exact settlement replay");
     var final = await store.ReadAsync();
-    Check(final.Settlements.Count(row => row.Evidence.JobId == work.Id) == 1 &&
-        final.Reservations.Where(row => row.JobId == work.Id && row.Reserved == 10).All(row => row.Held == 0 && row.Actual == 4),
-        "one recorded settlement");
+    Check(final.Settlements.Count(row => row.Evidence.JobId == work.Id) == 1, "one recorded settlement");
+    CheckReservations(final, lease!, settled: true);
 }
 Console.WriteLine("commit acknowledgement interrupted; reconciled by durable identity");
 return 0;
+
+static void CheckReservations(SchedulingSnapshot snapshot, LeaseIdentity lease, bool settled)
+{
+    var rows = (from row in snapshot.Reservations
+                where row.JobId == lease.JobId
+                join account in snapshot.Accounts on row.AccountId equals account.Definition.Id
+                let definition = account.Definition
+                orderby definition.Scope, definition.Resource.Kind
+                select (definition.Scope, definition.ScopeId, definition.Resource.Kind,
+                    row.Epoch, row.Reserved, row.Held, row.Actual)).ToArray();
+    Check(snapshot.Reservations.Count(row => row.JobId == lease.JobId) == 3 &&
+        rows.SequenceEqual(new (CapacityScope, string?, ResourceKind, long, decimal, decimal, decimal?)[]
+        {
+            (CapacityScope.Global, null, ResourceKind.ConcurrentExecutions, lease.Epoch, 1, settled ? 0 : 1, settled ? 0 : null),
+            (CapacityScope.Provider, "fixture", ResourceKind.OutputTokens, lease.Epoch, 10, settled ? 0 : 10, settled ? 4 : null),
+            (CapacityScope.Provider, "fixture", ResourceKind.ConcurrentExecutions, lease.Epoch, 1, settled ? 0 : 1, settled ? 0 : null),
+        }), "exact capacity accounts, lease epoch, holds and actuals");
+}
 
 static void Check(bool success, string invariant)
 {
