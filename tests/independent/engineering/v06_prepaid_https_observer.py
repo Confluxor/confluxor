@@ -1,4 +1,5 @@
 """Observe an installed synthetic clarification without retaining HTTP bodies."""
+import hashlib
 import http.client
 import json
 import re
@@ -9,6 +10,15 @@ from v06_prepaid_https_postgresql import PrepaidHttps
 
 class ObservedPrepaid(PrepaidHttps):
     log_directory = "v06/prepaid-https-observer"
+
+    @classmethod
+    def prepare_databases(cls):
+        super().prepare_databases()
+        for component, path in (("worker", cls.root / "worker/Orchestrix.Worker.dll"),
+                                ("cli", cls.root / "cli/OrchestrixCli.dll")):
+            with path.open("rb") as artifact:
+                digest = hashlib.file_digest(artifact, "sha256").hexdigest()
+            print(f"installed-artifact {component} sha256={digest}", flush=True)
 
     def api(self, method, path, body=None, subject="owner"):
         if method != "POST" or re.fullmatch(r"/api/v1/runs/[0-9a-f-]{36}/clarification/answer", path) is None:

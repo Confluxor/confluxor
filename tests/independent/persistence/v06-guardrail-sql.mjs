@@ -5,6 +5,11 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
+process.on("uncaughtException", () => {
+    console.error("guardrail-sql category=invariant-or-runtime-failure");
+    process.exit(1);
+});
+
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
 const folder = new URL("../../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/", import.meta.url);
 const source = await readFile(new URL("../../PostgreSqlGuardrailExceptions.cs", folder), "utf8");
