@@ -15,6 +15,14 @@ if (args.Length > 0 && args[0] == "archive-windows")
     return 2;
 }
 
+if (args.Length > 0 && args[0] == "cutoff-windows")
+{
+    if (OperatingSystem.IsWindows())
+        return await Orchestrix.Worker.Recovery.WindowsRecoveryCutoff.RunAsync(args[1..]);
+    Console.Error.WriteLine("The Windows recovery cutoff adapter requires native Windows.");
+    return 2;
+}
+
 if (args is ["manage"])
     return await ManagementHost.RunAsync();
 
