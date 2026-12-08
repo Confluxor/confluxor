@@ -49,7 +49,7 @@ function reset() {
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
-    reviewed:[], runs:[], checks:new Map(), assignment:null, funding:[], sourceSync:0 };
+    reviewed:[], runs:[], runTransitions:{}, checks:new Map(), assignment:null, funding:[], sourceSync:0 };
 }
 let state = reset();
 
@@ -79,7 +79,7 @@ function exposeTask(workspace, number = 0) {
       description:'<img src=x onerror="window.untrusted=true">', updatedAt:stamp, url:'https://fixtures.invalid/issue/38' } };
 }
 function runs(workspace, principal) {
-  return [{ id:R, task:T, revision:REV, requester:principal, mode:'Build', state:state.questions ? 'AwaitingClarification' : 'Completed', enqueuedAt:stamp },
+  return [{ id:R, task:T, revision:REV, requester:principal, mode:'Build', state:state.runTransitions[R] ?? (state.questions ? 'AwaitingClarification' : 'Completed'), enqueuedAt:stamp },
     ...state.runs.filter(item => item.workspace === workspace && item.requester === principal)];
 }
 function finance() {
@@ -230,7 +230,14 @@ async function serve(request, response) {
     if (d === 'graph') return json(response,{ revision:REV, stages });
     if (d === 'output') return json(response,{ run:c, content:'Synthetic engineering output' });
     if (d === 'history') return json(response,[{ id:c, kind:'Admitted', recordedAt:stamp, revision:REV }]);
-    if (d === 'continue' || d === 'cancel') return json(response,{ state:d === 'cancel' ? 'Cancelled' : 'Queued' });
+    if ((d === 'continue' || d === 'cancel') && method === 'POST') {
+      if (binding.state === 'Cancelled') return fail(response,409);
+      const next = d === 'cancel' ? 'Cancelled' : 'Queued';
+      state.runTransitions[c] = next;
+      const admitted = state.runs.find(item => item.id === c);
+      if (admitted) admitted.state = next;
+      return json(response,{ state:next });
+    }
     if (d === 'candidate' && e === 'review') return json(response,{ diff:'+ fixture result\n- old result', reportDigest:REPORT,
       evidence:{ run:c, taskRevision:REV, diffDigest:DIFF, baseRevisions:{ fixture:'base-commit' } } });
     if (d === 'candidate' && e === 'publication') {

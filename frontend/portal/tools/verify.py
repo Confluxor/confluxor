@@ -198,6 +198,7 @@ def main():
     if not step("dependency-restore", ["npm", "ci", "--ignore-scripts", "--no-audit"], env):
         return report(profile, revision, args.backend_revision)
     step("lint", ["npm", "run", "lint"], env)
+    step("control-inventory", ["node", "tools/control-inventory.mjs", "--check"], env)
     built = step("production-build", ["npm", "run", "build"], env)
     step("unit", ["npm", "run", "coverage"], env)
     if (EVIDENCE / "unit.xml").is_file():

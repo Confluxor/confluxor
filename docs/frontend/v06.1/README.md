@@ -3,7 +3,7 @@
 V06.1 adds independent platform, workspace administration, and engineering experiences ahead of V07 packaging and V08 integrated verification. The source is under [frontend/portal](../../../frontend/portal). The baseline is `dcf70bbb828b9ea9cdd0004fffb6576071ab81de`. The replacement is an isolated candidate pending native browser verification, authoritative contract reconciliation and approval of the static Worker patch. Both reference portals remain available.
 
 - [Milestone specification](milestone.md) and [frontend architecture decision](ADR-frontend-boundaries.md)
-- [Functional acceptance inventory](acceptance.json) and [baseline API declarations](baseline-routes.json)
+- [Functional acceptance inventory](acceptance.json) and [baseline API declarations](baseline-routes.json) and [control inventory](control-inventory.json)
 - [Legacy migration and parity](migration.md)
 - [Integration proposal and exact procedure](integration-proposal.md)
 - [Verification and troubleshooting](verification.md)

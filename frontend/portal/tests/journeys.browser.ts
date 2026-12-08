@@ -463,3 +463,72 @@ test('@visual @accessibility permissions and outage states remain accessible',as
   await a11y(page);
   await expect(page).toHaveScreenshot('platform-outage.png',{animations:'disabled',maxDiffPixelRatio:0.002});
 });
+
+test('provider qualification, configuration search and transport evidence require instance access', async ({page,request}) => {
+  await connect(page,'providers');
+  const qualification = page.getByRole('table',{name:'Provider qualification observations'});
+  await expect(qualification).toContainText('fixture-local');
+  await expect(qualification).toContainText('2026-12-09T08:00:00Z');
+  await page.getByRole('link',{name:'Configuration',exact:true}).click();
+  await page.getByLabel('Search configuration capabilities').fill('Retention');
+  const settings = page.getByRole('table',{name:'Platform configuration availability'});
+  await expect(settings).toContainText('Sampling');
+  await expect(settings).not.toContainText('Provider registration');
+  await page.getByRole('link',{name:'Governance & trust'}).click();
+  await expect(page.getByRole('region',{name:'Transport policy'})).toContainText('Classical');
+  await expect(page.getByRole('region',{name:'Observed access denials'})).toContainText('2026-12-08T08:00:00Z');
+  expect((await state(request)).telemetryRequests).toBeGreaterThan(0);
+});
+test('continuing and cancelling a run update the exact current execution', async ({page,request}) => {
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await confirm(page,'Continue run');
+  await expect(page.getByRole('region',{name:'Current execution',exact:true})).toContainText('Queued');
+  await confirm(page,'Cancel run');
+  await expect(page.getByRole('region',{name:'Current execution',exact:true})).toContainText('Cancelled');
+  await expect(page.getByRole('button',{name:'Continue run'})).toBeDisabled();
+  expect((await state(request)).runTransitions[RUN]).toBe('Cancelled');
+});
+test('workspace UTC filters and team assignment preserve exact source revision', async ({page,request}) => {
+  await signIn(page,admin+'overview',request,'admin');
+  await page.getByLabel('From (UTC)').fill('2026-12-01');
+  await page.getByLabel('Until, exclusive (UTC)').fill('2026-12-08');
+  await page.getByRole('button',{name:'Apply range'}).click();
+  await expect(page.getByText('2026-12-01T00:00:00Z to 2026-12-08T00:00:00Z',{exact:false})).toBeVisible();
+  await page.getByRole('link',{name:'Team backlog',exact:true}).first().click();
+  await page.getByRole('searchbox').fill('scheduled');
+  await page.getByRole('link',{name:'Open ENG-38'}).click();
+  await page.getByLabel('Owner',{exact:true}).selectOption(USER);
+  await page.getByLabel('Delegate',{exact:true}).selectOption(ADMIN);
+  await confirm(page,'Apply assignment');
+  await expect(page.getByText('Assignment recorded.')).toBeVisible();
+  expect((await state(request)).assignment).toEqual({owner:USER,delegate:ADMIN});
+  expect((await state(request)).calls.some((record: {path:string; query?:{revision:string}}) =>
+    record.path.endsWith('/assignment') && record.query?.revision === 'fixture-source-17')).toBe(true);
+});
+test('workspace administrator can disable and reinvite, and only the invitee can accept', async ({page,request}) => {
+  await signIn(page,admin+'members',request,'admin');
+  await page.getByRole('row').filter({hasText:USER}).getByRole('button',{name:/Manage member/}).click();
+  await confirm(page,'Disable membership');
+  await expect(page.getByRole('row').filter({hasText:USER})).toContainText('Disabled');
+  await confirm(page,'Reinvite member');
+  await expect(page.getByRole('row').filter({hasText:USER})).toContainText('Invited');
+  expect((await state(request)).members[USER]).toMatchObject({status:0,revision:3});
+  await signIn(page,engineer+'overview',request);
+  await expect(page.getByRole('heading',{name:'Workspace invitation'})).toBeVisible();
+  await page.getByRole('button',{name:'Accept invitation'}).click();
+  await expect(page.getByRole('heading',{name:'Engineering overview'})).toBeVisible();
+  expect((await state(request)).members[USER]).toMatchObject({status:1,revision:4});
+});
+test('member usage stays anchored to the selected principal and UTC interval', async ({page,request}) => {
+  await signIn(page,admin+'members',request,'admin');
+  await page.getByRole('row').filter({hasText:USER}).getByRole('button',{name:/Manage member/}).click();
+  const activity=page.getByRole('region',{name:'Member usage',exact:true});
+  await activity.getByLabel('From (UTC)').fill('2026-12-01');
+  await activity.getByLabel('Until, exclusive (UTC)').fill('2026-12-08');
+  await activity.getByRole('button',{name:'Apply range'}).click();
+  await expect(activity).toContainText('2026-12-01T00:00:00Z');
+  await expect(activity.getByText('Analyze',{exact:true})).toBeVisible();
+  const expectedPath='/api/v1/workspaces/'+W+'/members/'+USER+'/activity';
+  expect((await state(request)).calls.some((record: {path:string;query?:{fromUtc:string}}) =>
+    record.path === expectedPath && record.query?.fromUtc === '2026-12-01T00:00:00Z')).toBe(true);
+});

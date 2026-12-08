@@ -16,6 +16,10 @@ From `frontend/portal` run `./verify-frontend.sh --profile fast` for pinned rest
 
 Install Playwright 1.65.2 after pinned npm restore with `PLAYWRIGHT_BROWSERS_PATH=<private-writable-path> npm exec -- playwright install chromium firefox webkit`. Preserve that variable for the verifier. A native test should run in an authorized normal terminal on a supported host with no competing workloads for the performance profile. The isolated browser server accepts only loopback synthetic fixture traffic. Its test context uses its disposable fixture TLS trust setting. The Environment B browser is pinned to the exact disposable TLS SPKI and its relay independently verifies the Worker certificate. TLS qualification is a separate integrated lane.
 
+## Acceptance mapping
+
+The [capability inventory](acceptance.json) identifies the current binding and an authored scenario for each implemented baseline capability. The [control inventory](control-inventory.json) lists the application JSX interaction templates by component with associated scenario references. The verifier detects additions, deletions and uncategorized templates. An inventory reference does not establish that each concrete instantiation or refusal has passed. Native execution and per-control, per-role and per-effect reviewed coverage remain required.
+
 ## Observed verification boundaries
 
 - The initial compiler exited 2 and the initial component suite exited 1. The source typing and test locator were corrected. Initial threshold misses in the OAuth implementation were covered by issuer and callback tests. The final static results are in the local acceptance receipt.

@@ -105,10 +105,10 @@
         "negative": "Other principals and revision conflicts refused",
         "failureRecovery": "Reload membership"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace administrator can disable and reinvite",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -261,10 +261,10 @@
         "negative": "Configuration alone never counts as healthy",
         "failureRecovery": "Missing sample is explicit"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "provider qualification, configuration search and transport",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -287,10 +287,10 @@
         "negative": "Tenant token cannot inspect instance observations",
         "failureRecovery": "Endpoint absence explicit"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "provider qualification, configuration search and transport",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -469,10 +469,10 @@
         "negative": "Stale and unauthorized requests refused",
         "failureRecovery": "Inspect server status"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "continuing and cancelling a run",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -729,10 +729,10 @@
         "negative": "No global or absent metrics inferred",
         "failureRecovery": "Narrow supported window"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace UTC filters and team assignment",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -755,10 +755,10 @@
         "negative": "No unrelated workspace records",
         "failureRecovery": "Refresh current backlog"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace UTC filters and team assignment",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -781,10 +781,10 @@
         "negative": "Stale revision cannot update",
         "failureRecovery": "Reload current task"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace UTC filters and team assignment",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -859,10 +859,10 @@
         "negative": "Last admin and stale revisions refused",
         "failureRecovery": "Recheck membership"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace administrator can disable and reinvite",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -885,10 +885,10 @@
         "negative": "Last admin and stale revisions refused",
         "failureRecovery": "Recheck membership"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "workspace administrator can disable and reinvite",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
@@ -963,10 +963,10 @@
         "negative": "Wrong workspace/member refused",
         "failureRecovery": "Narrow time window"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "bound-unmapped",
-      "environmentA": "unmapped",
+      "automatedTest": "member usage stays anchored",
+      "testClassification": "synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     },
