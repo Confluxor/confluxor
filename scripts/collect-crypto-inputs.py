@@ -76,6 +76,11 @@ def project_inventory(project, output, scanner, policy, pin):
     if target not in artifact_paths:
         raise ValueError("Expected managed distribution artifact is missing")
     artifacts = stage_files(artifact_paths, "artifact")
+    distribution = {
+        path.name: digest(path) for path in sorted(target.parent.iterdir()) if path.is_file()
+    }
+    distribution_path = stage / "distribution.json"
+    distribution_path.write_text(json.dumps(distribution, sort_keys=True) + "\n")
     manifests = stage_files([Path(properties["ProjectAssetsFile"]), *sorted(target.parent.glob("*.deps.json"))], "dependency")
     manifest = stage / "compiler.json"
     manifest.write_text(json.dumps({
@@ -97,6 +102,7 @@ def project_inventory(project, output, scanner, policy, pin):
     return {"project": project.as_posix(), "sources": len(sources), "generated": len(generated),
             "references": len(refs), "managedArtifacts": len(artifacts), "dependencyManifests": len(manifests),
             "primaryArtifactSha256": digest(target), "compilerManifestSha256": digest(manifest),
+            "distributionFiles": len(distribution), "distributionManifestSha256": digest(distribution_path),
             "scanSha256": digest(stage / "scan.json"), "scanExit": result.returncode,
             "unresolvedCompilerErrors": report["unresolvedCompilerErrors"],
             "findingsAwaitingApproval": sum(not row["approved"] for row in report["findings"])}

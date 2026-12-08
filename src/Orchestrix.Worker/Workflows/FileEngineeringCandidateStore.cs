@@ -151,6 +151,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         // Keep all Windows ancestors pinned across creation, flush, publication and cleanup.
         using var ancestry = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
         var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+        var created = false;
         try
         {
             await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary)
@@ -160,6 +161,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
                     UnixCreateMode = PrivateFile
                 }))
             {
+                created = true;
                 await file.WriteAsync(bytes, token);
                 file.Flush(flushToDisk: true);
             }
@@ -172,7 +174,10 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
                     throw new InvalidDataException("Conflicting immutable candidate artifact.");
             }
         }
-        finally { File.Delete(temporary); }
+        finally
+        {
+            if (created) File.Delete(temporary);
+        }
     }
 
     public async Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token)

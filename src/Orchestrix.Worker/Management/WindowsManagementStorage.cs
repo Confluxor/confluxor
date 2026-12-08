@@ -186,6 +186,7 @@ internal static class WindowsManagementStorage
         catch
         {
             stream.Dispose();
+            File.Delete(path);
             throw;
         }
     }
