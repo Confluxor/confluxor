@@ -34,3 +34,8 @@ Migration 17/1017 appends to the two catalogs. No historical SQL bytes, ordering
 ## Policy-attribution continuation
 
 Migration 18/1018 adds a nullable metadata field to both the operational row and its transactional archive copy. Applied migration fixtures append 18 or 1018 to their exact prior lists. Exact suffix sizes grow from ten to eleven. Pending and applied counts grow from 17 to 18, including the native installed seed. The archive upgrade expects 1015 through 1018 in order. No ordering or checksum check was replaced. The verifier inventory adds the focused native attribution cases and offline custody contract cases.
+
+
+## Overnight additive fixtures
+
+The registered runner rejects unexpected `test_*.py` paths. Early development checkpoints added three paths it would reject before any suite could start. The continuation uses the existing explicit-discovery pattern and restores the exact registered inventory. Owner restoration, installed prepaid HTTPS and launcher receipt isolation remain separate focused checks. If the owner requires cumulative registration, use the exact opt-in patch shipped with the overnight adoption package. It adds all three suite registrations and augments the independently specified PostgreSQL prerequisite set with the two actual database suites. Existing assertions and registered fixtures remain protected.
