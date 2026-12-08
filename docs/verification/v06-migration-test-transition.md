@@ -3,9 +3,9 @@
 The closure starting at `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e` keeps both migration lineages at 18/1018. The two new protected proposals correct a malformed synthetic digest and add a local Build verifier capacity account. Neither proposal modifies migration expectations or applies the deferred registration patch. [Evidence and exact patch scope](v06-implementation-closure.md#protected-transition-proposals)
 
 The two historical input corrections were applied in `8dad2175`. The
-proposed authority-fixture corrections and cumulative registrations from
-that revision have separate digests and still await owner approval.
-[Current proposals](v06-implementation-closure.md#exact-proposals-awaiting-owner-approval) · [Registration scope](v06-local-verification-schedule.md#registration-proposal)
+owner later approved and applied the separate authority-fixture pair.
+The former registration proposal from that revision remains deferred.
+[Current proposals](v06-implementation-closure.md#replacement-registration-proposal) · [Registration scope](v06-local-verification-schedule.md#registration-proposal)
 
 Migrations 15 and 1015 protect the existing security-decision stream on legacy and portable databases. They preserve earlier migration bytes. A fixture that applies the embedded catalog now sees fifteen migrations per lineage. Updating an existing protected fixture requires the owner's explicit session authorization. The owner explicitly authorized the fixture updates after cce9b1b. The exact before/after diff is recorded in the two fixture commits.
 
@@ -160,3 +160,58 @@ Post-checkout journal failure and uncertain commit acknowledgement
 remain separate outstanding qualification obligations.
 
 This entry records owner authorisation, not successful execution.
+
+### Application and scoped native verification
+
+The owner applied the ordered pair in
+`110afe971fecadd780f9ff0dd34c4bc1f61085aa` and
+`35081cf6237e4dce4f1c798ebc80fda50b5d62e1`. The PostgreSQL preflight, both
+native authority bodies and the independent owner cardinality check exited
+zero on the latter revision. The earlier failures remain tied to
+`8dad2175`. [Exact receipt attribution](v06-implementation-closure.md#corrected-native-authority-evidence-at-35081cf)
+
+The replacement A/B/C registration proposals await exact owner approval.
+The original patch 03 remains deferred. This transition leaves the
+accepted fixture bytes, production code, migrations and the canonical
+acceptance criteria unchanged.
+
+## Owner-approved replacement registration adoption
+
+- Authorisation date: 2026-12-08T11:09:54Z
+- Authorising principal: repository owner, Moe.
+- Exact approved base: 35081cf6237e4dce4f1c798ebc80fda50b5d62e1
+
+Approved in the following order:
+
+| Patch | SHA-256 |
+| --- | --- |
+| A-focused-execution.patch | be65c6bbadd4526af92c788081c9854159b097527d5eefe050f406f075ea5931 |
+| B-mandatory-registrations.patch | 5627cd2de8f0b3ecdc6e2f8346645f7a4e9bf7115880ea928b02857593889f4e |
+| C-independent-verification.patch | 4bf15cd7fe1356f4b82303e18229c09d60d4cbd1e301d0da54e0f4205e5ccd0e |
+
+The owner explicitly approved all three exact patches as one
+coordinated change set. The earlier deferred registration
+patch 03 is superseded and remains unapplied.
+
+The adopted changes require exact agreement between registered,
+selected, started and entered test-body counts, successful
+execution and zero unexpected skips.
+
+Ordinary and native receipt corroboration share the same
+bounded execution-accounting contract.
+
+The approved registration expansion contains 112 inventory
+entries, including 36 PostgreSQL-dependent suites and five
+browser-dependent suites. The seven new focused Python suites
+require nine bodies. The clarification executable requires
+four specific HTTP outcome assertions.
+
+The original product assertions, immutable migration history,
+existing mandatory acceptance contracts and documented platform
+exceptions remain unchanged.
+
+This authorisation does not extend to unrelated protected
+modifications, external operations or integration into main.
+
+This entry records adoption authority, not successful native
+verification. Native evidence must be recorded separately.

@@ -165,6 +165,127 @@ class WitnessedSuites(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "redirected evidence"):
             vr.artifact_files(self.root, suite, log, set(), self.context["revision"])
 
+    def focused_command(self, source):
+        fixture = self.root / "test_focused.py"
+        fixture.write_text(source)
+        return [sys.executable, "-I", "-B", str(ROOT / "scripts/platform/v06-focused-suite.py"),
+                str(self.root), fixture.name]
+
+    def database_preflight(self):
+        versions = dict.fromkeys(vr.postgres_fixture.COMMON_TOOLS, "synthetic PostgreSQL 17")
+        self.context["toolchain"]["postgres"] = versions
+        return patch.object(vr.postgres_fixture, "run_preflight",
+                            return_value=dict(status="passed", versions=versions, ipc_before=IPC, ipc_after=IPC))
+
+    def test_focused_native_witness_rechecks_two_bodies_and_two_fixture_lifecycles(self):
+        command = self.focused_command(f"""\
+import json
+from pathlib import Path
+import unittest
+
+class First(unittest.TestCase):
+    def test_first(self):
+        print("clarification-http invariant=installed-answer expected=204 observed=204")
+        print("private synthetic detail")
+
+    @classmethod
+    def tearDownClass(cls):
+        folder = Path("diagnostics/example/fixture-" + cls.__name__)
+        folder.mkdir(parents=True)
+        (folder / "summary.json").write_text(json.dumps({{
+            "source": {{"revision": {self.context["revision"]!r}, "uncommittedInputs": False}}
+        }}))
+        (folder / "lifecycle.json").write_text(json.dumps({{
+            "status": "completed", "database": "stopped", "directory": "removed",
+            "ipc": "checked", "allocatedBefore": 1, "allocatedAfter": 1,
+            "workersStarted": 0, "workersStopped": 0
+        }}))
+        print("Fixture diagnostics:", folder, flush=True)
+
+class Second(First):
+    pass
+""")
+        s = replace(self.suite, command=command, summaries={}, postgres=True,
+                    expected_test_bodies=2, postgres_fixture_count=2)
+        with self.database_preflight():
+            execution = self.drive(True, suites=[s])
+        self.assertTrue(execution["complete"])
+        self.assertEqual(execution, self.drive(False, suites=[s]))
+        row, = execution["suites"]
+        self.assertEqual(dict(selected=2, testsRun=2, testBodies=2), row["counts"])
+        log = (self.root / row["log"]).read_text()
+        self.assertEqual(2, log.count("Fixture diagnostics: "))
+        self.assertEqual(2, log.count("clarification-http invariant=installed-answer"))
+        self.assertNotIn("private synthetic detail", log)
+        record = json.loads((self.root / row["receipt"]).read_text())
+        self.assertEqual(4, len(record["hashes"]))
+        for altered in (log.replace('"testBodies": 2', '"testBodies": 1'),
+                        log.replace("Fixture diagnostics: diagnostics/example/fixture-Second", "")):
+            with self.subTest(altered=altered):
+                path = self.root / row["log"]
+                path.write_text(altered)
+                try:
+                    with self.assertRaises(ValueError):
+                        vr.evaluate_record(self.root, s, {**record, "logSha256": vr.sha(path)},
+                                           self.context, registration["corroborate"], time.time())
+                finally:
+                    path.write_text(log)
+
+    def test_native_rejects_missing_duplicate_wrong_receipt_and_nonzero_exit(self):
+        good = json.dumps(dict(errors=0, failures=0, passed=True, selected=2, skipped=0,
+                               testBodies=2, testsRun=2), sort_keys=True)
+        for index, (output, code) in enumerate((("", 0), (good + "\n" + good, 0),
+                                               (good.replace('"selected": 2', '"selected": 1'), 0),
+                                               (good.replace('"testsRun": 2', '"testsRun": 1'), 0),
+                                               (good.replace('"testBodies": 2', '"testBodies": 1'), 0),
+                                               (good.replace('"skipped": 0', '"skipped": 1'), 0),
+                                               (good.replace('"errors": 0', '"errors": 1'), 0),
+                                               (good.replace('"failures": 0', '"failures": 1'), 0),
+                                               (good.replace('"selected": 2', '"selected": 02'), 0), (good, 7))):
+            with self.subTest(output=output, exit=code):
+                cmd = [sys.executable, "-I", "-B", "-c", f"print({output!r}); raise SystemExit({code})"]
+                s = replace(self.suite, name=f"focused-{index}", command=cmd, summaries={}, expected_test_bodies=2)
+                result = self.drive(True, suites=[s])
+                self.assertFalse(result["complete"])
+                row, = result["suites"]
+                self.assertEqual(("failed", code), (row["status"], row["exit"]))
+                with self.assertRaisesRegex(ValueError, "failed or stale mandatory suite"):
+                    self.drive(False, suites=[s])
+
+    def test_native_retains_prerequisite_classification_and_redacted_diagnostic(self):
+        for index, (statement, category) in enumerate((
+            ("raise pg.PrerequisiteError('initialization-failure', 'private synthetic detail')", "initialization-failure"),
+            ("self.fail('private synthetic detail')", None),
+        )):
+            with self.subTest(category=category):
+                cmd = self.focused_command(f"""\
+import unittest
+import postgres_fixture as pg
+class Cases(unittest.TestCase):
+    def test_body(self):
+        {statement}
+""")
+                s = replace(self.suite, name=f"database-{index}", command=cmd, summaries={},
+                            postgres=True, expected_test_bodies=1)
+                next_suite = replace(s, name=s.name + "-next")
+                with self.database_preflight():
+                    result = self.drive(True, suites=[s, self.suite, next_suite])
+                first, independent, second = result["suites"]
+                self.assertFalse(result["complete"])
+                self.assertEqual("failed", first["status"])
+                self.assertEqual("passed", independent["status"])
+                self.assertEqual("unavailable" if category else "failed", second["status"])
+                output = (self.root / first["log"]).read_text()
+                self.assertIn('"testBodies": 1', output)
+                self.assertIn("DIAGNOSTIC ", output)
+                self.assertNotIn("private synthetic detail", output)
+                if category:
+                    self.assertIn(f"prerequisite={category}", output)
+                    self.assertEqual("database-prerequisite", second["reason"])
+                else:
+                    self.assertNotIn("prerequisite=", output)
+                    self.assertEqual(1, second["exit"])
+
     def test_confirmed_native_receipt_is_bound_to_private_witness_and_contents(self):
         folder = self.root / "diagnostics/native-candidates/gate-aaa"
         folder.mkdir(parents=True)

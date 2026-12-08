@@ -12,7 +12,8 @@ from postgres_fixture import PrerequisiteError
 class DatabaseResult(unittest.TextTestResult):
     def getDescription(self, test):
         # Subtest descriptions may include SQL parameters, input payloads or credentials.
-        return super().getDescription(getattr(test, "test_case", test))
+        parent = getattr(test, "test_case", None)
+        return super().getDescription(parent if isinstance(parent, unittest.TestCase) else test)
 
     def _exc_info_to_string(self, err, test):
         exc = err[1]

@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import unittest
 
@@ -15,40 +14,47 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import fixture_diagnostics as diag
+from verification_receipts import FIXTURE, FOCUSED_OBSERVATION, POSTGRES_PREREQUISITE
 
 spec = importlib.util.spec_from_file_location("postgres_test_runner", SCRIPTS / "run-postgres-tests.py")
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
-OBSERVATION = re.compile(
-    r"installed-artifact (?:worker|cli) sha256=[0-9a-f]{64}"
-    r"|clarification-http invariant=installed-answer expected=204 observed=[1-5][0-9]{2}"
-    r"|guardrail-native (?:phase=(?:restore|restart|journal-refusal|expiry) "
-    r"(?:outcome=passed|category=invalid-state|category=persistence "
-    r"sqlstate=(?:23514|42501|40001|40P01|unreported) commit=(?:uncertain|rollback))"
-    r"|invariant=(?:cancel-before-transaction category=cancelled commit=not-attempted"
-    r"|mandatory-journal-denied category=(?:persistence sqlstate=42501 commit=rollback"
-    r"|checkout sqlstate=unreported commit=not-attempted)))"
-)
-
 
 class Observations(io.TextIOBase):
     def __init__(self):
         self.rows = []
+        self.fixtures = []
+        self.pending = ""
 
     def write(self, value):
-        for line in value.splitlines():
-            if len(self.rows) < 64 and OBSERVATION.fullmatch(line):
+        # A single print call can write a marker in several pieces.
+        parts = value.split("\n")
+        for index, part in enumerate(parts):
+            if self.pending is not None:
+                self.pending = self.pending + part if len(self.pending) + len(part) <= 512 else None
+            if index == len(parts) - 1:
+                break
+            line, self.pending = self.pending, ""
+            if line is None:
+                continue
+            if len(self.fixtures) < 64 and FIXTURE.fullmatch(line):
+                self.fixtures.append(line)
+            elif len(self.rows) < 64 and FOCUSED_OBSERVATION.fullmatch(line):
                 self.rows.append(line)
         return len(value)
 
 
 class CountedResult(runner.DatabaseResult):
-    bodies = 0
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.bodies = 0
+        self.original_method = None
 
     def startTest(self, test):
         name = test._testMethodName
         original = getattr(test, name)
+        self.original_method = vars(test).get(name)
 
         @wraps(original)
         def counted():
@@ -58,6 +64,14 @@ class CountedResult(runner.DatabaseResult):
 
         setattr(test, name, counted)
         super().startTest(test)
+
+    def stopTest(self, test):
+        name = test._testMethodName
+        if self.original_method is None:
+            delattr(test, name)
+        else:
+            setattr(test, name, self.original_method)
+        super().stopTest(test)
 
 
 @contextmanager
@@ -98,15 +112,20 @@ def main():
                                         if type(case).__name__ == sys.argv[3] or case.id().endswith("." + sys.argv[3]))
         selected = loaded.countTestCases()
         result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=CountedResult).run(loaded)
-    for line in out.rows:
+    for line in (*out.rows, *out.fixtures):
         print(line)
     for _, detail in (*result.errors, *result.failures):
         for line in detail.splitlines():
+            marker = POSTGRES_PREREQUISITE.fullmatch(line)
+            if marker and marker[1] in diag.HOST_CATEGORIES:
+                print(line)
             projected = diag.safe_envelope(line)
             if projected is not None:
                 print("OX_DIAGNOSTIC " + json.dumps(projected, sort_keys=True))
-    result_ok = selected > 0 and result.bodies > 0 and result.wasSuccessful() and not result.skipped
-    print(json.dumps(dict(selected=selected, testBodies=result.bodies, failures=len(result.failures),
+    result_ok = (selected > 0 and selected == result.testsRun == result.bodies
+                 and result.wasSuccessful() and not result.skipped)
+    print(json.dumps(dict(selected=selected, testBodies=result.bodies, testsRun=result.testsRun,
+                          failures=len(result.failures),
                           errors=len(result.errors), skipped=len(result.skipped), passed=result_ok),
                      sort_keys=True))
     return 0 if result_ok else 1

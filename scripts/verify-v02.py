@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -91,6 +92,17 @@ tests/independent/reporting/core/test_outcomes.py
 tests/independent/reporting/postgres/test_reporting_postgresql.py
 tests/independent/reporting/server/test_reporting_server.py
 tests/independent/serialization/test_t05_serialization.py""".splitlines()
+# Each entry specifies exact test bodies, executables and disposable PostgreSQL use.
+V06_FOCUSED_PYTHON = {
+    "tests/independent/containers/launcher_receipt_isolation.py": (1, (), False),
+    "tests/independent/engineering/v06_joined_pilot_refusals_postgresql.py": (1, ("dotnet", "git", "openssl", "node"), True),
+    "tests/independent/engineering/v06_prepaid_https_postgresql.py": (1, ("dotnet", "git", "openssl"), True),
+    "tests/independent/engineering/v06_prepaid_https_observer.py": (2, ("dotnet", "git", "openssl"), True),
+    "tests/independent/persistence/v06_guardrail_revocation_postgresql.py": (1, ("dotnet",), True),
+    "tests/independent/persistence/v06_guardrail_authority_postgresql.py": (2, ("dotnet",), True),
+    "tests/independent/pilot/archive_key_links.py": (1, ("openssl",), False),
+}
+V06_CLARIFICATION = "tests/independent/engineering-clarification/V06ClarificationCapacity.csproj"
 BROWSERS = ["tests/independent/clients/PortalBrowserChecks.mjs",
             "tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs"]
 
@@ -106,11 +118,14 @@ class Suite:
     unit: str = "cases"
     prerequisite: str = ""
     postgres: bool = False
+    expected_test_bodies: Optional[int] = None
+    postgres_fixture_count: int = 1
 
 
 def uses_browser(suite):
     return suite.name.startswith("browser-") or suite.name in {"tests-independent-engineering-test_v06_clients_postgresql",
-        "tests-independent-engineering-test_v06_pilot_postgresql"}
+        "tests-independent-engineering-test_v06_pilot_postgresql",
+        "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
 
 def check_registration(glob, expected):
@@ -127,6 +142,9 @@ def inventory():
     for root in ("governance/tests", "tests/independent"):
         check_registration(root + "/**/test_*.py", [p for p in PY_SOURCES if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
+    for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
+        if not (ROOT / file).is_file():
+            raise ValueError(f"Missing registered V06 fixture: {file}")
     yield Suite("solution-and-db-scripts", ["bash", "scripts/verify-milestone-offline.sh"], {
         "Application": "Application offline tests: " + CASES, "Persistence": "Persistence offline tests: " + CASES,
         "Context": "Context tests: " + CASES, "ManagedTools": "Managed tool tests: " + CASES,
@@ -189,6 +207,25 @@ def inventory():
                     {"unittest":r"Ran ([1-9][0-9]*) tests? in [0-9.]+s","result":"OK"},
                     "local integration" if database or "engineering/test_qualified_tls" in file or "clients" in file or "server" in file else "offline",
                     tools,"unittest cases (includes wrappers)", postgres=database)
+    for file, (bodies, tools, database) in V06_FOCUSED_PYTHON.items():
+        path = Path(file)
+        prerequisite = ""
+        if os.name != "posix" and path.stem in ("launcher_receipt_isolation", "archive_key_links"):
+            prerequisite = "Requires POSIX filesystem custody semantics"
+        # The observer loader runs two classes, each with its own fixture lifecycle.
+        fixture_count = 2 if path.stem == "v06_prepaid_https_observer" else 1
+        yield Suite(file.removesuffix(".py").replace("/", "-"),
+                    PYTHON + ["scripts/platform/v06-focused-suite.py", path.parent.as_posix(), path.name],
+                    {}, "local integration" if database else "offline", tools, "test bodies",
+                    prerequisite=prerequisite, postgres=database, expected_test_bodies=bodies,
+                    postgres_fixture_count=fixture_count)
+    yield Suite("v06-clarification-capacity", ["dotnet", "run", "--project", V06_CLARIFICATION,
+                "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"],
+                {name: f"clarification-http invariant={name} expected={status} observed={status}"
+                 for name, status in (("wrong-revision", 404), ("wrong-version", 409),
+                                      ("missing-local-verifier-capacity", 202),
+                                      ("local-verifier-capacity-present", 204))},
+                tools=("dotnet",), unit="HTTP status assertions")
     for i,file in enumerate(BROWSERS):
         yield Suite("browser-"+Path(file).stem, ["node",file],
                     {"rendered": ("Reporting" if i else "Portal")+" browser checks: "+CASES},
@@ -249,6 +286,19 @@ def inventory():
 
 def corroborate(suite, output):
     counts={}
+    if suite.expected_test_bodies is not None:
+        from verification_receipts import FOCUSED_RECEIPT
+        receipts = [match.groupdict() for line in output.splitlines()
+                    if (match := FOCUSED_RECEIPT.fullmatch(line))]
+        if len(receipts) != 1:
+            raise ValueError(f"expected exactly one focused execution receipt, found {len(receipts)}")
+        receipt = receipts[0]
+        expected = suite.expected_test_bodies
+        if (expected <= 0 or receipt["passed"] != "true"
+                or any(int(receipt[field]) != expected for field in ("selected", "testsRun", "testBodies"))
+                or any(int(receipt[field]) for field in ("errors", "failures", "skipped"))):
+            raise ValueError(f"focused execution receipt does not corroborate {expected} test bodies")
+        counts.update(selected=expected, testsRun=expected, testBodies=expected)
     for label, pattern in suite.summaries.items():
         matches = list(re.finditer(r"^[ \t]*(?:"+pattern+r")[ \t]*$",output,re.M))
         if len(matches)!=1:

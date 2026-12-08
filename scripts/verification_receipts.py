@@ -32,6 +32,25 @@ BENCHMARKS = {"v04-paired-runtime": ("v04/paired", 2), "v04-1-scheduling-growth"
               "v04-qualified-runtime-probe": ("v04/profile", 1)}
 REFERENCE = re.compile(r"(?<![\w./-])(diagnostics/(?:v04/(?:paired|profile)|v041/growth|v05/crash)-[A-Za-z0-9_-]+/summary\.json)(?=\s|$)")
 FIXTURE = re.compile(r"Fixture diagnostics: (diagnostics/(?:[a-zA-Z0-9_-]+/){1,3}fixture-[a-zA-Z0-9_-]+)$")
+POSTGRES_PREREQUISITE = re.compile(r"postgres_fixture\.\w+: PostgreSQL fixture prerequisite \[([a-z-]+)\]")
+# Accept only the focused runner's bounded, canonical JSON projection.
+FOCUSED_COUNT = r"(?:0|[1-9][0-9]{0,8})"
+FOCUSED_RECEIPT = re.compile(
+    rf'\{{"errors": (?P<errors>{FOCUSED_COUNT}), "failures": (?P<failures>{FOCUSED_COUNT}), '
+    rf'"passed": (?P<passed>true|false), "selected": (?P<selected>{FOCUSED_COUNT}), '
+    rf'"skipped": (?P<skipped>{FOCUSED_COUNT}), "testBodies": (?P<testBodies>{FOCUSED_COUNT}), '
+    rf'"testsRun": (?P<testsRun>{FOCUSED_COUNT})\}}'
+)
+FOCUSED_OBSERVATION = re.compile(
+    r"installed-artifact (?:worker|cli) sha256=[0-9a-f]{64}"
+    r"|clarification-http invariant=installed-answer expected=204 observed=[1-5][0-9]{2}"
+    r"|guardrail-native (?:phase=(?:restore|restart|journal-refusal|expiry) "
+    r"(?:outcome=passed|category=invalid-state|category=persistence "
+    r"sqlstate=(?:23514|42501|40001|40P01|unreported) commit=(?:uncertain|rollback))"
+    r"|invariant=(?:cancel-before-transaction category=cancelled commit=not-attempted"
+    r"|mandatory-journal-denied category=(?:persistence sqlstate=42501 commit=rollback"
+    r"|checkout sqlstate=unreported commit=not-attempted)))"
+)
 
 
 class ReceiptError(ValueError):
@@ -255,6 +274,9 @@ def require_group_exit(group):
 def safe_lines(suite, patterns, line):
     if any(p.fullmatch(line) for p in patterns):
         yield line
+    elif suite.expected_test_bodies is not None and (
+            FOCUSED_RECEIPT.fullmatch(line) or FOCUSED_OBSERVATION.fullmatch(line)):
+        yield line
     elif re.search(r"^(?:[\w-]+ )?SKIP\b|\b[1-9][0-9]* skipped\b", line):
         yield "SKIP"
     fixture = FIXTURE.search(line)
@@ -264,7 +286,7 @@ def safe_lines(suite, patterns, line):
     detail = fixture_diagnostics.child_failure(line)
     if detail != {"category": "child-exit"}:
         yield "DIAGNOSTIC " + json.dumps(detail, sort_keys=True)
-    marker = re.match(r"^postgres_fixture\.\w+: PostgreSQL fixture prerequisite \[([a-z-]+)\]", line)
+    marker = POSTGRES_PREREQUISITE.match(line)
     if marker and marker[1] in fixture_diagnostics.HOST_CATEGORIES:
         yield "prerequisite=" + marker[1]
 
@@ -354,7 +376,7 @@ def artifact_files(root, suite, output, prior, revision):
                     "V05 requires separate pooled checkout and crash recovery fixtures")
             expected = 2
         else:
-            expected = 4 if suite.name in PERFORMANCE else 1
+            expected = 4 if suite.name in PERFORMANCE else suite.postgres_fixture_count
         require(len(fixtures) == len(set(fixtures)) == expected and not (prior & set(fixtures)),
                 "Missing database lifecycle evidence or duplicated or reused fixture")
     for fixture in fixtures:
