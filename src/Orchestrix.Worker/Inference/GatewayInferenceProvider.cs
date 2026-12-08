@@ -197,6 +197,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     internal SocketsHttpHandler CreateTransport()
     {
         int connections = 0;
+        bool drainTlsRecords = UsesMacNetworkFramework();
         var chain = new X509ChainPolicy
         {
             DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.Offline,
@@ -223,10 +224,36 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 if (Interlocked.Increment(ref connections) != 1 || context.DnsEndPoint.Host != gateway.Endpoint.IdnHost
                     || context.DnsEndPoint.Port != gateway.Endpoint.Port) throw new IOException("Gateway connection rejected.");
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-                try { await socket.ConnectAsync(context.DnsEndPoint, ct); return new NetworkStream(socket, ownsSocket: true); }
+                try
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, ct);
+                    return drainTlsRecords ? new PendingTlsRecordsStream(socket) : new NetworkStream(socket, ownsSocket: true);
+                }
                 catch { socket.Dispose(); throw; }
             }
         };
+    }
+
+    private static bool UsesMacNetworkFramework()
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        if (AppContext.TryGetSwitch("System.Net.Security.UseNetworkFramework", out bool enabled)) return enabled;
+        var value = Environment.GetEnvironmentVariable("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK");
+        return value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class PendingTlsRecordsStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int count = await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            // .NET 10 cancels Network.framework on TCP EOF, even with TLS records awaiting decryption.
+            // Let the TLS close alert or HTTP framing complete the response. If neither establishes
+            // completeness, the request deadline fails the read and disposal cancels the TLS pump.
+            if (count == 0 && !buffer.IsEmpty)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return count;
+        }
     }
 
     internal static bool ValidPeer(X509Certificate? cert, SslPolicyErrors errors, string pin) =>
