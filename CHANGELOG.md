@@ -1,5 +1,11 @@
 # Changelog
 
+## V06 Batch 2 continuation
+
+- Compose optional isolated executable checks for the Windows Worker using a pinned SSH guest policy and a dedicated rootless Hyper-V execution boundary.
+- Bind and verify Windows recovery cutoffs across encrypted database and durable runtime state plus the exact release artifact. Restore candidate and queue state into fresh private NTFS staging.
+- Select GUI and explicit user-domain Background launchd sessions in the native verification wrapper. Record the independently passing original installed reporting journey and retain both protected corrections as unapplied proposals.
+
 - V06 guardrail restoration and expiry share a workspace lock. The mandatory archive retains duplicate-key denials, and authority requires a durable append.
 - V06 candidate artifacts can be checked on private Windows NTFS through verified file handles. Stock Windows engineering and recovery remain pending.
 - Added a native focused receipt runner and an SDK-resolved managed cryptographic inventory collector.

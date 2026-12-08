@@ -21,7 +21,7 @@ The worker defaults to heartbeat. Its separate [management candidate](#managemen
 
 | Lifecycle | Preparation after platform acceptance |
 | --- | --- |
-| launchd | Use a dedicated non-root service identity and a property list with absolute `ProgramArguments` for a published worker and the selected runtime. Test shutdown and restart within the account that owns the workload. Interactive Keychain evidence does not establish service-session access. |
+| launchd | Use the GUI or Background LaunchAgent for an account session, or the system LaunchDaemon with a dedicated non-root service identity and a property list with absolute `ProgramArguments` for a published worker and the selected runtime. Test shutdown and restart within the account that owns the workload. Interactive Keychain evidence does not establish service-session access. |
 | systemd | Use a dedicated `User=` and an absolute `ExecStart=` for a framework-dependent worker. Set an explicit working directory and review filesystem permissions, restart and log retention before creating a service unit. |
 | Windows Services | Use a scoped service identity with the Windows Service Control Manager lifetime, private NTFS ACLs and a purpose-selected certificate. Native service-session qualification is open. The foreground .NET process remains available. |
 | Containers | Use the one-shot configuration probe or the private management service profile. Qualify the selected image, supervisor, credential volumes, TLS readiness and restart on each native architecture. |

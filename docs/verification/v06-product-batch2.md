@@ -4,6 +4,8 @@ The clean baseline was `82b2942f985495c5d903e6f8d6c3ad3a8288eea9` on `milestone/
 
 ## Owner-native remediation evidence
 
+The adopted revision `c58747a6b210ce318645276cb5190b037cd71740` and the later continuation results are recorded separately. The original installed shared-client and reporting server bodies passed, and the minimal explicit Background probe succeeded. [Continuation receipts and remaining full lifecycle](v06-batch2-continuation.md)
+
 | Exact revision | Recorded scope |
 | --- | --- |
 | `cfec79cd3282f0ff52b2ed8cdcb242ebe12be042` | The original Batch 1 run recorded seven consolidated failures and a separate gateway regression. Those results remain historical. |

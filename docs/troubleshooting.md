@@ -18,6 +18,10 @@ For a slow workspace status or question request, identify the storage adapter an
 
 If database-backed Windows SCM startup refuses the database credential, verify that the selected private NTFS directory and realm filename match the service configuration. Inspect effective ACLs and ownership as the restricted service account. Writable or redirected ancestors, exposed files, multiple hard links, malformed or oversized input, and multiple configured sources must fail. For a local NuGet HTTP cache permission error, direct `NUGET_HTTP_CACHE_PATH` to an owned disposable directory and keep package vulnerability auditing enabled. [Database-backed SCM](deployment/windows-native-qualification.md#database-backed-scm-follow-up)
 
+A reachable `user/<uid>` launchd domain can refuse default-session bootstrap with exit 5 and still execute an explicit Background LaunchAgent. Check the probe's session-specific result. The passing minimal probe verifies registration, a marker and cleanup. Full Worker lifecycle additionally requires the approved protected fixture and unprivileged normal terminal. [Mac native procedure](verification/v06-batch2-continuation.md#reference-mac)
+
+If the Windows executable check refuses startup, check the native OpenSSH image and known-hosts digests, dedicated adapter address and subnet, guest policy, rootless daemon ID and cgroup delegation, local image and durable broker receipt. Preserve incomplete ownership evidence and use the exact guest recovery procedure. A container prefix or process ID conveys no cleanup authority. The native cutoff adapter refuses invalid manifests, updates to an existing package, and restoring over populated staging. Keep the original and failed target isolated while resolving mismatched artifacts. [Windows executor](deployment/windows-native-qualification.md#isolated-executable-build) · [Cutoff and guest recovery](deployment/recovery.md#windows-cutoff-upgrade-and-rollback)
+
 ## Hosted acceptance and remote integrity
 
 The six native portable jobs passed on the P candidate. A failed

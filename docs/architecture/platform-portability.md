@@ -57,3 +57,5 @@ PostgreSQL is a portable dependency for persistence. Target placements are local
 
 
 Windows management credential opens pin verified ancestor handles through the leaf open, then verify the leaf ACL and single-link regular-file identity from the opened object. The protection is scoped to credential reads. Native candidate and draft storage, Git isolation, containment and authenticated CMS recovery remain separate Windows gates. [Qualification runbook](../deployment/windows-native-qualification.md#database-backed-scm-follow-up)
+
+Windows can select a dedicated Hyper-V Linux guest for executable checks from either native Worker architecture. Host repositories and service credentials remain in the trusted Windows service. The guest sees only the bounded candidate tree and fixed check policy, with private scratch and disabled workload egress. The ARM64 hypervisor/guest pairing and both installed lifecycle paths await native qualification. [Windows isolation ADR](../adr/0045-windows-executable-build-isolation.md)

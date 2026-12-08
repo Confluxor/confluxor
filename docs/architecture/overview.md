@@ -193,6 +193,8 @@ flowchart LR
 
 ## Capability overview
 
+Generated Builds can bind a supplemental executable check. The Windows Worker selects a local Hyper-V guest with rootless container isolation and adds the check outcome to the candidate report after existing declarative verification and review. Core uses only the shared check contract. Recovery preserves accounting, approvals and candidate state under their existing authority. [Windows execution ADR](../adr/0045-windows-executable-build-isolation.md)
+
 | Capability | Status | Scope |
 | --- | --- | --- |
 | Provider abstraction and registry | **Implemented · offline verified** | Separate health, model, quota and execution contracts. Explicit enablement and lazy acquisition. |

@@ -214,3 +214,5 @@ The standalone engineer CLI and optional portal are T06 deliverables. The existi
 ### V02 reference runtime
 
 The stock management host can run the [engineering rehearsal](../deploy/engineering/README.md) after the documented isolated database, repository, identity, work-source and artifact directories have been provisioned. The [installed reference acceptance procedure](verification/v02-runtime-acceptance.md) uses disposable prerequisites. Real subscription inference remains gated. The standalone [engineer CLI](../tools/OrchestrixCli/README.md) is available from source.
+
+For an unattended macOS product service, select the intended launchd domain and identity before rendering the [agent or system daemon template](../deploy/pilot/README.md). GUI, explicit user Background, system supervision and genuine pre-login qualification each have distinct receipts. The default interactive macOS workflow remains available.

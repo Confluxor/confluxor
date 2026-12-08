@@ -493,15 +493,19 @@ flowchart TB
     CRED -.-> FUTURE["P · Additional credential stores"]
     PROC --> NATIVE["X · Native processes and container runtimes"]
     ISO --> SANDBOX["X · Platform sandbox and container controls"]
+    ISO --> WEXEC["I · Opt-in Windows executable check"]
+    WEXEC -->|"Pinned SSH and candidate bytes"| WGUEST["X · Dedicated Hyper-V Linux guest and rootless engine"]
+    WGUEST --> WCHECK["I · Guest ownership receipt and network-disabled check"]
+    FS --> WCUTOFF["I · Windows CMS cutoff and isolated NTFS restore"]
     FS --> PATHS["X · Host path, permissions and containment semantics"]
     SVC --> SERVICE["X · launchd, systemd, Windows Services<br/>Container lifecycle"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS implemented
+    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS,WEXEC,WCHECK,WCUTOFF implemented
     class ISO,SVC,FUTURE planned
-    class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
+    class STORES,NATIVE,SANDBOX,PATHS,SERVICE,WGUEST external
 ```
 
 ## Security and trust boundaries
@@ -1008,15 +1012,19 @@ flowchart TB
     CRED -.-> FUTURE["P · Additional credential stores"]
     PROC --> NATIVE["X · Native processes and container runtimes"]
     ISO --> SANDBOX["X · Platform sandbox and container controls"]
+    ISO --> WEXEC["I · Opt-in Windows executable check"]
+    WEXEC -->|"Pinned SSH and candidate bytes"| WGUEST["X · Dedicated Hyper-V Linux guest and rootless engine"]
+    WGUEST --> WCHECK["I · Guest ownership receipt and network-disabled check"]
+    FS --> WCUTOFF["I · Windows CMS cutoff and isolated NTFS restore"]
     FS --> PATHS["X · Host path, permissions and containment semantics"]
     SVC --> SERVICE["X · launchd, systemd, Windows Services<br/>Container lifecycle"]
     classDef implemented fill:#eaf2ff,stroke:#3563a1,color:#14263f
     classDef live fill:#e8f5ed,stroke:#328359,color:#173923
     classDef planned fill:#fff4dc,stroke:#a36920,color:#402a0d
     classDef external fill:#eef0f4,stroke:#68758a,color:#253040
-    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS implemented
+    class CORE,CONFIG,ROOT,GATE,CRED,PROC,FS,WEXEC,WCHECK,WCUTOFF implemented
     class ISO,SVC,FUTURE planned
-    class STORES,NATIVE,SANDBOX,PATHS,SERVICE external
+    class STORES,NATIVE,SANDBOX,PATHS,SERVICE,WGUEST external
 ```
 
 ## B durable scheduling and uncertainty

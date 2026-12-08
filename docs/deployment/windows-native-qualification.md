@@ -125,6 +125,56 @@ Use the restricted verifier on the separately authorized native x64 and ARM64 ta
     -OpenSsl $ApprovedOpenSsl -OpenSslSha256 $ApprovedOpenSslSha256
 ```
 
-Run the component script first. It checks the architecture and revision, exercises Git scratch/object behavior, invokes the existing NTFS candidate and credential fixtures, builds the same Worker and checks positive CMS round-trip plus refusal cases. Record its counts and hashes. Reuse the existing Windows management supervisor harness under its own authority. Ensure the SCM identity can read and supervise the approved installation. Use separate purpose-bound PostgreSQL credentials and a separate NTFS directory to which the Worker can write its content-addressed output. Supply canonical local NTFS names for the trusted catalog, bare Git source, Git executable and candidate output. Use an independently approved pinned bare source. Artifact and Git roots may not overlap. Exercise an authenticated standalone engineer CLI and portal/API parity over the pinned listener. Use the stock bounded declarative Build checker for the installed synthetic run. Arbitrary process checks require a qualified preventive Windows executor and remain a separate implementation gate.
+Run the component script first. It checks the architecture and revision, exercises Git scratch/object behavior, invokes the existing NTFS candidate and credential fixtures, builds the same Worker and checks positive CMS round-trip plus refusal cases. Record its counts and hashes. Reuse the existing Windows management supervisor harness under its own authority. Ensure the SCM identity can read and supervise the approved installation. Use separate purpose-bound PostgreSQL credentials and a separate NTFS directory to which the Worker can write its content-addressed output. Supply canonical local NTFS names for the trusted catalog, bare Git source, Git executable and candidate output. Use an independently approved pinned bare source. Artifact and Git roots may not overlap. Exercise an authenticated standalone engineer CLI and portal/API parity over the pinned listener. Use the stock bounded declarative Build checker for the first installed synthetic run. The optional [isolated executable check](#isolated-executable-build) adds a separately qualified scope.
 
 In the installed database journey, save a pending question and a candidate across stop/restart. With new submissions fenced, interrupt after durable intent and verify there is no replacement invocation or publication on an unknown effect. Compare original identities and financial reservations securely in the fixture and retain only bounded results. Reproduce a failed pre/post-migration upgrade on isolated data, revoke the previous credential, recover under the new identity and check the prior binary against its compatible isolated cutoff. Follow the [encrypted restore and reconciliation procedure](recovery.md#windows-native-archive-adapter). Record RTO and RPO measurements and treat component and cross-publish receipts separately from installed acceptance.
+
+## Isolated executable Build
+
+The optional `windowsExecutableBuild` catalog setting adds an executable check to the existing declarative check and independent review. The native Windows SCM Worker sends the candidate tree to a local, dedicated Hyper-V Linux guest. The command runs in a rootless Docker container. A successful result is required before the exact candidate can be accepted or offered for publication. The existing Windows grant, database secret and listener paths remain in force. [Architecture decision](../adr/0045-windows-executable-build-isolation.md)
+
+### Provisioned prerequisites
+
+- On each designated x64 and ARM64 target, use a supported Windows edition and processor with Hyper-V and a natively supported Linux guest. Verify the actual hypervisor, guest OS and architecture pairing. Do not assume nested virtualization in the historical UTM Windows guest. Keep the isolated check profile disabled when that pairing is unavailable.
+- The operator provisions a dedicated guest, single internal Hyper-V switch, and fixed private IPv4 addresses in a private /24 through /30 subnet. Use no default/external switch, NAT, routed egress, Internet gateway, shared host folders, drive or enhanced-session redirection, guest file copy, or host credentials. Restrict the host-side connection to the pinned SSH listener and the guest-side listener to the designated Worker host using separately reviewed policy. Place no unrelated workloads or secrets in this VM. The Worker can read the supplied source NIC address and subnet and checks the pinned SSH endpoint. Independent review of the hypervisor/switch is required.
+- Use native Windows .NET 10 and an approved, supported native OpenSSH distribution. Put the full verified SSH installation and DLLs in a private NTFS directory. Supply its executable digest and one purpose-bound service-readable private identity key. Supply an owner-reviewed one-line `known_hosts` file in the form `GUEST_IP ssh-ed25519 PUBLIC_KEY_BASE64` or `[GUEST_IP]:PORT ssh-ed25519 PUBLIC_KEY_BASE64`. Pin its SHA-256. Get the host key from the guest operator over a separate trusted channel. The Windows service account has no Hyper-V administrative access. Existing NTFS ancestry and single-link checks apply to all three inputs. [Microsoft OpenSSH](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-overview)
+- In the guest use an unprivileged dedicated service identity, qualified OpenSSH server, Python 3.11+ and rootless Docker with cgroup v2 and systemd delegation for CPU, memory, swap and PIDs. The broker pins the daemon ID, Linux mode, rootless mode, builtin seccomp and those effective capabilities. The stock socket is `/run/user/<uid>/docker.sock`. Configure rootless services to start under the separately authorized guest supervisor without an interactive login. The Docker API socket stays in the guest. [Rootless Docker](https://docs.docker.com/engine/security/rootless/)
+- Install `deploy/engineering/windows-check-guest.py` and its interpreter outside the workload's authority. Configure a dedicated SSH principal restricted to the broker. Use the reviewed equivalent of `restrict,command="/usr/bin/python3 -I -B /opt/orchestrix/windows-check-guest.py /var/lib/orchestrix/check-policy.json"` on the sole purpose-bound key. Disable password and alternate key paths for that principal, TCP/agent/X11 forwarding, PTY and shell users. Use one 0700 state directory on durable local Linux storage, owned by that account, and one 0600 policy. Keep parent directories outside workload write authority. The guest policy SHA-256, image provenance, and mechanism must be independently verified before production use. [OpenSSH server manual](https://man.openbsd.org/sshd.8)
+- Pin a locally staged Linux image with a supported `/usr/bin/timeout`, `/bin/sh`, `/bin/tar` and the reviewed check command. Reject images declaring volumes. The check gets a network-disabled, read-only container with no host mounts, no capabilities, no privilege escalation, one CPU, 512 MiB memory/swap combined, 64 PIDs, a 64 MiB tmpfs and bounded lifetime. Staging the image or installing guest prerequisites requires separate operator authority.
+
+Guest policy example. Substitute the exact approved values before hashing the policy bytes.
+
+```json
+{
+  "version": 1,
+  "stateDirectory": "/var/lib/orchestrix/check-state",
+  "engineId": "APPROVED_ENGINE_ID",
+  "image": "orchestrix-check@sha256:APPROVED_IMAGE_DIGEST",
+  "command": ["/usr/local/bin/python3", "/opt/fixture/guest_boundary.py", "--guest-address", "192.168.42.2", "--host-address", "192.168.42.1", "--port", "2288"]
+}
+```
+
+Add this object to the stock Windows engineering catalog. SHA-256 strings use lowercase hex. The executable check is optional and the default profile is unchanged. One guest runs one check at a time. Use one engineering Worker initially.
+
+```json
+{
+  "windowsExecutableBuild": {
+    "host": "192.168.42.2",
+    "localAddress": "192.168.42.1",
+    "port": 22,
+    "user": "orchestrix-check",
+    "openSshExecutable": "D:\\orchestrix\\ssh\\ssh.exe",
+    "openSshSha256": "OPENSSH_EXECUTABLE_SHA256",
+    "identityFile": "D:\\orchestrix\\executor-keys\\check-identity",
+    "knownHostsFile": "D:\\orchestrix\\executor-keys\\known_hosts",
+    "knownHostsSha256": "KNOWN_HOSTS_SHA256",
+    "approvedGuestPolicySha256": "GUEST_POLICY_SHA256"
+  }
+}
+```
+
+### Installed native checks
+
+Use the consolidated [owner-native procedure](../verification/v06-batch2-continuation.md#owner-native-procedure) on both architectures. For the executable check, publish the synthetic boundary script from `tests/independent/platform/windows-isolated-build/guest_boundary.py` into the pinned image. Configure only disposable direct-link listeners, a source sentinel at `src/fixture.txt` and inert guest credential and other-workspace sentinels. Confirm the two listeners respond from the management peer before the negative check. Run the installed offline provider profile through authenticated admission, clarification, exact candidate and isolated verification. Check the final report carries `isolated-execution` and that the guest emitted no raw workload data. A deliberate failed check must block candidate success. Capture the Worker, browser/client, guest policy, image, OpenSSH, migration and repository hashes with the bounded results.
+
+With all effects synthetic, verify positive TLS/SCM startup, bad pin and mismatched policy denial, control of admission/dispatch/publication on SCM stop, and a retained queued request. Run a held guest check and repeat with abrupt Worker termination and, separately, abrupt interruption of the guest supervisor/VM under the authorized operation. Restart the same service and daemon, compare ownership receipts and confirm the harmless unrelated container and inert sentinel files are unchanged. Clean up by the exact acknowledged ID only after validating the engine and ownership record. Verify idempotent restart, retained uncertain financial/remote draft state and no duplicate external attempt. Keep provider and publication egress disabled for the recovery rehearsal. A held request can remain blocked while the qualified guest finishes or the interrupted container is confirmed absent. [Recovery runbook](recovery.md#windows-cutoff-upgrade-and-rollback)
