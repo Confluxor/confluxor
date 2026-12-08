@@ -90,25 +90,91 @@ internal static class DockerContainment
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         var root = Directory.CreateTempSubdirectory("orch-check-command-");
+        if (OperatingSystem.IsMacOS() && root.FullName.StartsWith("/var/", StringComparison.Ordinal))
+            root = new DirectoryInfo("/private" + root.FullName);
         try
         {
             var image = "fixture/image@sha256:" + new string('a', 64);
-            var trace = Path.Combine(root.FullName, "calls");
             var executable = Path.Combine(root.FullName, "synthetic-launcher");
-            // This local test program records the operation only. It has no container client or socket.
-            await File.WriteAllTextAsync(executable, "#!/bin/sh\nconfig=$2\ncase \"$5\" in\n" +
-                "image) echo image >> \"$config/calls\"; echo 0;;\n" +
-                "run) echo run >> \"$config/calls\"; /bin/cat >/dev/null;;\n" +
-                "*) exit 97;;\nesac\n");
+            // The helper models the engine's create/start boundary. It has no socket access.
+            await File.WriteAllTextAsync(executable, """
+                #!/bin/sh
+                config=$2
+                shift 4
+                case "$1/$2" in
+                  image/inspect) echo image >> "$config/calls"; echo 0 ;;
+                  info/*)
+                    case "$3" in *SecurityOptions*) echo "name=rootless" ;; *) echo "fixture-engine linux" ;; esac ;;
+                  container/create)
+                    for argument do
+                      case "$argument" in --label=org.orchestrix.build.owner=*) owner=${argument#*=org.orchestrix.build.owner=};; esac
+                    done
+                    nonce=${owner%%-*}
+                    test -s "$config/state/orchestrix-build-$nonce/intent" || exit 98
+                    mode=$(/bin/cat "$config/mode")
+                    if [ "$mode" = malformed ] || [ "$mode" = absent ]; then
+                      echo creating >> "$config/calls"
+                      if [ "$mode" = malformed ]; then echo conflicting-container; fi
+                      exec /bin/sleep 15
+                    fi
+                    echo "$owner" > "$config/owner"
+                    echo created > "$config/phase"
+                    echo create >> "$config/calls"
+                    /bin/cat "$config/id" ;;
+                  container/start)
+                    owner=$(/bin/cat "$config/owner")
+                    nonce=${owner%%-*}
+                    id=$(/bin/cat "$config/id")
+                    receipt="$config/state/orchestrix-build-$nonce"
+                    test "$5" = "$id" && test "$(/bin/cat "$receipt/container.id")" = "$id" &&
+                      test "$(/bin/cat "$receipt/start")" = "$id" || exit 98
+                    if [ "$(/bin/cat "$config/mode")" = interrupt ]; then
+                      echo running > "$config/phase"
+                      echo running >> "$config/calls"
+                      exec /bin/sleep 15
+                    fi
+                    /bin/cat >/dev/null
+                    echo exited > "$config/phase"; echo start >> "$config/calls" ;;
+                  container/inspect)
+                    id=$(/bin/cat "$config/id")
+                    test "$5" = "$id" || exit 98
+                    printf '%s %s %s 0 false ""\n' "$id" "$(/bin/cat "$config/owner")" "$(/bin/cat "$config/phase")" ;;
+                  container/ls)
+                    test -f "$config/phase" || exit 0
+                    owner=$(/bin/cat "$config/owner")
+                    id=$(/bin/cat "$config/id")
+                    case "$6" in "id=$id"|"label=org.orchestrix.build.owner=$owner"|label=org.orchestrix.build.owner) echo "$id";; esac ;;
+                  container/rm)
+                    id=$(/bin/cat "$config/id")
+                    test "$3" = --force && test "$4" = "$id" || exit 98
+                    /bin/rm "$config/phase"
+                    echo "$3 $4" >> "$config/calls" ;;
+                  *) exit 97 ;;
+                esac
+                """);
             File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            DockerBuildBackend Create(string path, string? launcher = null) => new(launcher ?? executable, Path.Combine(root.FullName, "absent.sock"),
-                root.FullName, image, ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("check", [path]), true);
+            var acknowledged = new string('a', 64);
+            string Setup(string mode)
+            {
+                var config = Directory.CreateDirectory(Path.Combine(root.FullName, mode)).FullName;
+                Directory.CreateDirectory(Path.Combine(config, "state"),
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.WriteAllText(Path.Combine(config, "mode"), mode);
+                File.WriteAllText(Path.Combine(config, "id"), acknowledged + "\n");
+                return config;
+            }
+
+            DockerBuildBackend Create(string config, string path) => new(executable, Path.Combine(config, "absent.sock"),
+                config, image, ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("check", [path]),
+                true, Path.Combine(config, "state"), "fixture-engine");
+            var normal = Setup("normal");
+            var trace = Path.Combine(normal, "calls");
             foreach (var path in new[] { "check", "/workspace/check", "/usr/../workspace/check", "/dev/fd/3", "/proc/self/exe" })
             {
-                try { _ = Create(path); throw new InvalidOperationException("An unbound check executable was accepted."); }
+                try { _ = Create(normal, path); throw new InvalidOperationException("An unbound check executable was accepted."); }
                 catch (ArgumentException) { }
             }
-            var backend = Create("/usr/bin/check");
+            var backend = Create(normal, "/usr/bin/check");
             var tree = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("fixture.txt", [1]);
             var job = new EngineeringBuildJob(Guid.NewGuid(), "fixture",
                 ImmutableDictionary<string, string>.Empty.Add("fixture", new string('b', 40)),
@@ -121,43 +187,25 @@ internal static class DockerContainment
                 throw new InvalidOperationException("Post-inspection authority loss ran a check.");
             var result = await backend.ExecuteAsync(job, _ => Task.FromResult(true), default);
             if (result is not [{ Outcome: EngineeringCheckOutcome.Passed }] ||
-                !(await File.ReadAllLinesAsync(trace)).SequenceEqual(["image", "image", "run"]))
+                !(await File.ReadAllLinesAsync(trace)).SequenceEqual(["image", "image", "create", "start", "--force " + acknowledged]))
                 throw new InvalidOperationException("The authorized synthetic check did not run exactly once.");
 
-            var acknowledged = new string('a', 64);
-            var interruptedLauncher = Path.Combine(root.FullName, "interrupted-launcher");
-            // Block in the fixture until host cancellation. Only the first arm returns a full ID.
-            await File.WriteAllTextAsync(interruptedLauncher, """
-                #!/bin/sh
-                config=$2
-                case "$5" in
-                  image) echo 0 ;;
-                  run)
-                    for arg in "$@"; do
-                      case "$arg" in --cidfile=*) cidfile=${arg#--cidfile=};; esac
-                    done
-                    if test -s "$config/id"; then /bin/cat "$config/id" > "$cidfile"; fi
-                    echo running > "$config/calls"
-                    exec /bin/sleep 15 ;;
-                  rm) echo "$6 $7" >> "$config/calls" ;;
-                  *) exit 97 ;;
-                esac
-                """);
-            File.SetUnixFileMode(interruptedLauncher, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            var interrupted = Create("/usr/bin/check", interruptedLauncher);
-            foreach (var id in new[] { acknowledged, "conflicting-container", "" })
+            foreach (var mode in new[] { "interrupt", "malformed", "absent" })
             {
-                File.Delete(trace);
-                await File.WriteAllTextAsync(Path.Combine(root.FullName, "id"), id);
+                var config = Setup(mode);
+                var calls = Path.Combine(config, "calls");
                 using var cancel = new CancellationTokenSource();
-                var pending = interrupted.ExecuteAsync(job, _ => Task.FromResult(true), cancel.Token);
+                var pending = Create(config, "/usr/bin/check").ExecuteAsync(job, _ => Task.FromResult(true), cancel.Token);
                 using var ready = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                while (!File.Exists(trace)) await Task.Delay(20, ready.Token);
+                var marker = mode == "interrupt" ? "running" : "creating";
+                while (!File.Exists(calls) || !(await File.ReadAllLinesAsync(calls, ready.Token)).Contains(marker))
+                    await Task.Delay(20, ready.Token);
                 await cancel.CancelAsync();
                 var partial = await pending;
-                var expected = id == acknowledged ? new[] { "running", "--force " + id } : ["running"];
+                var expected = mode == "interrupt"
+                    ? new[] { "image", "create", "running", "--force " + acknowledged } : ["image", "creating"];
                 if (partial.Any(check => check.Outcome == EngineeringCheckOutcome.Passed) ||
-                    !(await File.ReadAllLinesAsync(trace)).SequenceEqual(expected))
+                    !(await File.ReadAllLinesAsync(calls)).SequenceEqual(expected))
                     throw new InvalidOperationException("Interrupt cleanup was not restricted to the acknowledged container.");
             }
         }
