@@ -32,13 +32,14 @@ def private_parent(path):
     return parent
 
 
-def private_input(path):
+def private_input(path, *, single_link=False):
     private_parent(path)
     file = os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
     info = os.fstat(file.fileno())
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+            or single_link and info.st_nlink != 1):
         file.close()
-        raise ValueError("input requires an owner-only regular file")
+        raise ValueError("input requires a private regular file and verifiable ownership")
     return file
 
 
@@ -58,7 +59,7 @@ def transform(action, archive, destination, key_material, approved):
     directory = private_parent(destination)
     with ExitStack() as stack:
         source = stack.enter_context(private_input(archive))
-        key = stack.enter_context(private_input(key_material))
+        key = stack.enter_context(private_input(key_material, single_link=True))
         if not 0 < os.fstat(key.fileno()).st_size <= 65_536:
             raise ValueError("key material exceeds the supported PEM size")
         key_fd = key.fileno()
