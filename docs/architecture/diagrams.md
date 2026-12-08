@@ -1388,3 +1388,21 @@ flowchart LR
 ```
 
 The SCM grant and listener paths have native development evidence. The database credential branch has build evidence and awaits native installed qualification. [Database-backed SCM](../deployment/windows-native-qualification.md#database-backed-scm-follow-up)
+
+
+### V06 diagnostic exception restoration
+
+```mermaid
+flowchart LR
+    O[Reauthenticated owner] --> P[Exact preview and acknowledgement]
+    P --> A[Durable activation]
+    A --> U[Bound diagnostic decision]
+    O --> R[Exact active grant revocation]
+    A --> E[Database clock expiry]
+    R --> J[Append-only restoration]
+    E --> J
+    J --> D[Deny grant reuse and prior previews]
+    D --> P
+```
+
+The stock profile has no eligible production rule. The diagnostic has zero external exposure.

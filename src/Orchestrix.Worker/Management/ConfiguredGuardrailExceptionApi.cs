@@ -36,7 +36,13 @@ internal static class ConfiguredGuardrailExceptionApi
                 {
                     var input = await context.Request.ReadFromJsonAsync(GuardrailRequestJson.Default.GuardrailExceptionInput,
                         context.RequestAborted);
-                    if (input is not null && await policy.DecideAsync(actor, rule, input, context.RequestAborted) is { } decision)
+                    if (identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context)) is not { } current
+                        || current.PrincipalId != actor.PrincipalId)
+                    {
+                        await audit.RecordSystemDecisionAsync(SecurityDecision.AuthenticationDenied, context.RequestAborted);
+                        return Results.Unauthorized();
+                    }
+                    if (input is not null && await policy.DecideAsync(current, rule, input, context.RequestAborted) is { } decision)
                     {
                         if (!decision.Allowed) return Results.Conflict();
                         if (input.Action == "use")

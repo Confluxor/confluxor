@@ -26,6 +26,8 @@ internal sealed class GuardrailExceptionPolicy(Guid workspace, string rule, stri
             "activate" when input.Request == input.Grant && input.Acknowledgement == Consequence => GuardrailRequestKind.Activate,
             "use" when input.Grant != Guid.Empty && input.Request != input.Grant &&
                 input.Acknowledgement == Consequence => GuardrailRequestKind.Use,
+            "revoke" when input.Request == input.Grant && input.Acknowledgement == Consequence
+                => GuardrailRequestKind.Revoke,
             _ => (GuardrailRequestKind?)null
         };
         if (!action.HasValue) return null;
