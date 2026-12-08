@@ -5,7 +5,7 @@ cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS
 single-archive rotation and an offline HTTPS selected-group proof.
 Native qualification and five broader implementation dispositions remain
-open. [Overnight V06 evidence](verification/v06-overnight.md)
+open. [Overnight V06 evidence](../verification/v06-overnight.md)
 
 V06 started on 7 December 2026 from clean private main at `c4088d84b8ce9f28846b138abba3ae5d2a51d727`. Local and remote main matched. The remote had one branch, zero open pull requests and three manually disabled verification workflows. GitHub also listed its separate active Copilot workflow. The managed sandbox rejected a write to the primary Git index. A task-owned local clone holds branch `milestone/v06` and its development commits. V06 has no frozen release candidate or integrated revision.
 

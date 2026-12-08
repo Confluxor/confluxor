@@ -1377,6 +1377,22 @@ flowchart LR
     J --> T["P · Scoped CLI and portal timeline"]
 ```
 
+### Implemented scoped request rechecks
+
+```mermaid
+flowchart LR
+    A["Authenticated API, CLI or portal request"] --> I["Current identity and resource scope"]
+    I --> T["Cancellation, reporting or incident transaction"]
+    T --> C["Current request identity at the effect boundary"]
+    C -->|authorized| J["Committed transition and retained evidence"]
+    C -->|withdrawn| R["Reject or roll back"]
+    J --> D["Check identity separately before disclosure"]
+```
+
+The configured guardrail diagnostic rechecks its acknowledged grant
+under the same lock as restoration. The stock eligibility registry is
+empty. [Scope and open boundaries](../audit/v06-enforcement-map.md#overnight-effect-inventory)
+
 ### V06 verified development paths
 
 ```mermaid
@@ -1480,6 +1496,9 @@ flowchart LR
     S --> H[Separate reviewed acceptance and publication]
     P[Private archive and pinned key or certificate] --> W[POSIX or Windows CMS adapter]
     W --> Q[Verified isolated restore]
+    W --> N[Private NTFS rotation intent and replacement]
+    N --> K[Independent replacement-key confirmation]
+    K --> Q
     Q --> M[Current withdrawals and cutoff-bound membership]
     M --> L[Fenced service access]
 ```
