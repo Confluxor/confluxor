@@ -1,10 +1,13 @@
 """Focused guest ownership checks with a disposable state directory and a synthetic engine."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 spec = importlib.util.spec_from_file_location("guest", ROOT / "deploy/engineering/windows-check-guest.py")
@@ -136,6 +139,23 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(guest.Refused):
             self.reconcile()
         self.assertEqual([], self.engine.removals)
+
+    def assert_frame_refused(self, frame):
+        self.engine.policy.update(image="fixture", command=["/bin/true"])
+        with patch.object(guest.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(frame))):
+            with self.assertRaises(guest.Refused):
+                self.engine.check(RUN, 2, self.fd)
+        self.assertEqual([], list(self.root.iterdir()))
+        self.assertEqual([], self.engine.removals)
+
+    def test_eof_does_not_authorize_start(self):
+        self.assert_frame_refused(b"1024\n" + 1024 * b"x")
+
+    def test_truncated_archive_does_not_authorize_start(self):
+        self.assert_frame_refused(b"1024\n" + 1000 * b"x" + b"launch\n")
+
+    def test_trailing_data_does_not_authorize_start(self):
+        self.assert_frame_refused(b"1024\n" + 1024 * b"x" + b"launch\nextra")
 
     def test_active_lock_blocks_competing_recovery(self):
         second = guest.private(self.root, os.O_DIRECTORY)
