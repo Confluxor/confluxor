@@ -250,6 +250,12 @@ public sealed class ScheduledExecution(
             }
             await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, allowed, clock.GetUtcNow(), token)
                 .ConfigureAwait(false);
+            if (allowed && scheduling.HasDurableDispatchJournal && !await CheckCurrentDispatchAsync(token).ConfigureAwait(false))
+            {
+                await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, false, clock.GetUtcNow(), token)
+                    .ConfigureAwait(false);
+                return false;
+            }
             return allowed;
         }
 

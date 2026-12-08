@@ -63,6 +63,18 @@ public static class ManagementHost
                 "enabled" => true,
                 _ => throw new InvalidOperationException("Unsupported workspace profile.")
             };
+            var membershipPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE");
+            var membershipDigest = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256");
+            var recoveryCutoff = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_CUTOFF_SHA256");
+            var reconcileMembership = membershipPath is not null || membershipDigest is not null || recoveryCutoff is not null;
+            if ((reconcileMembership && (!workspaceEnabled || database is null || recoveryRevocations is null || membershipPath is null)) ||
+                (recoveryRevocations is not null && workspaceEnabled && !rehearsalDatabase && !reconcileMembership))
+                throw new InvalidOperationException("Workspace recovery requires independent current membership authority.");
+            if (recoveryRevocations is not null && workspaceEnabled && (operationConfiguration.AdmissionEnabled ||
+                operationConfiguration.DispatchEnabled || operationConfiguration.PublicationEnabled))
+                throw new InvalidOperationException("Recovered workspace startup requires closed effect fences.");
+            var recoveredMembership = reconcileMembership
+                ? RecoveredMembership.Load(membershipPath!, membershipDigest, recoveryCutoff) : null;
             var portalProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PORTAL") ?? "operations";
             if (portalProfile is not ("operations" or "team" or "disabled"))
                 throw new InvalidOperationException("Unsupported management portal profile.");
@@ -72,6 +84,8 @@ public static class ManagementHost
                 ? TeamPortal.LoadRegistration(AbsolutePath("TEAM_PORTAL_FILE")) : null;
             var bootstrapWorkspace = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE");
             var bootstrapAdmin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN");
+            if (recoveredMembership is not null && (bootstrapWorkspace is not null || bootstrapAdmin is not null))
+                throw new InvalidOperationException("Recovered workspace authority cannot be provisioned from bootstrap settings.");
             if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
                 throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
             if (workflowComposition is not null && !workspaceEnabled)
@@ -99,8 +113,8 @@ public static class ManagementHost
                 catalog.Register(engineeringProviders!);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
-                if (rehearsalPublisher is not null && !catalog.IsOfflineRehearsal)
-                    throw new InvalidOperationException("A synthetic publisher requires the offline provider profile.");
+                if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
+                    throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
                 var publisher = rehearsalPublisher?.Invoke();
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
@@ -318,6 +332,13 @@ public static class ManagementHost
                     telemetry.Read(request.Headers.Authorization, id));
                 app.MapGet("/api/v1/telemetry/operations", (HttpRequest request) =>
                     telemetry.Operations(request.Headers.Authorization));
+            }
+            if (recoveredMembership is not null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await ((PostgreSqlOrchestrationPersistence)scheduling!).ReconcileRecoveredMembershipAsync(
+                    recoveredMembership.Events, recoveredMembership.Cutoff, recoveredMembership.ObservedAt,
+                    membershipDigest!, recoveryCutoff!, deadline.Token);
             }
             if (bootstrapWorkspace is not null || bootstrapAdmin is not null)
             {

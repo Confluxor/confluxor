@@ -1,11 +1,22 @@
 using System.Collections.Immutable;
 using System.Data;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader
 {
+    public Task<int> ReconcileRecoveredMembershipAsync(ImmutableArray<MembershipEvent> authority,
+        DateTimeOffset cutoff, DateTimeOffset observedAt, string membershipDigest, string cutoffDigest, CancellationToken token) =>
+        TransactAsync(tx => tx.ReconcileRecoveredMembership(authority, cutoff, observedAt), null, token,
+            acknowledged: (added, now) => new OperationalEvent(0, 1, "membership", null, null, null, null,
+                null, null, null, null, null, null, now, default, null, null)
+            {
+                Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Resolved, Guid.NewGuid(),
+                    ArtifactDigest: cutoffDigest, PolicyDigest: membershipDigest, After: added)
+            });
+
     public Task<WorkspaceMembership?> ReadMembershipAsync(Guid workspace, Guid principal, CancellationToken token) =>
         ReadAsync(async (db, ct) =>
         {

@@ -5,6 +5,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Orchestrix.Core;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
@@ -28,7 +29,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         TransactAsync(transition, null, cancellationToken);
 
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
-        CancellationToken cancellationToken, SchedulingMutation? operation = null)
+        CancellationToken cancellationToken, SchedulingMutation? operation = null,
+        Func<T, DateTimeOffset, OperationalEvent>? acknowledged = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -48,8 +50,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             // Recheck published rows and account conservation including independently summed omitted reservations.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
             var changed = await SaveSchedulingAsync(db, before, after, token);
-            var audit = result is SchedulingResult status
-                ? AuditSchedulingDecision(operation, status, before, new DateTimeOffset(now)) : null;
+            var audit = acknowledged?.Invoke(result, new DateTimeOffset(now)) ??
+                (result is SchedulingResult status ? AuditSchedulingDecision(operation, status, before, new DateTimeOffset(now)) : null);
             if (!changed && audit is null)
             {
                 await transaction.RollbackAsync(token);

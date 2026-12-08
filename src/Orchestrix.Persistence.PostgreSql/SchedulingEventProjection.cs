@@ -127,18 +127,23 @@ internal static class SchedulingEventProjection
                         state: prefix == "t04-candidate" ? 1 : 0, observed: row.RecordedAt);
             }
 
-        foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
+        if (after.MembershipEvents.Length > before.MembershipEvents.Length)
         {
-            var prior = before.MembershipEvents.LastOrDefault(m => m.Membership.Workspace == item.Membership.Workspace &&
-                m.Membership.Principal == item.Membership.Principal)?.Membership;
-            yield return Event("membership", sourceId: item.Membership.Principal, version: item.Membership.Revision,
-                state: (int)item.Membership.Status, reason: (int)item.Membership.Role, observed: item.RecordedAt,
-                workspace: item.Membership.Workspace) with
+            var membershipByRevision = after.MembershipEvents
+                .ToDictionary(e => (e.Membership.Workspace, e.Membership.Principal, e.Membership.Revision));
+            foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
             {
-                Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Changed, Guid.NewGuid(), item.Actor,
-                    Before: (int?)prior?.Status, After: (int)item.Membership.Status,
-                    BeforeRole: (int?)prior?.Role, AfterRole: (int)item.Membership.Role)
-            };
+                var prior = membershipByRevision.GetValueOrDefault(
+                    (item.Membership.Workspace, item.Membership.Principal, item.Membership.Revision - 1))?.Membership;
+                yield return Event("membership", sourceId: item.Membership.Principal, version: item.Membership.Revision,
+                    state: (int)item.Membership.Status, reason: (int)item.Membership.Role, observed: item.RecordedAt,
+                    workspace: item.Membership.Workspace) with
+                {
+                    Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Changed, Guid.NewGuid(), item.Actor,
+                        Before: (int?)prior?.Status, After: (int)item.Membership.Status,
+                        BeforeRole: (int?)prior?.Role, AfterRole: (int)item.Membership.Role)
+                };
+            }
         }
 
         foreach (var item in after.MemberCreditEvents.Skip(before.MemberCreditEvents.Length))

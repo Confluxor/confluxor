@@ -43,7 +43,11 @@ public sealed partial class SchedulingTransaction
     }
 
     public SchedulingStatus ChangeMembership(Guid workspace, Guid actor, Guid principal, long expectedRevision,
-        MembershipChange change, WorkspaceRole? role = null)
+        MembershipChange change, WorkspaceRole? role = null) =>
+        ChangeMembership(workspace, actor, principal, expectedRevision, change, role, now);
+
+    private SchedulingStatus ChangeMembership(Guid workspace, Guid actor, Guid principal, long expectedRevision,
+        MembershipChange change, WorkspaceRole? role, DateTimeOffset recordedAt)
     {
         if (workspace == Guid.Empty || actor == Guid.Empty || principal == Guid.Empty || expectedRevision < 0 ||
             !Enum.IsDefined(change) || (change == MembershipChange.ChangeRole) != role.HasValue ||
@@ -77,7 +81,7 @@ public sealed partial class SchedulingTransaction
                 member is { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }))
             return SchedulingStatus.Denied;
 
-        RecordMembership(updated with { Revision = checked(expectedRevision + 1) }, actor);
+        RecordMembership(updated with { Revision = checked(expectedRevision + 1) }, actor, recordedAt);
         return SchedulingStatus.Applied;
     }
 
@@ -156,10 +160,10 @@ public sealed partial class SchedulingTransaction
                 throw new InvalidOperationException("Workspace administrator history is unavailable.");
     }
 
-    private void RecordMembership(WorkspaceMembership membership, Guid? actor)
+    private void RecordMembership(WorkspaceMembership membership, Guid? actor, DateTimeOffset? recordedAt = null)
     {
         memberships[(membership.Workspace, membership.Principal)] = membership;
         workspaces.Add(membership.Workspace);
-        membershipEvents.Add(new(membership, actor, now));
+        membershipEvents.Add(new(membership, actor, recordedAt ?? now));
     }
 }

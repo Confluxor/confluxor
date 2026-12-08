@@ -49,6 +49,16 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             // raw source identifiers, response contents, or delegated credentials.
             var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adapter.Registration.Binding)));
             await RecordAsync(GovernanceOutcome.Allowed, null);
+            if (storage is IScopedGovernanceJournal)
+            {
+                var current = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
+                    .ReadWorkSource(key, actor);
+                if (current?.Version != checkpoint.Version)
+                {
+                    await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Conflict);
+                    return new(SchedulingStatus.Conflict);
+                }
+            }
             var page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
             var status = await storage.TransactAsync(transaction =>
             {

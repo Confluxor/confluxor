@@ -23,6 +23,8 @@ public sealed record DispatchAuthorityEvidence(ScheduledJob Job, ClarificationEv
 
 public sealed partial class DurableScheduling
 {
+    internal bool HasDurableDispatchJournal => storage is IDispatchGovernanceJournal;
+
     internal Task RecordInvocationEvaluationAsync(ScheduledJob job, Guid dispatch, ScheduledStepInputs? inputs,
         bool allowed, DateTimeOffset now, CancellationToken token, bool revokedDuringInvocation = false)
     {

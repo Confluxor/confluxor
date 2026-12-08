@@ -107,6 +107,10 @@ internal sealed class EngineeringGatewayRoutes
     private readonly ProviderRegistry declarations = new(); // Metadata only; no acquisitions.
     private readonly RoutingPreferences? preferences;
     private readonly Dictionary<string, EngineeringConcurrency> limits = new(StringComparer.Ordinal);
+    internal bool HasOnlyLoopbackTransports => services.Values.All(service => service.Evidence.Native is null &&
+        Uri.TryCreate(service.Evidence.Endpoint, UriKind.Absolute, out var endpoint) &&
+        System.Net.IPAddress.TryParse(endpoint.Host, out var address) && System.Net.IPAddress.IsLoopback(address));
+
     internal EngineeringConcurrency Capacity(string provider) => limits[provider];
     private readonly Dictionary<string, QualifiedGateway> services;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false)
