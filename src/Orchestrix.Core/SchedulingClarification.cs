@@ -46,6 +46,9 @@ public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, Clari
     // Captured only by the engine at registered admission. Historical entries deserialize with no trace link.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AdmissionTraceParent { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProviderDispatchBinding? ProviderDispatch { get; init; }
 }
 
 public sealed partial class SchedulingTransaction
@@ -60,7 +63,8 @@ public sealed partial class SchedulingTransaction
                 Evidence = inputs.Evidence.Where(item => item.Provenance.Origin != ContextOrigin.OwnerDecision).ToImmutableArray()
             }, []);
 
-    internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs)
+    internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs,
+        ProviderDispatchBinding? provider = null)
     {
         if (leased.Lease is not { } lease)
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
@@ -77,6 +81,13 @@ public sealed partial class SchedulingTransaction
         }
         var check = CheckPrerequisites(leased.Work.Id, leased.Version, inputs, WorkflowBoundary.Dispatch);
         if (check.Status != SchedulingStatus.Applied) return check;
+        if (provider is not null &&
+            (provider.Job != lease.JobId || provider.Dispatch != dispatchId || provider.LeaseEpoch != lease.Epoch ||
+             provider.Provider != leased.Work.ProviderId || provider.Funding != leased.Work.Funding ||
+             provider.WorkRevision != leased.Work.WorkVersion || provider.Principal != inputs.Authority.Requester ||
+             !Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace) || provider.Workspace != workspace ||
+             provider.Qualification is not { Length: > 0 and <= 256 } || provider.Model is not { Length: > 0 and <= 256 }))
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         var result = Dispatch(lease, dispatchId, true);
         if (result.Status == SchedulingStatus.Applied)
         {
@@ -84,6 +95,11 @@ public sealed partial class SchedulingTransaction
             var current = CurrentInputs(checkpoint, inputs);
             var evaluation = current.Evaluate(WorkflowBoundary.Dispatch, now);
             Record(result.Job!, ClarificationEventKind.Dispatched, null, current with { Evidence = evaluation.Citations }, []);
+            if (provider is not null)
+                clarifications[^1] = clarifications[^1] with
+                {
+                    ProviderDispatch = provider with { ReservationDigest = ReservationDigest(lease) }
+                };
         }
         return result;
     }

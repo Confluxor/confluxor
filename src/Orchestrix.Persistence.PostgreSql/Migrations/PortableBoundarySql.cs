@@ -79,6 +79,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'accounting', 'member_credit_events' WHERE $10
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
+            UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
+                WHERE COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL)
             UNION ALL SELECT 'observability', 'reporting_events' WHERE $13
             UNION ALL SELECT 'observability', 'guardrail_exception_events'
                 WHERE COALESCE($19::boolean, to_regclass('observability.guardrail_exception_events') IS NOT NULL)
@@ -287,7 +289,9 @@ internal static class PortableBoundarySql
                  AND t.tgnargs=0 AND t.tgqual IS NULL
            ) ELSE to_regclass('observability.governance_archive') IS NULL
                  AND to_regprocedure('observability.archive_governance_event()') IS NULL END
-           AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
+           AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
+               - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
+               = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p

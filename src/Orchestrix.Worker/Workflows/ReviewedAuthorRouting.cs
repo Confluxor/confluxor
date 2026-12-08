@@ -49,7 +49,7 @@ public sealed partial class StockEngineeringCatalog
                 item.Source == new WorkSourceKey(settings.Workspace, settings.Connection, settings.Container))
             ? tx.Snapshot : null, token);
         if (snapshot is null) return null;
-        var store = new FileEngineeringCandidateStore(settings.OutputDirectory);
+        var store = new FileEngineeringCandidateStore(settings.OutputDirectory, settings.Workspace);
         var observations = ImmutableArray.CreateBuilder<ReviewedRouteObservation>();
         var fixtureIds = ImmutableArray.CreateBuilder<string>();
         var seals = new List<string> { "approved-serial-engineering-author-v1" };

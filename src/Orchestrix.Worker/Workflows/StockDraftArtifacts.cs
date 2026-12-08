@@ -64,7 +64,8 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         time.CancelAfter(TimeSpan.FromSeconds(15));
         using var privateObjects = HoldWindowsObjects(time.Token);
         using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository,
-            revision.Length, time.Token, catalog.OutputDirectory);
+            revision.Length, time.Token, new(workspace, build.Candidate.Run, "verify-candidate", build.Candidate.DiffDigest),
+            catalog.OutputDirectory);
         if (await git.SourceRefAsync("refs/heads/" + target.TargetBranch, time.Token) != revision ||
             (await git.RunWithInputAsync(default, objects, time.Token, "rev-list", "--parents", "-1", head))?.TrimEnd() != head + " " + revision)
             return null;
@@ -104,7 +105,8 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         time.CancelAfter(TimeSpan.FromSeconds(15));
         using var privateObjects = HoldWindowsObjects(time.Token);
         using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository,
-            revision.Length, time.Token, catalog.OutputDirectory);
+            revision.Length, time.Token, new(catalog.Workspace, build.Candidate.Run, "materialize-candidate", build.Candidate.DiffDigest),
+            catalog.OutputDirectory);
         if (!await git.SourceIsBareAsync(time.Token) ||
             await git.SourceRefAsync("refs/heads/" + catalog.DraftTarget!.TargetBranch, time.Token) != revision ||
             await git.RunWithInputAsync(default, objects, time.Token, "read-tree", revision) is null) return null;
@@ -121,6 +123,22 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         if (tree?.Length != revision.Length || !tree.All(char.IsAsciiHexDigit)) return null;
         var head = (await git.RunWithInputAsync(default, objects, time.Token, "commit-tree", tree,
             "-p", revision, "-m", $"Reviewed candidate {build.Candidate.Run:N}"))?.TrimEnd();
-        return head?.Length == revision.Length && head.All(char.IsAsciiHexDigit) ? head : null;
+        if (head?.Length != revision.Length || !head.All(char.IsAsciiHexDigit)) return null;
+        if (!OperatingSystem.IsWindows())
+        {
+            // Object files are flushed by Git. Commit their fan-out directory entries
+            // before publishing the immutable head that makes those objects reusable.
+            foreach (var prefix in Directory.EnumerateDirectories(objects, "??"))
+            {
+                time.Token.ThrowIfCancellationRequested();
+                if (Path.GetFileName(prefix) is not { Length: 2 } name || !name.All(char.IsAsciiHexDigit))
+                    throw new IOException("Unexpected Git object fan-out.");
+                using var leaf = PosixPrivateStorage.OpenDirectory(prefix, requirePrivate: false);
+                PosixPrivateStorage.Sync(leaf);
+            }
+            using var root = PosixPrivateStorage.OpenDirectory(objects);
+            PosixPrivateStorage.Sync(root);
+        }
+        return head;
     }
 }

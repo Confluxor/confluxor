@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Runtime.InteropServices;
+using Orchestrix.Worker.Management;
 using System.Runtime.Versioning;
 
 namespace Orchestrix.Worker.Workflows;
@@ -13,13 +13,13 @@ internal sealed class DockerBuildOwnership : IDisposable
     private const string Prefix = "orchestrix-build-";
     private const string RetiredPrefix = ".orchestrix-docker-retired-";
     private static readonly string[] ReceiptFiles =
-        ["launcher.lock", "intent", "intent.pending", "container.id", "container.id.pending", "start", "start.pending"];
+        ["launcher.lock", "intent", "intent.pending", "container.id", "container.id.pending", "start", "start.pending", "attachment", "attachment.pending"];
     private const UnixFileMode FileModePrivate = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode DirectoryMode = FileModePrivate | UnixFileMode.UserExecute;
     private readonly string root;
     private readonly string engine;
     private readonly Func<ImmutableArray<string>, CancellationToken, Task<string?>> docker;
-    private readonly FileStream gate;
+    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle gate;
 
     internal DockerBuildOwnership(string root, string engine,
         Func<ImmutableArray<string>, CancellationToken, Task<string?>> docker)
@@ -83,13 +83,16 @@ internal sealed class DockerBuildOwnership : IDisposable
         return ready && await ListAsync("label=" + Label, token) == "";
     }
 
-    internal async Task<int?> RunAsync(Guid run, string operation,
+    internal async Task<int?> RunAsync(Guid run, string operation, string legacyOperation,
         Func<string, string, CancellationToken, Task<string?>> create,
-        Func<string, CancellationToken, Task<bool>> start, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
+        Func<string, CancellationToken, Task<int?>> start, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {
         var resultFile = "docker-result-" + operation;
         if (Read(root, resultFile) is { } prior)
             return ParseOutcome(prior);
+        // Older results did not bind workspace or attachment evidence. Their presence
+        // prevents an automatic second start, while preserving the original bytes.
+        if (Read(root, "docker-result-" + legacyOperation) is not null) return null;
         var nonce = Guid.NewGuid().ToString("N");
         var runId = run.ToString("N");
         var path = Path.Combine(root, Prefix + nonce);
@@ -108,8 +111,9 @@ internal sealed class DockerBuildOwnership : IDisposable
             if (!await checkpoint(token) || !await SameEngineAsync(token)) return null;
             token.ThrowIfCancellationRequested();
             Write(path, "start", identity);
-            if (!await start(identity, token))
-                SaveOutcome(operation, "unknown");
+            if (await start(identity, token) is { } attachedExit)
+                Write(path, "attachment", identity + "\n" + attachedExit.ToString(CultureInfo.InvariantCulture));
+            else SaveOutcome(operation, "unknown");
         }
         catch (Exception error) when (IsUnavailable(error))
         {
@@ -130,7 +134,16 @@ internal sealed class DockerBuildOwnership : IDisposable
         if (!IsReceiptDirectory(path) || !await SameEngineAsync(token)) return false;
         var recorded = Read(path, "container.id");
         var launched = Read(path, "start");
-        if (recorded is not null && !Hex(recorded, 64) || launched is not null && launched != recorded) return false;
+        var attachment = Read(path, "attachment");
+        var prior = Read(root, "docker-result-" + operation);
+        int? attachedExit = null;
+        if (attachment is not null)
+        {
+            if (attachment.Split('\n') is not [var attachedId, var exitCode] || attachedId != launched ||
+                (attachedExit = ParseOutcome(exitCode)) is null) return false;
+        }
+        if (recorded is not null && !Hex(recorded, 64) || launched is not null && launched != recorded ||
+            prior is not null && prior != "unknown" && ParseOutcome(prior) is null) return false;
         var ids = await ListAsync("label=" + Label + "=" + owner, token);
         if (ids is null) return false;
         if (ids.Length != 0)
@@ -143,7 +156,7 @@ internal sealed class DockerBuildOwnership : IDisposable
                 Write(path, "container.id", ids);
                 recorded = ids;
             }
-            if (launched is not null && state.ExitCode is { } exit)
+            if (state.ExitCode is { } exit && exit == attachedExit)
                 SaveOutcome(operation, exit.ToString(CultureInfo.InvariantCulture));
             await docker(["container", "rm", "--force", ids], token);
             if (await ListAsync("label=" + Label + "=" + owner, token) != "") return false;
@@ -200,57 +213,51 @@ internal sealed class DockerBuildOwnership : IDisposable
         Sync(root);
     }
 
-    private static bool IsReceiptDirectory(string path) =>
-        Directory.EnumerateFileSystemEntries(path).All(file =>
-            ReceiptFiles.Contains(Path.GetFileName(file), StringComparer.Ordinal) &&
-            (File.GetAttributes(file) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == 0);
+    private static bool IsReceiptDirectory(string path)
+    {
+        using var directory = PosixPrivateStorage.OpenDirectory(path);
+        foreach (var file in Directory.EnumerateFileSystemEntries(path).Select(Path.GetFileName))
+        {
+            if (file is null || !ReceiptFiles.Contains(file, StringComparer.Ordinal)) return false;
+            using var entry = PosixPrivateStorage.OpenReceipt(directory, file);
+            if (entry is null) return false;
+        }
+        return true;
+    }
 
     private static void VerifyDirectory(string path)
     {
-        for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
-        {
-            if (!directory.Exists || directory.LinkTarget is not null)
-                throw new IOException("Docker ownership directory is unavailable.");
-            var mode = File.GetUnixFileMode(directory.FullName);
-            if (directory.FullName == path ? mode != DirectoryMode :
-                (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 && (mode & UnixFileMode.StickyBit) == 0)
-                throw new IOException("Docker ownership directory is not private.");
-        }
+        using var verified = PosixPrivateStorage.OpenDirectory(path);
     }
 
-    private static FileStream OpenLock(string path)
+    private static Microsoft.Win32.SafeHandles.SafeFileHandle OpenLock(string path)
     {
-        if (new FileInfo(path).LinkTarget is not null) throw new IOException("Redirected Docker ownership lock.");
-        var stream = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None,
-            UnixCreateMode = FileModePrivate
-        });
-        if (File.GetUnixFileMode(stream.SafeFileHandle) == FileModePrivate) return stream;
-        stream.Dispose();
-        throw new IOException("Docker ownership lock is not private.");
+        var handle = PosixPrivateStorage.OpenLockFile(Path.GetDirectoryName(path)!, Path.GetFileName(path));
+        try { PosixPrivateStorage.Lock(handle); return handle; }
+        catch { handle.Dispose(); throw; }
     }
 
     private static string? Read(string directory, string name)
     {
-        var path = Path.Combine(directory, name);
-        if (new FileInfo(path).LinkTarget is not null) throw new IOException("Redirected Docker ownership receipt.");
-        try
-        {
-            using var stream = File.OpenRead(path);
-            if (stream.Length is <= 0 or > 256 || File.GetUnixFileMode(stream.SafeFileHandle) != FileModePrivate)
-                throw new IOException("Invalid Docker ownership receipt.");
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
-        catch (FileNotFoundException) { return null; }
+        using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        using var handle = PosixPrivateStorage.OpenReceipt(parent, name);
+        if (handle is null) return null;
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length is <= 0 or > 256) throw new IOException("Invalid Docker ownership receipt.");
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1 || bytes.Any(value => value > 0x7F))
+            throw new IOException("Invalid Docker ownership receipt.");
+        return System.Text.Encoding.ASCII.GetString(bytes);
     }
 
     private static void Write(string directory, string name, string contents)
     {
         var destination = Path.Combine(directory, name);
         var pending = destination + ".pending";
-        File.Delete(pending);
+        using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        using (var existing = PosixPrivateStorage.OpenReceipt(parent, name + ".pending"))
+            if (existing is not null) File.Delete(pending);
         using (var stream = new FileStream(pending, new FileStreamOptions
         {
             Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = FileModePrivate
@@ -265,16 +272,7 @@ internal sealed class DockerBuildOwnership : IDisposable
 
     private static void Sync(string directory)
     {
-        var descriptor = Open(directory, 0);
-        if (descriptor < 0) throw new IOException("Could not open Docker ownership directory for sync.");
-        try
-        {
-            if (Fsync(descriptor) != 0) throw new IOException("Could not sync Docker ownership directory.");
-        }
-        finally { Close(descriptor); }
+        using var handle = PosixPrivateStorage.OpenDirectory(directory);
+        PosixPrivateStorage.Sync(handle);
     }
-
-    [DllImport("libc", EntryPoint = "open")] private static extern int Open(string path, int flags);
-    [DllImport("libc", EntryPoint = "fsync")] private static extern int Fsync(int descriptor);
-    [DllImport("libc", EntryPoint = "close")] private static extern int Close(int descriptor);
 }

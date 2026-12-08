@@ -80,6 +80,7 @@ internal static class WindowsManagementStorage
     {
         private readonly Stack<SafeFileHandle> handles = new();
         internal void Add(SafeFileHandle handle) => handles.Push(handle);
+        internal string Identity => FileInformation(handles.Peek()).Identity;
         public void Dispose()
         {
             while (handles.TryPop(out var handle))
@@ -168,6 +169,15 @@ internal static class WindowsManagementStorage
             identity.User ?? throw new InvalidOperationException("Missing service identity."));
     }
 
+    internal static string DirectoryIdentity(string path)
+    {
+        RequireCanonicalPath(path);
+        using var identity = WindowsIdentity.GetCurrent();
+        using var directory = HoldDirectory(new DirectoryInfo(path),
+            identity.User ?? throw new InvalidOperationException("Missing service identity."));
+        return directory.Identity;
+    }
+
     internal static string EnsurePrivateChildDirectory(string parent, string name)
     {
         using var ancestry = HoldPrivateDirectory(parent);
@@ -208,12 +218,14 @@ internal static class WindowsManagementStorage
         }
     }
 
-    internal static void PublishPrivateFile(string source, string destination)
+    internal static void PublishPrivateFile(string source, string destination, bool allowPrivateMove = false)
     {
         // Same-volume rename only. Existing names, including reparse points, are never replaced.
         RequireCanonicalPath(source);
         RequireCanonicalPath(destination);
-        if (!string.Equals(Path.GetDirectoryName(source), Path.GetDirectoryName(destination), StringComparison.OrdinalIgnoreCase) ||
+        using var from = allowPrivateMove ? HoldPrivateDirectory(Path.GetDirectoryName(source)!) : null;
+        using var to = allowPrivateMove ? HoldPrivateDirectory(Path.GetDirectoryName(destination)!) : null;
+        if ((!allowPrivateMove && !string.Equals(Path.GetDirectoryName(source), Path.GetDirectoryName(destination), StringComparison.OrdinalIgnoreCase)) ||
             !MoveFileEx(source, destination, 0x00000008)) // MOVEFILE_WRITE_THROUGH
             throw new IOException("Could not publish the private NTFS file.");
     }
@@ -261,14 +273,14 @@ internal static class WindowsManagementStorage
         }
     }
 
-    internal static FileStream OpenPrivateFile(string path)
+    internal static FileStream OpenPrivateFile(string path, bool exclusive = false)
     {
         RequireCanonicalPath(path);
         var file = new FileInfo(path);
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new InvalidOperationException("Missing service identity.");
         using var chain = HoldDirectory(file.Directory ?? throw new InvalidOperationException("Missing grant directory."), user);
-        var handle = OpenHandle(file.FullName, GenericRead, FileShare.Read);
+        var handle = OpenHandle(file.FullName, GenericRead, exclusive ? FileShare.None : FileShare.Read);
         try
         {
             VerifyOpenedName(handle, path);
@@ -340,6 +352,7 @@ internal static class WindowsManagementStorage
         private uint volumeSerial, sizeHigh, sizeLow;
         internal uint LinkCount;
         private uint indexHigh, indexLow;
+        internal string Identity => $"{volumeSerial:X8}{indexHigh:X8}{indexLow:X8}";
     }
 
     [DllImport("kernel32.dll")]

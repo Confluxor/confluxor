@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Orchestrix.Workflows.Tests" />
     <InternalsVisibleTo Include="Orchestrix.WorkSources.Tests" />
     <InternalsVisibleTo Include="Orchestrix.RuntimeTelemetry.Tests" />
+    <EmbeddedResource Include="Workflows/git-supervisor.py" LogicalName="Orchestrix.GitSupervisor" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />

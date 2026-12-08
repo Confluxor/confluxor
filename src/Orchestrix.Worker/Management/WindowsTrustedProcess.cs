@@ -40,12 +40,13 @@ internal sealed class WindowsTrustedProcess : IDisposable
     internal Stream Error => error;
     internal Task<int> Completion => completion;
 
-    internal static WindowsTrustedProcess Start(ProcessStartInfo start)
+    internal static WindowsTrustedProcess Start(ProcessStartInfo start, string? jobName = null)
     {
         // Only explicitly selected standard pipes are inherited. Assign the suspended helper to
         // the job during creation so no code, loader or descendant can run outside the boundary.
         using var attributes = new ProcessAttributes();
-        var job = CreateJobObject(IntPtr.Zero, null);
+        var job = CreateJobObject(IntPtr.Zero, jobName);
+        var existingJob = Marshal.GetLastPInvokeError() == 183; // ERROR_ALREADY_EXISTS
         AnonymousPipeServerStream? input = null, output = null, error = null;
         SafeFileHandle? process = null;
         try
@@ -61,7 +62,7 @@ internal sealed class WindowsTrustedProcess : IDisposable
                 PerProcessMemory = (nuint)1 << 30,
                 PerJobMemory = (nuint)2 << 30
             };
-            if (job.IsInvalid || !SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<JobLimits>()))
+            if (job.IsInvalid || jobName is not null && existingJob || !SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<JobLimits>()))
                 throw Refused();
 
             input = new(PipeDirection.Out, HandleInheritability.Inheritable);
@@ -127,6 +128,12 @@ internal sealed class WindowsTrustedProcess : IDisposable
             slashes = 0;
         }
         return quoted.Append('\\', slashes * 2).Append('"').ToString();
+    }
+
+    internal static bool JobAbsent(string name)
+    {
+        using var job = OpenJobObject(0x0004, false, name); // JOB_OBJECT_QUERY
+        return job.IsInvalid && Marshal.GetLastPInvokeError() == 2; // ERROR_FILE_NOT_FOUND
     }
 
     internal void Stop() => job.Dispose();
@@ -220,6 +227,9 @@ internal sealed class WindowsTrustedProcess : IDisposable
 
     [DllImport("kernel32", EntryPoint = "CreateJobObjectW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern SafeFileHandle CreateJobObject(IntPtr attributes, string? name);
+
+    [DllImport("kernel32", EntryPoint = "OpenJobObjectW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle OpenJobObject(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, string name);
 
     [DllImport("kernel32", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

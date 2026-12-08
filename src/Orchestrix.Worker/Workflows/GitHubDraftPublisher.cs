@@ -9,9 +9,13 @@ using Orchestrix.Core.Workflows;
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Trusted publisher configuration. Supply a repository-scoped service credential at use time.</summary>
-public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func<CancellationToken, Task<string?>> Credential);
+public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func<CancellationToken, Task<string?>> Credential)
+{
+    // A deployment must control who can mutate the approved branch and draft namespace.
+    public bool BranchContinuationApproved { get; init; }
+}
 
-public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLookup, IDisposable
+public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPublicationLookup, IEngineeringExecutionRecovery, IDisposable
 {
     private readonly Dictionary<(Guid, string), GitHubPublishTarget> targets;
     private readonly HttpClient http;
@@ -34,11 +38,33 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLoo
 
     public void Dispose() => http.Dispose();
 
+    public Task<bool> ReconcileExecutionAsync(CancellationToken token)
+    {
+        if (branches is not GitCreateDraftBranch) return Task.FromResult(true);
+        return Task.FromResult(targets.Values.Select(target => target.ReviewTarget.ScratchDirectory).Distinct()
+            .All(path => GitScratchScope.Reconcile(path, token)));
+    }
+
     public Task<DraftPublishResult> LookupAsync(DraftPublicationIntent intent, Func<CancellationToken, Task<bool>> stillAuthorized,
         CancellationToken token) => PublishAsync(intent, stillAuthorized, _ => Task.FromResult(false), token, reconcileOnly: true);
 
-    public async Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
-        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate, CancellationToken token, bool reconcileOnly = false)
+    public Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
+        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
+        CancellationToken token, bool reconcileOnly = false) =>
+        PublishCoreAsync(intent, stillApproved, claimCreate, token, reconcileOnly, false, null);
+
+    public Task<DraftPublishResult> ContinueAsync(DraftPublicationIntent intent, bool hasClaim,
+        IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
+        Func<CancellationToken, Task<bool>> claimBranch,
+        Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token) =>
+        PublishCoreAsync(intent, stillApproved, claimBranch, token,
+            hasClaim && (!stages.Contains(DraftContinuationStage.BranchIntent) ||
+                stages.Contains(DraftContinuationStage.DraftIntent)), hasClaim, advance);
+
+    private async Task<DraftPublishResult> PublishCoreAsync(DraftPublicationIntent intent,
+        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
+        CancellationToken token, bool reconcileOnly, bool hasClaim,
+        Func<DraftContinuationStage, CancellationToken, Task<bool>>? advance)
     {
         var m = intent.Manifest;
         var git = m.Git;
@@ -64,22 +90,29 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLoo
             var prior = await FindPull();
             if (prior is not null) return prior;
 
-            if (reconcileOnly) return new(DraftPublishState.Retry);
+            if (reconcileOnly || hasClaim && !configured.BranchContinuationApproved)
+                return new(DraftPublishState.Retry);
 
             var remote = await Ref(branch);
             if (remote is not null && remote != git.CandidateCommit)
                 return new(DraftPublishState.Conflict);
             if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
 
-            // The same durable claim fences both external mutations. A lost branch or draft
-            // acknowledgement leaves the claim outstanding and forbids blind replay.
-            if (!await claimCreate(token)) return new(DraftPublishState.Retry);
+            // An existing claim permits observing the branch. It cannot authorize a second push.
+            if (hasClaim && remote is null || !hasClaim && advance is not null && remote is not null)
+                return new(DraftPublishState.Retry);
+            if (!hasClaim && !await claimCreate(token)) return new(DraftPublishState.Retry);
             if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
             remote = await Ref(branch);
+            if (!hasClaim && advance is not null && remote is not null)
+                return new(DraftPublishState.Retry);
             if (remote is null)
             {
+                if (hasClaim) return new(DraftPublishState.Retry);
                 if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
-                await branches.CreateAsync(target, git.CandidateCommit, branch, credential, token);
+                await branches.CreateAsync(target, intent, branch, credential, token);
+                if (advance is not null && !await advance(DraftContinuationStage.BranchAcknowledged, token))
+                    return new(DraftPublishState.Retry);
                 remote = await Ref(branch);
                 if (remote is null) return new(DraftPublishState.Retry);
             }
@@ -90,6 +123,13 @@ public sealed class GitHubDraftPublisher : IDraftPublisher, IDraftPublicationLoo
             if (prior is not null) return prior;
             if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
                 return new(DraftPublishState.Conflict);
+            if (advance is not null)
+            {
+                if (!await advance(DraftContinuationStage.BranchReconciled, token) ||
+                    !await advance(DraftContinuationStage.DraftIntent, token)) return new(DraftPublishState.Retry);
+                if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
+                    return new(DraftPublishState.Conflict);
+            }
             using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
                 $"Orchestrix draft for run {m.Run:D}", branch, git.TargetBranch,
                 $"Approved draft for run {m.Run:D}.\n\n{marker}", true, false));

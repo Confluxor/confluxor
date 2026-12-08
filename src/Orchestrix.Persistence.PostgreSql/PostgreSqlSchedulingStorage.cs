@@ -271,6 +271,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             WorkSources = sources.ToImmutable(),
             DraftEvents = drafts.Events,
             DraftIntents = drafts.Intents,
+            DraftContinuations = drafts.Continuations,
             MemberCreditEvents = memberCredits.ToImmutable()
         };
     }
@@ -283,6 +284,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await RequireOneAsync(db, sql, ct, args);
             changed = true;
         }
+
+        foreach (var item in after.DraftContinuations.Skip(before.DraftContinuations.Length))
+            await SaveOneAsync("""
+                INSERT INTO orchestration.draft_publication_continuations(digest, stage) VALUES ($1, $2)
+                """, token, Text(item.Digest), Small((short)item.Stage));
 
         var previousDigests = before.DraftIntents.Select(i => i.Digest).ToHashSet(StringComparer.Ordinal);
         foreach (var intent in after.DraftIntents.Where(i => !previousDigests.Contains(i.Digest)))

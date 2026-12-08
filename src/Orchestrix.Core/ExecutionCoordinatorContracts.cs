@@ -14,6 +14,8 @@ public sealed record CoordinatedExecutionRequest(
     EstimatedExecutionResources Estimate,
     TimeSpan CoordinationTimeout)
 {
+    internal Func<ExecutionResult, Task>? ObserveLateResponse { get; init; }
+
     /// <summary>Trusted composition attaches a resolved contract for governed execution.</summary>
     public Scheduling.ScheduledStepInputs? StepInputs { get; init; }
     public bool ValidateModelAndReasoningEffort { get; init; }

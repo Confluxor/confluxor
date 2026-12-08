@@ -16,23 +16,35 @@ class Uncertain(Exception):
 def private_directory(path):
     if not path.is_absolute() or path.resolve(strict=True) != path:
         raise Uncertain("redirected launcher directory")
-    info = path.stat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise Uncertain("launcher directory ownership or permissions differ")
+    parent = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            os.close(parent)
+            parent = child
+            info = os.fstat(parent)
+            sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+            if info.st_uid not in (0, os.geteuid()) or (info.st_mode & 0o022 and not sticky_root):
+                raise Uncertain("untrusted launcher ancestor")
+        info = os.fstat(parent)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise Uncertain("launcher directory ownership or permissions differ")
+    finally:
+        os.close(parent)
 
 
 def private_file(path):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     file = os.fdopen(fd, "rb")
     info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_mode & 0o022:
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
         file.close()
         raise Uncertain("unsafe launcher receipt")
     return file
 
 
 LABEL = "org.orchestrix.build.owner"
-FILES = {"launcher.lock", "intent", "intent.pending", "container.id", "container.id.pending", "start", "start.pending"}
+FILES = {"launcher.lock", "intent", "intent.pending", "container.id", "container.id.pending", "start", "start.pending", "attachment", "attachment.pending"}
 
 
 def read_optional(directory, name):
@@ -55,8 +67,11 @@ def sync(directory):
 
 
 def validate_contents(directory):
-    if any(p.name not in FILES or not stat.S_ISREG(p.lstat().st_mode) for p in directory.iterdir()):
-        raise Uncertain("unexpected launcher files")
+    for path in directory.iterdir():
+        if path.name not in FILES:
+            raise Uncertain("unexpected launcher files")
+        with private_file(path):
+            pass
 
 
 def delete_retired(directory):
@@ -71,7 +86,12 @@ def delete_retired(directory):
 def write(directory, name, value):
     path = directory / name
     pending = path.with_name(name + ".pending")
-    pending.unlink(missing_ok=True)
+    try:
+        with private_file(pending):
+            pass
+        pending.unlink()
+    except FileNotFoundError:
+        pass
     fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "wb") as output:
         output.write(value.encode("ascii"))
@@ -92,10 +112,21 @@ def reconcile_owned(directory, docker, nonce, engine):
             raise Uncertain("launcher intent differs from engine")
         identity = read_optional(directory, "container.id")
         start = read_optional(directory, "start")
-        if identity is not None and not re.fullmatch(r"[0-9a-f]{64}", identity) or start is not None and start != identity:
+        attachment = read_optional(directory, "attachment")
+        attached_exit = None
+        if attachment is not None:
+            attached_id, attached_exit = attachment.split("\n")
+            if attached_id != start or not re.fullmatch(r"[0-9]{1,3}", attached_exit) or int(attached_exit) >= 124:
+                raise Uncertain("invalid attachment receipt")
+        if (identity is not None and not re.fullmatch(r"[0-9a-f]{64}", identity) or
+                start is not None and start != identity):
             raise Uncertain("invalid launcher acknowledgement")
         owner = "-".join((nonce, run, operation))
         result = "docker-result-" + operation
+        prior = read_optional(directory.parent, result)
+        if prior is not None and prior != "unknown" and (
+                not re.fullmatch(r"[0-9]{1,3}", prior) or not 0 <= int(prior) < 124):
+            raise Uncertain("invalid launcher result")
 
         def select(predicate):
             return docker(["container", "ls", "--all", "--no-trunc",
@@ -114,7 +145,7 @@ def reconcile_owned(directory, docker, nonce, engine):
             if identity is None:
                 write(directory, "container.id", found)
                 identity = found
-            if start is not None and read_optional(directory.parent, result) is None:
+            if attached_exit is not None and attached_exit == exit_code and prior is None:
                 status = exit_code if state == "exited" and oom == "false" and error == '""' and (
                     re.fullmatch(r"[0-9]{1,3}", exit_code) and int(exit_code) < 124) else "unknown"
                 if status != "unknown":
@@ -194,7 +225,7 @@ def main():
     parser.add_argument("--daemon-id", required=True, help="previously approved identity for this receipt root")
     args = parser.parse_args()
     try:
-        if sys.platform != "linux" or os.getuid() == 0:
+        if sys.platform != "linux" or os.getuid() == 0 or os.getuid() != os.geteuid():
             raise Uncertain("requires a designated non-root Linux launcher identity")
         private_directory(args.tmpdir)
         private_directory(args.config)

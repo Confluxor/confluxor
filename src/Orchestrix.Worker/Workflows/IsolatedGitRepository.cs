@@ -13,18 +13,20 @@ internal sealed class IsolatedGitRepository : IDisposable
     private readonly string executable;
     private readonly string source;
     private readonly string directory;
+    private readonly GitScratchScope scope;
     private readonly IDisposable? sourceAuthority;
     private readonly IDisposable? scratchAuthority;
     private readonly IDisposable? toolAuthority;
     private readonly FileStream? executableAuthority;
 
-    private IsolatedGitRepository(string executable, string source, string directory,
+    private IsolatedGitRepository(string executable, string source, GitScratchScope scope,
         IDisposable? sourceAuthority = null, FileStream? executableAuthority = null,
         IDisposable? scratchAuthority = null, IDisposable? toolAuthority = null)
     {
         this.executable = executable;
         this.source = source;
-        this.directory = directory;
+        this.scope = scope;
+        directory = scope.Metadata;
         this.sourceAuthority = sourceAuthority;
         this.executableAuthority = executableAuthority;
         this.scratchAuthority = scratchAuthority;
@@ -32,23 +34,21 @@ internal sealed class IsolatedGitRepository : IDisposable
     }
 
     internal static async Task<IsolatedGitRepository> OpenAsync(string executable, string source, int oidLength,
-        CancellationToken token, string? windowsScratchParent = null)
+        CancellationToken token, GitOperation operation, string? scratchParent = null)
     {
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(source) ||
             oidLength is not (40 or 64) || source.Any(char.IsControl))
             throw new IOException("Unsupported Git object source.");
         if (OperatingSystem.IsWindows()) WindowsManagementStorage.RequireCanonicalPath(source);
         source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
-        var name = "orchestrix-publish-" + Guid.NewGuid().ToString("N");
         IsolatedGitRepository repository;
         if (OperatingSystem.IsWindows())
-            repository = OpenWindows(executable, source, windowsScratchParent, name, token);
+            repository = OpenWindows(executable, source, scratchParent, operation, token);
         else
         {
             CheckObjectSource(source);
-            var temporary = Path.Combine(Path.GetTempPath(), name);
-            Directory.CreateDirectory(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            repository = new(executable, source, temporary);
+            executable = PosixPrivateStorage.VerifyTool(executable);
+            repository = new(executable, source, GitScratchScope.Create(scratchParent, operation, executable, source));
         }
         try
         {
@@ -62,7 +62,7 @@ internal sealed class IsolatedGitRepository : IDisposable
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static IsolatedGitRepository OpenWindows(string executable, string source, string? scratch,
-        string name, CancellationToken token)
+        GitOperation operation, CancellationToken token)
     {
         if (scratch is null) throw new IOException("A private Windows Git scratch root is required.");
         var sourceAuthority = WindowsManagementStorage.HoldPrivateDirectory(source);
@@ -77,8 +77,8 @@ internal sealed class IsolatedGitRepository : IDisposable
             toolAuthority = WindowsManagementStorage.HoldPrivateDirectory(Path.GetDirectoryName(executable)!);
             executableAuthority = WindowsManagementStorage.OpenPrivateFile(executable);
             scratchAuthority = WindowsManagementStorage.HoldPrivateDirectory(scratch);
-            var temporary = WindowsManagementStorage.EnsurePrivateChildDirectory(scratch, name);
-            return new(executable, source, temporary, sourceAuthority, executableAuthority, scratchAuthority, toolAuthority);
+            var scope = GitScratchScope.Create(scratch, operation, executable, source);
+            return new(executable, source, scope, sourceAuthority, executableAuthority, scratchAuthority, toolAuthority);
         }
         catch
         {
@@ -154,19 +154,28 @@ internal sealed class IsolatedGitRepository : IDisposable
         if (objectDirectory is not null)
         {
             if (!DirectObjectStore(objectDirectory)) throw new IOException("Private Git object storage is unavailable.");
+            start.ArgumentList.Insert(0, "core.fsync=loose-object");
+            start.ArgumentList.Insert(0, "-c");
             start.Environment["GIT_OBJECT_DIRECTORY"] = objectDirectory;
             // Stable identities for a reproducible local candidate commit.
             start.Environment["GIT_AUTHOR_NAME"] = start.Environment["GIT_COMMITTER_NAME"] = "Orchestrix";
             start.Environment["GIT_AUTHOR_EMAIL"] = start.Environment["GIT_COMMITTER_EMAIL"] = "candidate@localhost";
             start.Environment["GIT_AUTHOR_DATE"] = start.Environment["GIT_COMMITTER_DATE"] = "2000-01-01T00:00:00Z";
         }
+        return await RunStartAsync(start, input, token);
+    }
+
+    internal async Task<string?> RunStartAsync(ProcessStartInfo start, ReadOnlyMemory<byte> input, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var invocation = scope.RecordLaunch(start);
         if (OperatingSystem.IsWindows())
         {
-            using var process = WindowsTrustedProcess.Start(start);
+            using var process = WindowsTrustedProcess.Start(start, scope.JobName(invocation));
             try
             {
-                var result = await ReadAsync(process.Input, process.Output, process.Error);
-                return result is not null && await process.Completion.WaitAsync(token) == 0 ? result : null;
+                var windowsResult = await ReadAsync(process.Input, process.Output, process.Error);
+                return windowsResult is not null && await process.Completion.WaitAsync(token) == 0 ? windowsResult : null;
             }
             finally
             {
@@ -174,23 +183,12 @@ internal sealed class IsolatedGitRepository : IDisposable
                 await process.Completion.WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
-        using var unix = Process.Start(start) ?? throw new IOException("Could not open Git.");
-        try
-        {
-            var result = await ReadAsync(unix.StandardInput.BaseStream, unix.StandardOutput.BaseStream,
-                unix.StandardError.BaseStream);
-            if (result is null) return null;
-            await unix.WaitForExitAsync(token);
-            return unix.ExitCode == 0 ? result : null;
-        }
-        finally
-        {
-            if (!unix.HasExited)
-            {
-                unix.Kill(entireProcessTree: true);
-                await unix.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            }
-        }
+        using var unix = Process.Start(scope.Supervise(start, invocation)) ?? throw new IOException("Could not open supervised Git.");
+        var result = await ReadAsync(unix.StandardInput.BaseStream, unix.StandardOutput.BaseStream,
+            unix.StandardError.BaseStream);
+        if (result is null) return null;
+        await unix.WaitForExitAsync(token);
+        return unix.ExitCode == 0 ? result : null;
 
         async Task<string?> ReadAsync(Stream stdin, Stream stdout, Stream stderr)
         {
@@ -240,7 +238,7 @@ internal sealed class IsolatedGitRepository : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(directory, recursive: true); }
+        try { scope.Dispose(); }
         finally
         {
             executableAuthority?.Dispose();

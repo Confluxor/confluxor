@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../Orchestrix.Core/Orchestrix.Core.csproj" />
     <InternalsVisibleTo Include="Orchestrix.Persistence.Tests" />
+    <InternalsVisibleTo Include="Orchestrix.Worker" />
     <EmbeddedResource Include="Migrations/Sql/**/*" WithCulture="false"
                       LogicalName="Orchestrix.Persistence.PostgreSql.Migrations.Sql.%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Npgsql" Version="[10.0.4]" />

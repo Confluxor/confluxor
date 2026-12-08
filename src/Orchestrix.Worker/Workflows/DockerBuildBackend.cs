@@ -89,8 +89,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 {
                     if (!await checkpoint(deadline.Token)) break;
                     var command = commands[name];
-                    var operation = Operation(owner.Engine, job, name, command);
-                    var exit = await owner.RunAsync(job.Run, operation, async (attempt, label, ct) =>
+                    var operation = Operation(owner.Engine, job, name, command, legacy: false);
+                    var legacyOperation = Operation(owner.Engine, job, name, command, legacy: true);
+                    var exit = await owner.RunAsync(job.Run, operation, legacyOperation, async (attempt, label, ct) =>
                     {
                         var args = LaunchArguments(image, attempt, (int)job.Timeout.TotalSeconds, command);
                         return await QueryAsync([.. args.Take(5), "--label=" + OwnershipLabel + "=" + label, .. args.Skip(5)], ct);
@@ -139,13 +140,21 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         return new(ownershipDirectory, id, QueryAsync);
     }
 
-    private string Operation(string engine, EngineeringBuildJob job, string name, ImmutableArray<string> command)
+    internal string Operation(string engine, EngineeringBuildJob job, string name, ImmutableArray<string> command, bool legacy)
     {
         using var input = new MemoryStream();
         using (var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true))
         {
-            writer.Write("orchestrix-docker-check-v1");
+            writer.Write(legacy ? "orchestrix-docker-check-v1" : "orchestrix-docker-check-v2");
             writer.Write(engine);
+            if (!legacy)
+            {
+                writer.Write(job.Workspace.ToByteArray());
+                writer.Write(job.VerificationPolicyDigest ?? "");
+                writer.Write(socket);
+                writer.Write(configDirectory);
+                writer.Write(executable);
+            }
             writer.Write(EngineeringBuild.InputDigest(job));
             writer.Write(name);
             writer.Write(image);
@@ -166,16 +175,14 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
          seconds.ToString(CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
          "orchestrix-check", .. command];
 
-    private async Task<bool> StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
+    private async Task<int?> StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
     {
         using var process = Create(["container", "start", "--attach", "--interactive", id], stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         token.ThrowIfCancellationRequested();
         if (!process.Start()) throw new IOException("Docker start helper unavailable.");
-        var exceeded = 0;
-        void OutputExceeded() => Interlocked.Exchange(ref exceeded, 1);
-        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget, OutputExceeded),
-            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget, OutputExceeded));
+        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget),
+            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget));
         try
         {
             await using (var input = process.StandardInput.BaseStream)
@@ -189,22 +196,18 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 }
             }
             await process.WaitForExitAsync(outputBudget.Token);
-            await drain;
+            return (await drain).All(complete => complete) && process.ExitCode is >= 0 and < 124 ? process.ExitCode : null;
         }
-        catch (Exception error) when (Volatile.Read(ref exceeded) != 0 && IsUnavailable(error))
-        {
-            // The output policy was violated even if the engine reports exit zero.
-        }
+        catch (Exception error) when (IsUnavailable(error)) { return null; }
         finally
         {
             TerminateHelper(process);
             await outputBudget.CancelAsync();
             await drain;
         }
-        return Volatile.Read(ref exceeded) == 0;
     }
 
-    private static async Task DiscardBoundedAsync(Stream stream, CancellationTokenSource limit, Action? exceeded = null)
+    private static async Task<bool> DiscardBoundedAsync(Stream stream, CancellationTokenSource limit)
     {
         var buffer = new byte[8192];
         var remaining = 1024 * 1024;
@@ -215,14 +218,14 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             {
                 remaining -= count;
                 if (remaining >= 0) continue;
-                exceeded?.Invoke();
                 await limit.CancelAsync();
-                return;
+                return false;
             }
+            return true;
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException)
         {
-            // Peer closure and cancellation carry no workload diagnostics.
+            return false;
         }
     }
 
@@ -243,8 +246,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             var count = await process.StandardOutput.ReadBlockAsync(characters.AsMemory(), limit.Token);
             if (count == characters.Length) return null;
             await process.WaitForExitAsync(limit.Token);
-            await error;
-            return process.ExitCode == 0 ? new string(characters, 0, count).TrimEnd('\r', '\n') : null;
+            var errorComplete = await error;
+            return errorComplete && process.ExitCode == 0 ? new string(characters, 0, count).TrimEnd('\r', '\n') : null;
         }
         finally
         {

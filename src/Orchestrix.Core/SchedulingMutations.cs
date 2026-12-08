@@ -61,14 +61,27 @@ public abstract record SchedulingMutation
     }
 
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
-    public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
+    public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation
+    {
+        public bool Continuable { get; init; }
+    }
+    public sealed record AdvanceDraft(Guid Run, string Digest, DraftContinuationStage Stage,
+        Func<bool> HasCurrentIdentity) : SchedulingMutation;
     public sealed record DraftReceipt(Guid Run, string Digest, PublishedDraft Receipt, Guid Request = default) : SchedulingMutation
     {
         public bool IsReconciliation { get; init; }
     }
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
-    public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation;
+    public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation
+    {
+        internal ProviderDispatchBinding? Provider { get; init; }
+    }
+    public sealed record RecordProviderOutcome : SchedulingMutation
+    {
+        internal RecordProviderOutcome(AuthoritativeProviderOutcome observation) => Observation = observation;
+        public AuthoritativeProviderOutcome Observation { get; }
+    }
     public sealed record ResumeGeneratedBuild(ScheduledJob Job) : SchedulingMutation;
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
@@ -89,11 +102,14 @@ public abstract record SchedulingMutation
             : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
         RegisterEngineering e => e.Register(tx),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
-        ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
+        ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest, c.Continuable) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
+        AdvanceDraft a => new(a.Stage != DraftContinuationStage.DraftIntent || a.HasCurrentIdentity()
+            ? tx.AdvanceDraft(a.Run, a.Digest, a.Stage) : SchedulingStatus.Conflict),
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Run, r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
-        GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs),
+        GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider),
+        RecordProviderOutcome p => tx.RecordProviderOutcome(p.Observation),
         ResumeGeneratedBuild r => tx.ResumeEligibleGeneratedBuild(r.Job),
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),

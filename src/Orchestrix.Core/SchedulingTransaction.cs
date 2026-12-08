@@ -42,6 +42,7 @@ public sealed partial class SchedulingTransaction
         importedTaskSources = snapshot.WorkSources.SelectMany(source => source.Tasks)
             .ToDictionary(task => task.Id, task => task.Source);
         draftEvents = snapshot.DraftEvents.ToList();
+        draftContinuations = snapshot.DraftContinuations.ToList();
         draftIntents = snapshot.DraftIntents.ToDictionary(intent => intent.Digest, StringComparer.Ordinal);
         memberCreditEvents = snapshot.MemberCreditEvents.ToList();
         ValidateMembershipHistory();
@@ -59,6 +60,7 @@ public sealed partial class SchedulingTransaction
             MembershipEvents = membershipEvents.ToImmutableArray(),
             WorkSources = workSources.Values.ToImmutableArray(),
             DraftEvents = draftEvents.ToImmutableArray(),
+            DraftContinuations = draftContinuations.ToImmutableArray(),
             DraftIntents = draftIntents.Values.ToImmutableArray(),
             MemberCreditEvents = memberCreditEvents.ToImmutableArray()
         };

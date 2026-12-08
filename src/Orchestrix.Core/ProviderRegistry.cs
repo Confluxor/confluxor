@@ -6,6 +6,7 @@ public sealed record ProviderRegistration(ProviderCapabilities Capabilities, boo
 {
     public VerifiedUsageCreditRoute? UsageCreditEvidence { get; init; }
     public VerifiedMonetaryRoute? MonetaryEvidence { get; init; }
+    public Scheduling.IProviderOutcomeAuthority? OutcomeAuthority { get; init; }
 }
 
 /// <summary>Stores provider declarations and owns instances created by its factories.</summary>
@@ -29,7 +30,8 @@ public sealed class ProviderRegistry : IAsyncDisposable
     /// <summary>Register deployment-verified upstream funding controls for the exact provider/model route.</summary>
     public void Register(ProviderCapabilities capabilities, bool enabled,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
-        VerifiedUsageCreditRoute? usageCreditEvidence = null)
+        VerifiedUsageCreditRoute? usageCreditEvidence = null,
+        Scheduling.IProviderOutcomeAuthority? outcomeAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
@@ -39,7 +41,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
         {
             ThrowIfDisposing();
             var registration = new ProviderRegistration(capabilities, enabled)
-                { MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence };
+                { MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence, OutcomeAuthority = outcomeAuthority };
             if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));
         }

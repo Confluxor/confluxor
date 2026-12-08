@@ -30,6 +30,7 @@ public sealed partial class EngineeringWorkflowService
     public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
     {
         if (backend is IEngineeringExecutionRecovery recoverable && !await recoverable.ReconcileExecutionAsync(token) ||
+            publisher is IEngineeringExecutionRecovery publication && !await publication.ReconcileExecutionAsync(token) ||
             executableCheck is not null && !await executableCheck.ReadyAsync(token)) return false;
         await scheduler.RecoverAsync(token);
         return true;

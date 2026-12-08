@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Orchestrix.Core.Workflows;
 using System.Text;
 
 namespace Orchestrix.Worker.Workflows;
@@ -6,6 +6,10 @@ namespace Orchestrix.Worker.Workflows;
 public interface ICreateDraftBranch
 {
     Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential, CancellationToken token);
+
+    Task CreateAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
+        string credential, CancellationToken token) =>
+        CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential, token);
 }
 
 /// <summary>Transfer the pinned Git objects and create a ref only if the destination ref is absent.</summary>
@@ -18,8 +22,17 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             p.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'));
     }
 
-    public async Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
-        CancellationToken token)
+    public Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
+        CancellationToken token) =>
+        CreateAsync(target, candidate, branch, credential, new(target.Workspace, Guid.Empty, "publish-branch", candidate), false, token);
+
+    public Task CreateAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
+        string credential, CancellationToken token) =>
+        CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential,
+            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token);
+
+    private async Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
+        GitOperation operation, bool requireAcknowledgement, CancellationToken token)
     {
         const string prefix = "orchestrix/draft/";
         if (!Path.IsPathFullyQualified(gitExecutable) || !Path.IsPathFullyQualified(target.Directory) ||
@@ -31,7 +44,7 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         var reference = "refs/heads/" + branch;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
-        using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, candidate.Length, timeout.Token);
+        using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, candidate.Length, timeout.Token, operation, target.ScratchDirectory);
         var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true",
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",
             "--force-with-lease=" + reference + ":", "--", url, candidate + ":" + reference);
@@ -40,14 +53,7 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         start.Environment["GIT_CONFIG_KEY_0"] = $"http.{url}.extraHeader";
         start.Environment["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " +
             Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:" + credential));
-        using var process = Process.Start(start) ?? throw new IOException("Could not launch the publisher.");
-        process.StandardInput.Close();
-        try
-        {
-            await Task.WhenAll(process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token),
-                process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token), process.WaitForExitAsync(timeout.Token));
-            // A rejection or lost acknowledgement is resolved by inspecting the exact remote ref.
-        }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        if (await repository.RunStartAsync(start, default, timeout.Token) is null && requireAcknowledgement)
+            throw new IOException("Git branch creation was not acknowledged.");
     }
 }

@@ -286,7 +286,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 if (receipt.Usage?.OutputTokens is >= 0 and var output)
                     inference?.SetTag("orchestrix.output.tokens", output);
                 return receipt;
-            }, executionToken).ConfigureAwait(false);
+            }, executionToken, request.ObserveLateResponse).ConfigureAwait(false);
 
             run.Next(ResultValidation);
             var observed = ExecutionResultValidation.Observed(result);
@@ -381,7 +381,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
     private sealed class OperationalDispatchStoppedException : Exception;
 
-    private async Task<T> RunProviderOperationAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken token)
+    private async Task<T> RunProviderOperationAsync<T>(Func<CancellationToken, Task<T>> operation,
+        CancellationToken token, Func<T, Task>? observeLate = null)
     {
         var borrowed = registry.RunBorrowedAsync(async () =>
         {
@@ -406,6 +407,22 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         {
             // Preserve a response already received at the cancellation boundary.
             return await borrowed.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (observeLate is not null)
+        {
+            // The original request ends here. Only trusted observation continues.
+            _ = ObserveLateAsync();
+            throw;
+        }
+
+        async Task ObserveLateAsync()
+        {
+            try { await observeLate!(await borrowed.ConfigureAwait(false)).ConfigureAwait(false); }
+            catch (Exception error)
+            {
+                using var trace = EngineTrace.Start(EngineOperation.Recovery);
+                trace?.SetTag("orchestrix.recovery.error", error.GetType().Name);
+            }
         }
     }
 

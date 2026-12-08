@@ -24,6 +24,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             { Registration: { } registration } => new(Registration: registration),
             SchedulingMutation.ApproveDraft a => new(a.Manifest.Run, Digest: a.Digest),
             SchedulingMutation.ClaimDraft c => new(c.Run, Digest: c.Digest),
+            SchedulingMutation.AdvanceDraft a => new(a.Run, Digest: a.Digest),
             SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
             SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
@@ -33,6 +34,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.Defer d => new(d.Lease.JobId, WakeWaiters: true),
             SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),
             SchedulingMutation.Settle s => new(s.Evidence.JobId, Settlement: s.Evidence.Id, WakeWaiters: true),
+            SchedulingMutation.RecordProviderOutcome p => new(p.Observation.Dispatch.Job, Settlement: p.Observation.Receipt, WakeWaiters: true),
             SchedulingMutation.Reconcile r => new(r.Evidence.JobId, Settlement: r.Evidence.Id, WakeWaiters: true),
             _ => throw new InvalidOperationException("Unknown scheduling dependencies.")
         };

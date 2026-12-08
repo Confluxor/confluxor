@@ -1,0 +1,111 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Orchestrix.Core.Scheduling;
+
+public enum ProviderTerminalOutcome { Succeeded, Failed }
+
+/// <summary>Original scheduler and provider identities. Contains no credential or execution content.</summary>
+public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Guid Job, Guid Dispatch,
+    long LeaseEpoch, string Provider, string Model, ExecutionFunding Funding, string Qualification,
+    string? FundingAuthority, string WorkRevision, string ReservationDigest);
+
+/// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
+public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,
+    ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations);
+
+/// <summary>
+/// Implementations must authenticate the provider evidence and match it to the original dispatch,
+/// qualification, terminal status and reported usage. Absence or uncertainty returns null.
+/// Lookup is read-only and cannot initiate or retry execution.
+/// </summary>
+public interface IProviderOutcomeAuthority
+{
+    string Qualification { get; }
+
+    Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token);
+
+    Task<AuthoritativeProviderOutcome?> VerifyResponseAsync(ProviderDispatchBinding dispatch,
+        ExecutionResult response, CancellationToken token) => Task.FromResult<AuthoritativeProviderOutcome?>(null);
+}
+
+public sealed partial class DurableScheduling
+{
+    /// <summary>Trusted host reconciliation. Returns a status only and never discloses provider output.</summary>
+    public async Task<SchedulingStatus> ReconcileProviderOutcomeAsync(Guid workspace, Guid job, Guid dispatch,
+        ProviderRegistry providers, CancellationToken token = default)
+    {
+        var checkpoint = await ReadCheckpointAsync(job, 0, token).ConfigureAwait(false);
+        var original = checkpoint.Current?.ProviderDispatch;
+        if (original is null || original.Workspace != workspace || original.Job != job || original.Dispatch != dispatch ||
+            checkpoint.Job?.DispatchId != dispatch || checkpoint.Job.Lease?.Epoch != original.LeaseEpoch)
+            return SchedulingStatus.NotFound;
+        var authority = providers.FindRegistration(original.Provider)?.OutcomeAuthority;
+        if (authority is null || authority.Qualification != original.Qualification)
+            return SchedulingStatus.Deferred;
+        var observed = await authority.LookupAsync(original, token).ConfigureAwait(false);
+        return await RecordProviderOutcomeAsync(original, observed).ConfigureAwait(false);
+    }
+
+    internal async Task<SchedulingStatus> RecordProviderOutcomeAsync(ProviderDispatchBinding original,
+        AuthoritativeProviderOutcome? observed)
+    {
+        if (observed is null) return SchedulingStatus.Deferred;
+        if (observed.Dispatch != original || observed.Receipt == Guid.Empty || !Enum.IsDefined(observed.Outcome) ||
+            observed.Observations.IsDefault || observed.Observations.Length > 32 ||
+            observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
+                row.Resource == SchedulingTransaction.MemberAllowanceUsd) ||
+            observed.Observations.Select(row => row.Resource).Distinct().Count() != observed.Observations.Length)
+            return SchedulingStatus.Conflict;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        return (await ApplyAsync(new SchedulingMutation.RecordProviderOutcome(observed), deadline.Token)
+            .ConfigureAwait(false)).Status;
+    }
+}
+
+public sealed partial class SchedulingTransaction
+{
+    private string ReservationDigest(LeaseIdentity lease)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("orchestrix-provider-reservations-v1\n"u8);
+        foreach (var row in reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch)
+                     .OrderBy(row => row.AccountId))
+        {
+            var resource = accounts[row.AccountId].Definition.Resource;
+            var value = FormattableString.Invariant(
+                $"{row.AccountId:N}:{(int)resource.Kind}:{resource.Currency}:{resource.QuotaWindow}:{row.Reserved.ToString("G29", CultureInfo.InvariantCulture)}\n");
+            hash.AppendData(Encoding.UTF8.GetBytes(value));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    internal SchedulingResult RecordProviderOutcome(AuthoritativeProviderOutcome observation)
+    {
+        var binding = observation.Dispatch;
+        if (!jobs.TryGetValue(binding.Job, out var job) || job.DispatchId != binding.Dispatch ||
+            job.Lease is not { } lease || lease.Epoch != binding.LeaseEpoch ||
+            clarifications.LastOrDefault(e => e.JobId == binding.Job && e.Kind == ClarificationEventKind.Dispatched)
+                ?.ProviderDispatch != binding ||
+            ReservationDigest(lease) != binding.ReservationDigest)
+            return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        var prefix = $"late-provider:{binding.Dispatch:N}:";
+        var reference = prefix + (int)observation.Outcome;
+        if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job &&
+                row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) &&
+                row.Evidence.EvidenceReference != reference))
+            return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
+        var amounts = observation.Observations;
+        if (ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&
+                row.Epoch == binding.LeaseEpoch && accounts[row.AccountId].Definition.Resource == MemberAllowanceUsd))
+        {
+            var attempts = amounts.FirstOrDefault(row => row.Resource.Kind == ResourceKind.Attempts)?.Amount;
+            amounts = amounts.Add(new(MemberAllowanceUsd, attempts == 1 ? CreditFor(job).Quote?.MaximumUsd : null));
+        }
+        return Reconcile(new(observation.Receipt, binding.Job, true,
+            amounts.OrderBy(row => row.Resource.Kind).ThenBy(row => row.Resource.Currency, StringComparer.Ordinal)
+                .ToImmutableArray(), reference));
+    }
+}

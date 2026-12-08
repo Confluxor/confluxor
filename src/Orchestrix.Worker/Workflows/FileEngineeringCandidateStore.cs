@@ -11,15 +11,17 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 {
     private const string Prefix = "t04-candidate:";
     private readonly string directory;
+    private readonly Guid workspace;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    public FileEngineeringCandidateStore(string directory)
+    public FileEngineeringCandidateStore(string directory, Guid workspace = default)
     {
         if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()) ||
             !Path.IsPathFullyQualified(directory))
             throw new ArgumentException("A private absolute candidate directory is required.");
 
         this.directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        this.workspace = workspace;
         if (!PrivateDirectory())
             throw new ArgumentException("A stable private candidate directory is required.");
     }
@@ -150,37 +152,49 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             throw new InvalidDataException("Candidate storage boundary changed.");
         // Keep all Windows ancestors pinned across creation, flush, publication and cleanup.
         using var ancestry = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
-        var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
-        var created = false;
+        if (File.Exists(target))
+        {
+            await RequireMatchingArtifactAsync();
+            return;
+        }
+        var name = Path.GetFileName(target);
+        Guid.TryParseExact(name.Split(['-', '.'], 2)[0], "N", out var run);
+        var process = Environment.ProcessPath ?? throw new IOException("The staging process identity is unavailable.");
+        using var staging = GitScratchScope.Create(directory,
+            new(workspace, run, "stage-artifact", Convert.ToHexString(SHA256.HashData(bytes.Span))), process, target);
+        var temporary = Path.Combine(staging.Metadata, "artifact");
+        await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary) :
+            new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile
+            }))
+        {
+            await file.WriteAsync(bytes, token);
+            file.Flush(flushToDisk: true);
+        }
+        token.ThrowIfCancellationRequested();
         try
         {
-            await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary)
-                : new FileStream(temporary, new FileStreamOptions
-                {
-                    Mode = FileMode.CreateNew, Access = FileAccess.Write,
-                    UnixCreateMode = PrivateFile
-                }))
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateFile(temporary, target, allowPrivateMove: true);
+            else
             {
-                created = true;
-                await file.WriteAsync(bytes, token);
-                file.Flush(flushToDisk: true);
-            }
-            token.ThrowIfCancellationRequested();
-            try
-            {
-                if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateFile(temporary, target);
-                else File.Move(temporary, target);
-            }
-            catch (IOException) when (File.Exists(target))
-            {
-                var existing = await ReadArtifactAsync(target, bytes.Length, bytes.Length, token);
-                if (existing is null || !existing.AsSpan().SequenceEqual(bytes.Span))
-                    throw new InvalidDataException("Conflicting immutable candidate artifact.");
+                File.Move(temporary, target);
+                using var parent = PosixPrivateStorage.OpenDirectory(directory);
+                PosixPrivateStorage.Sync(parent);
             }
         }
-        finally
+        catch (IOException) when (File.Exists(target)) { await RequireMatchingArtifactAsync(); }
+
+        async Task RequireMatchingArtifactAsync()
         {
-            if (created) File.Delete(temporary);
+            var existing = await ReadArtifactAsync(target, bytes.Length, bytes.Length, token);
+            if (existing is null || !existing.AsSpan().SequenceEqual(bytes.Span))
+                throw new InvalidDataException("Conflicting immutable candidate artifact.");
+            if (!OperatingSystem.IsWindows())
+            {
+                using var parent = PosixPrivateStorage.OpenDirectory(directory);
+                PosixPrivateStorage.Sync(parent);
+            }
         }
     }
 

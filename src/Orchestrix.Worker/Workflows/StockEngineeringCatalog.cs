@@ -520,7 +520,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             if (!TrustedParents(info) || File.Exists(Path.Combine(info, "alternates")) ||
                 File.Exists(Path.Combine(info, "http-alternates"))) return Refused(GovernanceAdapter.Git);
             using var git = await IsolatedGitRepository.OpenAsync(settings.GitExecutable, settings.BareRepository,
-                settings.BaseRevision.Length, ct, settings.OutputDirectory);
+                settings.BaseRevision.Length, ct, new(settings.Workspace, job, "inspect-source", settings.BaseRevision),
+                OperatingSystem.IsWindows() || Directory.Exists(settings.OutputDirectory) ? settings.OutputDirectory : null);
             if (!await git.SourceIsBareAsync(ct) || await git.RunAsync(ct, "cat-file", "-t", settings.BaseRevision) != "commit\n")
                 return Refused(GovernanceAdapter.Git);
             var result = ImmutableArray.CreateBuilder<EngineeringSourceText>();

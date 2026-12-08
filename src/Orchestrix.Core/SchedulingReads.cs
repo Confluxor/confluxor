@@ -70,7 +70,10 @@ public interface IDraftSchedulingReader
 }
 
 public sealed record DraftSchedulingHistory(ImmutableArray<Workflows.DraftPublicationIntent> Intents,
-    ImmutableArray<Workflows.DraftPublicationEvent> Events);
+    ImmutableArray<Workflows.DraftPublicationEvent> Events)
+{
+    public ImmutableArray<Workflows.DraftContinuationEvent> Continuations { get; init; } = [];
+}
 
 public sealed partial class DurableScheduling
 {
@@ -79,6 +82,7 @@ public sealed partial class DurableScheduling
         if (storage is IDraftSchedulingReader drafts) return await drafts.ReadDraftHistoryAsync(digest, token);
         var all = await storage.ReadAsync(token);
         return new(all.DraftIntents.Where(i => i.Digest == digest).ToImmutableArray(),
-            all.DraftEvents.Where(e => e.Digest == digest).ToImmutableArray());
+            all.DraftEvents.Where(e => e.Digest == digest).ToImmutableArray())
+            { Continuations = all.DraftContinuations.Where(e => e.Digest == digest).ToImmutableArray() };
     }
 }

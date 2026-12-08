@@ -8,7 +8,10 @@ namespace Orchestrix.Worker.Workflows;
 
 /// <summary>All fields come from trusted composition. Directory is a private, engine-managed bare mirror.</summary>
 public sealed record LocalGitReviewTarget(Guid Workspace, string RepositoryKey, string RepositoryId,
-    string Repository, string TargetBranch, string Directory, ImmutableHashSet<Guid> Reviewers);
+    string Repository, string TargetBranch, string Directory, ImmutableHashSet<Guid> Reviewers)
+{
+    public string? ScratchDirectory { get; init; }
+}
 
 public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<LocalGitReviewTarget> targets) : IGitReviewBindings
 {
@@ -32,7 +35,8 @@ public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<Loc
         try
         {
             if (!Oid(revision)) return null;
-            using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, revision.Length, timeout.Token);
+            using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, revision.Length, timeout.Token,
+                new(workspace, candidate.Run, "inspect-review", candidate.DiffDigest), target.ScratchDirectory);
             if (!await repository.SourceIsBareAsync(timeout.Token)) return null;
             var baseId = await repository.SourceRefAsync(baseRef, timeout.Token);
             var head = await repository.SourceRefAsync(candidateRef, timeout.Token);

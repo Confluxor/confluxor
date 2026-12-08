@@ -4,6 +4,19 @@ namespace Orchestrix.Core.Workflows;
 
 public sealed record DraftPublicationEvent(string Digest, PublishedDraft? Receipt);
 
+public enum DraftContinuationStage : short { BranchIntent = 0, BranchAcknowledged = 1, BranchReconciled = 2, DraftIntent = 3 }
+
+public sealed record DraftContinuationEvent(string Digest, DraftContinuationStage Stage);
+
+/// <summary>Only a freshly acknowledged transition may authorize an external mutation.</summary>
+public interface IContinuableDraftPublisher : IDraftPublisher
+{
+    Task<DraftPublishResult> ContinueAsync(DraftPublicationIntent intent, bool hasClaim,
+        IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
+        Func<CancellationToken, Task<bool>> claimBranch,
+        Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token);
+}
+
 public enum DraftPublishState { Published, Conflict, Retry, Unavailable }
 
 // Values 0 and 1 are reserved for the persisted publication claim and receipt.

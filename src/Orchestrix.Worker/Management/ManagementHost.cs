@@ -111,7 +111,7 @@ public static class ManagementHost
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
                 catalog.Register(engineeringProviders!);
-                var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory);
+                var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
@@ -374,7 +374,8 @@ public static class ManagementHost
             if (workflow is not null)
             {
                 using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                if (!await workflow.ReconcileExecutionAsync(startup.Token))
+                if (catalog is not null && !GitScratchScope.Reconcile(catalog.OutputDirectory, startup.Token) ||
+                    !await workflow.ReconcileExecutionAsync(startup.Token))
                     throw new InvalidOperationException("The approved engineering executor is unavailable or requires reconciliation.");
             }
             if (scheduling is PostgreSqlOrchestrationPersistence durableControl)

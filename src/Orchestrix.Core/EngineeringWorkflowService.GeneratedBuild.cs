@@ -148,7 +148,8 @@ public sealed partial class EngineeringWorkflowService
         if (executableCheck is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
         {
             using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
-            var exit = await executableCheck.ExecuteAsync(candidate, CurrentAsync, token);
+            var exit = await executableCheck.ExecuteAsync(candidate with
+                { Workspace = workspace, VerificationPolicyDigest = admitted.ComputePolicyDigest() }, CurrentAsync, token);
             if (exit is null || !await CurrentAsync(token)) return Unavailable();
             accepted = accepted with { Checks = accepted.Checks.Add(new(IEngineeringExecutableCheck.EvidenceName, exit)) };
             if (exit != 0)

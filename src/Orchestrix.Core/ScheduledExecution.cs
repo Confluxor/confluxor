@@ -144,10 +144,23 @@ public sealed class ScheduledExecution(
         if (!MayInvoke(starting: true))
             return await RefusePreparationAsync(SchedulingReason.PolicyDeferred, CoordinationReason.ExecutionPolicy, inputs)
                 .ConfigureAwait(false);
+        var recoveryAuthority = registry.FindRegistration(job.Work.ProviderId)?.OutcomeAuthority;
+        var recoveryBinding = recoveryAuthority is not null && inputs is not null &&
+            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var recoveryWorkspace)
+            ? new ProviderDispatchBinding(recoveryWorkspace, inputs.Authority.Requester, jobId, dispatchId,
+                job.Lease!.Epoch, job.Work.ProviderId, request.Execution.Model, job.Work.Funding,
+                recoveryAuthority.Qualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
+            : null;
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
-            : await scheduling.DispatchGovernedAsync(job, dispatchId, inputs, cancellationToken).ConfigureAwait(false);
+            : await scheduling.ApplyAsync(new SchedulingMutation.GovernedDispatch(job, dispatchId, inputs)
+                { Provider = recoveryBinding }, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
+        var committedBinding = recoveryBinding is null ? null :
+            (await scheduling.ReadCheckpointAsync(jobId, job.Lease!.Epoch, cancellationToken).ConfigureAwait(false))
+                .Current?.ProviderDispatch;
+        if (recoveryBinding is not null && committedBinding?.Dispatch != dispatchId)
+            return new(new(SchedulingStatus.Conflict, SchedulingReason.StaleLease));
         // Use the recorded membership revision rather than a resolver-supplied stamp.
         // The final authority check uses the dispatch identity and current storage.
         // A distinct durable execution identity per admitted attempt. The coordinator will reject
@@ -164,7 +177,8 @@ public sealed class ScheduledExecution(
             {
                 result = await coordinator.ExecuteAsync(
                     request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
-                        StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit },
+                        StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit,
+                        ObserveLateResponse = committedBinding is null ? null : ObserveLateResponseAsync },
                     inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
                     controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true)).ConfigureAwait(false);
 
@@ -210,6 +224,13 @@ public sealed class ScheduledExecution(
             await stageOutput(dispatchId, result, settlement.Token).ConfigureAwait(false);
         var settled = await scheduling.ReconcileAsync(evidence, settlement.Token).ConfigureAwait(false);
         return new(settled, result);
+
+        async Task ObserveLateResponseAsync(ExecutionResult response)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var observed = await recoveryAuthority!.VerifyResponseAsync(committedBinding!, response, deadline.Token).ConfigureAwait(false);
+            await scheduling.RecordProviderOutcomeAsync(committedBinding!, observed).ConfigureAwait(false);
+        }
 
         async Task<ScheduledExecutionResult> RefusePreparationAsync(SchedulingReason reason, CoordinationReason decision,
             ScheduledStepInputs? attributedInputs)

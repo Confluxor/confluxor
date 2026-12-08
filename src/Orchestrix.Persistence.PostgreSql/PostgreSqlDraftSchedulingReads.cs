@@ -53,6 +53,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDraftSchedulin
                 intents.Add(intent);
             }
         }
-        return new(intents.ToImmutable(), events.ToImmutable());
+        var continuations = ImmutableArray.CreateBuilder<DraftContinuationEvent>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.draft_publication_continuations') IS NOT NULL", token) is true)
+        {
+            using var command = DraftRows("SELECT digest, stage FROM orchestration.draft_publication_continuations", " ORDER BY digest, stage");
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                continuations.Add(new(reader.GetString(0), (DraftContinuationStage)reader.GetInt16(1)));
+        }
+        return new(intents.ToImmutable(), events.ToImmutable()) { Continuations = continuations.ToImmutable() };
     }
 }

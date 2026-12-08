@@ -82,7 +82,12 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             prerequisites = await scheduler.CheckPrerequisitesAsync(job, checkpoint.Inputs, WorkflowBoundary.Dispatch, token);
             if (prerequisites.Status != SchedulingStatus.Applied) return prerequisites;
         }
-        var candidate = await EngineeringBuild.RunWithDiffAsync(backend, plan, CurrentAsync, token);
+        var scoped = plan with
+        {
+            Workspace = Guid.TryParse(checkpoint.Inputs.Authority.Scope.Workspace, out var workspace) ? workspace : Guid.Empty,
+            VerificationPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest
+        };
+        var candidate = await EngineeringBuild.RunWithDiffAsync(backend, scoped, CurrentAsync, token);
         if (candidate is null || !await CurrentAsync(token))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var reference = candidates is IEngineeringReviewStore reviews

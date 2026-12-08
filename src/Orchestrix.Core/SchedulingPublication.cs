@@ -7,6 +7,7 @@ public sealed partial class SchedulingTransaction
     private readonly Dictionary<string, DraftPublicationIntent> draftIntents;
 
     private readonly List<DraftPublicationEvent> draftEvents;
+    private readonly List<DraftContinuationEvent> draftContinuations;
 
     internal (DraftPublicationIntent Intent, PublishedDraft? Receipt)? FindClaimForReconciliation(
         Guid workspace, Guid task, Guid reviewer, Guid run, string digest)
@@ -22,14 +23,37 @@ public sealed partial class SchedulingTransaction
         return (intent, observed?.Receipt);
     }
 
-    internal bool ClaimDraftCreate(string digest)
+    internal bool ClaimDraftCreate(string digest, bool continuable)
     {
         if (!draftIntents.TryGetValue(digest, out var intent) || draftEvents.Any(e => e.Digest == digest)) return false;
         var m = intent.Manifest;
         if (PublicationEvidence(m.Workspace, m.Task, m.Reviewer, m.Run, m.TaskRevision, m.PolicyDigest) != m.AcceptedEvidence)
             return false;
         draftEvents.Add(new(digest, null));
+        if (continuable) draftContinuations.Add(new(digest, DraftContinuationStage.BranchIntent));
         return true;
+    }
+
+    internal SchedulingStatus AdvanceDraft(Guid run, string digest, DraftContinuationStage stage)
+    {
+        if (!draftIntents.TryGetValue(digest, out var intent) || intent.Manifest.Run != run ||
+            !draftEvents.Any(e => e.Digest == digest && e.Receipt is null) ||
+            draftEvents.Any(e => e.Digest == digest && e.Receipt is not null))
+            return SchedulingStatus.Conflict;
+        var stages = draftContinuations.Where(e => e.Digest == digest).Select(e => e.Stage).ToHashSet();
+        if (!stages.Contains(DraftContinuationStage.BranchIntent) || stages.Contains(DraftContinuationStage.DraftIntent))
+            return SchedulingStatus.Conflict; // Legacy claims and uncertain draft attempts remain lookup-only.
+        var manifest = intent.Manifest;
+        if (stage == DraftContinuationStage.DraftIntent &&
+            (PublicationEvidence(manifest.Workspace, manifest.Task, manifest.Reviewer, run,
+                manifest.TaskRevision, manifest.PolicyDigest) != manifest.AcceptedEvidence ||
+             !stages.Contains(DraftContinuationStage.BranchReconciled)))
+            return SchedulingStatus.Conflict;
+        if (stage is not (DraftContinuationStage.BranchAcknowledged or DraftContinuationStage.BranchReconciled or
+            DraftContinuationStage.DraftIntent)) return SchedulingStatus.Conflict;
+        if (stages.Contains(stage)) return SchedulingStatus.AlreadyApplied;
+        draftContinuations.Add(new(digest, stage));
+        return SchedulingStatus.Applied;
     }
 
     internal bool RecordDraftReceipt(Guid run, string digest, PublishedDraft receipt) =>

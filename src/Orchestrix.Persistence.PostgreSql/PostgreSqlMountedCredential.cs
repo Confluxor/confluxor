@@ -168,23 +168,23 @@ public static class PostgreSqlMountedCredential
     private static InvalidOperationException Unavailable() =>
         new("The requested mounted database credential is unavailable or could not be verified.");
 
-    private readonly record struct Entry(uint Owner, uint Links, ushort Mode, long Size);
+    internal readonly record struct Entry(uint Owner, uint Group, uint Links, ushort Mode, long Size, ulong Inode);
 
-    private static class Native
+    internal static class Native
     {
-        [DllImport("libc", EntryPoint = "openat")]
+        [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
         internal static extern int OpenAt(int parent, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int flags, uint mode);
         [DllImport("libc", EntryPoint = "geteuid")]
         internal static extern uint EffectiveUser();
 
         internal static Entry ReadLinux(int fd)
         {
-            const int metadata = 0x20F; // STATX_TYPE | MODE | NLINK | UID | SIZE
+            const int metadata = 0x31F; // STATX_TYPE | MODE | NLINK | UID | GID | INO | SIZE
             if (LinuxStat(fd, "", 0x1000, metadata, out var stat) != 0 || (stat.Mask & metadata) != metadata ||
                 LinuxFileSystem(fd, out var fs) != 0 ||
                 fs.Type is not (0xEF53 or 0x58465342 or 0x9123683E or 0x01021994 or 0x794C7630)) // ext, XFS, Btrfs, tmpfs, overlay
                 throw Unavailable();
-            return new(stat.Owner, stat.Links, stat.Mode, checked((long)stat.Size));
+            return new(stat.Owner, stat.Group, stat.Links, stat.Mode, checked((long)stat.Size), stat.Inode);
         }
 
         internal static Entry ReadMac(int fd, bool arm)
@@ -201,7 +201,7 @@ public static class PostgreSqlMountedCredential
                 if ((arm ? MacStat(fd, out var stat, security) : MacStatX64(fd, out stat, security)) != 0 ||
                     !DenyOnlyAcl(security))
                     throw Unavailable();
-                return new(stat.Owner, stat.Links, stat.Mode, stat.Size);
+                return new(stat.Owner, stat.Group, stat.Links, stat.Mode, stat.Size, stat.Inode);
             }
             finally
             {
@@ -239,7 +239,9 @@ public static class PostgreSqlMountedCredential
             [FieldOffset(0)] public uint Mask;
             [FieldOffset(16)] public uint Links;
             [FieldOffset(20)] public uint Owner;
+            [FieldOffset(24)] public uint Group;
             [FieldOffset(28)] public ushort Mode;
+            [FieldOffset(32)] public ulong Inode;
             [FieldOffset(40)] public ulong Size;
         }
 
@@ -254,7 +256,9 @@ public static class PostgreSqlMountedCredential
         {
             [FieldOffset(4)] public ushort Mode;
             [FieldOffset(6)] public ushort Links;
+            [FieldOffset(8)] public ulong Inode;
             [FieldOffset(16)] public uint Owner;
+            [FieldOffset(20)] public uint Group;
             [FieldOffset(96)] public long Size;
         }
 

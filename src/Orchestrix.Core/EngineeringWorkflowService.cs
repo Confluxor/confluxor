@@ -274,13 +274,30 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }
         await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
-        var result = await publisher.PublishAsync(intent, StillApproved, async ct =>
+        var continuation = publisher as IContinuableDraftPublisher;
+        var result = continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
+            await continuation.ContinueAsync(intent, claimed, draft.Continuations.Select(e => e.Stage).ToHashSet(),
+                StillApproved, ClaimBranch, Advance, token);
+
+        async Task<bool> ClaimBranch(CancellationToken ct)
         {
             if (claimed) return false;
             claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest,
-                () => Controls.PublicationEnabled && hasCurrentIdentity(), request), ct)).Status == SchedulingStatus.Applied;
+                () => Controls.PublicationEnabled && hasCurrentIdentity(), request) { Continuable = continuation is not null },
+                ct)).Status == SchedulingStatus.Applied;
             return claimed;
-        }, token, claimed);
+        }
+
+        async Task<bool> Advance(DraftContinuationStage stage, CancellationToken ct)
+        {
+            if (stage == DraftContinuationStage.DraftIntent && !await StillApproved(ct)) return false;
+            using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var status = (await scheduler.ApplyAsync(new SchedulingMutation.AdvanceDraft(run, digest, stage,
+                () => Controls.PublicationEnabled && hasCurrentIdentity()),
+                stage == DraftContinuationStage.DraftIntent ? ct : recording.Token)).Status;
+            return status == SchedulingStatus.Applied ||
+                stage != DraftContinuationStage.DraftIntent && status == SchedulingStatus.AlreadyApplied;
+        }
         if (result.State != DraftPublishState.Published)
         {
             // A claim can survive both a lost acknowledgement and process interruption.

@@ -9,7 +9,11 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
     ImmutableDictionary<string, string> BaseRevisions,
     ImmutableDictionary<string, ImmutableArray<byte>> BaseFiles,
     ImmutableDictionary<string, ImmutableArray<byte>> CandidateFiles,
-    ImmutableHashSet<string> Checks, TimeSpan Timeout);
+    ImmutableHashSet<string> Checks, TimeSpan Timeout)
+{
+    public Guid Workspace { get; init; }
+    public string? VerificationPolicyDigest { get; init; }
+}
 
 public interface IEngineeringBuildBackend
 {
