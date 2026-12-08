@@ -326,7 +326,10 @@ Durable workflow and identity integration remain open.
 
 Registered native verification now resumes witnessed suites on the same revision, reports progress and preserves structured failures. [Verification contract](docs/verification/native-closure.md)
 
-### Planned V11 assurance
+### Historical conditional V11 plan
+
+The current mandatory pre-publication V11 decision supersedes the plan
+recorded below. [Current V11 specification](docs/implementation/milestone-v11.md)
 
 - Record the owner-approved conditional extended cybersecurity
   assurance milestone.

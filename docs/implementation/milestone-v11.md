@@ -24,6 +24,11 @@ re-verification, and organisationally independent people retain governance,
 approval and custody authority. Keep the required deterministic, native, live
 and supply-chain evidence in their existing registers.
 
+Protected-test rules, immutable migrations and deterministic enforcement
+remain binding during assessment and remediation. Daybreak participation
+does not establish certification, accreditation or official OpenAI
+endorsement.
+
 ## Assessment scope
 
 | Area | Scope |

@@ -65,7 +65,8 @@ Portable PostgreSQL startup checkout explicitly rejects extra application
 functions and triggers. The fault proxy never reached a publication
 transaction in either case. The unapplied fixture proposal matches the exact
 bound INSERT for the selected digest and receipt bit through the PostgreSQL
-proxy and withholds the server-confirmed COMMIT and idle acknowledgement.
+proxy, requires the successful INSERT reply in the same transaction and
+withholds the server-confirmed COMMIT and idle acknowledgement.
 It keeps the original two transaction scenarios and all readiness, count,
 identity, conflict, restart and accounting assertions. The production
 checkout policy stays in force.
@@ -126,8 +127,9 @@ operator attribution. Preserve it if ownership is uncertain. Combined
 performance remains pending under R-OBS-026.
 
 The delivery inventory preserves the 31 supplemental entries and adds the
-four focused lanes. The mandatory inventory remains 112 entries, 106 on
-the reference Mac. No existing protected fixture or registration was changed
+four focused lanes. The pending Docker attachment proposal selects 13
+bodies. The 11-body native result above retains its historical scope.
+The mandatory inventory remains 112 entries, 106 on the reference Mac. No existing protected fixture or registration was changed
 in the product candidate. Owners review and explicitly adopt the separate
 migration, publication and Docker fixture proposals before running the
 affected native suites.
