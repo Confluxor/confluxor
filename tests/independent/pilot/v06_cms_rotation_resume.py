@@ -116,7 +116,9 @@ class MigrationResume(unittest.TestCase):
         self.assertEqual(0, self.invoke("stage").returncode)
         staged = self.scratch / "staged.json"
         original = staged.read_bytes()
-        staged.write_text("{}")
+        forged = json.loads(original)
+        forged["version"] = True
+        staged.write_text(json.dumps(forged, sort_keys=True) + "\n")
         self.assertEqual(1, self.invoke("confirm").returncode)
         staged.write_bytes(original)
         self.plan.write_bytes(self.plan.read_bytes() + b"\n")

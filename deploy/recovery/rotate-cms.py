@@ -56,12 +56,16 @@ def decode(data):
     return json.loads(data, object_pairs_hook=unique)
 
 
+def encoded(value):
+    return (json.dumps(value, sort_keys=True) + "\n").encode()
+
+
 def write_json(path, value):
     # The verified private directory and exclusive rotation lock serialize writers.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as pending:
         temporary = Path(pending.name)
         try:
-            pending.write((json.dumps(value, sort_keys=True) + "\n").encode())
+            pending.write(encoded(value))
             pending.flush()
             os.fsync(pending.fileno())
             temporary.rename(path)
@@ -141,7 +145,7 @@ def rotate(args):
         check = root / "replacement.private"
 
         if present(intent):
-            if decode(read_json(intent)) != binding:
+            if read_json(intent) != encoded(binding):
                 raise ValueError("rotation intent differs from the approved plan")
         elif args.action != "stage" or any(map(present, (plain, candidate, staged, verified, check))):
             raise ValueError("rotation progress has no approved intent")
@@ -157,10 +161,10 @@ def rotate(args):
         archive.check_digest(file_pin(args.source), plan["sourceCiphertextSha256"])
         ciphertext = file_pin(candidate) if present(candidate) else None
         statement = {**binding, "replacementCiphertextSha256": ciphertext, "replacementKeySpkiSha256": replacement_key}
-        if present(staged) and (ciphertext is None or decode(read_json(staged)) != statement):
+        if present(staged) and (ciphertext is None or read_json(staged) != encoded(statement)):
             raise ValueError("staged rotation metadata or ciphertext differs")
         if present(verified):
-            if not present(staged) or decode(read_json(verified)) != statement:
+            if not present(staged) or read_json(verified) != encoded(statement):
                 raise ValueError("verified rotation metadata differs")
             if args.action == "stage":
                 return {**statement, "state": "verified"}
