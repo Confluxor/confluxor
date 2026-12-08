@@ -1,5 +1,9 @@
 # Changelog
 
+- V06 guardrail restoration and expiry share a workspace lock. The mandatory archive retains duplicate-key denials, and authority requires a durable append.
+- V06 candidate artifacts can be checked on private Windows NTFS through verified file handles. Stock Windows engineering and recovery remain pending.
+- Added a native focused receipt runner and an SDK-resolved managed cryptographic inventory collector.
+
 ## V06 in development
 
 - V06 adds early owner restoration for the isolated guardrail diagnostic. The append-only record fences the exact grant and invalidates prior previews.

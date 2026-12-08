@@ -1406,3 +1406,20 @@ flowchart LR
 ```
 
 The stock profile has no eligible production rule. The diagnostic has zero external exposure.
+
+
+## V06 privileged diagnostic and candidate storage
+
+```mermaid
+flowchart LR
+    OWNER["I · Separate reauthenticated owner request"] --> RULE["I · Exact diagnostic policy binding"]
+    RULE --> SERIAL["I · PostgreSQL workspace transaction lock"]
+    EXPIRY["I · Automatic expiry"] --> SERIAL
+    SERIAL --> LIFE["I · Append-only lifecycle key"]
+    LIFE -->|"Repeated denial"| ARCHIVE["I · Mandatory operational archive"]
+    LIFE --> ACK["I · Commit acknowledgement before authority"]
+    ARCHIVE --> ACK
+    REVIEW["I · Content-addressed candidate and output"] --> POSIX["I · Private POSIX file store"]
+    REVIEW --> NTFS["D · Private NTFS file handles and directory ancestry"]
+    NTFS --> GATE["P · Native Git, containment and recovery qualification"]
+```

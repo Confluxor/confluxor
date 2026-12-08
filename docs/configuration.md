@@ -1,5 +1,7 @@
 # Configuration
 
+For a signed prepaid-only generated Build, configure prepaid USD capacity for the global, provider and applicable workspace scopes, along with enrolled member credit. The Build coordinator also uses one local compute slot for the local verifier. The provider selects the generated inference stages independently. The local coordinator reserves zero monetary credit, and stage accounting uses prepaid debit. [Diagnosis](troubleshooting.md#v06-clarification-and-guardrail-diagnostics)
+
 The V06 branch adds purpose-selected database secret mounts, transport floors and a Windows LocalMachine server certificate pin. Operator decisions about store trust, service identity and exception eligibility must precede activation. [Transport and credential configuration](architecture/cryptographic-inventory.md) · [Service and platform qualification](verification/v06-native-platforms.md)
 
 The portable/default database profiles passed static checks on macOS, Linux and

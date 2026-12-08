@@ -128,3 +128,18 @@ The protected reconciliation candidate was adopted in a standalone checkout afte
 Changes cover scoped diagnostic restoration, verified Windows credential handles, guarded CMS key paths, selective launcher reconciliation and backend resource attribution. The additive prepaid-only HTTPS and joined pilot refusal journeys are staged as focused fixtures with explicit invocations. Neither changes product defaults. No provider SDK or host dependency entered Core. The Windows adapter uses an existing platform boundary. ADRs 0015, 0016, 0020 and the existing operational-stop and public-release contracts continue to govern capabilities and eligibility. The governance and platform diagrams and configuration, recovery and native guidance were reviewed for these changes.
 
 Native verification remains open for early restoration, both Windows SCM architectures, installed prepaid usage, joined pilot and encrypted upgrade/rollback. Strict hybrid requires a supported same-connection evidence mechanism. Secure Windows engineering storage, isolated Git and preventive containment remain implementation work. The fixture inventory assertion requires an approved exact correction. The paired workload and sealed cumulative gate remain unrun. No V06 private integration or public release is eligible. [Requirement dispositions](../audit/v06-requirement-dispositions.md) · [Native gates](../verification/v06-native-platforms.md)
+
+
+## Focused implementation closure
+
+The closure batch established the synthetic guardrail binding constraint failure
+and the missing local verification capacity behind the prepaid clarification
+deferral. The guardrail product change serializes restoration against expiry and
+commits mandatory replay evidence. The installed prepaid fixture correction
+remains an exact owner decision. The Windows candidate leaf adapter and locally
+resolved cryptographic inventory supply incremental implemented paths. Native
+qualification, preventive Git and execution containment, NTFS CMS recovery,
+complete mediation, matched performance and cumulative acceptance remain open.
+The configurable subscription-first reference profile remains available. No
+provider SDK or platform dependency entered Core. [Commands, findings and open
+gates](../verification/v06-implementation-closure.md)

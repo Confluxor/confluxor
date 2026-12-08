@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+V06 closure is in development. Native guardrail and prepaid-only checks, Windows engineering and recovery, independent cryptographic coverage, matched performance, and exact cumulative verification remain integration gates. [Closure ledger](docs/verification/v06-implementation-closure.md)
+
 V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
 
 Both Windows architectures passed scoped native management qualification on their recorded revisions. ARM64 also passed the complete fresh fixture provisioning path. Broader Windows workspace, database and engineering acceptance gates remain open. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md) · [Windows x64 evidence](docs/verification/v06-windows-x64.md)

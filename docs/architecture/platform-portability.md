@@ -1,5 +1,7 @@
 # Platform portability
 
+The Windows candidate file adapter now uses the existing local NTFS ACL authority. It pins the verified directory ancestry during immutable publication and checks file identity, ACL and link count on the opened handle. Qualification still requires restricted x64 and ARM64 identities. The Windows engineering gates also require separately qualified Git object and scratch paths, preventive execution, interruption recovery, and installed service journeys. [V06 closure](../verification/v06-implementation-closure.md)
+
 
 [Current context](../project-context.md) records applied recovery and governance
 work separately from platform acceptance. All six native portable target suites passed; separate ARM64/x64 Linux container

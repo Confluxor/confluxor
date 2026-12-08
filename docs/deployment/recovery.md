@@ -1,5 +1,7 @@
 # Private recovery runbooks
 
+V06 recovery qualification still requires measured duration and the latest recoverable workflow and accounting cutoff for the same isolated restore. Keep operator RTO and RPO decisions open until those measurements exist. The Windows candidate store does not establish an NTFS CMS recovery path. [Focused recovery verification](../verification/v06-implementation-closure.md)
+
 Use an authorised private recovery window and retain timestamps, candidate
 version, redacted errors, integrity digests and before/after state counts.
 Obtain separate approval for live credentials, production actions,

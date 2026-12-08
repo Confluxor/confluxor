@@ -1,5 +1,7 @@
 # V06 governance event coverage
 
+Configured diagnostic guardrail replay denials now have a second durable route when the unique lifecycle event already exists. The operational security archive records the original request, actor, binding and attempted action in the same transaction. The closure did not introduce a stock eligible rule. Full exact-candidate and independent event coverage remain pending. [Closure evidence](../verification/v06-implementation-closure.md)
+
 Scope is the installed Worker and its portable PostgreSQL authority. The inventory follows the management mutating and privileged-review routes, the scheduling mutations and provider effect boundaries, the optional operations APIs, and the external infrastructure authorities in the enforcement map. An observed refusal without an established identity has no actor. A masked tenant refusal carries a verified actor only in the global stream. The installed Worker never records caller-supplied policy text, issue bodies, secrets or an unverified submitted digest as approval evidence.
 
 Migration 18/1018 adds typed attribution to the existing journal and transactional archive. The operational view retains its existing shape. The custody export projects only approved metadata fields. The row's workspace and sequence remain the durable key; the attribution request ID groups evaluations when the same request is carried through multiple commits. Policy digest and exact artifact digest differ. A prior value can be absent on first activation or when the caller has no authority to learn it.

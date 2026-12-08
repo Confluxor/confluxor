@@ -1,5 +1,7 @@
 # V06 migration fixture transition
 
+The closure starting at `aa1dfd92b4c300b5670fce96f6f09eae1f3b352e` keeps both migration lineages at 18/1018. The two new protected proposals correct a malformed synthetic digest and add a local Build verifier capacity account. Neither proposal modifies migration expectations or applies the deferred registration patch. [Evidence and exact patch scope](v06-implementation-closure.md#protected-transition-proposals)
+
 Migrations 15 and 1015 protect the existing security-decision stream on legacy and portable databases. They preserve earlier migration bytes. A fixture that applies the embedded catalog now sees fifteen migrations per lineage. Updating an existing protected fixture requires the owner's explicit session authorization. The owner explicitly authorized the fixture updates after cce9b1b. The exact before/after diff is recorded in the two fixture commits.
 
 | Protected path | Exact before and after |

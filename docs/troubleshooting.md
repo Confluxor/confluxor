@@ -450,3 +450,20 @@ Run the existing migrator validation for the configured database and lineage. Ch
 ### Native performance measurements
 
 On Darwin a disposable PostgreSQL bootstrap can fail at shared memory allocation even when the default port is free. If the IPC inventory itself reports “Operation not permitted”, retain the failed preflight and use the revision-pinned native verifier from an authorized terminal. Removing shared memory or increasing kernel limits does not resolve a sandbox access restriction. Separate worker CPU, database CPU, readiness and throughput before attributing a failed pair. [Diagnostic interpretation](verification/overnight-performance.md)
+
+
+## V06 clarification and guardrail diagnostics
+
+An authenticated clarification answer can return HTTP 202 when the saved answer
+covers the question but capacity remains unavailable. For generated Build,
+check the local verifier slot alongside output and concurrency capacity. The
+separate author and reviewer stages reserve credit using their signed funding
+kind. HTTP 204 indicates the clarification resumed.
+
+SQLSTATE `23514` at the guardrail journal insert can identify a malformed
+binding in the synthetic fixture. Both migration lineages require 64 lowercase
+hexadecimal characters and accept valid early-restoration timestamps. A
+persistence error at the wrapper line supplies limited origin information. Use
+the bounded [V06 verification observers](verification/v06-implementation-closure.md)
+to capture the numeric status, invariant, SQLSTATE and commit outcome where
+available.

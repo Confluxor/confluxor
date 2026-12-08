@@ -1,5 +1,7 @@
 # Orchestrix
 
+The V06 focused closure adds durable guardrail replay evidence, a bounded installed prepaid diagnostic and private NTFS candidate-file handling. The native restoration and prepaid-only journeys still require qualification. [V06 closure ledger](docs/verification/v06-implementation-closure.md)
+
 V06 development adds scoped database reads, authenticated backup recovery and a private TLS workspace ingress verified on both Linux architectures. A synthetic single-account S3 run verified exact-version integrity and encrypted recovery. Private integration remains pending. Definitive Object Lock attribution and independent organizational custody remain public-release blockers. [V06 report and requirement dispositions](docs/implementation/milestone-v06.md) · [Governance journal coverage](docs/audit/v06-governance-event-coverage.md)
 
 V06 adds private NTFS credential delivery for unattended Windows PostgreSQL and early owner revocation for the isolated diagnostic exception. Native Windows database qualification, Intel macOS qualification and exact-candidate regression remain open. [Current V06 gates](docs/audit/v06-requirement-dispositions.md)

@@ -1,5 +1,7 @@
 # Native Windows management qualification
 
+Candidate output storage now has a fixed local NTFS implementation using private ACLs, held ancestors, exclusive file creation, same-handle link checks and content verification. Run the restricted `WindowsCandidateStorageChecks` executable for both architectures before relying on this capability. Stock Git draft materialization and the full Windows engineering profile remain gated on equivalent Git, containment and recovery evidence. [Focused native commands](../verification/v06-implementation-closure.md)
+
 Run this procedure once on native Windows x64 and once on native Windows ARM64. The scope is the management queue, service-account filesystem access and loopback TLS listener. Full engineering execution, unattended database secrets and distributed deployment require their own evidence. The stock harness passed on each architecture at its recorded revision. [Windows ARM64 evidence](../verification/v06-windows-arm64.md) · [Windows x64 evidence](../verification/v06-windows-x64.md)
 
 ## Disposable host preparation

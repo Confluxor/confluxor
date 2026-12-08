@@ -1,5 +1,7 @@
 # V06 native verification matrix
 
+The focused closure package runs the stock HTTPS issuer explicitly and counts actual unittest bodies. Specify `gui` for an interactive macOS launchd run or `user` for the unattended-user-domain check. An unavailable prerequisite records a blocked workload. The preliminary package for the overnight revision remains historical. For Windows x64 and ARM64, the new restricted NTFS candidate-file test can execute on the already-provisioned targets after host authority is available. [Commands and gates](v06-implementation-closure.md)
+
 Use a clean, revision-pinned checkout. A build establishes compilation only. Keep each native result, its original host and its tested revision together. The two Ubuntu hosts remain disposable engineering environments. Their existing baseline receipts belong to c4088d8.
 
 | Environment | Assigned V06 requirements | Current development evidence and next native checks |
