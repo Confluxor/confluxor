@@ -451,7 +451,8 @@
       },
       "focusedEvidence": [
         "tests/independent/installation-incidents/Incidents.csproj",
-        "tests/independent/installation-incidents/test_native.py"
+        "tests/independent/installation-incidents/test_native.py",
+        "tests/independent/installation-incidents/installed.py"
       ]
     },
     {
