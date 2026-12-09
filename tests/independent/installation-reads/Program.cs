@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using Orchestrix.Core;
+using Orchestrix.Core.Scheduling;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -42,11 +43,12 @@ try
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
         .ToDictionary(route => route.RoutePattern.RawText!);
 
-    async Task<string> Read(string path, string? token, int expected)
+    async Task<string> Read(string path, string? token, int expected, string? query = null)
     {
         var c = new DefaultHttpContext { RequestServices = app.Services };
         if (token != null) c.Request.Headers.Authorization = "Bearer " + token;
         c.Request.Method = "GET";
+        if (query != null) c.Request.QueryString = new QueryString(query);
         using var body = new MemoryStream();
         c.Response.Body = body;
         await routes["/api/v1/" + path].RequestDelegate!(c);
@@ -82,6 +84,21 @@ try
     if (item.GetProperty("id").GetString() != "fixture" || item.GetProperty("enabled").GetBoolean() ||
         item.GetProperty("configuredModel").ValueKind != JsonValueKind.Null || item.GetProperty("modelDiscovery").GetString() != "Unverified")
         throw new InvalidDataException("Provider registration projection changed the source or fabricated a model.");
+    WriteGrants();
+    WriteGrants(true, "installation.finance.read");
+    await Read("platform/finance", "other", 403);
+    await Read("platform/finance", "admin", 400, "?workspace=foreign");
+    await Read("platform/finance", "admin", 400, "?limit=101");
+    await Read("platform/finance", "admin", 400, "?limit=1&limit=2");
+    using var accounts = JsonDocument.Parse(await Read("platform/finance", "admin", 200, "?limit=1"));
+    var account = accounts.RootElement.GetProperty("accounts").EnumerateArray().Single();
+    if (account.GetProperty("ceiling").GetString() != "123456789012345.678901" || account.GetProperty("reserved").GetString() != "0.000001" ||
+        accounts.RootElement.GetProperty("nextAfter").GetGuid() != journal.First || journal.Reads != 1)
+        throw new InvalidDataException("Monetary precision, bounds or cursor was lost.");
+    using var end = JsonDocument.Parse(await Read("platform/finance", "admin", 200, $"?limit=1&after={journal.First}"));
+    if (end.RootElement.GetProperty("nextAfter").ValueKind != JsonValueKind.Null ||
+        end.RootElement.GetProperty("accounts")[0].GetProperty("currency").ValueKind != JsonValueKind.Null)
+        throw new InvalidDataException("Monetary and nonmonetary resources must stay distinct.");
     WriteGrants();
     journal.Unavailable = true;
     await Read("platform/observability", "admin", 503);
@@ -121,12 +138,22 @@ sealed class FixtureIssuer : IApiIssuerAdapter
     {
         var now = DateTimeOffset.UtcNow.AddSeconds(-1);
         return new(Issuer, bearer, "management", bearer == "limited" ? ["identity:read"] :
-            ["identity:read", "platform:observe", "platform:configuration:read", "platform:providers:read"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
+            ["identity:read", "platform:observe", "platform:configuration:read", "platform:providers:read", "platform:finance:read"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
     }
 }
-sealed class Journal : IGovernanceDecisionJournal
+sealed class Journal : IGovernanceDecisionJournal, IGlobalFundingReader
 {
     public List<GovernanceAttribution> Decisions { get; } = [];
+    public Guid First { get; } = new("11111111-0000-0000-0000-000000000001");
+    public int Reads { get; private set; }
+    public Task<IReadOnlyList<GlobalFundingAccount>> ReadGlobalFundingAsync(Guid after, int limit, CancellationToken token)
+    {
+        Reads++;
+        if (limit != 2) throw new InvalidDataException("Wrong accounting page bound.");
+        GlobalFundingAccount[] all = [new(First, ResourceKind.MonetarySpend, "USD", null, 123456789012345.678901m, 4m, 0.000001m, null, null),
+            new(new("22222222-0000-0000-0000-000000000002"), ResourceKind.UsageCredits, null, null, 5m, 1m, 2m, null, null)];
+        return Task.FromResult<IReadOnlyList<GlobalFundingAccount>>(all.Where(x => x.Id.CompareTo(after) > 0).Take(limit).ToArray());
+    }
     public Action? Interrupt { get; set; }
     public bool Unavailable { get; set; }
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision, SecurityDecision classification, CancellationToken token)

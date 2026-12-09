@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Orchestrix.Core;
+using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
@@ -16,6 +17,7 @@ internal sealed partial class InstallationManagementApi
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
+        [Finance] = "platform:finance:read",
         [PlanConfiguration] = "platform:configuration:plan",
         [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read"
     };
@@ -35,6 +37,7 @@ internal sealed partial class InstallationManagementApi
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
     [JsonSerializable(typeof(PlanRequest))]
     [JsonSerializable(typeof(PlanResponse))]
+    [JsonSerializable(typeof(FundingPage))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
@@ -84,7 +87,10 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if (context.Request.Query.Count != 0) return Results.BadRequest();
+            var after = Guid.Empty;
+            var limit = 50;
+            if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) : context.Request.Query.Count != 0)
+                return Results.BadRequest();
             var deployment = config.Deployment.GetValueOrDefault();
             if (path == null || deployment == Guid.Empty || journal == null)
                 return operation == null ? Results.Json(new Capabilities(actor.PrincipalId, "user", 1, [], null),
@@ -104,8 +110,10 @@ internal sealed partial class InstallationManagementApi
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != PlanConfiguration || CanReadPlanInputs());
                 var permits = operation == null || Permits(operation);
-                var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(operation ?? "session.capabilities")));
-                var decision = new GovernanceAttribution(operation == Observe ? GovernanceRule.OperationalMonitoring : GovernanceRule.DeploymentControls,
+                var target = operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
+                var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment);
                 Task Record(GovernanceAttribution entry, bool allowed) => journal.RecordGovernanceDecisionAsync(entry,
@@ -128,8 +136,11 @@ internal sealed partial class InstallationManagementApi
                     }
                     plan = validation.Plan;
                 }
+                if (operation == Finance && journal is not IGlobalFundingReader)
+                    return Results.StatusCode(503);
                 var payload = operation switch
                 {
+                    Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, context.RequestAborted), Wire.Default.FundingPage),
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
                         : null), Wire.Default.Telemetry),
@@ -166,6 +177,7 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapGet("/api/v1/platform/finance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance)));
         app.MapPost("/api/v1/platform/configuration/plan", (Func<HttpContext, Task<IResult>>)(c => Handle(c, PlanConfiguration)));
         app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));
     }
