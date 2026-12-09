@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 using Orchestrix.Worker.Management;
 
@@ -47,7 +48,7 @@ internal sealed class GitScratchScope : IDisposable
         {
             "git-scratch-v1", nonce, operation.Workspace.ToString("D"), operation.Run.ToString("D"),
             operation.Purpose, operation.Candidate, executable, source
-        }));
+        }, GitScratchJsonContext.Default.StringArray));
         var owner = LockExisting(ticket);
         try
         {
@@ -123,7 +124,7 @@ internal sealed class GitScratchScope : IDisposable
     {
         var invocation = Guid.NewGuid().ToString("N");
         Write(path, "launch-" + invocation, JsonSerializer.Serialize(
-            start.ArgumentList.Prepend(start.FileName).ToArray()));
+            start.ArgumentList.Prepend(start.FileName).ToArray(), GitScratchJsonContext.Default.StringArray));
         return invocation;
     }
 
@@ -206,7 +207,7 @@ internal sealed class GitScratchScope : IDisposable
                 var invocation = pending ? file[7..^8] : file[7..];
                 if (!Hex(invocation)) return false;
                 if (pending) { ValidateFile(path, file); continue; }
-                if (JsonSerializer.Deserialize<string[]>(Read(path, file)) is not { Length: > 1 } ||
+                if (JsonSerializer.Deserialize(Read(path, file), GitScratchJsonContext.Default.StringArray) is not { Length: > 1 } ||
                     OperatingSystem.IsWindows() && !WindowsTrustedProcess.JobAbsent(JobName(nonce, invocation)))
                     return false;
             }
@@ -401,9 +402,12 @@ internal sealed class GitScratchScope : IDisposable
     private static bool ValidName(string name) => name.StartsWith(ScopePrefix, StringComparison.Ordinal) && Hex(name[ScopePrefix.Length..]);
     private static bool Hex(string value) => value.Length == 32 && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 
-    private static bool ValidTicket(string value, string nonce) => JsonSerializer.Deserialize<string[]>(value) is
+    private static bool ValidTicket(string value, string nonce) => JsonSerializer.Deserialize(value, GitScratchJsonContext.Default.StringArray) is
         ["git-scratch-v1", var id, var workspace, var run, var purpose, var candidate, var executable, var source] &&
         id == nonce && Guid.TryParseExact(workspace, "D", out _) && Guid.TryParseExact(run, "D", out _) &&
         purpose.Length is > 0 and <= 64 && candidate.Length is > 0 and <= 256 &&
         Path.IsPathFullyQualified(executable) && Path.IsPathFullyQualified(source);
 }
+
+[JsonSerializable(typeof(string[]))]
+internal partial class GitScratchJsonContext : JsonSerializerContext;

@@ -136,7 +136,7 @@ public sealed partial class SchedulingTransaction
         return paused;
     }
 
-    internal bool MayRunBuildChecks(ScheduledJob expected)
+    public bool MayRunBuildChecks(ScheduledJob expected)
     {
         if (expected.Lease is not { } lease || CheckLease(lease, out var job) is not null ||
             job is not { State: ScheduledState.Leased, Governed: true } ||

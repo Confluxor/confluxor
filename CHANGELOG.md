@@ -1,5 +1,13 @@
 # Changelog
 
+## V06 native remediation and follow-up
+
+- Preserve the existing Git scratch ticket and launch formats with generated JSON, including reflection-disabled recovery.
+- Journal exact engineering continuation and incident administration decisions and use scoped PostgreSQL reads for Build authority checks.
+- Add private NTFS archive-set coordination, explicit Git HTTPS pinning and strict-profile refusal, and exact public credential artifacts for Worker startup.
+
+[Scope, outcomes and remaining verification](docs/verification/v06-native-closure-progress.md)
+
 ## V06 approved mechanisms candidate
 
 - Supply the verified runtime role in the legacy migration transaction while retaining SQL identities.

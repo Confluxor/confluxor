@@ -11,7 +11,12 @@ public sealed record LocalGitReviewTarget(Guid Workspace, string RepositoryKey, 
     string Repository, string TargetBranch, string Directory, ImmutableHashSet<Guid> Reviewers)
 {
     public string? ScratchDirectory { get; init; }
+    public GitBranchTransport Transport { get; init; } = GitBranchTransport.Https;
+    public bool RequireHybridTransport { get; init; }
+    public string? HttpsPublicKeyPin { get; init; }
 }
+
+public enum GitBranchTransport { Https, Ssh }
 
 public sealed class LocalGitReviewBindings(string gitExecutable, IEnumerable<LocalGitReviewTarget> targets) : IGitReviewBindings
 {

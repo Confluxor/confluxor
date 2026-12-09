@@ -87,7 +87,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 """, ct, Uuid(workspace), Uuid(rule.Rule), Big(rule.Version), Uuid(actor),
                 Json(JsonSerializer.Serialize(rule, IncidentPolicyJson.Default.OperationalRule)));
             return true;
-        }, token, hasCurrentIdentity);
+        }, token, hasCurrentIdentity, PolicySeal(JsonSerializer.Serialize(rule, IncidentPolicyJson.Default.OperationalRule)));
 
     public Task<ImmutableArray<OperationalIncident>> ReadIncidentsAsync(Guid workspace, CancellationToken token) =>
         ReadAsync(async (db, ct) =>
@@ -127,30 +127,63 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             if (prior is null || OperationalIncidentEvaluation.Acknowledge(prior, revision, DateTimeOffset.UtcNow) is not { } decision) return false;
             await RecordIncident(db, workspace, decision, actor, ct);
             return true;
-        }, token, hasCurrentIdentity);
+        }, token, hasCurrentIdentity, PolicySeal(FormattableString.Invariant($"incident-acknowledgement-v1\n{rule:D}\n{revision}")));
 
     private Task<bool> IncidentTransaction(Guid workspace, Guid rule, Guid? actor,
-        Func<Session, CancellationToken, Task<bool>> apply, CancellationToken token, Func<bool>? hasCurrentIdentity = null) =>
+        Func<Session, CancellationToken, Task<bool>> apply, CancellationToken token, Func<bool>? hasCurrentIdentity = null,
+        string? approvedEffect = null) =>
         UseAsync(async (connection, committing, ct) =>
         {
             await using var tx = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, tx);
+            var request = Guid.NewGuid();
             if (actor.HasValue)
             {
                 await CheckSchedulingFormatAsync(db, true, ct);
-                if (await db.ScalarAsync("""
+                if (hasCurrentIdentity?.Invoke() == false || await db.ScalarAsync("""
                     SELECT member_role=1 AND member_status=1 FROM orchestration.workspace_membership_events
                     WHERE workspace_id=$1 AND principal_id=$2 ORDER BY revision DESC LIMIT 1
-                    """, ct, Uuid(workspace), Uuid(actor)) is not true) return false;
+                    """, ct, Uuid(workspace), Uuid(actor)) is not true)
+                    return await FinishAsync(false, false);
             }
             // Serialize an individual fingerprint, including its first insert on concurrent evaluators.
             await db.ScalarAsync("SELECT pg_advisory_xact_lock(hashtextextended($1::text || $2::text,42))", ct, Uuid(workspace), Uuid(rule));
-            if (hasCurrentIdentity?.Invoke() == false || !await apply(db, ct) ||
-                hasCurrentIdentity?.Invoke() == false) return false;
-            committing();
-            await tx.CommitAsync(ct);
-            return true;
+            if (actor.HasValue)
+            {
+                if (hasCurrentIdentity?.Invoke() == false) return await FinishAsync(false, true);
+                await tx.SaveAsync("incident_effect", ct);
+                await RecordAsync(GovernanceOutcome.Allowed, true);
+            }
+            var applied = hasCurrentIdentity?.Invoke() != false && await apply(db, ct) &&
+                hasCurrentIdentity?.Invoke() != false;
+            if (!applied && actor.HasValue) await tx.RollbackAsync("incident_effect", ct);
+            return await FinishAsync(applied, true);
+
+            async Task<bool> FinishAsync(bool applied, bool scoped)
+            {
+                if (actor.HasValue) await RecordAsync(applied ? GovernanceOutcome.Resolved : GovernanceOutcome.Denied, scoped);
+                if (applied || actor.HasValue)
+                {
+                    committing();
+                    await tx.CommitAsync(ct);
+                }
+                return applied;
+            }
+
+            Task RecordAsync(GovernanceOutcome outcome, bool scoped)
+            {
+                var classification = outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied : SecurityDecision.AuthorityAllowed;
+                return AppendOperationalEventsAsync(db, [SecurityEvent(classification, null, null, null, null, null, DateTimeOffset.UtcNow)
+                    with
+                    {
+                        Governance = new(GovernanceRule.OperationalMonitoring, outcome, request, actor,
+                            scoped ? PolicySeal($"incident-rule-v1\n{rule:D}") : null, scoped ? approvedEffect : null)
+                        { Workspace = scoped ? workspace : null }
+                    }], ct);
+            }
         }, token);
+
+    private static string PolicySeal(string input) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
 
     private static async Task<OperationalIncident?> FindIncident(Session db, Guid workspace, Guid rule, CancellationToken ct)
     {
@@ -255,6 +288,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 await sink.DeliverAsync(m, ct);
                 return true;
             }, deadline.Token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            using var cancelledBudget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await Record(attempted ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied, cancelledBudget.Token);
+            throw;
         }
         catch (Exception) when (!token.IsCancellationRequested) { }
         using var evidenceBudget = new CancellationTokenSource(TimeSpan.FromSeconds(3));

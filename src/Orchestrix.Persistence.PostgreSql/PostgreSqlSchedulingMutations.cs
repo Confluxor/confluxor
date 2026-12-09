@@ -5,8 +5,27 @@ using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMutations
+public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMutations, IBuildCheckAuthorityReader
 {
+    public Task<bool> MayRunBuildChecksAsync(ScheduledJob job, CancellationToken token) =>
+        UseAsync(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
+            await CheckSchedulingFormatAsync(db, false, ct);
+            var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                ?? throw new InvalidOperationException("The database clock is unavailable.")));
+            var dependencies = new MutationDependencies(job.Work.Id);
+            var selected = await dependencies.ReadIdsAsync(db, now, ct);
+            var snapshot = await LoadSchedulingAsync(db, ct, selected, dependencies, now);
+            var outside = snapshot.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
+                await ReadOutsideTotalsAsync(db, selected, snapshot.Accounts.Select(a => a.Definition.Id).ToArray(), ct);
+            var current = new SchedulingTransaction(snapshot, now, outside).MayRunBuildChecks(job);
+            await transaction.RollbackAsync(ct);
+            return current;
+        }, token);
+
     public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         // The engineering cancellation visits all child stages and requester authority.
         TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering or SchedulingMutation.ConfigureWorkspaceFunding ? null :

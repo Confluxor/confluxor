@@ -4,6 +4,7 @@ using Orchestrix.Persistence.PostgreSql.Migrations;
 using System.Data;
 using System.Data.Common;
 using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
@@ -12,6 +13,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 {
     private NpgsqlDataSource? _dataSource;
     private readonly Func<bool>? credentialEpoch;
+    private readonly X509Certificate2Collection? approvedRoots;
 
     internal PostgreSqlConnectionPurpose Purpose { get; }
     internal TimeSpan OperationTimeout { get; }
@@ -22,11 +24,13 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
     public PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password)
         : this(options, password, null) { }
 
-    internal PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password, Func<bool>? credentialEpoch)
+    internal PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password, Func<bool>? credentialEpoch,
+        X509Certificate2Collection? approvedRoots = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var host = options.ValidateAndGetHost(password);
         this.credentialEpoch = credentialEpoch;
+        this.approvedRoots = approvedRoots;
         Purpose = options.Purpose;
         Lineage = options.Lineage;
         PortableBoundary = Lineage == PostgreSqlMigrationLineage.PortableV1 ? new(options) : null;
@@ -53,7 +57,9 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             IncludeErrorDetail = false,
             LogParameters = false
         };
-        if (options.RootCertificateFile is { } rootCertificateFile)
+        if (approvedRoots is not null && (options.TlsMode != PostgreSqlTlsMode.VerifyFull || approvedRoots.Count == 0))
+            throw new InvalidOperationException("An approved PostgreSQL trust epoch requires verified TLS and a nonempty root set.");
+        if (approvedRoots is null && options.RootCertificateFile is { } rootCertificateFile)
             settings.RootCertificate = rootCertificateFile;
         if (PortableBoundary is not null)
         {
@@ -66,6 +72,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             builder.UseSslClientAuthenticationOptionsCallback(ssl => ssl.EnabledSslProtocols =
                 options.TransportPolicy == PostgreSqlTransportPolicy.Tls13
                     ? SslProtocols.Tls13 : SslProtocols.Tls12 | SslProtocols.Tls13);
+        if (approvedRoots is not null) builder.UseRootCertificates(approvedRoots);
         // Keep the credential outside the connection string for the entire lifetime of the pool.
         _dataSource = builder
             .UseLoggerFactory(NullLoggerFactory.Instance)
@@ -193,12 +200,28 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Disposes the pool. The owner should finish operations before disposing it.</summary>
-    public void Dispose() => Interlocked.Exchange(ref _dataSource, null)?.Dispose();
+    public void Dispose()
+    {
+        var source = Interlocked.Exchange(ref _dataSource, null);
+        if (source is null) return;
+        try { source.Dispose(); }
+        finally { DisposeRoots(); }
+    }
 
     /// <inheritdoc cref="Dispose"/>
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         var dataSource = Interlocked.Exchange(ref _dataSource, null);
-        return dataSource is null ? ValueTask.CompletedTask : dataSource.DisposeAsync();
+        if (dataSource is null) return;
+        try { await dataSource.DisposeAsync(); }
+        finally { DisposeRoots(); }
+    }
+
+    internal void WithdrawPool() => Volatile.Read(ref _dataSource)?.Clear();
+
+    private void DisposeRoots()
+    {
+        if (approvedRoots is null) return;
+        foreach (var root in approvedRoots) root.Dispose();
     }
 }

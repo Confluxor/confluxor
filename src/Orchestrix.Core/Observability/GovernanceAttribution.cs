@@ -8,7 +8,7 @@ public enum GovernanceRule
     EngineeringAdmission = 1, EngineeringContinuation, DraftReview, DraftApproval, DraftPublication,
     DraftReconciliation, Cancellation, WorkspaceAuthorization, GuardrailEligibility, DeploymentControls,
     SourceAuthority, MembershipAuthority, FinancialAuthority, DispatchAuthority, ClarificationAuthority,
-    RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority, DeliveryAuthority
+    RouteScope, ManagedTool, OperationalMonitoring, OutcomeReporting, PrerequisiteAuthority, DeliveryAuthority, EngineeringDisclosure
 }
 
 public enum GovernanceAdapter { Filesystem = 1, Process, Network, Credentials, Git }

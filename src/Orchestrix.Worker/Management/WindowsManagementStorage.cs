@@ -230,6 +230,29 @@ internal static class WindowsManagementStorage
             throw new IOException("Could not publish the private NTFS file.");
     }
 
+    // Caller holds the exclusive archive-set gate across validation and atomic inventory replacement.
+    internal static void PublishPrivateInventory(string source, string destination)
+    {
+        if (!string.Equals(Path.GetDirectoryName(source), Path.GetDirectoryName(destination), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The archive inventory needs a same-directory replacement.");
+        RequireCanonicalPath(destination);
+        using var directory = HoldPrivateDirectory(Path.GetDirectoryName(destination)!);
+        using (OpenPrivateFile(source)) { }
+        try
+        {
+            _ = File.GetAttributes(destination);
+        }
+        catch (FileNotFoundException)
+        {
+            PublishPrivateFile(source, destination);
+            return;
+        }
+        using (OpenPrivateFile(destination)) { }
+        // MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH on the already verified private NTFS directory.
+        if (!MoveFileEx(source, destination, 0x00000009))
+            throw new IOException("Could not replace the private NTFS inventory.");
+    }
+
     internal static FileStream CreatePrivateFile(string path)
     {
         RequireCanonicalPath(path);

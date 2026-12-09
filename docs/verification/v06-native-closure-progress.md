@@ -1,0 +1,55 @@
+# V06 native remediation and implementation evidence
+
+Starting product `8457a7cf3b8e8937305360e79d012862259555f0` has tree
+`127bbd4e2ff83bc37c067772d152512ef89a55f8`. The canonical manifest was generated
+with `git ls-tree -r -z --full-tree REVISION` and its SHA-256 was
+`6e5a222519707e717edbff28e8efe69c9496bf75c0290d56bfc2d97c96dfb495`.
+The native evidence belongs to `d256661154c1ef012ac050afb3b926667e336571`.
+Its runtime setup passed and its four diagnostic workloads exited 1. Cleanup
+and the original IPC allocation were confirmed. The local delivery records the
+new exact product, bundle and unapplied qualification projections.
+
+## Native findings
+
+| Workload | Recorded result | Correction and remaining evidence |
+| --- | --- | --- |
+| T07 restart and restore | Initial phase exited 0. Resumed threw at `GitScratchScope.Create` before the ticket could be created. The retained and starting source used reflection-based JSON for the v1 string-array operation ticket. The driver explicitly disabled JSON reflection. The additive test reproduced the same exception at the same production call. | Use generated serialization for the existing array format at ticket creation, launch recording, launch cleanup and ticket recovery. Private handles, locks, required ownership, immutable artifact replay and bounded helper ownership are part of the same path. Rerun the complete selected native body. |
+| Encrypted archive | Separate driver projects compile the predecessor's archived journey and Worker source and the current journey and Worker source. Both drivers disable JSON reflection. The first two phases used the former layout. Archive encryption, decryption, dump and restore, credential denials, migration and the runtime boundary succeeded. The current restored driver stopped at the complete fingerprint. | The current snapshot serializes a new `DraftContinuations` field even for an empty collection. The historical schema has no continuation table. Migration 1019 creates it without synthesizing rows. That explains why identical original fields can produce a different fingerprint. The retained assembly files, source/restored snapshots and database dump were deleted during fixture cleanup. Exact executed assembly hashes, full field equivalence and absence of further differences are unverified. Unapplied proposal 07 captures the full current projection on the original cluster before the dump, compares every field and its complete digest after upgrade, requires the historical claim to carry no continuation authority and preserves the independently verified old fingerprint for rollback. |
+| Publication acknowledgement | All five Workers became ready. Each armed case transmitted POST and the Worker received it. The claim and receipt windows recorded 84 and 90 transaction admissions, respectively, across two proxy channels each. The observer recorded zero exact selected backend INSERT completions, zero selected COMMIT completions, zero selected idle ReadyForQuery events, and zero acknowledgement-withholding events. Both client requests timed out near six seconds. Each Worker recorded 499 and no response start. Only the pre-request empty publication rows were observed. | The exact fault boundary was never observed, so commits, reconciliation and external mutation counts in these attempts are undetermined. Remove one redundant source/plan resolution per manifest preparation while preserving accepted-candidate, fresh authority, committed policy digest and exact Git checks. Whether repeated preparation caused the native timeouts remains unverified. Rerun the unchanged two native cases, keep all 14 selector predicates, and capture exact committed acknowledgement loss and external effects. |
+| Installed seed | The first four Build profiles completed. In the fifth, the fixture expected `Completed` and got `Leased` with reason `None`. The author and review stages were completed, had one claim each and confirmed terminal state. The parent verification stage had one claim and no terminal confirmation. The fifth profile used synthetic metered routes for both children. The observer sampled Git and the configured Python launcher in the affected Worker. | The parent was past provider completion and at local verification or candidate acceptance. The retained graph lacks exact holds, charges and the individual checkpoint or helper that delayed completion. The full closing-ledger and workflow assertions therefore remain due. Use a scoped repeatable-read PostgreSQL lease/checkpoint lookup for Build checkpoints and retain atomic acceptance. Native timing evidence is still required to confirm the reason the parent stayed leased. T07's reflection-disabled exception is established only for its separate trigger. |
+
+The proposed archive comparison covers all persisted fields of Accounts, Jobs,
+Reservations, Settlements, Clarifications, MembershipEvents, WorkSources,
+DraftEvents, DraftIntents and MemberCreditEvents, plus the current
+DraftContinuations collection. It compares stored authority, exact scope,
+versions, amounts, ownership, answers, decisions and claim or receipt state.
+The comparison reports field names and fingerprints while keeping full synthetic
+records in the fixture private directory.
+
+## Requirement dispositions
+
+| ID | Production mechanism added | Production implementation still due |
+| --- | --- | --- |
+| R-GOV-001 | PostgreSQL continuation admission records a versioned actor, workspace, task/run/checkpoint seal and policy digest under the scheduling authority lock. Separate decisions cover final output disclosure. Incident policy and acknowledgement mutations journal their exact resource and input in the transaction that applies the local effect. | Complete the executable coverage mapping for all enabled effects, including administrative reconciliation, scoped operational reads and delegated adapters. Independently review rule semantics and the exact effect inventory. |
+| R-GOV-002 | The direct HTTP and delegated pump paths share the same continuation admission. Scoped Build checkpoints reapply the same lease, membership and accounting predicates. Registered aggregate delivery requires its journal, and incident cancellation records an unconfirmed attempt when the sink was entered. | Add serialized effect-time grants for the remaining delegated and administrative paths, independently verify withdrawal and unavailable journals, and persist replay-safe external delivery reconciliation. |
+| R-SEC-036 | Git HTTPS can use an exact per-URL SPKI pin alongside certificate and hostname validation. Git transport policy rejects strict HTTPS and all SSH transfer profiles before credential acquisition on the stock publisher. | Install a maintained Git HTTPS owner that can attest the actual selected group before protected bytes and establish a separate supported Git SSH integration. Npgsql keeps strict refusal pending a maintained same-connection pre-authentication facility. |
+| R-SEC-040 | A private NTFS CMS set tracks inventory, gates its writer, stages and independently confirms each replacement, atomically advances the writer and fences normal old access. OIDC and management TLS activate from exact public bytes and PostgreSQL VerifyFull uses pinned root material directly in Npgsql. Epoch withdrawal clears the local pool and initiates Worker shutdown. | Native NTFS/custody and interrupted backend qualification are outstanding. PostgreSQL server-side login activation, authentication fencing and physical session revocation require a backend cutover command. OIDC issuer-side revocation, ingress-side TLS trust rollover and provider-specific backend activation/revocation still require concrete integration. |
+
+R-GOV-003 retains its implemented status and separate installed two-lineage
+lifecycle acceptance. No production diagnostic exception was used. The tally
+remains **1 independently verified, 34 implemented with verification
+outstanding, 4 partially implemented, 39 total**. A native preflight does
+not transfer prior native passing credit to the new candidate.
+
+## Independence and scope
+
+The changes preserve the personal subscription-first default and existing
+funding and provider choices. Generated JSON, workflow policy and continuation
+contracts add no concrete provider or platform dependency to Core. NTFS and
+OpenSSL remain in the Worker archive adapter, Git selection stays in the Git
+adapter and Npgsql pooling and CA ownership stay in PostgreSQL infrastructure.
+No dependency version, migration SQL or release policy changed. Native
+platform qualification and installed performance under R-OBS-026 are separate
+gates. The exact delivery lists managed outcomes and applicable receipts.
+
+[Implementation](../implementation/milestone-v06.md) · [Enforcement map](../audit/v06-enforcement-map.md) · [Deployment controls](../deployment/v06-approved-mechanisms.md)

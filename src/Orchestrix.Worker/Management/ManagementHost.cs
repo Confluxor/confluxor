@@ -55,7 +55,14 @@ public static class ManagementHost
             var recoveryRevocations = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
             if (recoveryRevocations is not null && (identity is not null || identityPath is null))
                 throw new InvalidOperationException("Recovery requires a configured identity and authoritative revocation snapshot.");
-            identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath, recoveryRevocations);
+            if (epoch?.Selects("oidc") == true)
+            {
+                if (identity is not null || identityPath is null)
+                    throw new InvalidOperationException("The selected OIDC epoch requires its exact configured identity artifact.");
+                using var approved = epoch.OpenApprovedPublicArtifact("oidc", identityPath, 256 * 1024);
+                identity = ManagementIdentity.Load(approved, recoveryRevocations);
+            }
+            else identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath, recoveryRevocations);
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalDatabase = databaseProfile == "portable-test-loopback";
             var databaseEnabled = databaseProfile switch
@@ -169,6 +176,8 @@ public static class ManagementHost
             };
             var engineeringFault = 0;
             using var certificate = LoadListenerCertificate();
+            if (epoch?.Selects("management-tls") == true)
+                epoch.RequireArtifact("management-tls", certificate.RawData);
             var stateDirectory = AbsolutePath("STATE_DIR");
             using var queue = new QueueState(stateDirectory, capacity);
             var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
@@ -209,7 +218,7 @@ public static class ManagementHost
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
             if (epoch is not null)
                 builder.Services.AddHostedService(services => new CredentialEpochMonitor(epoch,
-                    services.GetRequiredService<IHostApplicationLifetime>()));
+                    services.GetRequiredService<IHostApplicationLifetime>(), database is null ? null : database.WithdrawPool));
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
@@ -594,7 +603,8 @@ public static class ManagementHost
                 throw new InvalidOperationException("Select one management database credential source.");
             password = PostgreSqlMountedCredential.Read(secretDirectory, rehearsal ? "test-runtime" : "production-runtime");
         }
-        return new(new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
+        var rootFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_CA_FILE");
+        var options = new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {
             RequireDecisionRetention = true,
@@ -603,7 +613,7 @@ public static class ManagementHost
             Port = ReadInteger("DB_PORT", 5432, 1, 65535),
             Database = database,
             Username = login,
-            RootCertificateFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_CA_FILE"),
+            RootCertificateFile = rootFile,
             TransportPolicy = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_TRANSPORT_POLICY") switch
             {
                 null or "compatible" => PostgreSqlTransportPolicy.Compatible,
@@ -612,7 +622,24 @@ public static class ManagementHost
                 _ => throw new InvalidOperationException("Unknown PostgreSQL transport policy.")
             },
             ApplicationName = "Orchestrix Management"
-        }, password ?? "", epoch is null ? null : epoch.Current);
+        };
+        if (epoch?.Selects("postgres-trust") != true)
+            return new(options, password ?? "", epoch is null ? null : epoch.Current);
+        if (rehearsal || rootFile is null)
+            throw new InvalidOperationException("A PostgreSQL trust epoch requires its approved VerifyFull root bundle.");
+        var roots = new X509Certificate2Collection();
+        try
+        {
+            using var approved = epoch.OpenApprovedPublicArtifact("postgres-trust", rootFile, 256 * 1024);
+            using var pem = new StreamReader(approved, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            roots.ImportFromPem(pem.ReadToEnd());
+            return new(options, password ?? "", epoch.Current, roots);
+        }
+        catch
+        {
+            foreach (var root in roots) root.Dispose();
+            throw;
+        }
     }
 
     private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)

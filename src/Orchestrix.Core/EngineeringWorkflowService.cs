@@ -99,30 +99,97 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        if (!Controls.MayDispatch(job.Work.ProviderId) || hasCurrentIdentity?.Invoke() == false)
+        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false;
+        if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
-        if (definition.Mode == WorkflowMode.Build)
+        var continuation = storage as IEngineeringContinuationAuthority;
+        if (continuation is not null &&
+            !await continuation.AcknowledgeContinuationAsync(workspace, task, principal, run, checkpoint.Id,
+                checkpoint.Inputs.EngineeringPolicyDigest, request, CurrentIdentity, token))
+            return (new(SchedulingStatus.NotFound), null);
+        if (!CurrentIdentity())
         {
-            if (plans is IGeneratedEngineeringCatalog)
-                return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, hasCurrentIdentity), null);
-            SchedulingResult result = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
-                await build.RunAsync(job.Work, Worker, token, Controls, hasCurrentIdentity);
-            return (result, null);
+            await RecordOutcomeAsync(GovernanceOutcome.Denied, SchedulingReason.PolicyDenied);
+            return (new(SchedulingStatus.NotFound), null);
         }
 
-        var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
-        var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
-            outputs is null ? null : (dispatch, receipt, ct) =>
-                outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
-            outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
-                EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null, hasCurrentIdentity);
-        var resultInference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
-        var output = resultInference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
-            ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
-        return (resultInference.Execution is not null && output is null &&
-            resultInference.Scheduling.Status == SchedulingStatus.Applied
-                ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, resultInference.Scheduling.Job)
-                : resultInference.Scheduling, output);
+        (SchedulingResult Status, EngineeringModeOutput? Output) result;
+        try
+        {
+            result = await InvokeAsync();
+        }
+        catch (Exception)
+        {
+            await RecordOutcomeAsync(GovernanceOutcome.Unconfirmed, null);
+            throw;
+        }
+        await RecordOutcomeAsync(result.Status.Status switch
+        {
+            SchedulingStatus.Applied => GovernanceOutcome.Resolved,
+            SchedulingStatus.AlreadyApplied => GovernanceOutcome.Replayed,
+            SchedulingStatus.Deferred => GovernanceOutcome.Unconfirmed,
+            _ => GovernanceOutcome.Denied
+        }, result.Status.Reason);
+        if (result.Output is not null)
+        {
+            var disclose = await MayDiscloseAsync();
+            await RecordOutcomeAsync(disclose ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied,
+                disclose ? null : SchedulingReason.PolicyDenied, GovernanceRule.EngineeringDisclosure);
+            if (!disclose) return (new(SchedulingStatus.NotFound), null);
+            if (continuation is not null && !await MayDiscloseAsync())
+            {
+                await RecordOutcomeAsync(GovernanceOutcome.Denied, SchedulingReason.PolicyDenied, GovernanceRule.EngineeringDisclosure);
+                return (new(SchedulingStatus.NotFound), null);
+            }
+        }
+        return result;
+
+        async Task<bool> MayDiscloseAsync() => hasCurrentIdentity?.Invoke() != false &&
+            (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope &&
+            hasCurrentIdentity?.Invoke() != false;
+
+        Task RecordOutcomeAsync(GovernanceOutcome outcome, SchedulingReason? reason,
+            GovernanceRule rule = GovernanceRule.EngineeringContinuation)
+        {
+            if (continuation is null) return Task.CompletedTask;
+            return RecordAsync();
+
+            async Task RecordAsync()
+            {
+                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await continuation.RecordGovernanceDecisionAsync(new(rule, outcome, request,
+                    principal, IEngineeringContinuationAuthority.ResourceDigest(task, run, checkpoint.Id),
+                    checkpoint.Inputs.EngineeringPolicyDigest, After: (int?)reason)
+                { Workspace = workspace, Recipient = rule == GovernanceRule.EngineeringDisclosure ? principal : null },
+                    outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied :
+                    SecurityDecision.AuthorityAllowed, budget.Token);
+            }
+        }
+
+        async Task<(SchedulingResult, EngineeringModeOutput?)> InvokeAsync()
+        {
+            if (definition.Mode == WorkflowMode.Build)
+            {
+                if (plans is IGeneratedEngineeringCatalog)
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, hasCurrentIdentity), null);
+                SchedulingResult built = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
+                    await build.RunAsync(job.Work, Worker, token, Controls, hasCurrentIdentity);
+                return (built, null);
+            }
+
+            var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
+            var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
+                outputs is null ? null : (dispatch, receipt, ct) =>
+                    outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
+                outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
+                    EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null, hasCurrentIdentity);
+            var inference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
+            var output = inference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
+                ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
+            return (inference.Execution is not null && output is null && inference.Scheduling.Status == SchedulingStatus.Applied
+                ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, inference.Scheduling.Job)
+                : inference.Scheduling, output);
+        }
 
         async Task<(SchedulingResult, EngineeringModeOutput?)> Refuse(SchedulingStatus status, SchedulingReason reason)
         {
@@ -176,8 +243,19 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public async Task<ReviewedBuild?> ReadReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token)
     {
+        var inspected = await InspectReviewAsync(workspace, task, principal, run, token);
+        return inspected?.Review;
+    }
+
+    private async Task<(ReviewedBuild Review, EngineeringSubmissionPlan Plan)?> InspectReviewAsync(
+        Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token)
+    {
         var candidate = await ReadCandidateAsync(workspace, task, principal, run, token);
         if (candidate is null || (build is null && generatedCandidates is null)) return null;
+        var review = generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
+            ? await generatedCandidates.ReadReviewAsync(candidate, token)
+            : build is null ? null : await build.ReadReviewAsync(candidate, token);
+        if (review is null) return null;
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null || authority.Scope.Revision != candidate.TaskRevision) return null;
         var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
@@ -185,26 +263,18 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             plan.Action.Mode != WorkflowMode.Build || plan.Step.Inputs.Mode != WorkflowMode.Build ||
             !plan.Action.Repositories.SetEquals(candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
-        return generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
-            ? await generatedCandidates.ReadReviewAsync(candidate, token)
-            : build is null ? null : await build.ReadReviewAsync(candidate, token);
+        return (review, plan);
     }
 
     public async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
         Guid run, CancellationToken token)
     {
         if (gitReviews is null) return null;
-        var review = await ReadReviewAsync(workspace, task, principal, run, token);
-        if (review is null) return null;
-        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null || authority.Scope.Revision != review.Candidate.TaskRevision) return null;
-        var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
-        if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != review.Candidate.TaskRevision ||
-            !review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
+        if (await InspectReviewAsync(workspace, task, principal, run, token) is not { } inspected) return null;
+        var (review, plan) = inspected;
+        if (!review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
             executableCheck is not null && !review.Candidate.Checks.Any(c => c.Name == IEngineeringExecutableCheck.EvidenceName) ||
-            !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks) ||
-            !plan.Action.Repositories.SetEquals(review.Candidate.BaseRevisions.Keys) ||
-            !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
+            !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks)) return null;
         using var publicationSpan = EngineTrace.Start(EngineOperation.PublicationPreparation, run, workspace, task);
         var git = await gitReviews.VerifyAsync(workspace, principal, review, token);
         if (git is null) return null;

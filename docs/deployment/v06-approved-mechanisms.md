@@ -108,3 +108,27 @@ On rollback, use an independently confirmed new epoch with verified restored
 material. The credential command deliberately depends on independently
 witnessed backend proofs. Backend automation and installed interrupted-cutover
 qualification remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)
+
+### NTFS archive set and selected credential artifacts
+
+The Windows Worker exposes `archive-windows set-init`, `set-write`,
+`set-confirm-write`, `set-begin`, `set-stage`, `set-confirm`, `set-activate`,
+`set-withdraw`, `set-recover`, `set-retire` and `set-status`. All require a
+private NTFS `--root`, a version 1 JSON `--approval` with
+`--approved-sha256`, plus the trusted `--openssl` and `--openssl-sha256`
+arguments. Use the native fixture for action fields, certificate and key
+arguments, and the activation digest. Each recovery approval binds its
+exact destination. Capture the returned confirmation-map seal and
+independently review the complete inventory before writer activation.
+If ciphertext survived interruption without an inventory acknowledgement,
+confirm it with the corresponding reader and the approved exact digest.
+Archive key custody and actual destruction after eligible retirement remain
+operator responsibilities. [Native fixture](../../tests/independent/platform/windows-archive-set/SetLifecycle.ps1)
+
+The active epoch's `management-tls` pin is SHA-256 of the selected DER leaf.
+The `oidc` pin covers the configured identity JSON bytes and
+`postgres-trust` covers the exact VerifyFull PEM bundle. The Worker uses
+the verified bytes for backend composition. Preserve separate OIDC withdrawal
+evidence, exact listener identity, and independent PostgreSQL server-side
+authentication and session removal. Early v1 fence-only markers can still
+withdraw an old process. [Credential and trust rules](../adr/0047-archive-and-credential-epochs.md)

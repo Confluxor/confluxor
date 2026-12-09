@@ -15,6 +15,18 @@ public interface ICreateDraftBranch
 /// <summary>Transfer the pinned Git objects and create a ref only if the destination ref is absent.</summary>
 public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBranch
 {
+    internal static bool Supports(LocalGitReviewTarget target) =>
+        target.Transport == GitBranchTransport.Https && !target.RequireHybridTransport &&
+        (target.HttpsPublicKeyPin is null || ValidPublicKeyPin(target.HttpsPublicKeyPin));
+
+    private static bool ValidPublicKeyPin(string value)
+    {
+        if (!value.StartsWith("sha256//", StringComparison.Ordinal) || value.Length != 52) return false;
+        Span<byte> pin = stackalloc byte[32];
+        return Convert.TryFromBase64Chars(value.AsSpan(8), pin, out var length) && length == pin.Length &&
+            value.AsSpan(8).SequenceEqual(Convert.ToBase64String(pin));
+    }
+
     internal static bool ValidRepository(string name)
     {
         var parts = name.Split('/');
@@ -34,6 +46,8 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
     private async Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
         GitOperation operation, bool requireAcknowledgement, CancellationToken token)
     {
+        if (!Supports(target))
+            throw new InvalidOperationException("The selected Git transport cannot establish the required peer and negotiation evidence.");
         const string prefix = "orchestrix/draft/";
         if (!Path.IsPathFullyQualified(gitExecutable) || !Path.IsPathFullyQualified(target.Directory) ||
             !ValidRepository(target.Repository) || candidate.Length is not (40 or 64) || !candidate.All(char.IsAsciiHexDigit) ||
@@ -49,10 +63,15 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",
             "--force-with-lease=" + reference + ":", "--", url, candidate + ":" + reference);
         start.Environment["GIT_ALLOW_PROTOCOL"] = "https";
-        start.Environment["GIT_CONFIG_COUNT"] = "1";
+        start.Environment["GIT_CONFIG_COUNT"] = target.HttpsPublicKeyPin is null ? "1" : "2";
         start.Environment["GIT_CONFIG_KEY_0"] = $"http.{url}.extraHeader";
         start.Environment["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " +
             Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:" + credential));
+        if (target.HttpsPublicKeyPin is { } pin)
+        {
+            start.Environment["GIT_CONFIG_KEY_1"] = $"http.{url}.pinnedPubkey";
+            start.Environment["GIT_CONFIG_VALUE_1"] = pin;
+        }
         if (await repository.RunStartAsync(start, default, timeout.Token) is null && requireAcknowledgement)
             throw new IOException("Git branch creation was not acknowledged.");
     }

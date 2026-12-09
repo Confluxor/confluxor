@@ -1546,3 +1546,19 @@ flowchart LR
 Installed Envoy and Windows guest qualification remain separate from synthetic
 checks. PostgreSQL keeps VerifyFull/SCRAM and refuses unavailable hybrid proof.
 [Deployment options](../deployment/v06-approved-mechanisms.md)
+
+## V06 continuation and credential activation boundaries
+
+```mermaid
+flowchart LR
+    HTTP[Authenticated continuation] --> Admit[Exact requester, checkpoint and policy]
+    Pump[Scheduled engineering pump] --> Admit
+    Admit --> Journal[PostgreSQL scheduler lock and mandatory evidence]
+    Journal --> Effect[Current lease and adapter authority]
+    Effect --> Outcome[Correlated outcome]
+    Outcome --> Disclosure[Separate current disclosure decision]
+    Epoch[Operator epoch pin] --> Host[Worker composition]
+    Host --> OIDC[Verified identity configuration bytes]
+    Host --> TLS[Verified listener certificate bytes]
+    Host --> Root[VerifyFull CA bundle held by Npgsql]
+```

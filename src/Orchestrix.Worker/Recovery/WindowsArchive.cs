@@ -14,7 +14,8 @@ internal static class WindowsArchive
     internal static async Task<int> RunAsync(string[] arguments)
     {
         var rotation = arguments is ["rotate-stage" or "rotate-confirm", ..];
-        if (!rotation && (arguments is not ["protect" or "recover", "--profile", Profile, "--input", _,
+        var archiveSet = arguments is [var operation, ..] && operation.StartsWith("set-", StringComparison.Ordinal);
+        if (!rotation && !archiveSet && (arguments is not ["protect" or "recover", "--profile", Profile, "--input", _,
                 "--output", _, "--key-material", _, "--approved-sha256", var approved, "--openssl", _,
                 "--openssl-sha256", var toolPin] || !ValidDigest(approved) || !ValidDigest(toolPin)))
         {
@@ -27,7 +28,9 @@ internal static class WindowsArchive
         Console.CancelKeyPress += cancel;
         try
         {
-            if (rotation)
+            if (archiveSet)
+                await WindowsArchiveSet.RunAsync(arguments, deadline.Token);
+            else if (rotation)
                 await WindowsArchiveRotation.RunAsync(arguments, deadline.Token);
             else
                 Console.WriteLine(await TransformAsync(arguments[0], arguments[4], arguments[6], arguments[8],
@@ -35,7 +38,7 @@ internal static class WindowsArchive
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
-            ArgumentException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException)
+            ArgumentException or KeyNotFoundException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException)
         {
             Console.Error.WriteLine(error is OperationCanceledException or TimeoutException
                 ? "Windows CMS archive operation exceeded its time limit or was cancelled."

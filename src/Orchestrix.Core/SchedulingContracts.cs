@@ -161,7 +161,8 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
     }
 
     internal Task<bool> MayRunBuildChecksAsync(ScheduledJob job, CancellationToken token) =>
-        storage.TransactAsync(tx => tx.MayRunBuildChecks(job), token);
+        storage is IBuildCheckAuthorityReader reader ? reader.MayRunBuildChecksAsync(job, token) :
+            storage.TransactAsync(tx => tx.MayRunBuildChecks(job), token);
 
     internal Task<SchedulingResult> AcceptBuildCandidateAsync(ScheduledJob job, string reference, CancellationToken token) =>
         storage.TransactAsync(tx => tx.AcceptBuildCandidate(job, reference), token);

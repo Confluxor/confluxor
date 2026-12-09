@@ -373,6 +373,7 @@ public sealed partial class OutcomeReportingService
         if(sink.Version!=1 || p is null || !p.ExportEnabled || Grant(p,actor)?.Export!=true) return false;
         var journal = store as IGovernanceDecisionJournal;
         Guid? recipient = (sink as IRegisteredOutcomeAggregateSink)?.Recipient;
+        if (recipient.HasValue && journal is null) return false;
         if (journal is not null && (recipient is null || p.DeliveryRecipients.IsDefaultOrEmpty ||
             !p.DeliveryRecipients.Contains(recipient.Value))) return false;
         var aggregate=await ExportAsync(workspace,actor,week,token);

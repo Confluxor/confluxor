@@ -8,6 +8,7 @@ internal sealed class CredentialEpochFence
 {
     private readonly string path;
     private readonly byte[] exactDigest;
+    private readonly Dictionary<string, byte[]> artifacts = new(StringComparer.Ordinal);
     private int fenced;
 
     internal CredentialEpochFence(string path, string digest)
@@ -25,6 +26,44 @@ internal sealed class CredentialEpochFence
             version.GetInt32() != 1 || !value.TryGetProperty("generation", out var generation) || generation.GetInt64() <= 0 ||
             !value.TryGetProperty("phase", out var phase) || phase.GetString() != "active")
             throw new InvalidOperationException("The credential epoch is fenced or invalid.");
+        // Early v1 markers fence a process without activating a named backend.
+        if (!value.TryGetProperty("artifacts", out var selected)) return;
+        if (selected.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("The credential epoch has invalid artifacts.");
+        foreach (var artifact in selected.EnumerateObject())
+        {
+            if (artifact.Name is not ("postgres-login" or "postgres-trust" or "management-tls" or "oidc" or "provider") ||
+                artifact.Value.ValueKind != JsonValueKind.String ||
+                artifact.Value.GetString() is not { Length: 64 } pin || !pin.All(char.IsAsciiHexDigit))
+                throw new InvalidOperationException("The credential epoch has an invalid artifact.");
+            artifacts.Add(artifact.Name, Convert.FromHexString(pin));
+        }
+        if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
+    }
+
+    internal bool Selects(string backend) => artifacts.ContainsKey(backend);
+
+    internal void RequireArtifact(string backend, ReadOnlySpan<byte> bytes)
+    {
+        if (!Current() || !artifacts.TryGetValue(backend, out var pin) ||
+            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), pin))
+            throw new InvalidOperationException("The selected backend artifact differs from the active credential epoch.");
+    }
+
+    internal Stream OpenApprovedPublicArtifact(string backend, string path, int limit)
+    {
+        if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
+            (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new InvalidOperationException("An exact regular backend artifact is required.");
+        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : File.OpenRead(path);
+        if (input.Length < 1 || input.Length > limit)
+            throw new InvalidOperationException("The backend artifact length is invalid.");
+        var bytes = new byte[input.Length];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1)
+            throw new InvalidOperationException("The backend artifact changed while reading.");
+        RequireArtifact(backend, bytes);
+        return new MemoryStream(bytes, writable: false);
     }
 
     internal bool Current()
@@ -54,12 +93,14 @@ internal sealed class CredentialEpochFence
     }
 }
 
-internal sealed class CredentialEpochMonitor(CredentialEpochFence fence, IHostApplicationLifetime lifetime) : BackgroundService
+internal sealed class CredentialEpochMonitor(CredentialEpochFence fence, IHostApplicationLifetime lifetime, Action? withdrawPool) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         while (fence.Current() && await timer.WaitForNextTickAsync(stoppingToken)) { }
-        if (!stoppingToken.IsCancellationRequested) lifetime.StopApplication();
+        if (stoppingToken.IsCancellationRequested) return;
+        try { withdrawPool?.Invoke(); }
+        finally { lifetime.StopApplication(); }
     }
 }

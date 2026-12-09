@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The latest V06 delivery repairs scratch recovery and advances NTFS custody, credential activation and runtime governance. The remaining four implementation gaps and installed gates are tracked against the exact candidate. [Scope and evidence](docs/verification/v06-native-closure-progress.md)
+
 The current V06 candidate implements operation-bound exceptions, advances four other partial requirements and fixes the legacy migration role input. The tally is 1 independently verified, 34 implemented with verification outstanding and 4 partial. [Candidate evidence](docs/verification/v06-final-candidate.md)
 
 The overnight checkpoint added effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check and recorded five partial requirements. [Overnight verification](docs/verification/v06-overnight.md)

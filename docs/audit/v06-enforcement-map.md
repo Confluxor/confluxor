@@ -176,3 +176,11 @@ retain the partial dispositions for R-GOV-001 and R-GOV-002.
 
 These rows record the executable changes. The current list of known incomplete
 mediation and evidence paths remains in the [candidate requirement record](../verification/v06-final-candidate.md#requirement-dispositions).
+
+### Continuation, incident administration and delivered results
+
+| Effect | Rule and trusted actor | Current authority and evidence |
+| --- | --- | --- |
+| HTTP continuation and the scheduled engineering pump | EngineeringContinuation v1, exact authenticated or recorded requester | [Core continuation](../../src/Orchestrix.Core/EngineeringWorkflowService.cs) binds the task, run, checkpoint and policy. [PostgreSQL acknowledgement](../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlContinuationAuthority.cs) records the admission or masked denial under the scheduling lock. Provider and local Build checkpoints re-evaluate effect authority. A failed invocation retains its acknowledged intent and records an unconfirmed outcome when the journal is reachable. |
+| Synchronous output returned from continuation | EngineeringDisclosure v1, current requester is the recipient | [Core continuation](../../src/Orchestrix.Core/EngineeringWorkflowService.cs) rechecks scoped authority after execution, acknowledges disclosure separately and rechecks before returning the output. |
+| Incident policy version and incident acknowledgement | OperationalMonitoring v1, current workspace administrator | [IncidentTransaction](../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalIncidents.cs) holds the scheduling lock and rule lock. It writes exact intent and outcome with the local transaction, rolls back the mutation on withdrawal, and persists a denied decision. A claim or local row alone supplies no external delivery authority. |

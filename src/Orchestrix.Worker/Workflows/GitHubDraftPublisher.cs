@@ -74,6 +74,8 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
         if (!target.Reviewers.Contains(m.Reviewer) || target.Repository != git.Repository ||
             target.RepositoryId != git.RepositoryId || target.TargetBranch != git.TargetBranch ||
             !GitCreateDraftBranch.ValidRepository(git.Repository)) return new(DraftPublishState.Conflict);
+        if (!reconcileOnly && branches is GitCreateDraftBranch && !GitCreateDraftBranch.Supports(target))
+            return new(DraftPublishState.Unavailable);
 
         var branch = "orchestrix/draft/" + intent.Digest.ToLowerInvariant();
         if (branch == git.TargetBranch) return new(DraftPublishState.Conflict);

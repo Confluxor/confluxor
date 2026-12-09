@@ -142,3 +142,12 @@ The candidate implements new production entry points under the exact approval.
 R-GOV-003 moves to disposition 2 with a registered operation authority, durable typed evidence and observation-only recovery. Four partial implementation dispositions remain open. Their qualification remains independent. No production exception is eligible. The native checkpoint at
 `d2566611` keeps all qualified results within its original applicability.
 [Requirement-by-requirement evidence](../verification/v06-final-candidate.md#requirement-dispositions)
+
+### Native remediation follow-up
+
+The current tally remains **1 independently verified, 34 implemented with
+verification outstanding, 4 partially implemented**. Read the current
+workstream records for scoped progress on R-GOV-001, R-GOV-002, R-SEC-036 and
+R-SEC-040 and the independent gates for each. The prior table contains
+historical dispositions and verification inputs.
+[Current implementation and native findings](../verification/v06-native-closure-progress.md)

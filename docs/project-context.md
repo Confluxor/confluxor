@@ -1058,3 +1058,15 @@ are optional infrastructure. Provider/platform dependencies in Core stay
 outside the product boundary. Npgsql, Envoy, libcurl/OpenSSL, platform custody
 and OpenSSH remain replaceable adapter dependencies. V11 and R-OBS-026 retain
 their existing independent gates.
+
+### V06 native remediation follow-up
+
+The exact starting product is `8457a7cf3b8e8937305360e79d012862259555f0`.
+Native T07 failed at reflection-dependent scratch ticket creation. The new
+code preserves the v1 receipt and uses generated JSON on creation and
+recovery. The archive comparison crosses snapshot schemas and requires a
+separate protected fixture approval. Publication and installed verification
+have narrower failure boundaries and remain open pending matched native
+receipts. Four requirement dispositions remain partial. The original
+reference profile is preserved. No change expands V06 into portal
+administration or release. [Sources, limits and verification](verification/v06-native-closure-progress.md)

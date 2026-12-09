@@ -21,3 +21,13 @@ accounting rules through replacement and recoverable uncertainty.
 
 [Exact owner approval](../verification/v06-owner-approvals/owner-architecture-approval.txt)
 · [Deployment controls](../deployment/v06-approved-mechanisms.md)
+
+The native Windows archive adapter adds a single inventory with an exclusive
+NTFS lock and write-through publication of each inventory state. The
+Windows confirmation digest has its own versioned byte format. A separately
+approved recovery path retains access to historical custody after normal
+reader withdrawal. The Worker binds an OIDC configuration and TLS leaf to
+the same bytes it loads, and passes the approved PostgreSQL root collection
+directly to Npgsql. Observing withdrawal clears the local pool during Worker
+shutdown. Installed trust transitions and database server-side login and
+session revocation remain separate controls.

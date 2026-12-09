@@ -549,3 +549,19 @@ affected child, HTTP timeout phase and known terminal job state where the
 retained logs are insufficient. Use only disposable native PostgreSQL
 fixtures. The managed sandbox cannot provide the necessary System V IPC.
 [Per-workload evidence and procedure](verification/v06-final-candidate.md)
+
+### V06 restart and native qualification
+
+A reflection-disabled test host failing at Git scratch ticket creation
+requires the V06 source-generated receipt fix. Use the supported Git and
+Python executables and retain the existing private scratch contents for
+reconciliation if custody is uncertain. After fixing the source, verify both
+replay and cleanup through the original restart-and-restore body.
+
+Use a private canonical Darwin temporary directory under `/private/tmp`
+when running the native and managed V06 fixtures. The platform queue
+rejects symlinked state ancestry. A client timeout or server-side 499 in
+publication does not identify the outcome of the database transaction.
+Use the fixture's exact selected statement, commit, ready-message and
+withholding receipts along with separate durable-state and external-effect
+checks. [Retained diagnostic interpretation](verification/v06-native-closure-progress.md)

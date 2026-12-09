@@ -84,7 +84,7 @@ public sealed partial class ManagementIdentity
 
     internal static ManagementIdentity Load(Stream stream) => Load(stream, null);
 
-    private static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256)
+    internal static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256)
     {
         byte[]? expectedRevocations = null;
         if (recoveryRevocationsSha256 is not null)
