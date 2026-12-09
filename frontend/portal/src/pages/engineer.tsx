@@ -6,6 +6,7 @@ import { href, type Route } from '../routes';
 import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } from '../ui';
 import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
 import { RunHistory } from './run-history';
+import { PersonalIncidents } from './personal-incidents';
 import { PersonalCases } from './personal-cases';
 import { PersonalGovernance } from './personal-governance';
 import { PersonalProviderEvidence } from './personal-provider-evidence';
@@ -146,8 +147,9 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
         </div>
         <Feedback error={mutation.error} pending={mutation.busy}/>{mutation.result && <Facts data={mutation.result}/>}
       </Panel>
-      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches']].map(([key, title]) =>
+      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches'],['incidents','Personal incidents']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
+      {tab === 'incidents' && <PersonalIncidents task={task} run={run}/>}
       {tab === 'unresolved' && <PersonalCases task={task} run={run}/>}
       {tab === 'provider-evidence' && <PersonalProviderEvidence task={task} run={run}/>}
       {tab === 'governance' && <PersonalGovernance key={[workspace,task,run].join(':')} task={task} run={run}/>}
