@@ -42,11 +42,15 @@ export function StageGraph({ stages }: { stages: Row[] }) {
           const previous = graph.find(prior => prior.role === dependency);
           return previous ? <line key={node.role + index} x1={previous.x + 138} y1={previous.y + 23} x2={node.x} y2={node.y + 23}/> : null;
         }))}
-        {graph.map(node => <a key={node.role} href="#stage-evidence" aria-label={node.role + ' ' + text(node.stage.state) + ' evidence'}
-          onClick={event => { event.preventDefault(); setSelection(node.role); }}>
-          <rect x={node.x} y={node.y} width="138" height="46" rx="7" /><text x={node.x + 8} y={node.y + 19}>{node.role.slice(0, 18)}</text>
-          <text x={node.x + 8} y={node.y + 37}>{text(node.stage.state).slice(0, 18)}</text>
-        </a>)}
+        {graph.map(({role, stage, x, y}) => {
+          const label = role.slice(0, 18);
+          const state = text(stage.state).slice(0, 18);
+          return <a key={role} href="#stage-evidence" aria-label={label + ' ' + state + ' evidence'}
+            onClick={event => { event.preventDefault(); setSelection(role); }}>
+            <rect x={x} y={y} width="138" height="46" rx="7" />
+            <text x={x + 8} y={y + 19}>{label}{' '}<tspan x={x + 8} y={y + 37}>{state}</tspan></text>
+          </a>;
+        })}
       </svg></div>
       {selected && <div id="stage-evidence"><h3>{selection} evidence</h3><Facts data={selected.stage}/></div>}</>}
     <details open><summary>Accessible stage table</summary><Table caption="Stage execution and funding" data={stages}
