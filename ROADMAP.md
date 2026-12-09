@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-Private V06/V06.1 integration is in progress. The Worker, CLI and unified console share scoped installation reads and membership discovery. Native and protected acceptance, configuration lifecycle and complete governance mediation remain open. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
+Private V06/V06.1 integration is in progress. The Worker, CLI and optional console share personal onboarding, membership discovery, scoped installation reads, managed stop controls, enrolled engineering generations and bounded global USD limits. Remaining work includes independently verified rule coverage, backend-specific credential withdrawal, management and reporting parity, native qualification, protected approvals and controlled performance. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
 
 The latest V06 delivery repairs scratch recovery and advances NTFS custody, credential activation and runtime governance. The remaining four implementation gaps and installed gates are tracked against the exact candidate. [Scope and evidence](docs/verification/v06-native-closure-progress.md)
 
