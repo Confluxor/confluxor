@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid } from '../api';
 import { createScope } from '../session';
-import { telemetryProfileRead, telemetryProfileManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
   telemetryProfileRead, telemetryProfileManage,
-  recoveryGrant, deliveryGrant, exceptionsGrant, infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
+  recoveryGrant, qualityGrant, driftGrant, deliveryGrant, exceptionsGrant, infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
   discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, executionRead, executionManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);

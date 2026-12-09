@@ -31,6 +31,7 @@ internal sealed partial class InstallationManagementApi
         [TrustRead] = "platform:trust:read",
         [IncidentsRead] = IncidentsScope,
         [DeliveryRead] = DeliveryScope, [ExceptionsRead] = ExceptionsScope,
+        [QualityRead] = QualityScope, [DriftRead] = DriftScope,
         [TelemetryProfileRead] = TelemetryProfileReadScope, [TelemetryProfileManage] = TelemetryProfileManageScope,
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
@@ -144,6 +145,16 @@ internal sealed partial class InstallationManagementApi
         };
         if (fundingManaged && (path == null || journal is not IGlobalFundingCeilings))
             throw new InvalidOperationException("Managed financial ceilings require installation grants and durable accounting.");
+        var evaluationPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_FILE");
+        var evaluationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_SHA256");
+        InstallationEvaluationEnrollment? evaluation = null;
+        if (evaluationPath != null || evaluationPin != null)
+        {
+            if (evaluationPath == null || evaluationPin == null || path == null || config.Deployment is not { } evaluationDeployment ||
+                telemetry?.OperationsWorkspace is not { } evaluationWorkspace || journal is not IInstallationEvaluationReader)
+                throw new InvalidOperationException("Installation evaluation requires operations workspace, grants and durable policy evidence.");
+            evaluation = new(evaluationPath, evaluationPin, evaluationDeployment, evaluationWorkspace);
+        }
         var discovery = ModelDiscoveryEnrollment.Read(Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY"));
         if (discovery.Any(id => path == null || providers?.HasModelDiscovery(id) != true))
             throw new InvalidOperationException("Model discovery requires a registered metadata adapter and installation grants.");
@@ -166,6 +177,7 @@ internal sealed partial class InstallationManagementApi
         bool PurposeCurrent(string? operation) => operation switch
         {
             DeliveryRead => telemetry?.ObservationPolicyCurrent() != false,
+            QualityRead or DriftRead => evaluation?.Current() == true && telemetry?.ObservationPolicyCurrent() == true,
             ExceptionsRead => exceptionRegistry?.Current() != false,
             TelemetryProfileRead or TelemetryProfileManage => telemetry?.ObservationPolicyCurrent() != false &&
                 telemetryProfiles?.Current() != false,
@@ -261,6 +273,7 @@ internal sealed partial class InstallationManagementApi
                     (op != QueueRead || queue != null) &&
                     (op != TelemetryProfileManage || CanManageTelemetry()) &&
                     (op != RecoveryRead || CanReadRecovery()) &&
+                    (op is not (QualityRead or DriftRead) || evaluation!.Rules(op == DriftRead).Length != 0 && Authorize("workspace:admin") == actor) &&
                     (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                     (op is not (ProviderRegistrationRead or ProviderRegistrationManage) || CanReadRegistrations()) &&
@@ -285,7 +298,7 @@ internal sealed partial class InstallationManagementApi
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 if (telemetryConfiguration && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{TelemetryProfileManage}/{providerAction}")));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead or DeliveryRead => GovernanceRule.OperationalMonitoring, ExceptionsRead => GovernanceRule.GuardrailEligibility, TelemetryProfileRead or TelemetryProfileManage => GovernanceRule.TelemetryConfigurationAuthority, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead or DeliveryRead or QualityRead or DriftRead => GovernanceRule.OperationalMonitoring, ExceptionsRead => GovernanceRule.GuardrailEligibility, TelemetryProfileRead or TelemetryProfileManage => GovernanceRule.TelemetryConfigurationAuthority, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
                     RoutingRead or RoutingManage => GovernanceRule.EngineeringRoutingAuthority,
                     ExecutionRead or ExecutionManage => GovernanceRule.EngineeringExecutionAuthority,
                     _ => GovernanceRule.DeploymentControls };
@@ -300,6 +313,11 @@ internal sealed partial class InstallationManagementApi
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.StatusCode(403);
                 }
+                if (operation is QualityRead or DriftRead)
+                    return await DeliverEvaluationAsync(context, operation == DriftRead, actor.PrincipalId, evaluation!,
+                        (IInstallationEvaluationReader)journal, path, deployment, current, decision,
+                        () => Authorize(scope) == actor && Authorize("workspace:admin") == actor && EpochCurrent() && PurposeCurrent(operation),
+                        holdRegistrationEpoch, Record);
                 if (operation == IncidentsRead)
                 {
                     var reader = (IInstallationIncidentReader)journal;
@@ -616,6 +634,8 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/platform/infrastructure", (Func<HttpContext, Task<IResult>>)(c => Handle(c, InfrastructureRead)));
         app.MapGet("/api/v1/platform/trust", (Func<HttpContext, Task<IResult>>)(c => Handle(c, TrustRead)));
         app.MapGet("/api/v1/platform/queue", (Func<HttpContext, Task<IResult>>)(c => Handle(c, QueueRead)));
+        app.MapGet(EvaluationPath + "quality", (Func<HttpContext, Task<IResult>>)(c => Handle(c, QualityRead)));
+        app.MapGet(EvaluationPath + "drift", (Func<HttpContext, Task<IResult>>)(c => Handle(c, DriftRead)));
         app.MapGet(IncidentsPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, IncidentsRead)));
         app.MapGet("/api/v1/platform/runtime", (Func<HttpContext, Task<IResult>>)(c => Handle(c, RuntimeRead)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));

@@ -1,5 +1,8 @@
 {
   "unit": {
+    "tests/installation-evaluation.unit.tsx :: renders enrolled quality and withheld drift without inferring zero": 1,
+    "tests/installation-evaluation.unit.tsx :: rejects cross-scope, substituted metric, stale value and fabricated cohort evidence": 1,
+    "tests/installation-evaluation.unit.tsx :: checks drift evidence classification and preserves explicit insufficient coverage": 1,
     "tests/telemetry-profiles.unit.tsx :: shows deployment-owned sampling without write controls": 1,
     "tests/telemetry-profiles.unit.tsx :: withholds invalid telemetry authority, provenance and sampling configurations": 1,
     "tests/telemetry-profiles.unit.tsx :: uses the exact CLI-compatible stage, activation and rollback versions while showing running sampling": 1,

@@ -39,3 +39,5 @@ export const exceptionsGrant = 'installation.governance.exceptions.read';
 
 export const telemetryProfileRead = 'installation.telemetry.profiles.read';
 export const telemetryProfileManage = 'installation.telemetry.profiles.manage';
+
+export const qualityGrant = 'installation.telemetry.quality.read', driftGrant = 'installation.telemetry.drift.read';
