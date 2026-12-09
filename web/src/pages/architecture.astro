@@ -1,0 +1,118 @@
+---
+import Guide from "../layouts/Guide.astro";
+import Diagram from "../components/Diagram.astro";
+import {
+  boundaries,
+  deployments,
+  dimensions,
+  workflow,
+} from "../content/product";
+import { href } from "../config/publication.mjs";
+---
+
+<Guide path="architecture/">
+  <Diagram
+    id="system"
+    alt="Work item, policy and provider route enter Confluxor Core. Independent verification and human review contribute to retained evidence."
+    width={700}
+    height={290}
+    eager
+  />
+  <section class="prose-block">
+    <h2>Core and boundaries</h2>
+    <p>
+      Provider and platform adapters sit outside the .NET Core. The management
+      layer owns client access. PostgreSQL supplies a reference persistence
+      implementation for durable workflows.
+    </p>
+    <dl class="definition-list">
+      {boundaries.map(([label, text]) => (
+        <div>
+          <dt>{label}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+  <section class="prose-block">
+    <h2>Eight independent dimensions</h2>
+    <p>
+      Choose these dimensions independently. Routing admits the combinations
+      that meet the workspace’s capability, funding and execution policies.
+    </p>
+    <dl class="definition-list">
+      {dimensions.map(([label, text]) => (
+        <div>
+          <dt>{label}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+  <section class="prose-block" id="deployments">
+    <h2>Deployment topologies</h2>
+    {deployments.map((mode) => (
+      <div id={mode.id} class="nested">
+        <h3>{mode.title}</h3>
+        <p>{mode.text}</p>
+        <Diagram
+          id={mode.id}
+          alt={mode.items.join(", ")}
+          width={700}
+          height={154}
+        />
+      </div>
+    ))}
+    <p>
+      Amazon Cognito is the reference identity provider. Compatible alternatives
+      are conditional on identity and deployment contracts. Provider
+      authentication uses the selected adapter and remains independent from
+      workspace sign-in.
+    </p>
+  </section>
+  <section class="prose-block" id="workflow">
+    <h2>Engineering workflow</h2>
+    <p>
+      Analyze, Assist and Build expose different operations. This example shows
+      how dependency-aware stages and human gates can compose.
+    </p>
+    <Diagram
+      id="workflow"
+      alt="Admission and reservation precede execution. Work can pause for clarification. Checks and review precede authorised effects and evidence."
+    />
+    <ol class="steps">
+      {workflow.map(([title, text]) => (
+        <li>
+          <strong>{title}</strong>
+          <span>{text}</span>
+        </li>
+      ))}
+    </ol>
+  </section>
+  <section class="prose-block" id="governance">
+    <h2>Governance and independent verification</h2>
+    <Diagram
+      id="governance"
+      alt="A candidate reaches independently protected checks and review. Exact human approval gates permitted publication."
+    />
+    <p>
+      Verification and review provide evidence for that particular candidate.
+      Current authority and an unchanged approval manifest gate draft
+      publication. Uncertain external effects enter reconciliation before retry.
+    </p>
+    <a href={href("security/")}>Read security and governance</a>
+  </section>
+  <section class="prose-block" id="signals">
+    <h2>Observability data flow</h2>
+    <Diagram
+      id="signals"
+      alt="Scheduler and review evidence is stored durably and projected into scoped management views, with an optional export path."
+    />
+    <p>
+      Execution, reservations, settlement and review produce durable evidence.
+      Scoped projections support incident, cost and quality investigation.
+      Compatible operational exports are optional deployment configuration.
+    </p>
+    <a href={href("observability/")}>Explore observability</a>
+  </section>
+</Guide>

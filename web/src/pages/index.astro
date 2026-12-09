@@ -1,0 +1,193 @@
+---
+import Availability from "../components/Availability.astro";
+import Countdown from "../components/Countdown.astro";
+import ExecutionDiagram from "../components/ExecutionDiagram.astro";
+import Site from "../layouts/Site.astro";
+import Code from "../components/Code.astro";
+import Diagram from "../components/Diagram.astro";
+import Sign from "../components/Sign.astro";
+import { href, publication } from "../config/publication.mjs";
+import { features, deployments, workflow } from "../content/product";
+import { commands } from "../content/commands";
+const privatePreview = publication.mode === "private-preview";
+const released = publication.mode === "public-release";
+const highlights = [
+  [
+    "coordinate",
+    "Coordinate",
+    "Bring models, agents and engineering work into one governed workflow.",
+  ],
+  [
+    "control",
+    "Control",
+    "Apply explicit authority, policy and bounded spending.",
+  ],
+  [
+    "verify",
+    "Verify",
+    "Run independent checks and review the exact candidate.",
+  ],
+  ["evidence", "Record", "Keep attributable evidence from request to outcome."],
+];
+---
+
+<Site path="">
+  <div class="wrap">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>
+          Orchestrate AI. <span>Keep engineering in control.</span>
+        </h1>
+        <p>
+          Confluxor is an engineering orchestration and governance platform.
+          Coordinate AI models, agents and engineering workflows across local
+          and cloud providers. Control execution, cost, security and quality
+          without surrendering engineering authority.
+        </p>
+        <div class="actions">
+          <a class="button primary" href={href("getting-started/")}>
+            Getting started <Sign id="arrow" />
+          </a>
+          <a class="button" href={href("architecture/")}>
+            View architecture
+          </a>
+          {(privatePreview || released) && (
+            <a class="text-action" href={publication.repository} rel="external">
+              {publication.indexable ? "View source" : "View private source"}{" "}
+              <Sign id="external" />
+            </a>
+          )}
+        </div>
+      </div>
+      <div class="execution-panel">
+        <ExecutionDiagram />
+        {released ? (
+          <a class="button" href={href("releases/")}>
+            View release information
+          </a>
+        ) : (
+          <Countdown />
+        )}
+      </div>
+    </section>
+    <div class="highlights">
+      {highlights.map(([icon, title, copy]) => (
+        <div>
+          <Sign id={icon} />
+          <div>
+            <p class="mono">{title}</p>
+            <p>{copy}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>Engineering controls</h2>
+        <p>
+          Choose eligible models and funding, set limits for every run, and give
+          engineers independent evidence for review and approval.
+        </p>
+      </header>
+      <div class="capabilities">
+        {features.map((feature) => (
+          <a href={href(`features/#${feature.id}`)}>
+            <span>
+              <strong>{feature.title}</strong>
+              <span>{feature.summary}</span>
+            </span>
+            <Sign id="arrow" />
+          </a>
+        ))}
+      </div>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>From work item to evidence</h2>
+        <p>
+          A representative Build workflow. Dependencies, checks and approvals
+          vary by work mode and workspace policy.
+        </p>
+      </header>
+      <Diagram
+        id="workflow"
+        alt="Work passes through authorisation, reservation and execution before verification, review and evidence. Clarification can pause a dependent step."
+      />
+      <ol class="steps">
+        {workflow.map(([title, text]) => (
+          <li>
+            <strong>{title}</strong>
+            <span>{text}</span>
+          </li>
+        ))}
+      </ol>
+      <a class="text-action" href={href("architecture/#workflow")}>
+        Explore the workflow <Sign id="arrow" />
+      </a>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>Deployment options</h2>
+        <p>
+          Run Confluxor locally or on hosted infrastructure. Individuals and
+          organisations can use the headless CLI and API or add the optional
+          browser portal.
+        </p>
+      </header>
+      <div class="deployment-grid">
+        {deployments.map((mode) => (
+          <div>
+            <h3>{mode.title}</h3>
+            <p>{mode.text}</p>
+            <a href={href(`architecture/#${mode.id}`)}>View topology</a>
+          </div>
+        ))}
+      </div>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>One optional portal, two modes</h2>
+        <p>
+          Admin manages workspaces and reviews the installation’s operating
+          state. User brings assigned work, run evidence and engineering review
+          into one place. Both use the same server-side authorisation.
+        </p>
+      </header>
+      <a class="text-action" href={href("portal/")}>
+        Explore the portal <Sign id="arrow" />
+      </a>
+    </section>
+    <section class="home-section home-end">
+      <div>
+        {privatePreview ? (
+          <>
+            <h2>Get started from source</h2>
+            <p>
+              Engineers with checkout access can validate a configuration
+              without acquiring provider or database resources.{" "}
+              {publication.indexable
+                ? "Use the installation guide for approved release channels."
+                : "Public installation channels are listed on the installation page."}
+            </p>
+            <Code {...commands.probe} />
+            <a href={href("installation/")}>Read the installation guide</a>
+          </>
+        ) : (
+          <>
+            <h2>Product availability</h2>
+            <Availability resources={["source", "downloads"]} />
+            <a href={href("releases/")}>View release information</a>
+          </>
+        )}
+      </div>
+      <div>
+        <h2>Apache 2.0 licensing</h2>
+        <p>
+          Confluxor V1.0 is licensed under the Apache License, Version 2.0. See
+          releases for public source and download availability.
+        </p>
+        <a href={href("contributing/")}>Licence and contributions</a>
+      </div>
+    </section>
+  </div>
+</Site>

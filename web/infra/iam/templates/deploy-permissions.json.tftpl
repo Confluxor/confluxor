@@ -1,0 +1,9 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "${content}/*"},
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": ["${archive}", "${content}"]},
+    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ["${archive}/control/current.json", "${archive}/releases/*", "${archive}/records/*"]},
+    {"Effect": "Allow", "Action": ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation", "cloudfront:GetDistribution"], "Resource": "${distribution}"}
+  ]
+}

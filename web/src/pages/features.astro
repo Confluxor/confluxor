@@ -1,0 +1,36 @@
+---
+import Guide from "../layouts/Guide.astro";
+import { features, providers } from "../content/product";
+---
+
+<Guide path="features/">
+  <nav class="topic-links" aria-label="On this page">
+    {features.map((feature) => (
+      <a href={`#${feature.id}`}>{feature.title}</a>
+    ))}
+  </nav>
+  {features.map((feature) => (
+    <section class="prose-block" id={feature.id}>
+      <h2>{feature.title}</h2>
+      <p>{feature.summary}</p>
+      <ul>
+        {feature.points.map((point) => (
+          <li>{point}</li>
+        ))}
+      </ul>
+      {feature.id === "providers" && (
+        <>
+          <h3>Execution and funding options</h3>
+          <dl class="definition-list">
+            {providers.map(([name, text]) => (
+              <div>
+                <dt>{name}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </section>
+  ))}
+</Guide>

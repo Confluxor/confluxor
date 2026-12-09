@@ -1,0 +1,27 @@
+function querySuffix(query) {
+  var pairs = [];
+  Object.keys(query).forEach(function (key) {
+    var field = query[key];
+    (field.multiValue || [field]).forEach(function (item) {
+      pairs.push(key + "=" + item.value);
+    });
+  });
+  return pairs.length ? "?" + pairs.join("&") : "";
+}
+
+function handler(event) {
+  var request = event.request;
+  var host = request.headers.host.value.toLowerCase();
+  var apex = ${jsonencode(domain)};
+  if (host !== apex && host !== "www." + apex) {
+    return {statusCode: 403, statusDescription: "Forbidden"};
+  }
+  var path = request.uri;
+  if (host !== apex) {
+    return {statusCode: 308, statusDescription: "Permanent Redirect",
+      headers: { location: {value: "https://" + apex + path + querySuffix(request.querystring)} }};
+  }
+  if (path.endsWith("/")) request.uri += "index.html";
+  else if (!path.split("/").pop().includes(".")) request.uri += "/index.html";
+  return request;
+}

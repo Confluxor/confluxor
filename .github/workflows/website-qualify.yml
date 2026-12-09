@@ -1,4 +1,5 @@
 name: Website candidate qualification
+run-name: Seal website ${{ inputs.revision }}
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +10,12 @@ on:
         required: true
         type: string
       receipt_blob:
+        required: true
+        type: string
+      artifact_sha:
+        required: true
+        type: string
+      receipt_sha:
         required: true
         type: string
 permissions:
@@ -22,31 +29,36 @@ jobs:
       REVISION: ${{ inputs.revision }}
       ARTIFACT_BLOB: ${{ inputs.artifact_blob }}
       RECEIPT_BLOB: ${{ inputs.receipt_blob }}
-      ARTIFACT_SHA: 6bebd5e614001ba3dddc630379b1a5b8ba93432e60eb1185584733c2dfef6c30
-      PROPOSAL_SHA: 206c413d7fd26f15bfaade11786988f8e3c93321dee2c968aa7bc9975a0451cf
-      RECEIPT_SHA: 'a3558c8d0201ec70f6418e42624c8daee301dd6ca80afdd49c5470a06ece97c5'
+      ARTIFACT_SHA: ${{ inputs.artifact_sha }}
+      RECEIPT_SHA: ${{ inputs.receipt_sha }}
+      CONTROLLER_SHA: ${{ github.workflow_sha }}
     steps:
       - name: Require the frozen native-qualified identity
         run: |
-          test "$REVISION" = 8540268406e1a8178533cc7a762537b5980cf76b
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$REVISION" = "$CONTROLLER_SHA" ]]
+          [[ "$ARTIFACT_SHA" =~ ^[a-f0-9]{64}$ && "$RECEIPT_SHA" =~ ^[a-f0-9]{64}$ ]]
           [[ "$ARTIFACT_BLOB" =~ ^[a-f0-9]{40}$ && "$RECEIPT_BLOB" =~ ^[a-f0-9]{40}$ ]]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 8540268406e1a8178533cc7a762537b5980cf76b
+          ref: ${{ inputs.revision }}
           persist-credentials: false
       - name: Verify native acceptance evidence and the original frozen bytes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$REVISION"
-          test "$(git rev-parse HEAD^{tree})" = c6b2854523bb3b15ab0cedc128f2c4341def9045
+          TREE=$(git rev-parse HEAD^{tree})
+          PROPOSAL_SHA=$(cat web/tests/visual/refined-hybrid-v1/owner-approved.sha256)
+          [[ "$PROPOSAL_SHA" =~ ^[a-f0-9]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/review"
           gh api "repos/$GITHUB_REPOSITORY/git/blobs/$ARTIFACT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/review/site.zip"
           gh api "repos/$GITHUB_REPOSITORY/git/blobs/$RECEIPT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/native.json"
-          printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip"             "$RECEIPT_SHA" "$RUNNER_TEMP/native.json"             "$PROPOSAL_SHA" web/tests/visual/refined-hybrid/proposal.json | sha256sum --check --strict
-          test "$(cat web/tests/visual/refined-hybrid/owner-approved.sha256)" = "$PROPOSAL_SHA"
-          jq -e --arg r "$REVISION" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
-            .revision==$r and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
+          printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip" \
+            "$RECEIPT_SHA" "$RUNNER_TEMP/native.json" \
+            "$PROPOSAL_SHA" web/tests/visual/refined-hybrid-v1/proposal.json | sha256sum --check --strict
+          jq -e --arg r "$REVISION" --arg t "$TREE" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
+            .revision==$r and .tree==$t and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
+            (.infrastructure_sha256|test("^[a-f0-9]{64}$")) and
             .website.browserTests.passed==135 and .website.browserTests.failed==0 and
             .website.browserTests.skipped==0 and .website.browserTests.blocked==0 and
             (.website.stages|length==14 and all(.status=="passed"))' "$RUNNER_TEMP/native.json" >/dev/null

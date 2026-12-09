@@ -1,0 +1,135 @@
+---
+import Availability from "../components/Availability.astro";
+import Guide from "../layouts/Guide.astro";
+import Code from "../components/Code.astro";
+import { href, publication } from "../config/publication.mjs";
+import { channels, commands } from "../content/commands";
+---
+
+<Guide path="installation/">
+  <p class="callout">
+    <strong>{publication.label}.</strong>{" "}
+    {publication.version
+      ? `Selected release ${publication.version}.`
+      : "Check the release page for approved downloads and supported installation channels."}
+  </p>
+  <section class="prose-block" id="channels">
+    <h2>Installation channels</h2>
+    {publication.mode === "public-prelaunch" ? (
+      <Availability
+        resources={[
+          "source",
+          "installation",
+          "homebrew",
+          "packages",
+          "containers",
+          "downloads",
+        ]}
+      />
+    ) : (
+      <div data-install-tabs class="install-tabs">
+        <div
+          data-tab-list
+          class="tab-list"
+          aria-label="Installation channels"
+          hidden
+        >
+          {channels.map(({ id, label }) => (
+            <button type="button" id={`tab-${id}`} data-panel={`panel-${id}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {channels.map((channel) => (
+          <section id={`panel-${channel.id}`} class="tab-panel">
+            <h3>{channel.title}</h3>
+            {!publication.indexable && <p>{channel.description}</p>}
+            {channel.id === "source" &&
+            publication.mode === "public-release" ? (
+              <a href={publication.repository}>Browse the released source</a>
+            ) : channel.id === "source" ? (
+              <>
+                <p>
+                  Use Git, Python 3.9+ for the probe and the stable .NET 10 SDK
+                  required by your checkout. The documented portable probe
+                  requires the 10.0.300 SDK line or later within .NET 10.
+                  Durable workspace workflows use a dedicated PostgreSQL 17
+                  reference database.
+                </p>
+                <Code {...commands.probe} />
+                <Code {...commands.worker} />
+                <p>
+                  The reference heartbeat worker logs startup and periodic
+                  activity. Stop it with Ctrl+C. Workflow execution requires
+                  separate management and provider configuration.
+                </p>
+              </>
+            ) : publication.downloads.some(
+                (item) => item.channel === channel.id,
+              ) ? (
+              publication.downloads
+                .filter((item) => item.channel === channel.id)
+                .map((item) => (
+                  <>
+                    <p>
+                      <a href={item.url} rel="external">
+                        Download {item.file}
+                      </a>
+                    </p>
+                    <p class="checksum">
+                      SHA-256 <code>{item.sha256}</code>
+                    </p>
+                    <Code
+                      title="Install the approved artifact"
+                      where={publication.version}
+                      code={item.install}
+                    />
+                  </>
+                ))
+            ) : (
+              <p class="evidence">Unavailable in this publication state</p>
+            )}
+          </section>
+        ))}
+      </div>
+    )}
+  </section>
+  <section class="prose-block">
+    <h2>Choose a deployment</h2>
+    <p>
+      Run the control plane locally or on hosted infrastructure. The supported
+      platform and package combinations are listed with approved release
+      artifacts.
+    </p>
+    <a href={href("architecture/#deployments")}>Compare deployment options</a>
+  </section>
+  <section class="prose-block">
+    <h2>Initial configuration and basic checks</h2>
+    <p>
+      Select a provider, configure the exact model and deployment limits, and
+      supply the provider credential through the approved host mechanism. Use
+      the CLI with the management APIs, or configure the optional portal when
+      appropriate.
+    </p>
+    <ul class="plain-links">
+      <li>
+        <a href={href("configuration/")}>
+          Configure providers, identity and persistence
+        </a>
+      </li>
+      <li>
+        <a href={href("cli/")}>Use the engineer CLI</a>
+      </li>
+    </ul>
+    {!publication.indexable && <Code {...commands.doctor} />}
+    {!publication.indexable && (
+      <p>
+        If startup fails, compare the SDK, host architecture and selected
+        profile with the checkout instructions. Confirm environment
+        prerequisites and inspect the reported validation error before enabling
+        provider dispatch. Package upgrade and uninstall procedures remain
+        pending release packaging.
+      </p>
+    )}
+  </section>
+</Guide>

@@ -1,0 +1,9 @@
+# Confluxor V1.0 website review
+
+The permanent pages describe the intended V1.0 product. The public pre-launch banner, date and availability controls explain when source, packages and installation channels can open. The product-facing roadmap replaces internal milestone commentary. Product scope follows the owner-approved amendment at `8f083285f0f23ddbdb968697cc7b178385068c02`, including typed deployment defaults and the scoped Admin responsibilities for custody, discovery and model eligibility.
+
+The earlier website wireframes were removed. The available native test captures show the former Orchestrix identity and sample test states, and the older generated images are website design boards. The previously approved final Confluxor portal design screenshot files and their approval record could not be located in the available workspace. The portal describes both modes in text and shows Coming Soon for production screenshots. No replacement image has been inferred to have owner approval.
+
+The new [visual review gallery](../tests/visual/refined-hybrid-v1/index.html) uses the same viewport and deterministic date as the two historical baseline sets. The [initial public deployment receipt](deployment-receipt-2026-12-09.md) records the independently verified live revision. The [maintenance procedure](../deployment/README.md) explains the exact update review, temporary credentials, rollback and operator recovery. This website branch changes website paths and the two existing website workflow files. Product engineering and acceptance are owned by the lead product agent.
+
+Owner review covers homepage positioning, the intended capability and deployment descriptions, the revised roadmap, portal image availability and the newly captured visual proposal. Public publication uses the exact qualified artifact after owner approval.

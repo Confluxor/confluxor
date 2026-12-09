@@ -1,0 +1,31 @@
+{
+  "revision": "226313c858d9f95a3e59bd6ea8a201790ff69968",
+  "source": "afe5e79e2180ae0e1754da212c13cf615458cca404ad922c8d26be49a60f5828",
+  "images": {
+    "private-preview-home-light.png": "dd37622e523e80c9d1e644115f9ae70f5bba3f9bd323b43f0cb4b1a69d4a146c",
+    "private-preview-home-mobile.png": "776cb5a2bc8724978e6fd723378abec69ea85d6988f025fe90d262b6af04349e",
+    "private-preview-home-dark.png": "e3f52ee78c5b681cbcbbe2a8fd1af7be111db8eb0d3fd41530d170744cf8f4a8",
+    "private-preview-architecture.png": "542714e051b553a3800c9bde34ca9017acb7de8d8fb44b9cef937cde2fcde79c",
+    "private-preview-features.png": "0ccf47036b7c71e359e336c0f3c7bc922f767b5b96b5ac302e98e655d354b908",
+    "private-preview-installation.png": "0613f87270c9bfc2e62fba37285835e1c325b3c8bc214d2ab50a65a87824c5bc",
+    "private-preview-installation-mobile-dark.png": "b4e4ba869e7cd4e667e9f92b075de8572367c75482108d7b03f64393ed439e34",
+    "private-preview-docs-navigation.png": "9f2d6a97b95930b5015568d983294805dc6968d8897f1a67dc7a97e46b1bc944",
+    "private-preview-portal.png": "c18d04b4b30a47997f9ef17abb58dcb086714329c56e32a0b56b32cad56f594b",
+    "private-preview-release-preview.png": "24014496e3842c67e412b92b77e3fabf91ce05d21cc1890ce3790a638ee0de30",
+    "private-preview-not-found.png": "375b8dcce08695369986d9f53e4c0a1d562d48e11534ee48d1ec320c055d22f9",
+    "public-prelaunch-home-light.png": "0aef5fba6f7cb64e5e2ed7176c3e6dc917394b25b7d423a9e3e414d52863cc0e",
+    "public-prelaunch-home-mobile.png": "596d84f0ef4e433c81221e29cb6c0e77c9bad8528c8eeb293dfe57457d12c87b",
+    "public-prelaunch-home-dark.png": "05dba65dd2fa095a37feaf52cf1b681ae25264124d4e6b8871083465af4918ce",
+    "public-prelaunch-architecture.png": "8b00ca41b6f250dfe367ae5eecdedf39bb4c0f9d89864f54733eb184c7bac7f6",
+    "public-prelaunch-features.png": "7bbedbdf5802cdbbdc6859e23ad1e49b31cba604e550eaa5260d2297286cbea1",
+    "public-prelaunch-installation.png": "de77d34361a60c96458f4e09b7281c129edfeb035f8d11e5319dafeac496320f",
+    "public-prelaunch-installation-mobile-dark.png": "4fbde7fef964e7abb715d323b7e947a11b528fdc988481b6c4a7580d273ed262",
+    "public-prelaunch-docs-navigation.png": "033e7ebcf9c9dfc7d33d4108898b2027915da3ff1067467422cea6c061ca6d53",
+    "public-prelaunch-portal.png": "e2778a111244dedec420b5b3f36d8b2caa9607b7236b4a9640990feb18d2c739",
+    "public-prelaunch-release-preview.png": "2ce1eacf5a5f0470267c4f4380e1bae5828625cf1f551dce0584dec5afdd6c90",
+    "public-prelaunch-not-found.png": "27728546aec2bab12f6040283882fa4703e734118f3585af6f1ccbb6d332c353"
+  },
+  "privatePreview": "d9c1e3f943d729b2a6a3f3153c10d7023d152d83818cf692b4e007fa306427f7",
+  "publicPrelaunch": "4e14a6e2efe33a0035b8f16bd377d5e83944097e60d4b1577eac975f39a1a957",
+  "visualClock": "2026-12-09T12:00:00Z"
+}

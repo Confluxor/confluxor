@@ -1,0 +1,31 @@
+---
+import Guide from "../layouts/Guide.astro";
+import { futureDirections, releaseScope } from "../content/product";
+import { href } from "../config/publication.mjs";
+---
+
+<Guide path="roadmap/">
+  <section class="prose-block">
+    <h2>V1.0 capabilities</h2>
+    <dl class="definition-list">
+      {releaseScope.map(([title, text]) => (
+        <div>
+          <dt>{title}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+    <a href={href("releases/")}>Check release availability</a>
+  </section>
+  <section class="prose-block">
+    <h2>Future directions</h2>
+    <dl class="definition-list">
+      {futureDirections.map(([title, text]) => (
+        <div>
+          <dt>{title}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+</Guide>

@@ -1,0 +1,48 @@
+{
+  "name": "orchestrix-website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0 || ^26.0.0",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "dev": "node scripts/astro.mjs dev --host 127.0.0.1",
+    "build": "npm run content && node scripts/astro.mjs build",
+    "preview": "node scripts/serve.mjs",
+    "typecheck": "node scripts/astro.mjs check --minimumFailingSeverity warning",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "static": "npm run typecheck && npm run lint && npm run format:check && npm run lock",
+    "lock": "node scripts/dependencies.mjs",
+    "audit": "npm audit --audit-level=low",
+    "content": "node scripts/content.mjs",
+    "unit": "node --test --test-reporter=tap tests/unit/*.test.mjs",
+    "output:check": "node scripts/check-output.mjs",
+    "test:publication": "node --test --test-reporter=tap tests/content/*.test.mjs",
+    "test:browsers": "playwright test tests/browser",
+    "test:a11y": "playwright test tests/accessibility",
+    "test:visual": "playwright test tests/visual",
+    "verify": "node scripts/verify.mjs",
+    "verify:native": "npm ci --ignore-scripts && playwright install chromium firefox webkit && npm run verify",
+    "visual:baseline": "playwright test tests/visual --project=chromium --update-snapshots=missing",
+    "review:native": "python3 -B scripts/visual-record.py prepare && npm ci --ignore-scripts && playwright install chromium firefox webkit && node scripts/verify.mjs --propose-visuals && python3 -B scripts/visual-record.py record"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "astro": "7.4.14",
+    "eslint": "10.16.0",
+    "eslint-plugin-astro": "3.2.3",
+    "parse5": "8.1.1",
+    "prettier": "3.10.2",
+    "prettier-plugin-astro": "1.1.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "zod": "4.6.7"
+  }
+}
