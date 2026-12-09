@@ -44,3 +44,22 @@ positive journal attribution. Native PostgreSQL, storage acknowledgement
 fault injection, installed transport and browser acceptance await an
 eligible verifier. No protected fixture or historical migration changed.
 No provider or platform dependency, spending or inference was introduced.
+
+
+## Portal lifecycle remediation
+
+The portal now distinguishes a rejected command from an uncertain result.
+A conflict, input or expiry rejection, or changed installation grant must be followed
+by a fresh exact-member read before the form permits editing. A failed read
+retains the command. Tests cover corrected expiry and stale revisions, failed
+refresh, exact retry after an aborted response, subject and workspace
+isolation, and grant-activation change. The Administrator can switch from an
+unavailable recipient to another member, then reselect the original
+recipient without replaying against the wrong member or stale authority.
+
+The owner-native directory journey now uses the installed Worker to verify
+an expired command's 422 response, fresh member read, successful grant,
+effective recipient read and withdrawal. It checks the retained refusal and
+two exact mutation rows with the disposable database custodian. The journey
+source passed syntax checks. The managed session's previously diagnosed
+browser startup restriction prevents execution here.

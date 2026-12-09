@@ -39,7 +39,7 @@ The mutation appends its exact command and actor evidence in the same
 transaction as the delegation revision.
 
 The Admin workspace overview offers the exact member query and mutation.
-Members can open the **Delegated provider eligibility** panel from the
+Members can open the **My delegated provider eligibility** panel from the
 workspace overview. The equivalent headless commands work after selecting
 the workspace.
 
@@ -50,8 +50,15 @@ orchestrix workspace delegated-providers
 ```
 
 Use the exact operation and complete original command when retrying an
-uncertain response. Read the recorded state after an activation change
-before submitting a different command.
+uncertain response. After a 400 input rejection, 409 conflict, 422 expiry rejection or change to
+the installation grant, Admin requires **Refresh recorded delegation and
+edit** before replacing the command. The refresh verifies the exact member
+and current revision. A failed refresh keeps the original command. The
+signed-in session retains unresolved commands for each recipient across
+ordinary panel remounts. If a recipient becomes unavailable, an Administrator
+can select another member without discarding the original command. Returning
+to the first recipient restores only that recipient's command and checks the
+current grant before retry or editing.
 
 ```mermaid
 flowchart LR
