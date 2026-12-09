@@ -70,6 +70,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
+    internal bool HasQualifiedGateway => gateways is not null;
+
+    internal void RequireModelQualifications(Management.ProviderModelQualifications qualifications) =>
+        gateways?.RequireModelQualifications(qualifications);
+
+
     internal bool QualifiedRegistrationCurrent(string provider) =>
         IsOfflineRehearsal && provider == ProviderId || gateways?.RegistrationCurrent(provider, clock.GetUtcNow()) == true;
 

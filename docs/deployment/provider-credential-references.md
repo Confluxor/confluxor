@@ -11,10 +11,22 @@ Grant `installation.credentials.read` and `installation.providers.read` to the i
 | Read the bounded current inventory | `GET /api/v1/platform/credential-references` | `platform credentials` |
 | Read an enrolled reference | `GET /api/v1/platform/credential-references/{ref}` | `platform credential REF` |
 | Validate an exact current selection | `POST /api/v1/platform/credential-references/{ref}/operations` | `platform validate-credential OPERATION REF VERSION RECEIPT` |
+| Verify exact local custody | `POST /api/v1/platform/credential-references/{ref}/custody-verification` | `platform verify-credential-custody OPERATION REF VERSION RECEIPT` |
 
 The inventory contains at most 16 references. A selection reports the provider, mechanism, permitted purposes, recipient identifier, public version UUID, owner, receipt and signed route qualification timestamps. Instrument-issuer bearer credentials have a different purpose from direct gateway bearer credentials. `state=enrolled` describes the selected public declaration. The independent credential qualification and credential expiry fields are null and upstream validity is unknown. A missing private envelope can prevent inference while its public selection remains visible.
 
 Send `{"operation":"<UUID>","action":"validate-selection","expectedVersion":"<UUID>","expectedReceipt":"<64 lowercase hexadecimal characters>"}` to validate a reference. An exact match returns the same version and receipt with `state=selection-validated`. Repeating the read-only check records a new authority and disclosure decision. A stale version or receipt returns HTTP 409. Every successful disclosure holds the installation grant and the selected provider credential epoch through the response handoff. The query reads public configuration only. It never contacts the provider.
+
+## Verifying exact local custody through management
+
+The custody operation additionally requires the distinct `installation.credentials.verify-custody`
+grant and `platform:credentials:verify-custody` token scope, alongside both existing read permissions.
+Send the same expected reference, version and receipt with `action=validate-custody` to
+`custody-verification`. The Worker verifies the selected private envelope's commitment, bound
+gateway and token structure while holding the provider epoch. It returns the exact version and
+receipt with `state=custody-verified` and `upstreamValidity=unknown`. An unavailable or invalid
+envelope gets an empty 503. A stale selection gets an empty 409. Read and selection-validation
+authorization does not confer this custody permission.
 
 ## Checking private custody locally
 
@@ -25,4 +37,4 @@ dotnet Orchestrix.Worker.dll provider-credential-version verify-active \
   "$CUSTODY_DIRECTORY" "$EPOCH_FILE" "$EPOCH_SHA256" "$PROVIDER_MANIFEST" "$PROVIDER_ID" "$VERSION_UUID"
 ```
 
-This command tests file custody and cryptographic identity under the provider epoch lock. Successful verification prints `provider-custody-version-verified`. It never returns an envelope or commitment. The operator still stages replacement versions independently, requests the approved fence, obtains independent transition evidence and activates or rolls back using the established credential epoch procedure. Remote reference checks confer no rotation or authentication authority. Provider-side sign-in, issuer revocation and upstream credential validity need their separately authorized operator procedures.
+This command tests file custody and cryptographic identity under the provider epoch lock. Successful verification prints `provider-custody-version-verified`. It never returns an envelope or commitment. The operator still stages replacement versions independently, requests the approved fence, obtains independent transition evidence and activates or rolls back using the established credential epoch procedure. Remote custody verification only observes the deployed private version. Rotation and upstream authentication retain their own authority. Provider-side sign-in, issuer revocation and upstream credential validity need their separately authorized operator procedures.

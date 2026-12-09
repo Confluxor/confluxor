@@ -12,4 +12,6 @@ The qualified inference profile can compose several independently assessed deplo
 
 A model's instructions, a command's read-only option, a final diff, an endpoint address and a quota snapshot each cover a narrower scope than preventive host or billing enforcement. Delegated agents remain admissible in principle with equivalent independently verified controls. They have no positive stock engineering route here. General arbitrary candidate execution needs separately verified containment and trusted test evidence.
 
+The selectable V06.1 model-review profile independently approves the exact signed gateway payload, model revision and review evidence digest. The Worker verifies current qualification during selection and launch. Public catalogue metadata and scoped custody verification have separate authority. [Qualification declaration](../frontend/v06.1/provider-model-qualification.md)
+
 This decision qualifies earlier subscription-first wording in ADRs 0002, 0007 and 0016, retains the provider-specific decisions in 0003 and 0022, and extends the scheduling, publication and execution designs in 0021, 0029 and 0035. No database migration, strict release rule or historical acceptance receipt changes.

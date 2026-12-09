@@ -37,26 +37,34 @@ internal static class NativeInstrumentExecution
         string fingerprint = Digest(wire);
         using var acquire = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(wire) };
         acquire.Content.Headers.ContentType = new("application/json");
-        var grant = await Attestation<Mandate>(acquire, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token, request);
+        var grant = await Attestation<Mandate>(acquire, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token, (request, gateway));
         var now = gateway.Clock.GetUtcNow();
         if (grant is not { Version: 1, Operation: "upstream-bounded-single-use", Instrument.Length: 64, Credential.Length: > 0 and <= 16384 } ||
             grant.IntentSha256 != fingerprint || !grant.Instrument.All(char.IsAsciiHexDigit) || grant.ValidFrom < gateway.VerifiedAt ||
-            grant.ValidFrom > now || grant.ExpiresAt != deadline || now >= deadline || !gateway.Current || now >= gateway.StatusExpiresAt)
+            grant.ValidFrom > now || grant.ExpiresAt != deadline || now >= deadline)
             return Failure(ExecutionStatus.PolicyUnavailable);
 
         var remaining = deadline - now;
         string? Credential(string name) => name == native.CredentialVariable ? grant.Credential : null;
         ExecutionResult effect;
-        if (native.Protocol == NativeInferenceRoute.Converse)
+        try
         {
-            using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
-                remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request), native.Id, native.OutputSchema);
-            effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
+            if (native.Protocol == NativeInferenceRoute.Converse)
+            {
+                using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
+                    remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request, gateway), native.Id, native.OutputSchema);
+                effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
+            }
+            else
+            {
+                var provider = new OpenAiResponsesProvider(native, nativeTransport, Credential, gateway.Clock, gateway);
+                effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
+            }
         }
-        else
+        catch (ModelQualificationUnavailableException)
         {
-            var provider = new OpenAiResponsesProvider(native, nativeTransport, Credential, gateway.Clock);
-            effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
+            // An issuer mandate was already obtained. Its final charge remains independently reconcilable.
+            effect = Failure(ExecutionStatus.PolicyUnavailable);
         }
         using var lookup = new HttpRequestMessage(HttpMethod.Get, new Uri(gateway.Endpoint.AbsoluteUri + "/" + scope.Dispatch.ToString("D")));
         var final = await Attestation<FinalCharge>(lookup, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token);
@@ -76,7 +84,7 @@ internal static class NativeInstrumentExecution
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private static async Task<T?> Attestation<T>(HttpRequestMessage message, string token, Func<HttpMessageHandler> factory,
-        byte[] publicKey, CancellationToken ct, ExecutionRequest? dispatch = null) where T : class
+        byte[] publicKey, CancellationToken ct, (ExecutionRequest Request, QualifiedGateway Gateway)? dispatch = null) where T : class
     {
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         // On macOS, let disposal close the per-request connection after the response.
@@ -84,8 +92,9 @@ internal static class NativeInstrumentExecution
         if (!OperatingSystem.IsMacOS())
             message.Headers.ConnectionClose = true;
         using var client = new HttpClient(factory()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
-        using var response = dispatch is null ? await client.SendAsync(message, ct) :
-            await dispatch.StartProviderOperationAsync(token => client.SendAsync(message, token), ct);
+        using var response = dispatch is { } qualified ?
+            await qualified.Gateway.StartQualifiedOperationAsync(qualified.Request, token => client.SendAsync(message, token), ct) :
+            await client.SendAsync(message, ct);
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json" ||
             response.Content.Headers.ContentEncoding.Count != 0) return null;
         var envelope = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(

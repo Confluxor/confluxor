@@ -1674,12 +1674,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "76eeddd3cd02-1",
+      "id": "a5c2c6d047be-1",
       "component": "StageGraph",
       "source": "pages/execution.tsx",
       "line": 45,
       "element": "a",
-      "labelHint": "<a key={node.role} href=\"#stage-evidence\" aria-label={node.role + ' evidence'} onClick={event => { event.preventDefault(); setSelection(node.role); }}",
+      "labelHint": "<a key={node.role} href=\"#stage-evidence\" aria-label={node.role + ' ' + text(node.stage.state) + ' evidence'} onClick={event => { event.preventDefault",
       "capabilityIds": [
         "engineer.stage-evidence"
       ],

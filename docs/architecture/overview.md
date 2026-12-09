@@ -498,3 +498,7 @@ The supervised guest path can select its own hybrid KEX requirement. The same
 application controls continue after the transport checks. The operator owns
 archive and credential epochs, with durable acknowledgement before the active
 writer or credential generation can change. [Deployment topology and boundaries](diagrams.md#optional-transport-and-custody-boundaries)
+
+## Installed model evidence
+
+The optional gateway model-review profile binds launch to an independently approved exact installed model. Its qualification artifact and the model catalogue keep separate revisions and enforcement boundaries. Local gateway credential custody can be independently verified through a dedicated management grant. [Qualification and boundary diagram](../frontend/v06.1/provider-model-qualification.md)

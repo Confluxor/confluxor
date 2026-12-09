@@ -62,7 +62,7 @@ internal sealed partial class ProviderEpochCredentials
             throw new InvalidDataException("Every qualified provider requires its own exact credential binding.");
     }
 
-    // Local credential operator only. Installation HTTP/CLI never call this method.
+    // Validates the private envelope in place. No credential or provider state leaves custody.
     internal void VerifySelected(string provider, Guid expected)
     {
         using var lease=HoldInvocation();
