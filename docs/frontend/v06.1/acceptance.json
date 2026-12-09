@@ -2440,6 +2440,46 @@
           "test_individual_workflow"
         ]
       }
+    },
+    {
+      "id": "workspace.name-managed",
+      "interface": "workspace-admin",
+      "route": "/console/admin/{workspace}/overview",
+      "requiredPermission": "workspace:read and workspace:admin, current active administrator membership, pinned managed workspace enrollment",
+      "identityScope": "Current workspace administrator and exact workspace UUID",
+      "interaction": "Review and change the managed workspace display name",
+      "endpoint": "POST /api/v1/workspaces/{workspace}/settings/display-name",
+      "request": "Fresh expected revision, exact policy digest, operation UUID and normalized display name",
+      "response": "Operation UUID, workspace and resulting revision",
+      "expectedVisible": "Authoritative name and version after refresh; read-only deployment ownership",
+      "durableState": "Immutable workspace name events, actor, operation, policy and version",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current authority and enrollment, exact versioned mutation and disclosure",
+      "acceptance": {
+        "positive": "Confirmed rename returned through CLI, directory and subsequent settings read",
+        "negative": "No editor for an unenrolled, read-only or ordinary-user workspace",
+        "failureRecovery": "Retry retains the same operation. Withdrawal hides the editor and old settings."
+      },
+      "automatedTest": "workspace-name.unit.tsx, journeys.browser.ts and test_team_expansion",
+      "testClassification": "component, synthetic browser, Worker/CLI/SQL real journey",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/workspace-name.unit.tsx :: retries the exact display name operation and reloads the authoritative settings"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
+          "firefox :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
+          "mobile :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
+          "webkit :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name"
+        ],
+        "baseline": [
+          "test_team_expansion"
+        ]
+      }
     }
   ],
   "previousCandidate": {

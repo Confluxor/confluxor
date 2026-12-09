@@ -2410,7 +2410,7 @@
       "id": "19547cfb8706-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",
-      "line": 33,
+      "line": 35,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void page.refetch()}>",
       "capabilityIds": [
@@ -2425,7 +2425,7 @@
       "id": "f61832e1c588-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",
-      "line": 36,
+      "line": 38,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => open(personal)}>",
       "capabilityIds": [
@@ -2440,7 +2440,7 @@
       "id": "c4ea676a9536-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",
-      "line": 38,
+      "line": 40,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => open(entry.workspace)}>",
       "capabilityIds": [
@@ -2455,7 +2455,7 @@
       "id": "0a3c22cb8e74-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",
-      "line": 43,
+      "line": 45,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>",
       "capabilityIds": [
@@ -2470,7 +2470,7 @@
       "id": "169ea08f1442-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",
-      "line": 44,
+      "line": 46,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!data?.nextAfter || cursors.includes(data.nextAfter)} onClick={() => { if (data?.nextAfter) setCursors([...cursors, da",
       "capabilityIds": [
@@ -2485,7 +2485,7 @@
       "id": "3c046c03ae31-1",
       "component": "WorkspaceSettings",
       "source": "pages/workspace-directory.tsx",
-      "line": 65,
+      "line": 76,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => { if (opened) void view.refetch(); else setOpened(true); }}>",
       "capabilityIds": [
@@ -2493,6 +2493,36 @@
       ],
       "authoredScenarios": [
         "directory.unit.tsx; test_integrated_personal_workspace_bootstrap"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "8e6b605c2692-1",
+      "component": "WorkspaceName",
+      "source": "pages/workspace-name.tsx",
+      "line": 28,
+      "element": "input",
+      "labelHint": "<input maxLength={128} value={draft} onChange={e=>setDraft(e.target.value)}/>",
+      "capabilityIds": [
+        "workspace.name-managed"
+      ],
+      "authoredScenarios": [
+        "workspace-name.unit.tsx, journeys.browser.ts and test_team_expansion"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b5aac0eed622-1",
+      "component": "WorkspaceName",
+      "source": "pages/workspace-name.tsx",
+      "line": 30,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Save workspace name\" disabled={!changed || !!result} action={save}>",
+      "capabilityIds": [
+        "workspace.name-managed"
+      ],
+      "authoredScenarios": [
+        "workspace-name.unit.tsx, journeys.browser.ts and test_team_expansion"
       ],
       "verification": "control-level execution pending"
     },

@@ -656,3 +656,14 @@ test('@critical @responsive personal governance shows only the selected assigned
   await expect(page.getByRole('button',{name:'Next decisions'})).toBeDisabled();
   await a11y(page);
 });
+
+test('@critical @responsive administrator changes an enrolled workspace display name',async({page,request})=>{
+  await fixture(request,{manageNames:true});
+  await signIn(page,admin+'overview',request,'admin');
+  await page.getByRole('button',{name:'View workspace settings'}).click();
+  await page.getByLabel('New workspace display name').fill('Integration team');
+  await confirm(page,'Save workspace name');
+  await expect(page.getByRole('region',{name:'Workspace settings'}).getByText('Integration team',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save workspace name'})).toBeDisabled();
+  await a11y(page);
+});

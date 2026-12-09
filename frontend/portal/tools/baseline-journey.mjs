@@ -154,6 +154,16 @@ async function team() {
   step = 'owner invites a registered principal';
   const owner = await signIn('owner', 'admin', 'members');
   const page = owner.page;
+  let nameReceipt;
+  if (integrated) {
+    const overview=await signIn('owner','admin','overview');
+    await button(overview.page,'View workspace settings').click();
+    await overview.page.getByLabel('New workspace display name').fill('Synthetic engineering team');
+    nameReceipt=await (await assertStatus(overview.page,'POST',root+'/settings/display-name',201,
+      ()=>confirm(overview.page,'Save workspace name'))).json();
+    await expect(overview.page.getByRole('region',{name:'Workspace settings'})).toContainText('Synthetic engineering team');
+    assert.deepEqual(overview.errors,[]);await overview.context.close();
+  }
   await heading(page, 'Members and access').waitFor();
   await page.getByLabel('Verified principal ID').fill(outsider);
   const member = root + '/members/' + outsider;
@@ -230,7 +240,7 @@ async function team() {
   await expect(page.getByRole('table', { name:'Platform configuration availability' })).toContainText('Deployment configuration');
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(invitee.errors, []);
-  return { fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
+  return { nameReceipt, fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
 }
 
 async function directoryOnboarding() {

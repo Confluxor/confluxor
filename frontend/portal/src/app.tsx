@@ -244,7 +244,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
-    {current.page === 'overview' && <WorkspaceSettings workspace={workspace}/>}
+    {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
   </Suspense></DataScope>;
 }
 

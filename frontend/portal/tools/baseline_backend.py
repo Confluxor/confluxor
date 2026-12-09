@@ -143,6 +143,16 @@ class BaselineBrowser(BaselineFixture):
     def test_team_expansion(self):
         report = self.browser_journey("team", "auth0")
         base = f"/api/v1/workspaces/{self.workspace}"
+        if INTEGRATION:
+            operation = str(uuid.UUID(report["nameReceipt"]["operation"]))
+            self.assertEqual({"workspace":self.workspace,"operation":operation,"revision":1},report["nameReceipt"])
+            settings = self.cli("workspace","settings")
+            self.assertEqual((1,"Synthetic engineering team"),(settings["revision"],settings["displayName"]))
+            self.assertTrue(any(e["id"]==self.workspace and e["displayName"]==settings["displayName"]
+                                for e in self.cli("workspace","list")["entries"]))
+            self.assertEqual(f"{self.owner}|{operation}|1|Synthetic engineering team", self.sql("orchestrix_test", f"""
+                SELECT actor_id,operation_id,revision,display_name FROM orchestration.workspace_name_events
+                WHERE workspace_id='{self.workspace}' ORDER BY revision""").stdout.strip())
         statuses = self.api("GET", base + "/members?limit=50", subject="owner")[1]
         selected = next(row for row in statuses if row["principal"] == self.outsider)
         self.assertEqual((2, 1, 4), (selected["status"], selected["role"], selected["revision"]))
@@ -438,6 +448,16 @@ class BaselineBrowser(BaselineFixture):
                 engineering.update(self.generation_environment)
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
+            if INTEGRATION and journey == "team":
+                label_policy = self.root / "workspace-names.json"
+                deployment = json.loads(telemetry.read_text())["deployment"]
+                payload = {"version":1,"deployment":deployment,"managePersonal":False,"workspaces":[
+                    {"workspace":self.workspace,"ownership":"managed","displayName":None}]}
+                label_policy.write_text(json.dumps(payload))
+                label_policy.chmod(0o600)
+                engineering.update(ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID=deployment,
+                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE=str(label_policy),
+                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256=hashlib.sha256(label_policy.read_bytes()).hexdigest())
             self.start_worker(engineering_env=engineering)
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
