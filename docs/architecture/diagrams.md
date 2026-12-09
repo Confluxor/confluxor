@@ -1576,6 +1576,9 @@ flowchart LR
     Fence --> Witness[Stock verifier compares exact OIDC profiles and signed witnesses]
     Witness --> Receipt
     Witness --> Floor
+    Fence --> Principal[Same-profile target and control observation]
+    Principal --> Receipt
+    Principal --> Floor
     Host --> TLS[Verified listener certificate bytes]
     Host --> Root[VerifyFull CA bundle held by Npgsql]
     TLS --> Lease[Optional POSIX listener lifetime lease]

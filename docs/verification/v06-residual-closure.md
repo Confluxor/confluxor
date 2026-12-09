@@ -104,6 +104,10 @@ credentials through the stock boundary and retains the selected revocation
 floor. Installed issuer administration, TLS and platform custody remain
 separately gated. [OIDC evidence](v06-management-oidc-cutover.md)
 
+A same-profile OIDC operation now pins one linked non-owner withdrawal
+across Worker restart and preimage rollback. Synthetic signed witnesses
+exercise the stock validator and coordinator. [Focused evidence](v06-managed-principal-withdrawal.md)
+
 ## Published draft receipt handoff
 
 The hosted publish and reconcile routes require a durable receipt reader before they can call the publisher. For a published draft, the Worker selects the exact recorded claim and receipt from a repeatable read. It checks the sealed intent, original reviewer, latest dispatched checkpoint, source assignment and current membership revision. It repeats this selection under the scheduler writer lock at the HTTP handoff. The source expiry and current bearer also apply at the final body write. Recovery can still return a receipt when new publication is paused. An uncertain acknowledgement retains its existing retry response and external operation identity.

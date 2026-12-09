@@ -24,7 +24,7 @@ eligibility reads with independent installation authority, exact CAS,
 retained audit and CLI and Admin support. Its handoff applies both current
 memberships and the existing scheduler lock. [Qualification scope](../verification/v06-workspace-provider-delegations.md)
 
-The managed POSIX OIDC operator validates real signed witnesses through stock management identity and gates activation and rollback with an exact observation. The published floor survives process replacement. [Verification](../verification/v06-management-oidc-cutover.md)
+The managed POSIX OIDC operator validates real signed witnesses through stock management identity and gates activation and rollback with an exact observation. The published floor survives process replacement. Same-profile principal withdrawal preserves every approved credential artifact and continues to enforce the selected floor after rollback. [Trust cutover verification](../verification/v06-management-oidc-cutover.md) · [Principal withdrawal verification](../verification/v06-managed-principal-withdrawal.md)
 
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated

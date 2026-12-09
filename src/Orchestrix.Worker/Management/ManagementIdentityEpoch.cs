@@ -58,28 +58,51 @@ public sealed partial class ManagementIdentity
     internal static void ObserveOidc(ManagedOidcConfiguration managed, string formerPin, string selectedPin,
         byte[] oldFloor, byte[] selectedFloor, OidcWitness former, OidcWitness selected, OidcWitness withdrawn)
     {
-        byte[] Profile(string pin)
-        {
-            using var input = OpenDeploymentIdentityFile(managed.Profile(pin));
-            return ManagedOidcConfiguration.Verify(ManagedOidcConfiguration.ReadBytes(input, 256 * 1024), pin);
-        }
-
-        var formerProfile = Profile(formerPin);
-        var selectedProfile = Profile(selectedPin);
+        var formerProfile = ReadManagedProfile(managed, formerPin);
+        var selectedProfile = ReadManagedProfile(managed, selectedPin);
         if (!ReadRevocationSnapshot(selectedFloor).Principals.Contains(withdrawn.Principal))
             throw new InvalidDataException("The approved floor omits the witnessed principal withdrawal.");
 
-        ManagementIdentity AtSnapshot(byte[] profile, byte[] snapshot) =>
-            Load(new MemoryStream(profile, writable: false), null, _ => new MemoryStream(snapshot, writable: false), managed.RevocationFile);
-        var previous = AtSnapshot(formerProfile, oldFloor);
+        var previous = AtSnapshot(managed, formerProfile, oldFloor);
         var current = LoadManagedOidc(new MemoryStream(selectedProfile, writable: false), managed, selectedFloor);
-        var withoutWithdrawal = AtSnapshot(selectedProfile, """{"Version":1,"Issuers":[],"Keys":[],"Principals":[]}"""u8.ToArray());
+        var withoutWithdrawal = AtSnapshot(managed, selectedProfile, """{"Version":1,"Issuers":[],"Keys":[],"Principals":[]}"""u8.ToArray());
         if (!former.AdmittedBy(previous) || current.RetainsSigningTrust(previous, former.Bearer) || former.AdmittedBy(current) ||
             !selected.AdmittedBy(current) || previous.RetainsSigningTrust(current, selected.Bearer) ||
             !withdrawn.AdmittedBy(withoutWithdrawal) || withdrawn.AdmittedBy(current) ||
             current.TrustsIssuerAndKey(OidcWitness.Mix(former, selected)))
             throw new InvalidDataException("The stock identity boundary did not demonstrate all OIDC observations.");
     }
+
+    internal static void ObservePrincipalWithdrawal(ManagedOidcConfiguration managed, string profilePin,
+        byte[] oldFloor, byte[] selectedFloor, Guid principal, OidcWitness former, OidcWitness selected, OidcWitness control)
+    {
+        var before = ReadRevocationSnapshot(oldFloor);
+        var after = ReadRevocationSnapshot(selectedFloor);
+        if (before.Principals.Contains(principal) ||
+            !after.Principals.ToHashSet().SetEquals(before.Principals.Append(principal)) ||
+            !after.Issuers.ToHashSet(StringComparer.Ordinal).SetEquals(before.Issuers) ||
+            !after.Keys.ToHashSet().SetEquals(before.Keys))
+            throw new InvalidDataException("Same-profile withdrawal must add exactly the approved principal.");
+
+        var profile = ReadManagedProfile(managed, profilePin);
+        var previous = AtSnapshot(managed, profile, oldFloor);
+        var current = LoadManagedOidc(new MemoryStream(profile, writable: false), managed, selectedFloor);
+        if (previous.Owner?.Principal == principal || former.Principal != principal || selected.Principal != principal ||
+            former.Kind != selected.Kind || control.Principal == principal || former.Bearer == selected.Bearer ||
+            !former.AdmittedBy(previous) || !selected.AdmittedBy(previous) ||
+            !former.DeniedBy(current) || !selected.DeniedBy(current) ||
+            !control.AdmittedBy(previous) || !control.AdmittedBy(current))
+            throw new InvalidDataException("The stock identity boundary did not demonstrate the approved principal withdrawal.");
+    }
+
+    private static byte[] ReadManagedProfile(ManagedOidcConfiguration managed, string pin)
+    {
+        using var input = OpenDeploymentIdentityFile(managed.Profile(pin));
+        return ManagedOidcConfiguration.Verify(ManagedOidcConfiguration.ReadBytes(input, 256 * 1024), pin);
+    }
+
+    private static ManagementIdentity AtSnapshot(ManagedOidcConfiguration managed, byte[] profile, byte[] snapshot) =>
+        Load(new MemoryStream(profile, writable: false), null, _ => new MemoryStream(snapshot, writable: false), managed.RevocationFile);
 
     private bool TrustsIssuerAndKey(string bearer) => issuers.Any(issuer => issuer.VerifyAccessToken(bearer) != null);
 
@@ -99,8 +122,13 @@ public sealed partial class ManagementIdentity
 internal sealed record OidcWitness(Guid Principal, ApiIdentityKind Kind, string Bearer)
 {
     internal bool AdmittedBy(ManagementIdentity identity) =>
+        Authorize(identity) == new ApiActor(Principal, Kind);
+
+    internal bool DeniedBy(ManagementIdentity identity) => Authorize(identity) == null;
+
+    private ApiActor? Authorize(ManagementIdentity identity) =>
         identity.Authorize("Bearer " + Bearer, Kind == ApiIdentityKind.User ? "identity:read" : "service:identify",
-            Kind, CryptoEvidence.VerifiedClassical) == new ApiActor(Principal, Kind);
+            Kind, CryptoEvidence.VerifiedClassical);
 
     internal static string Mix(OidcWitness former, OidcWitness selected)
     {

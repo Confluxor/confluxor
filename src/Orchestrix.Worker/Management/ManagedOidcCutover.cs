@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Orchestrix.Worker.Management;
 
 [UnsupportedOSPlatform("windows")]
-internal static class ManagedOidcCutover
+internal static partial class ManagedOidcCutover
 {
     private const string Observation = "orchestrix-management-oidc-v1";
     private const int StateLimit = 64 * 1024;
@@ -70,9 +70,6 @@ internal static class ManagedOidcCutover
         using var plan = ReadApproved(planPath, approval, StateLimit);
         var authorization = plan.RootElement;
         RequireVersion(authorization, 6);
-        var direction = Text(authorization, "direction");
-        if (Text(authorization, "operation") != "management-oidc-cutover" || direction is not ("activate" or "rollback"))
-            throw new InvalidDataException("The OIDC approval has an invalid direction.");
         var fencedPin = Text(authorization, "epoch");
         var fenced = Read(directory, "credential-epoch.json") ?? throw new InvalidDataException("The credential fence is missing.");
         using var marker = JsonDocument.Parse(ManagedOidcConfiguration.Verify(fenced, fencedPin), StrictJson);
@@ -81,6 +78,11 @@ internal static class ManagedOidcCutover
         if (state.GetProperty("version").GetInt32() != 1 || Text(state, "phase") != "fenced" || generation <= 1)
             throw new InvalidDataException("The OIDC observation requires the exact credential fence.");
         var managed = ManagedOidcConfiguration.Read(state.GetProperty("managementOidc"));
+        if (state.TryGetProperty("oidcWithdrawal", out var withdrawal))
+            return ObserveWithdrawal(root, directory, state, withdrawal, authorization, approval, witnessesPath);
+        var direction = Text(authorization, "direction");
+        if (Text(authorization, "operation") != "management-oidc-cutover" || direction is not ("activate" or "rollback"))
+            throw new InvalidDataException("The OIDC approval has an invalid direction.");
         var prior = Text(state.GetProperty("priorArtifacts"), "oidc");
         var replacement = Text(state.GetProperty("artifacts"), "oidc");
         if (prior == replacement)

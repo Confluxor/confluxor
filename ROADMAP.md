@@ -19,7 +19,7 @@ The latest V06 delivery repairs scratch recovery and advances NTFS custody, cred
 
 R-SEC-040 gains a recoverable POSIX direct listener lease and observed TLS activation or rollback. Installed TLS, ingress forwarding and upstream credential revocation retain separate gates. [Focused evidence](docs/verification/v06-management-tls-cutover.md)
 
-R-SEC-040 adds observed Worker OIDC trust activation and rollback with a retained revocation floor. Upstream identity administration and installed verification remain open. [OIDC verification](docs/verification/v06-management-oidc-cutover.md)
+R-SEC-040 adds observed Worker OIDC trust activation and rollback with a retained revocation floor. A separate same-profile operation makes linked principal withdrawals durable across restart. Upstream identity administration and installed verification remain open. [OIDC verification](docs/verification/v06-management-oidc-cutover.md)
 
 The current V06 candidate implements operation-bound exceptions, advances four other partial requirements and fixes the legacy migration role input. The tally is 1 independently verified, 34 implemented with verification outstanding and 4 partial. [Candidate evidence](docs/verification/v06-final-candidate.md)
 
