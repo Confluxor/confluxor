@@ -40,3 +40,25 @@ installed service matrix and native end-to-end management and PostgreSQL qualifi
 separate. The active Worker profile can independently renew a model review with the same signed
 route. Deploying an arbitrary unbound model still requires a separately authorized provider
 route, recipient, funding, isolation and supporting evidence.
+
+## Admin and engineer CLI parity
+
+Admin exposes the independently granted local custody check and requests the versioned
+discovery response directly when advertised by the Worker. The rendered component checks the
+public page SHA-256. The exact installed model qualification is an explicit read under
+provider inventory entitlement. The portal sends these requests only after operator action.
+Registry, registration, qualification and catalogue controls retain their existing authority.
+
+The dedicated Worker and engineer CLI loopback fixture passed nine checks. A current
+independent qualification disclosed the exact model and redacted status. A changed
+qualification during journaling suppressed the response. A fresh request returned the
+unavailable status. The original provider model lifecycle fixture passed 28 checks.
+Both ran with exit 0. Worker build passed across eight projects without errors.
+
+The portal checks passed 81 targeted component cases across credential references, legacy
+discovery and the new provider evidence flow. The full portal coverage command ran 827 tests
+across 44 suites with zero failures or skips. The three affected evidence components reached
+100% line and branch coverage. Type checking, lint and the production build passed.
+The component tests use a synthetic sign-in scope and cover exact authority, receipt digests,
+stale or unavailable qualification, and absence of a client request before a deliberate action.
+Native browser and installed provider qualification remain separate.

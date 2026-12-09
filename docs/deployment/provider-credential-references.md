@@ -26,7 +26,9 @@ Send the same expected reference, version and receipt with `action=validate-cust
 gateway and token structure while holding the provider epoch. It returns the exact version and
 receipt with `state=custody-verified` and `upstreamValidity=unknown`. An unavailable or invalid
 envelope gets an empty 503. A stale selection gets an empty 409. Read and selection-validation
-authorization does not confer this custody permission.
+authorization does not confer this custody permission. In Admin, the separate **Verify local credential custody** button is
+available for the exact current selection after both read grants and the custody grant are verified.
+The browser sends only the opaque reference operation, public version and receipt.
 
 ## Checking private custody locally
 

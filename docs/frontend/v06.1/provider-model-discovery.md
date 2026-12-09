@@ -34,3 +34,9 @@ The Worker rechecks the approved snapshot during the response handoff. A missing
 file withdraws it from the running process once observed. Start the Worker with the new verified
 file pin to accept a replacement. The deployed gateway inference contract supplies no upstream
 discovery request. [Independent model qualification](provider-model-qualification.md)
+
+When the Worker advertises versioned receipts, the Admin discover action requests that receipt
+directly. The browser verifies the exact public page digest before showing the identifiers and
+receipt. The button sends one discovery request and retains no prior results after a refusal.
+The legacy Admin request remains compatible with installations that expose only the original
+enrolled discovery capability.

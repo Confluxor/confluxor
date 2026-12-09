@@ -84,11 +84,13 @@ public sealed class QualifiedGateway
     private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
+    internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
+    internal bool RequiresIndependentReview => modelQualification is not null;
 
     internal Task<T> StartQualifiedOperationAsync<T>(ExecutionRequest request, Func<CancellationToken, Task<T>> begin,
         CancellationToken token) => request.StartProviderOperationAsync(ct =>
         {
-            if (!Current || Clock.GetUtcNow() >= StatusExpiresAt) throw new ModelQualificationUnavailableException();
+            if (!ModelQualificationCurrent) throw new ModelQualificationUnavailableException();
             return begin(ct);
         }, token);
 

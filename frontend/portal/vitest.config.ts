@@ -31,6 +31,7 @@ export default defineConfig({
         'src/pages/installation-finance.tsx':criticalThreshold,
         'src/pages/funding-ceiling.tsx':criticalThreshold,
         'src/pages/provider-models.tsx':criticalThreshold,
+        'src/pages/provider-model-qualification.tsx':criticalThreshold,
         'src/pages/provider-configuration.tsx':criticalThreshold,
         'src/pages/credential-references.tsx':criticalThreshold,
         'src/pages/billing-reconciliation.ts':criticalThreshold,

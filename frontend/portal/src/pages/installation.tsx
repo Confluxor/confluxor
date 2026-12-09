@@ -1,7 +1,8 @@
+import { Fragment } from 'react';
 import { accessDenied, ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, credentialVerifyCustody, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import { InstallationTelemetryProfiles } from './telemetry-profiles';
 import { InstallationFundingAllocations } from './funding-allocations';
 import type { Installation } from './installation-access';
@@ -11,6 +12,7 @@ import {InstallationInfrastructure} from './installation-infrastructure';
 import {RuntimeHistory} from './runtime-history';
 import {CredentialReferences} from './credential-references';
 import { ProviderModels } from './provider-models';
+import { ProviderModelQualification } from './provider-model-qualification';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
@@ -55,9 +57,13 @@ export function registeredProviders(value: unknown) {
       !['Unknown','Subscription','PrepaidMonetaryCredit','MeteredMonetary','Local'].includes(String(funding)) || typeof funding !== 'string' ||
       !['Unspecified','InsideDeployment','OutsideDeployment'].includes(String(location)) || typeof location !== 'string') throw invalid();
     seen.add(id);
-    if(provider.discoveryEnabled!==undefined && typeof provider.discoveryEnabled!=='boolean') throw invalid();
+    if(provider.discoveryEnabled!==undefined && typeof provider.discoveryEnabled!=='boolean' ||
+      provider.discoveryReceiptVersion!==undefined && (provider.discoveryReceiptVersion!==1 || provider.discoveryEnabled!==true) ||
+      provider.modelQualificationAvailable!==undefined && (provider.modelQualificationAvailable!==true || typeof configuredModel!=='string')) throw invalid();
     return {id, enabled, configuredModel, modelDiscovery, funding, location,
-      ...(provider.discoveryEnabled===undefined ? {} : {discoveryEnabled:provider.discoveryEnabled})};
+      ...(provider.discoveryEnabled===undefined ? {} : {discoveryEnabled:provider.discoveryEnabled}),
+      ...(provider.discoveryReceiptVersion===1 ? {discoveryReceiptVersion:1 as const} : {}),
+      ...(provider.modelQualificationAvailable===true ? {modelQualificationAvailable:true as const} : {})};
   });
 }
 
@@ -68,8 +74,13 @@ function Providers({discover}:{discover:boolean}) {
     {!view.error && view.data && <Table caption="Registered providers" data={view.data} columns={[
       {key:'id',title:'Provider'}, {key:'enabled',title:'Enabled at startup'}, {key:'configuredModel'}, {key:'modelDiscovery'}, {key:'funding'}, {key:'location'},
     ]}/>}
-    {!view.error && discover && view.data?.filter(provider=>provider.discoveryEnabled).map(provider=>
-      <ProviderModels key={provider.id} provider={provider.id}/>)}
+    {!view.error && view.data?.map(provider=>
+      <Fragment key={provider.id}>
+        {discover && provider.discoveryEnabled &&
+          <ProviderModels key={provider.discoveryReceiptVersion} provider={provider.id} receiptVersion={provider.discoveryReceiptVersion}/>}
+        {provider.modelQualificationAvailable && provider.configuredModel &&
+          <ProviderModelQualification key={provider.configuredModel} provider={provider.id} model={provider.configuredModel}/>}
+      </Fragment>)}
   </Panel>;
 }
 
@@ -113,7 +124,8 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(allocationRead) && <InstallationFundingAllocations
       manage={access.grants.has(allocationManage)} actor={access.session.principal!}/>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
-    {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
+    {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}
+      verifyCustody={access.grants.has(credentialVerifyCustody)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
     {([ [executionRead, executionManage], [routingRead, routingManage] ] as const).map(([read, manage]) =>
       access.grants.has(read) && <EngineeringRouting key={read} execution={read === executionRead}

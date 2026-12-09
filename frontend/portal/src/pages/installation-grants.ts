@@ -13,6 +13,7 @@ export const lifecycleActions = ['stage','activate','rollback'] as const;
 export const credentialRead='installation.credentials.read';
 
 export const credentialValidate='installation.credentials.validate';
+export const credentialVerifyCustody='installation.credentials.verify-custody';
 
 export const runtimeGrant='installation.runtime.read';
 
