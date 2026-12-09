@@ -13,6 +13,8 @@ An installation can delegate provider eligibility to workspace administrators. T
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
 
+Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)
+
 Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
 
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)

@@ -8,6 +8,8 @@ Private integration joins the V06 product, V06.1 verification descendant and qua
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](verification/v06-residual-closure.md#published-draft-receipt-handoff)
 
+Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](verification/v06-workspace-mutation-commit.md)
+
 Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](verification/v06-report-mutation-receipts.md)
 
 The R-SEC-040 follow-up adds a managed POSIX direct listener lease and durable loopback TLS observation. Focused synthetic evidence covers activation and rollback after a fence. Installed HTTPS remains gated by native qualification. [Procedure and evidence](verification/v06-management-tls-cutover.md)

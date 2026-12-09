@@ -14,7 +14,7 @@ namespace Orchestrix.Persistence.PostgreSql;
 /// The runtime store also owns atomic scheduling transitions. The singleton row serializes all
 /// admissions and settlements across processes. A separate bounded lease orders provider handoff.
 /// </summary>
-public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicSchedulingStorage
+public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicSchedulingStorage, IWorkspaceMutationCommit
 {
     private static readonly JsonSerializerOptions SchedulingJson = new()
     {
@@ -27,6 +27,32 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default) =>
         TransactAsync(transition, null, cancellationToken);
+
+    public async Task<T> TransactWorkspaceMutationAsync<T>(Func<SchedulingTransaction, T> transition,
+        Func<bool> hasCurrentRequestAuthority, T denied, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        ArgumentNullException.ThrowIfNull(hasCurrentRequestAuthority);
+        var checkedAtCommit = false;
+        try
+        {
+            var result = await TransactAsync(tx => hasCurrentRequestAuthority() ? transition(tx) : denied, null, token,
+                beforeCommit: _ =>
+                {
+                    // The writer lock still holds. A withdrawal rolls back the effect and its success audit together.
+                    if (!hasCurrentRequestAuthority()) throw new WorkspaceMutationAuthorityWithdrawn();
+                    checkedAtCommit = true;
+                });
+            // No-write replays have no commit callback. Check current authority before returning their result.
+            return checkedAtCommit || hasCurrentRequestAuthority() ? result : denied;
+        }
+        catch (WorkspaceMutationAuthorityWithdrawn)
+        {
+            return denied;
+        }
+    }
+
+    private sealed class WorkspaceMutationAuthorityWithdrawn : Exception;
 
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
         CancellationToken cancellationToken, SchedulingMutation? operation = null,

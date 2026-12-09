@@ -157,9 +157,9 @@ internal static partial class WorkspaceApi
                 }
                 catch (JsonException) { return Results.BadRequest(); }
                 if (command is null) return Results.BadRequest();
-                var status = await storage.TransactAsync(tx => Actor(context, "workspace:admin") == actor
-                    ? tx.ChangeMemberCredit(workspace, actor.PrincipalId, principal, command)
-                    : SchedulingStatus.NotFound, context.RequestAborted);
+                var status = await CommitMutationAsync(storage,
+                    tx => tx.ChangeMemberCredit(workspace, actor.PrincipalId, principal, command),
+                    () => Actor(context, "workspace:admin") == actor, SchedulingStatus.NotFound, context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
                     actor.PrincipalId, command.Operation, status, app.Lifetime.ApplicationStopping);
                 return status switch
@@ -214,11 +214,10 @@ internal static partial class WorkspaceApi
                 return Results.BadRequest();
             var target = principal ?? actor.PrincipalId;
             if (change == MembershipChange.Invite && !identity.IsVerifiedUser(target)) return await HiddenDenial(context, actor.PrincipalId);
-            var status = await storage.TransactAsync(
-                tx => Actor(context, scope) == actor && (change != MembershipChange.Invite || identity.IsVerifiedUser(target))
-                    ? tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role)
-                    : SchedulingStatus.NotFound,
-                context.RequestAborted);
+            var status = await CommitMutationAsync(storage,
+                tx => tx.ChangeMembership(workspace, actor.PrincipalId, target, revision, change, role),
+                () => Actor(context, scope) == actor && (change != MembershipChange.Invite || identity.IsVerifiedUser(target)),
+                SchedulingStatus.NotFound, context.RequestAborted);
             if (status == SchedulingStatus.Conflict && storage is IGovernanceDecisionJournal journal)
                 await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.MembershipAuthority,
                     GovernanceOutcome.Conflict, Guid.NewGuid(), actor.PrincipalId, After: (int)status),
@@ -230,6 +229,17 @@ internal static partial class WorkspaceApi
                 _ => await HiddenDenial(context, actor.PrincipalId)
             };
         }
+    }
+
+    internal static Task<T> CommitMutationAsync<T>(IAtomicSchedulingStorage storage, Func<SchedulingTransaction, T> transition,
+        Func<bool> hasCurrentRequestAuthority, T denied, CancellationToken token)
+    {
+        if (storage is IWorkspaceMutationCommit durable)
+            return durable.TransactWorkspaceMutationAsync(transition, hasCurrentRequestAuthority, denied, token);
+        // The managed host requires both capabilities. An incomplete managed store must never bypass the commit fence.
+        if (storage is IWorkspaceResponseDelivery and IWorkspaceMembersPageReader)
+            return Task.FromResult(denied);
+        return storage.TransactAsync(tx => hasCurrentRequestAuthority() ? transition(tx) : denied, token);
     }
 }
 
