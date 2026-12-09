@@ -25,7 +25,7 @@ class NativeReportingReads(DisposablePostgreSqlFixture, unittest.TestCase):
                               "--", "native", lineage, str(self.port)], input=self.password + "\n", env=self.env,
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(0, run.returncode, f"{lineage} failed after {run.stdout.count('PASS ')} checks")
-        self.assertIn(f"Reporting native {lineage}: 9 passed.", run.stdout)
+        self.assertIn(f"Reporting native {lineage}: 12 passed.", run.stdout)
         audit = self.sql(database, """SELECT count(*) FROM observability.governance_archive
             WHERE governance->>'actor'=governance->>'recipient'
               AND governance->>'outcome'='5' AND governance->>'artifactDigest'=

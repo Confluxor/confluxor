@@ -37,6 +37,16 @@ internal static class NativeChecks
         Check(second > first, "redaction invalidates earlier selection");
         Check(await store.DeliverCheckedResponseAsync(actor,Binding(first),"redacted"u8.ToArray(),()=>true,Write,ct) ==
             SchedulingStatus.Conflict && writes == 0, "old report denied before write");
+        var aggregate = entry with { Kind = ReportingEntryKind.Release, EventId = Guid.NewGuid(), LogicalId = Guid.NewGuid() };
+        var selection = new WorkspaceProjection.OutcomeReport(workspace,"aggregate",null,null,first,null);
+        Check(await store.AppendSelectedReleaseAsync(aggregate,0,selection,_=>true,ct) == ReportingWriteStatus.Conflict,
+            "obsolete selection cannot freeze an aggregate");
+        selection = selection with { SchedulerVersion = second, Until = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        Check(await store.AppendSelectedReleaseAsync(aggregate,0,selection,_=>true,ct) == ReportingWriteStatus.Denied &&
+            !(await store.ReadReportingAsync(workspace,ct)).Any(r => r.Kind == ReportingEntryKind.Release),
+            "elapsed retention cannot create an immutable release");
+        Check(await store.AppendSelectedReleaseAsync(aggregate,0,selection with { Until = DateTimeOffset.UtcNow.AddMinutes(10) },_=>true,ct)
+            == ReportingWriteStatus.Applied && await Revision() == second,"current release freezes once without changing source");
         var audit = entry with { Kind = ReportingEntryKind.AccessAudit, LogicalId = Guid.NewGuid(), EventId = Guid.NewGuid() };
         Check(await store.AppendReportingAsync(audit,0,_=>true,ct) == ReportingWriteStatus.Applied && await Revision() == second,
             "access audit preserves source revision");
@@ -58,7 +68,7 @@ internal static class NativeChecks
         }
         finally { release.TrySetResult(); }
         Check(await pending == SchedulingStatus.Applied && writes == 1, "sealed current report written once");
-        Check(await prune == 2 && await Revision() > second, "prune and revision committed");
+        Check(await prune == 3 && await Revision() > second, "prune and revision committed");
         Check(await store.DeliverCheckedResponseAsync(actor,Binding(second),"expired"u8.ToArray(),()=>true,Write,ct)
             == SchedulingStatus.Conflict && writes == 1,"expired selection held");
         Console.WriteLine($"Reporting native {lineage}: {count} passed.");

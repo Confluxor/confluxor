@@ -81,6 +81,15 @@ public sealed partial class OutcomeReportingService
     {
         var p = Policy(workspace);
         if (p is null || week.DayOfWeek != DayOfWeek.Monday) return null;
+        WorkspaceProjection.OutcomeReport? releaseSelection = null;
+        if (scope == "aggregate" && store is IReportingReleaseStorage)
+        {
+            if (scheduling is not IWorkspaceResourceObservations observations || !ReferenceEquals(scheduling, store)) return null;
+            var selected = await observations.ObserveWorkspaceResourceAsync(tx => Allowed(tx, p, actor, scope, subject)
+                ? new WorkspaceResourceValue<bool>(true, ReportingSourceExpiry(tx, p, week)) : null, token);
+            if (selected.Value == null || currentIdentity?.Invoke() == false) return null;
+            releaseSelection = new(workspace, scope, subject, week, selected.SchedulerVersion, selected.Value.ExpiresAt);
+        }
         if (scope == "self") subject = actor;
         var tx = await Current(token);
         if (!Allowed(tx,p,actor,scope,subject)) return null;
@@ -139,8 +148,11 @@ public sealed partial class OutcomeReportingService
         var released = new ReportingRelease(p.Policy.Version,fingerprint,people,report);
         var entry = new ReportingEntry(workspace,Guid.NewGuid(),ReportingEntryKind.Release,id,(prior?.Revision ?? 0)+1,now,
             JsonSerializer.Serialize(released,ReportingJson.Default.ReportingRelease));
-        var result = await store.AppendReportingAsync(entry, entry.Revision - 1,
-            t => currentIdentity?.Invoke() != false && Allowed(t, p, actor, scope, null), token);
+        bool CanRelease(SchedulingTransaction t) => currentIdentity?.Invoke() != false && DeclarationCurrent() &&
+            Allowed(t, p, actor, scope, null);
+        var result = releaseSelection != null
+            ? await ((IReportingReleaseStorage)store).AppendSelectedReleaseAsync(entry, entry.Revision - 1, releaseSelection, CanRelease, token)
+            : await store.AppendReportingAsync(entry, entry.Revision - 1, CanRelease, token);
         if (result == ReportingWriteStatus.Denied) return null;
         if (result == ReportingWriteStatus.Conflict) return Suppressed(); // Concurrent release: do not emit an uncommitted snapshot.
         if(await Redacted(workspace,signals.Select(s=>s.Task),token)) return Suppressed();

@@ -18,3 +18,10 @@ public interface IReportingEvidenceStore
     /// <summary>Deletes only optional reporting metadata, never source execution or accounting history.</summary>
     Task<int> PruneReportingAsync(Guid workspace, DateTimeOffset beforeUtc, CancellationToken token);
 }
+
+/// <summary>Publish one immutable aggregate only while its observed source and retention window still hold.</summary>
+public interface IReportingReleaseStorage
+{
+    Task<ReportingWriteStatus> AppendSelectedReleaseAsync(ReportingEntry entry, long expectedRevision,
+        WorkspaceProjection.OutcomeReport selected, Func<SchedulingTransaction, bool> authorize, CancellationToken token);
+}

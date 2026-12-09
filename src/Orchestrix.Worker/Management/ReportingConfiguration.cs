@@ -29,7 +29,7 @@ public sealed record ReportingConfiguration(int Version, ImmutableArray<Reportin
         bool Current()
         {
             try { return Read().AsSpan().SequenceEqual(bytes); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
             { return false; }
         }
 

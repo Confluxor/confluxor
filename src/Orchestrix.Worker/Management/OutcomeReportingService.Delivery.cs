@@ -66,18 +66,23 @@ public sealed partial class OutcomeReportingService
                 _ => Allowed(tx,policy,actor,scope,subject)
             };
             if (!allowed) return null;
-            var applicationTime = clock.GetUtcNow();
-            var earliestObservation = applicationTime < tx.TransactionTime ? applicationTime : tx.TransactionTime;
-            // Capture the earliest time any currently eligible task, source, or report week could expire.
-            // A scheduler revision change, including a signal, redaction or prune, invalidates this selection.
-            var registrations = tx.Snapshot.Clarifications.Where(row => row.Kind == ClarificationEventKind.Registered &&
-                row.Inputs.Authority.Scope.Workspace == workspace.ToString("D"));
-            var deadlines = registrations.Select(row => (DateTimeOffset?)row.RecordedAt.AddDays(policy.RetentionDays))
-                .Concat(tx.Snapshot.WorkSources.Where(source => source.Registration.Key.Workspace == workspace)
-                    .Select(source => source.Checkpoint.FreshUntil));
-            if (week is { } from && from <= DateOnly.FromDateTime(applicationTime.UtcDateTime))
-                deadlines = deadlines.Append(new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).AddDays(policy.RetentionDays));
-            return new(true, deadlines.Where(at => at >= earliestObservation).Min());
+            return new(true, ReportingSourceExpiry(tx, policy, week));
         }
+    }
+
+    private DateTimeOffset? ReportingSourceExpiry(SchedulingTransaction tx, ReportingWorkspace policy, DateOnly? week)
+    {
+        var applicationTime = clock.GetUtcNow();
+        var earliestObservation = applicationTime < tx.TransactionTime ? applicationTime : tx.TransactionTime;
+        // Capture the earliest time any currently eligible task, source, or report week could expire.
+        // A scheduler revision change, including a signal, redaction or prune, invalidates this selection.
+        var registrations = tx.Snapshot.Clarifications.Where(row => row.Kind == ClarificationEventKind.Registered &&
+            row.Inputs.Authority.Scope.Workspace == policy.Workspace.ToString("D"));
+        var deadlines = registrations.Select(row => (DateTimeOffset?)row.RecordedAt.AddDays(policy.RetentionDays))
+            .Concat(tx.Snapshot.WorkSources.Where(source => source.Registration.Key.Workspace == policy.Workspace)
+                .Select(source => source.Checkpoint.FreshUntil));
+        if (week is { } from && from <= DateOnly.FromDateTime(applicationTime.UtcDateTime))
+            deadlines = deadlines.Append(new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).AddDays(policy.RetentionDays));
+        return deadlines.Where(at => at >= earliestObservation).Min();
     }
 }

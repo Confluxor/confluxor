@@ -7,7 +7,7 @@ using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvidenceStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvidenceStore, IReportingReleaseStorage
 {
     public Task<ImmutableArray<ReportingEntry>> ReadReportingAsync(Guid workspace, CancellationToken token) =>
         UseAsync(async (connection, _, cancellation) =>
@@ -27,7 +27,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
         }, token);
 
     public Task<ReportingWriteStatus> AppendReportingAsync(ReportingEntry entry, long expectedRevision,
-        Func<SchedulingTransaction, bool> authorize, CancellationToken token)
+        Func<SchedulingTransaction, bool> authorize, CancellationToken token) =>
+        AppendReportingEntryAsync(entry, expectedRevision, null, authorize, token);
+
+    public Task<ReportingWriteStatus> AppendSelectedReleaseAsync(ReportingEntry entry, long expectedRevision,
+        WorkspaceProjection.OutcomeReport selected, Func<SchedulingTransaction, bool> authorize, CancellationToken token)
+    {
+        if (entry.Kind != ReportingEntryKind.Release || selected.Workspace != entry.Workspace || selected.Scope != "aggregate")
+            throw new ArgumentException("Unbound reporting release.");
+        return AppendReportingEntryAsync(entry, expectedRevision, selected, authorize, token);
+    }
+
+    private Task<ReportingWriteStatus> AppendReportingEntryAsync(ReportingEntry entry, long expectedRevision,
+        WorkspaceProjection.OutcomeReport? selected, Func<SchedulingTransaction, bool> authorize, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (entry.Workspace == Guid.Empty || entry.EventId == Guid.Empty || entry.LogicalId == Guid.Empty ||
@@ -39,9 +51,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
             await using var transaction = await connection.BeginTransactionAsync(cancellation);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, cancellation);
+            if (selected != null && selected.SchedulerVersion != await SchedulingRevisionAsync(db, cancellation))
+                return ReportingWriteStatus.Conflict;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", cancellation))!);
             var authority = new SchedulingTransaction(await LoadSchedulingAsync(db, cancellation), now);
-            if (!authorize(authority))
+            if (!Current())
                 return ReportingWriteStatus.Denied;
             // Signal payloads have a validated task identity. Fence redaction under the same scheduler lock.
             if (entry.Kind == ReportingEntryKind.Signal && await db.ScalarAsync("""
@@ -68,11 +83,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
             if (entry.Kind is ReportingEntryKind.Signal or ReportingEntryKind.Redaction)
                 await AdvanceSchedulingVersionAsync(db, now, cancellation);
             // Roll back a locally prepared event if the request authority was withdrawn while SQL was pending.
-            if (!authorize(authority))
+            if (!Current())
                 return ReportingWriteStatus.Denied;
             markCommitting();
             await transaction.CommitAsync(cancellation);
             return ReportingWriteStatus.Applied;
+
+            bool Current() => authorize(authority) && (selected == null ||
+                selected.WithinValidity(now, System.Diagnostics.Stopwatch.GetElapsedTime(started)));
         }, token);
     }
 
