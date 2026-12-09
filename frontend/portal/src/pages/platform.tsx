@@ -6,6 +6,7 @@ import { href, type Route } from '../routes';
 import { Badge, Facts, Feedback, Heading, Identifier, MetricCards, Panel, Table } from '../ui';
 import { DetailsSections, keyColumns, safeRows, ViewSeries } from './data';
 import { configuration } from '../proposed';
+import { ConfigurationSection } from './settings';
 
 const endpoints = '/api/v1/observability/operations';
 function operations(value: unknown) {
@@ -32,18 +33,18 @@ function PlatformOverview() {
     ]}/>
     <Feedback error={result.error} pending={result.isPending} />
     <div className="grid">
-      <Panel title="Infrastructure status" actions={<Link to={href('platform', '', 'operations')}>Open infrastructure</Link>}>
+      <Panel title="Infrastructure status" actions={<Link to={href('admin', '', 'operations')}>Open infrastructure</Link>}>
         <Facts data={{ sampleFreshness: data?.freshness ?? null, observedAt: latest?.observedAt ?? null,
           databaseHealth: latest?.databaseHealth ?? null, schemaReadiness: latest?.schemaReadiness ?? null,
           source: data?.source ?? null }}/>
       </Panel>
-      <Panel title="Workload and recovery" actions={<Link to={href('platform', '', 'incidents')}>Open recovery</Link>}>
+      <Panel title="Workload and recovery" actions={<Link to={href('admin', '', 'incidents')}>Open recovery</Link>}>
         <Facts data={{ paused: scheduler?.paused ?? null, activeLeases: scheduler?.activeLeases ?? null,
           unresolvedExecutions: scheduler?.reconciliation ?? null, retryClaims: scheduler?.retryClaims ?? null }}/>
       </Panel>
     </div>
     <div className="link-grid">{[['providers','Provider qualification'],['finance','Global funding availability'],['governance','Governance and transport'],['configuration','Configuration inventory']].map(([page, label]) =>
-      <Link key={page} className="tile-link" to={href('platform', '', page)}>{label}</Link>)}</div>
+      <Link key={page} className="tile-link" to={href('admin', '', page)}>{label}</Link>)}</div>
   </>;
 }
 function Infrastructure() {
@@ -123,16 +124,6 @@ function PlatformIncidents() {
         { name: 'Unresolved executions', value: object(object(data.latest)?.scheduler)?.reconciliation, unit: 'jobs' }]}/>}
       <p className="meta">Incident records and receipt recovery require separately verified workspace access.</p></Panel>
     <Queue/><ConfigurationSection names={['recovery']}/></>;
-}
-function ConfigurationSection({ names }: { names: string[] }) {
-  const [filter, setFilter] = useState('');
-  const entries = configuration.filter(row => names.includes(row.module));
-  const found = entries.filter(row => !filter || Object.values(row).some(value => value.toLowerCase().includes(filter.toLowerCase())));
-  return <Panel title="Configuration availability">
-    {entries.length > 1 && <div className="filters"><label>Search configuration capabilities<input type="search" value={filter}
-      onChange={event => setFilter(event.target.value)}/></label></div>}
-    <Table caption="Platform configuration availability" data={found}
-      columns={keyColumns('capability','availability','authority','activation')}/></Panel>;
 }
 export default function Platform({ route }: { route: Route }) {
   if (route.page === 'overview') return <PlatformOverview/>;

@@ -1,3 +1,4 @@
+import { InstallationSettings } from './settings';
 import { useState } from 'react';
 import { id, object, query, record, rows, text, uuid, type Row } from '../api';
 import { Link } from '../app';
@@ -29,16 +30,16 @@ function Overview({ workspace }: { workspace: string }) {
     ]}/>
     <div className="grid">
       <ViewSeries title="Admissions by day" unit="workflow admissions" data={safeRows(data?.admissionsByUtcDay)} dateKey="day" valueKey="admissions"/>
-      <Panel title="Workflow states" actions={<Link to={href('workspace',workspace,'backlog')}>Open team backlog</Link>}>
+      <Panel title="Workflow states" actions={<Link to={href('admin',workspace,'backlog')}>Open team backlog</Link>}>
         {data ? <Table caption="Parent workflow states" data={safeRows(data.workflowStates)}/> : <Feedback empty="Workflow states unavailable."/>}</Panel>
     </div>
     {data && <Panel title="Execution coverage and detail"><Facts data={data} fields={['cohort','terminalCoverage','activeLeases','oldestEligibleUtc','additionalClaims','cancellations']}/>
       <DetailsSections data={data} keys={['retainedTerminalWorkflowsByUtcDay']}/></Panel>}
-    <Panel title="Recent incident states" actions={<Link to={href('workspace',workspace,'incidents')}>Inspect incidents</Link>}>
+    <Panel title="Recent incident states" actions={<Link to={href('admin',workspace,'incidents')}>Inspect incidents</Link>}>
       <Feedback error={incidents.error} pending={incidents.isPending}/>
       {!incidents.error && incidents.data && <Table caption="Retained workspace incident states" data={incidents.data.slice(0,5)} columns={keyColumns('rule','state','severity','evaluatedAt')}/>}</Panel>
     <div className="link-grid">{[['finance','Budgets and usage'],['providers','Comparable model cohorts'],['quality','Quality and adoption'],['recovery','Unresolved effects']].map(([page, title]) =>
-      <Link key={page} className="tile-link" to={href('workspace',workspace,page!)}>{title}</Link>)}</div></>;
+      <Link key={page} className="tile-link" to={href('admin',workspace,page!)}>{title}</Link>)}</div></>;
 }
 function Comparisons() {
   const [dates,setDates] = useState(defaultDates);
@@ -61,7 +62,7 @@ function Comparisons() {
     </Panel>
     {cohort && <Panel title="My runs for the selected cohort"><Feedback error={linked.error} pending={linked.isPending}/>
       {!linked.error && linked.data && <><Table caption="My comparable executions" data={safeRows(linked.data.runs)} columns={keyColumns('mode','revision','state','enqueuedAt')}
-        actions={row => uuid(row.task) && uuid(row.run) && <Link to={href('engineer',scope.workspace,'runs',row.task,row.run)}>Inspect run</Link>}/>
+        actions={row => uuid(row.task) && uuid(row.run) && <Link to={href('user',scope.workspace,'runs',row.task,row.run)}>Inspect run</Link>}/>
         <button type="button" disabled={!uuid(linked.data.nextAfter)} onClick={() => setAfter(text(linked.data?.nextAfter))}>Next matching runs</button></>}
     </Panel>}</>;
 }
@@ -81,8 +82,8 @@ function Quality({ workspace }: { workspace: string }) {
         <Table caption="Daily technical verification coverage" data={safeRows(data.trends).map(row => row.suppressed === true ?
           { admissionDayUtc: row.admissionDayUtc ?? null, suppressed: true } : row)}/>
       </Panel></>}
-    <div className="link-grid"><Link className="tile-link" to={href('workspace',workspace,'providers')}>Inspect comparable model cohorts</Link>
-      <Link className="tile-link" to={href('workspace',workspace,'incidents')}>Investigate drift incidents</Link></div>
+    <div className="link-grid"><Link className="tile-link" to={href('admin',workspace,'providers')}>Inspect comparable model cohorts</Link>
+      <Link className="tile-link" to={href('admin',workspace,'incidents')}>Investigate drift incidents</Link></div>
     <WeeklyReports workspace={workspace} admin/>
   </>;
 }
@@ -131,9 +132,10 @@ function FundingAllowance() {
 }
 export default function Workspace({ route }: { route: Route }) {
   const { workspace, page, args } = route;
+  if (page === 'setup') return <InstallationSettings/>;
   if (page === 'overview') return <Overview workspace={workspace}/>;
   if (page === 'backlog') return <><Heading title="Team backlog" description="Source revisions, authority and recorded assignment."/>
-    {uuid(args[0]) ? <><Link to={href('workspace',workspace,'backlog')}>Back to backlog</Link><Assignment key={args[0]} task={id(args[0])}/></> :
+    {uuid(args[0]) ? <><Link to={href('admin',workspace,'backlog')}>Back to backlog</Link><Assignment key={args[0]} task={id(args[0])}/></> :
       <TaskList workspace={workspace} admin/>}</>;
   if (page === 'members') return <><Heading title="Members and access" description="Manage current workspace membership, delegated roles and versioned credits."/><Members/></>;
   if (page === 'sources') return <><Heading title="Work sources" description="Inspect registered work sources and maintain verified mappings."/><Sources/></>;

@@ -16,9 +16,12 @@ const REVI = 'trusted source revision';
 
 describe('scope and verified identity', () => {
   it('parses direct namespaces without deriving authority from them', () => {
-    expect(route(new URL(href('workspace', W, 'members'), location.origin))).toEqual({ area: 'workspace', workspace: W, page: 'members', args: [] });
-    expect(route(new URL(href('platform', W, 'operations'), location.origin)).workspace).toBe('');
-    expect(route(new URL(href('engineer', W, 'runs', T, R), location.origin)).args).toEqual([T,R]);
+    expect(route(new URL(href('admin', W, 'members'), location.origin))).toEqual({ mode: 'admin', workspace: W, page: 'members', args: [] });
+    expect(route(new URL('/console/platform/operations', location.origin))).toEqual({ mode:'admin', workspace:'', page:'overview', args:[] });
+    expect(route(new URL('/console/workspace/' + W + '/members', location.origin)).mode).toBe('admin');
+    expect(route(new URL('/console/engineer/' + W + '/tasks', location.origin)).mode).toBe('user');
+    expect(route(new URL('/console/unknown/' + W, location.origin)).workspace).toBe('');
+    expect(route(new URL(href('user', W, 'runs', T, R), location.origin)).args).toEqual([T,R]);
   });
   it('checks exact membership identity and status and refuses crafted roles', () => {
     const active = { workspace: W, principal: T, status: 1, role: 1, revision: 2 };

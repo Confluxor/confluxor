@@ -15,48 +15,48 @@
     },
     {
       "file": "shared-documentation.patch",
-      "sha256": "b65d568de69e9c811045af430e00938e3a7a338be0ab8f884d3f9071b83b5b41",
+      "sha256": "754b8eadf0dd0bacd4dac8212144582031f7759b2490d82f6d9d654a3e466e1a",
       "posts": [
         {
           "path": "README.md",
-          "gitBlob": "a897e21228c12f324e81ce7d5ac3510cbf58d689",
-          "sha256": "47ff9ffcfd46603e3f913408d1c39df7ee40063cc053de02b1213bb6c5644ad5"
+          "gitBlob": "1af8a8e57bdaed1ca168494f2a8cfab39496ddb5",
+          "sha256": "0a5bc64b7459a5d284cf914b02708ca8b273e51ceb2fabd00e6c0e9f33883bc7"
         },
         {
           "path": "ROADMAP.md",
-          "gitBlob": "b74f84e37c2d650b2246fc5c47b28d1e5b0fd7a4",
-          "sha256": "523ffb3bd97fbcbfd3766bcca4584497d738c348b8ac3c2758878515ecc03c15"
+          "gitBlob": "79f3637e72484f49f664f62c93c4593441c00e00",
+          "sha256": "3e0c56f3421c062446efb64c36c857af7b2a8e5412e54d8f40e42baffd8478b3"
         },
         {
           "path": "CHANGELOG.md",
-          "gitBlob": "6f0dadcb0e928d5bfdfe2838eed221f8e76cba43",
-          "sha256": "c1d3d640e1a4d83ef545beb0f9d142839b4f9d598fd938ea3071794d38723a43"
+          "gitBlob": "d2e150cccaed7f4d2c32e85c7c6b152dac7496ed",
+          "sha256": "5c959ece69c0b3337fb0073d21de532a1930f02d5861497d8304de24cee360ab"
         },
         {
           "path": "docs/architecture/overview.md",
-          "gitBlob": "283be4380dfe676b4e04621435cc1019409f7a47",
-          "sha256": "b585e4c43ab2b01efded2f3d2b746c2d156666b07d82bdd6cd91e5088a79ad0a"
+          "gitBlob": "794576fb5df918f890059297e9cafe53f27a8543",
+          "sha256": "c375076bdc182c4fc3369edb9515e82f69d88d1c2625829747af8b7a53f9c0b4"
         },
         {
           "path": "docs/project-context.md",
-          "gitBlob": "6de3367133b935cebb01c10d6d25c6dec7c37250",
-          "sha256": "5b8d9e339cc2c9c31e33b2e44fbe59239b58e105340235f51b3d16167f9c355f"
+          "gitBlob": "46b7049e9fdb0d28de0637f812352ce4ea550eaa",
+          "sha256": "2e50a4011e39a52e19f2ad6fe62607df513359e25b25dae3eaf538378c96d8fe"
         }
       ]
     },
     {
       "file": "worker-static-assets.patch",
-      "sha256": "7166e43dce17ce2926e9a980f3bcc8062fe8bd251c1708f9a6722d4f47be87ac",
+      "sha256": "5a873f418df4ffa540ffc3f01108ba958bcf5da6b53a3a808cff44cdb32129ad",
       "posts": [
         {
           "path": "src/Orchestrix.Worker/Management/ManagementHost.cs",
-          "gitBlob": "72f8d77dbf181d3a0586d44d27b9565eae9d3937",
-          "sha256": "c4e648b65dfd456dcffba564b9e75ef8b5ee580d77533ebf7abde94163ea517d"
+          "gitBlob": "9930f11457f1303c9509d5fb5932cc21084c65e9",
+          "sha256": "42444156889cf3463b9736e63c9ea47dbd0493f8aac2c574a5d6d896575516bb"
         },
         {
           "path": "src/Orchestrix.Worker/Management/ConsolePortal.cs",
-          "gitBlob": "5e21b92ea6e7067d65b4954e81945a31041c828e",
-          "sha256": "18b86d85fe6beeece6309fa70b3a5f2e4ee829871edb480d24ea0e968fb9797c"
+          "gitBlob": "5e792e9fa8241dabcce6391a9bc962e42834e245",
+          "sha256": "d6926dd75e3e863d2a16bc304399c8f17c0480860917f0911c578ae7a2ec8c89"
         }
       ]
     }

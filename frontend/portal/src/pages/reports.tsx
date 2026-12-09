@@ -88,7 +88,7 @@ export function WeeklyReports({ workspace, principal, admin = false }: { workspa
     {data.map(item => item.report && <Panel key={item.week} title={'Week of ' + item.week}>
       <Facts data={item.report} fields={Object.keys(item.report).filter(key => !['tasks','suggestions'].includes(key))}/>
       <details><summary>Suggested follow-up and evidence</summary><Table caption="Suggested follow-up" data={safeRows(item.report.suggestions)}/></details>
-      {safeRows(item.report.tasks).map(row => uuid(row.task) && <p key={row.task}><Link to={href('engineer',workspace,'tasks',row.task)}>Inspect task {row.task.slice(0,8)}</Link></p>)}
+      {safeRows(item.report.tasks).map(row => uuid(row.task) && <p key={row.task}><Link to={href('user',workspace,'tasks',row.task)}>Inspect task {row.task.slice(0,8)}</Link></p>)}
     </Panel>)}
   </>;
 }

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 const port = Number(process.env.FRONTEND_FIXTURE_PORT ?? '4187');
 const origin = 'https://127.0.0.1:' + port;
+const evidenceLabel = process.env.FRONTEND_BROWSER_LABEL ?? 'browser';
 export default defineConfig({
   testDir: './tests', testMatch: '**/*.browser.ts', fullyParallel: false, workers: 1, retries: 0, timeout: 40_000,
   expect: { timeout: 7_000 },
@@ -9,8 +10,8 @@ export default defineConfig({
     viewport:{ width:1440,height:950 }, reducedMotion:'reduce',
     screenshot:'only-on-failure', trace:'retain-on-failure', video:'retain-on-failure',
   },
-  reporter: [['list'],['junit',{outputFile:'evidence/browser.xml'}],['html',{open:'never'}]],
-  outputDir: 'test-results',
+  reporter: [['list'],['junit',{outputFile:'evidence/' + evidenceLabel + '.xml'}],['html',{open:'never',outputFolder:'playwright-report/' + evidenceLabel}]],
+  outputDir: 'test-results/' + evidenceLabel,
   snapshotPathTemplate: process.env.FRONTEND_VISUAL_CANDIDATES === '1'
     ? '{testDir}/../evidence/visual-candidates/{projectName}/{arg}{ext}'
     : '{testDir}/visual-baselines/{projectName}/{arg}{ext}',

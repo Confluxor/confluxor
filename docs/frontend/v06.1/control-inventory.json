@@ -6,7 +6,7 @@
       "id": "dbcbb7bf4378-1",
       "component": "Link",
       "source": "app.tsx",
-      "line": 22,
+      "line": 21,
       "element": "a",
       "labelHint": "<a href={to} onClick={click} className={className} aria-current={current ? 'page' : undefined}>",
       "capabilityIds": [
@@ -21,7 +21,7 @@
       "id": "76a17a18fdc4-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 38,
+      "line": 37,
       "element": "a",
       "labelHint": "<a className=\"skip\" href=\"#main-content\">",
       "capabilityIds": [
@@ -33,12 +33,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "a6b44d33abc6-1",
+      "id": "9722998358a3-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 40,
+      "line": 39,
       "element": "Link",
-      "labelHint": "<Link className=\"brand\" to={href(current.area, current.workspace)}>",
+      "labelHint": "<Link className=\"brand\" to={href(current.mode, current.workspace)}>",
       "capabilityIds": [
         "navigation.shared"
       ],
@@ -51,7 +51,7 @@
       "id": "4debd98c68eb-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 42,
+      "line": 41,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"mobile-nav\" aria-controls=\"section-nav\" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>",
       "capabilityIds": [
@@ -63,12 +63,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "22d793c23d9d-1",
+      "id": "46a48a6d8470-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 45,
+      "line": 44,
       "element": "Link",
-      "labelHint": "<Link key={page} to={href(current.area, current.workspace, page)} current={current.page === page}>",
+      "labelHint": "<Link key={page} to={href(current.mode, current.workspace, page)} current={current.page === page}>",
       "capabilityIds": [
         "navigation.shared"
       ],
@@ -78,12 +78,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "16a716e977f5-1",
+      "id": "3a47193e5f5b-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 51,
+      "line": 50,
       "element": "Link",
-      "labelHint": "<Link to={href(current.area, current.workspace)}>",
+      "labelHint": "<Link to={href(current.mode, current.workspace)}>",
       "capabilityIds": [
         "navigation.shared"
       ],
@@ -96,7 +96,7 @@
       "id": "ca4ae840c530-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 54,
+      "line": 53,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"quiet\" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>",
       "capabilityIds": [
@@ -108,212 +108,209 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "733398e8fb38-1",
-      "component": "TenantApp",
+      "id": "ce9ae46aece8-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 115,
+      "line": 121,
       "element": "select",
-      "labelHint": "<select value={current.workspace} onChange={event => navigate(href(current.area, event.target.value))}>",
+      "labelHint": "<select value={current.workspace} onChange={event => navigate(href(current.mode, event.target.value))}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "558f307c8f78-1",
-      "component": "TenantApp",
+      "id": "c7cf2799f3fe-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 119,
+      "line": 126,
       "element": "Link",
-      "labelHint": "<Link to={href(current.area)}>",
+      "labelHint": "<Link to={href(current.mode)}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "550191838b29-1",
-      "component": "TenantApp",
+      "id": "ee598dc50c91-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 120,
+      "line": 127,
       "element": "Link",
-      "labelHint": "<Link to={href('engineer', current.workspace)}>",
+      "labelHint": "<Link to={href('user', current.workspace)}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "f47e904ae921-1",
-      "component": "TenantApp",
+      "id": "28d17d38b31a-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 122,
+      "line": 128,
       "element": "Link",
-      "labelHint": "<Link to={href('workspace', current.workspace)}>",
+      "labelHint": "<Link to={href('admin', current.workspace)}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "5901dde5f2ce-1",
-      "component": "TenantApp",
+      "id": "bef84b083bad-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 123,
-      "element": "Link",
-      "labelHint": "<Link to={href('platform')}>",
-      "capabilityIds": [
-        "auth.pkce",
-        "auth.session",
-        "workspace.select",
-        "navigation.shared"
-      ],
-      "authoredScenarios": [
-        "engineer sign-in, search, literal evidence and sign-out",
-        "revocation clears workspace contents",
-        "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "55f7d98f7385-1",
-      "component": "TenantApp",
-      "source": "app.tsx",
-      "line": 124,
+      "line": 129,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"quiet\" onClick={() => logout()}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "958284c22de1-1",
-      "component": "TenantApp",
+      "id": "7e3d445f72c7-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 126,
+      "line": 131,
       "element": "button",
       "labelHint": "<button className=\"primary\" type=\"button\" disabled={login.busy} onClick={() => void authenticate()}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "412157965a6e-1",
-      "component": "TenantApp",
+      "id": "c2aefcc44777-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 127,
+      "line": 132,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => logout()}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "d4a60b54d7a8-1",
-      "component": "TenantApp",
+      "id": "63237d3b6ef9-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 130,
+      "line": 135,
       "element": "input",
       "labelHint": "<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete=\"off\" spellCheck={false}/>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
     {
-      "id": "86656dd962a0-1",
-      "component": "TenantApp",
+      "id": "152b416d51f2-1",
+      "component": "Portal",
       "source": "app.tsx",
-      "line": 131,
+      "line": 136,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={!uuid(target.trim())}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
         "workspace.select",
-        "navigation.shared"
+        "navigation.shared",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
         "revocation clears workspace contents",
         "late results cannot restore a previous workspace",
-        "keyboard, responsive reflow, dialog focus and dark theme"
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
@@ -321,18 +318,20 @@
       "id": "a2fafa705cfc-1",
       "component": "MembershipGate",
       "source": "app.tsx",
-      "line": 207,
+      "line": 221,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => { setError(undefined); setReload(count => count + 1); }}>",
       "capabilityIds": [
         "workspace.accept",
         "workspace.select",
-        "auth.session"
+        "auth.session",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "workspace administrator can disable and reinvite",
         "late results cannot restore a previous workspace",
-        "revocation clears workspace contents"
+        "revocation clears workspace contents",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
@@ -340,112 +339,20 @@
       "id": "3e51f1d0d57e-1",
       "component": "MembershipGate",
       "source": "app.tsx",
-      "line": 210,
+      "line": 224,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={async event => { event.currentTarget.disabled = true; try { await boundary.scope.request(workspaceP",
       "capabilityIds": [
         "workspace.accept",
         "workspace.select",
-        "auth.session"
+        "auth.session",
+        "auth.mode-switch"
       ],
       "authoredScenarios": [
         "workspace administrator can disable and reinvite",
         "late results cannot restore a previous workspace",
-        "revocation clears workspace contents"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "5cc106b41704-1",
-      "component": "MembershipGate",
-      "source": "app.tsx",
-      "line": 218,
-      "element": "Link",
-      "labelHint": "<Link to={href('engineer', workspace)}>",
-      "capabilityIds": [
-        "workspace.accept",
-        "workspace.select",
-        "auth.session"
-      ],
-      "authoredScenarios": [
-        "workspace administrator can disable and reinvite",
-        "late results cannot restore a previous workspace",
-        "revocation clears workspace contents"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "0d55284aaacf-1",
-      "component": "PlatformApp",
-      "source": "app.tsx",
-      "line": 257,
-      "element": "Link",
-      "labelHint": "<Link to={href('engineer')}>",
-      "capabilityIds": [
-        "platform.access"
-      ],
-      "authoredScenarios": [
-        "direct navigation cannot grant workspace or platform authority"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "51abe682ce00-1",
-      "component": "PlatformApp",
-      "source": "app.tsx",
-      "line": 258,
-      "element": "button",
-      "labelHint": "<button className=\"quiet\" type=\"button\" onClick={close}>",
-      "capabilityIds": [
-        "platform.access"
-      ],
-      "authoredScenarios": [
-        "direct navigation cannot grant workspace or platform authority"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "927c1e1d62c2-1",
-      "component": "PlatformApp",
-      "source": "app.tsx",
-      "line": 262,
-      "element": "input",
-      "labelHint": "<input type=\"password\" name=\"credential\" autoComplete=\"off\" required maxLength={64} spellCheck={false}/>",
-      "capabilityIds": [
-        "platform.access"
-      ],
-      "authoredScenarios": [
-        "direct navigation cannot grant workspace or platform authority"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "011528b91ade-1",
-      "component": "PlatformApp",
-      "source": "app.tsx",
-      "line": 263,
-      "element": "button",
-      "labelHint": "<button className=\"primary\" disabled={checking}>",
-      "capabilityIds": [
-        "platform.access"
-      ],
-      "authoredScenarios": [
-        "direct navigation cannot grant workspace or platform authority"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "428a950b4bc7-1",
-      "component": "PlatformApp",
-      "source": "app.tsx",
-      "line": 264,
-      "element": "button",
-      "labelHint": "<button type=\"button\" onClick={close}>",
-      "capabilityIds": [
-        "platform.access"
-      ],
-      "authoredScenarios": [
-        "direct navigation cannot grant workspace or platform authority"
+        "revocation clears workspace contents",
+        "one sign-in changes modes and revalidates withdrawn Admin authority"
       ],
       "verification": "control-level execution pending"
     },
@@ -1148,12 +1055,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "4ab7b5e91144-1",
+      "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
       "line": 205,
       "element": "Link",
-      "labelHint": "<Link to={admin ? href('workspace',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
+      "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
         "engineer.task-list",
         "workspace.backlog"
@@ -1630,161 +1537,145 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "bf19906b0cce-1",
+      "id": "ff491360b75f-1",
       "component": "PlatformOverview",
       "source": "pages/platform.tsx",
-      "line": 35,
+      "line": 36,
       "element": "Link",
-      "labelHint": "<Link to={href('platform', '', 'operations')}>",
+      "labelHint": "<Link to={href('admin', '', 'operations')}>",
       "capabilityIds": [
         "platform.ready",
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "service interruption shows unavailable values",
-        "platform diagnostics and infrastructure measurements"
+        "Static proposal and headless health/ready",
+        "headless machine credential scopes; retained instance observations component test"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
-      "id": "51d29beeb3dd-1",
+      "id": "3a1ae1f23638-1",
       "component": "PlatformOverview",
       "source": "pages/platform.tsx",
-      "line": 40,
+      "line": 41,
       "element": "Link",
-      "labelHint": "<Link to={href('platform', '', 'incidents')}>",
+      "labelHint": "<Link to={href('admin', '', 'incidents')}>",
       "capabilityIds": [
         "platform.ready",
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "service interruption shows unavailable values",
-        "platform diagnostics and infrastructure measurements"
+        "Static proposal and headless health/ready",
+        "headless machine credential scopes; retained instance observations component test"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
-      "id": "affbb0ff96c5-1",
+      "id": "9fa8181e6351-1",
       "component": "PlatformOverview",
       "source": "pages/platform.tsx",
-      "line": 46,
+      "line": 47,
       "element": "Link",
-      "labelHint": "<Link key={page} className=\"tile-link\" to={href('platform', '', page)}>",
+      "labelHint": "<Link key={page} className=\"tile-link\" to={href('admin', '', page)}>",
       "capabilityIds": [
         "platform.ready",
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "service interruption shows unavailable values",
-        "platform diagnostics and infrastructure measurements"
+        "Static proposal and headless health/ready",
+        "headless machine credential scopes; retained instance observations component test"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "9867e3abeb2e-1",
       "component": "Infrastructure",
       "source": "pages/platform.tsx",
-      "line": 56,
+      "line": 57,
       "element": "select",
       "labelHint": "<select value={interval} onChange={event => setInterval(Number(event.target.value))}>",
       "capabilityIds": [
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes; retained instance observations component test"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "63d5c577766f-1",
       "component": "Infrastructure",
       "source": "pages/platform.tsx",
-      "line": 58,
+      "line": 59,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void result.refetch()}>",
       "capabilityIds": [
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes; retained instance observations component test"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "e9ac13db83b1-1",
       "component": "Queue",
       "source": "pages/platform.tsx",
-      "line": 88,
+      "line": 89,
       "element": "input",
       "labelHint": "<input value={task} onChange={event => { setTask(event.target.value); setTelemetry(''); action.clear(); }} maxLength={36}/>",
       "capabilityIds": [
         "platform.queue"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes still separate observation and queue effects"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "9e5c3710054d-1",
       "component": "Queue",
       "source": "pages/platform.tsx",
-      "line": 89,
+      "line": 90,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" disabled={action.busy || !!task && !uuid(task)} onClick={() => send('PUT')}>",
       "capabilityIds": [
         "platform.queue"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes still separate observation and queue effects"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "eb426026e8fa-1",
       "component": "Queue",
       "source": "pages/platform.tsx",
-      "line": 90,
+      "line": 91,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={action.busy || !uuid(task)} onClick={() => send('GET')}>",
       "capabilityIds": [
         "platform.queue"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes still separate observation and queue effects"
       ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "27045d0ac63b-1",
       "component": "Queue",
       "source": "pages/platform.tsx",
-      "line": 91,
+      "line": 92,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!uuid(task)} onClick={() => setTelemetry(task)}>",
       "capabilityIds": [
         "platform.queue"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements"
+        "headless machine credential scopes still separate observation and queue effects"
       ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "97ae0729b4be-1",
-      "component": "ConfigurationSection",
-      "source": "pages/platform.tsx",
-      "line": 132,
-      "element": "input",
-      "labelHint": "<input type=\"search\" value={filter} onChange={event => setFilter(event.target.value)}/>",
-      "capabilityIds": [
-        "platform.provider-observe",
-        "blocked.global-provider"
-      ],
-      "authoredScenarios": [
-        "provider qualification, configuration search and transport"
-      ],
-      "verification": "control-level execution pending"
+      "verification": "retained component pending canonical installation authority"
     },
     {
       "id": "17a990dc881e-1",
@@ -1877,12 +1768,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "ba22888d91aa-1",
+      "id": "7334a2861a61-1",
       "component": "WeeklyReports",
       "source": "pages/reports.tsx",
       "line": 91,
       "element": "Link",
-      "labelHint": "<Link to={href('engineer',workspace,'tasks',row.task)}>",
+      "labelHint": "<Link to={href('user',workspace,'tasks',row.task)}>",
       "capabilityIds": [
         "report.weekly"
       ],
@@ -1993,6 +1884,22 @@
       ],
       "authoredScenarios": [
         "reviewed outcome confirmation and correction"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "32d25a14c3c7-1",
+      "component": "ConfigurationSection",
+      "source": "pages/settings.tsx",
+      "line": 26,
+      "element": "input",
+      "labelHint": "<input type=\"search\" value={filter} onChange={event => setFilter(event.target.value)}/>",
+      "capabilityIds": [
+        "admin.setup-guide",
+        "blocked.global-provider"
+      ],
+      "authoredScenarios": [
+        "starts with explicit read-only settings and never fetches proposed configuration APIs"
       ],
       "verification": "control-level execution pending"
     },
@@ -2408,12 +2315,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "9dbed23fa13e-1",
+      "id": "646a0b45d356-1",
       "component": "Overview",
       "source": "pages/workspace.tsx",
-      "line": 32,
+      "line": 33,
       "element": "Link",
-      "labelHint": "<Link to={href('workspace',workspace,'backlog')}>",
+      "labelHint": "<Link to={href('admin',workspace,'backlog')}>",
       "capabilityIds": [
         "workspace.execution"
       ],
@@ -2423,12 +2330,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "29867f1ba649-1",
+      "id": "7bd60760a8e7-1",
       "component": "Overview",
       "source": "pages/workspace.tsx",
-      "line": 37,
+      "line": 38,
       "element": "Link",
-      "labelHint": "<Link to={href('workspace',workspace,'incidents')}>",
+      "labelHint": "<Link to={href('admin',workspace,'incidents')}>",
       "capabilityIds": [
         "workspace.execution"
       ],
@@ -2438,12 +2345,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "a01f0a8915ea-1",
+      "id": "d6cfe0e5abe3-1",
       "component": "Overview",
       "source": "pages/workspace.tsx",
-      "line": 41,
+      "line": 42,
       "element": "Link",
-      "labelHint": "<Link key={page} className=\"tile-link\" to={href('workspace',workspace,page!)}>",
+      "labelHint": "<Link key={page} className=\"tile-link\" to={href('admin',workspace,page!)}>",
       "capabilityIds": [
         "workspace.execution"
       ],
@@ -2456,7 +2363,7 @@
       "id": "f9b294372ccf-1",
       "component": "Comparisons",
       "source": "pages/workspace.tsx",
-      "line": 56,
+      "line": 57,
       "element": "input",
       "labelHint": "<input value={draft} onChange={event => setDraft(event.target.value)} maxLength={128}/>",
       "capabilityIds": [
@@ -2471,7 +2378,7 @@
       "id": "3732d4aa9140-1",
       "component": "Comparisons",
       "source": "pages/workspace.tsx",
-      "line": 60,
+      "line": 61,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => { setCohort(text(row.cohort)); setAfter(undefined); }}>",
       "capabilityIds": [
@@ -2483,12 +2390,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "8026e5eb1c84-1",
+      "id": "6ba28ee0aa65-1",
       "component": "Comparisons",
       "source": "pages/workspace.tsx",
-      "line": 64,
+      "line": 65,
       "element": "Link",
-      "labelHint": "<Link to={href('engineer',scope.workspace,'runs',row.task,row.run)}>",
+      "labelHint": "<Link to={href('user',scope.workspace,'runs',row.task,row.run)}>",
       "capabilityIds": [
         "workspace.provider"
       ],
@@ -2501,7 +2408,7 @@
       "id": "1e717e45dccb-1",
       "component": "Comparisons",
       "source": "pages/workspace.tsx",
-      "line": 65,
+      "line": 66,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!uuid(linked.data.nextAfter)} onClick={() => setAfter(text(linked.data?.nextAfter))}>",
       "capabilityIds": [
@@ -2513,12 +2420,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "c4cf05408445-1",
+      "id": "6b297588d35c-1",
       "component": "Quality",
       "source": "pages/workspace.tsx",
-      "line": 84,
+      "line": 85,
       "element": "Link",
-      "labelHint": "<Link className=\"tile-link\" to={href('workspace',workspace,'providers')}>",
+      "labelHint": "<Link className=\"tile-link\" to={href('admin',workspace,'providers')}>",
       "capabilityIds": [
         "workspace.quality",
         "report.weekly"
@@ -2529,12 +2436,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "76a2ff85f8a5-1",
+      "id": "b9d7ddc96f07-1",
       "component": "Quality",
       "source": "pages/workspace.tsx",
-      "line": 85,
+      "line": 86,
       "element": "Link",
-      "labelHint": "<Link className=\"tile-link\" to={href('workspace',workspace,'incidents')}>",
+      "labelHint": "<Link className=\"tile-link\" to={href('admin',workspace,'incidents')}>",
       "capabilityIds": [
         "workspace.quality",
         "report.weekly"
@@ -2548,7 +2455,7 @@
       "id": "b37a83da887c-1",
       "component": "Assignment",
       "source": "pages/workspace.tsx",
-      "line": 103,
+      "line": 104,
       "element": "select",
       "labelHint": "<select value={value} onChange={event => change(event.target.value)}>",
       "capabilityIds": [
@@ -2563,7 +2470,7 @@
       "id": "feeff618f5f9-1",
       "component": "Assignment",
       "source": "pages/workspace.tsx",
-      "line": 106,
+      "line": 107,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Apply assignment\" disabled={!text(row?.revision) || action.busy || attempted === row?.revision || !!owner && owner === delegate} actio",
       "capabilityIds": [
@@ -2578,7 +2485,7 @@
       "id": "6354d6b228ff-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 123,
+      "line": 124,
       "element": "select",
       "labelHint": "<select value={funding} onChange={event => {setFunding(event.target.value);setAttempted(false);}}>",
       "capabilityIds": [
@@ -2593,7 +2500,7 @@
       "id": "23b21a5e1f32-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 124,
+      "line": 125,
       "element": "input",
       "labelHint": "<input value={limit} maxLength={20} inputMode=\"decimal\" onChange={event => {setLimit(event.target.value);setAttempted(false);}}/>",
       "capabilityIds": [
@@ -2608,7 +2515,7 @@
       "id": "50de7dcd535e-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 125,
+      "line": 126,
       "element": "input",
       "labelHint": "<input value={opening} maxLength={20} inputMode=\"decimal\" onChange={event => {setOpening(event.target.value);setAttempted(false);}}/>",
       "capabilityIds": [
@@ -2623,7 +2530,7 @@
       "id": "1162cca4ab54-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 126,
+      "line": 127,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Register funding allowance\" disabled={attempted || action.busy || allowance === null || allowance > 1_000_000_000_000 || consumed === ",
       "capabilityIds": [
@@ -2635,12 +2542,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "0bebdd03b50c-1",
+      "id": "375530237fa6-1",
       "component": "Workspace",
       "source": "pages/workspace.tsx",
-      "line": 136,
+      "line": 138,
       "element": "Link",
-      "labelHint": "<Link to={href('workspace',workspace,'backlog')}>",
+      "labelHint": "<Link to={href('admin',workspace,'backlog')}>",
       "capabilityIds": [
         "workspace.backlog"
       ],
@@ -2723,7 +2630,7 @@
         "report.weekly"
       ],
       "authoredScenarios": [
-        "platform diagnostics and infrastructure measurements",
+        "headless machine credential scopes; retained instance observations component test",
         "financial and weekly charts preserve units",
         "small cohorts do not disclose derived counts"
       ],

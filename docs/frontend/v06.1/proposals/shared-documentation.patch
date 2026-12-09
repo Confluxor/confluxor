@@ -5,7 +5,7 @@ diff --git a/README.md b/README.md
 
  ## Capabilities
 
-+V06.1 prepares three optional browser interfaces behind the existing management authority. See the [frontend architecture, verification scope and integration requirements](docs/frontend/v06.1/README.md).
++The optional V06.1 Orchestrix portal has Admin and User modes with one sign-in. Headless operation uses the same authoritative Worker and CLI contracts. [Frontend status and integration](docs/frontend/v06.1/README.md)
 +
  - Define execution requirements, register providers and evaluate authorisation
    and budget before dispatch.
@@ -17,7 +17,7 @@ diff --git a/ROADMAP.md b/ROADMAP.md
  | Milestone | Deliverable |
  | --- | --- |
  | V06 | Architecture, governance and security completion |
-+| V06.1 | Optional production frontend, exact V06 integration and browser acceptance |
++| V06.1 | One optional Admin and User portal, individual-first setup, team expansion, headless parity, and exact-candidate acceptance |
  | V07 | Installation, packaging and distribution |
  | V08 | Integrated local verification |
  | V08.1 | Authorised native ChatGPT subscription and Bedrock verification |
@@ -27,7 +27,7 @@ diff --git a/CHANGELOG.md b/CHANGELOG.md
 @@ -1,4 +1,6 @@
  # Changelog
 +
-+- V06.1 develops separate platform administration, workspace administration and engineer portals with scope-bound observability, versioned actions and a separately reviewed static asset integration. [Frontend status](docs/frontend/v06.1/README.md)
++- V06.1 consolidates the optional portal into Admin and User modes with a shared authentication session and current workspace authority. System configuration and native integrated acceptance remain tracked in the frontend ledger. [Frontend status](docs/frontend/v06.1/README.md)
 
  - V06 adds effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Five V06 implementation requirements and native qualification remain open. [Overnight verification](docs/verification/v06-overnight.md)
 
@@ -39,20 +39,23 @@ diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 
  ## Components and composition
 +
-+The optional V06.1 browser assets use three isolated authority scopes over the same Management API. See the [frontend boundary diagram and packaging contract](../frontend/v06.1/README.md).
++The optional V06.1 assets provide Admin and User modes. The Worker maps authenticated identities to current Orchestrix grants for both the browser and headless clients. Authenticated installation-wide browser operations require the V06.1 configuration and scope contracts. [Frontend authority boundaries](../frontend/v06.1/ADR-frontend-boundaries.md)
 
  | Component | Current responsibility | Target direction |
  | --- | --- | --- |
 diff --git a/docs/project-context.md b/docs/project-context.md
 --- a/docs/project-context.md
 +++ b/docs/project-context.md
-@@ -3,5 +3,9 @@
+@@ -2,8 +2,12 @@
+
  V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)
 
  Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 +
 +## V06.1 frontend handoff
 +
-+The frontend implementation and its independent evidence are recorded in the [V06.1 progress ledger](frontend/v06.1/progress.md). Final qualification uses the accepted V06 API and an exact integration candidate.
++The owner approved Admin and User modes in one optional application, with Cognito as the reference identity provider and optional expansion from one workspace. The [frontend ledger](frontend/v06.1/progress.md) identifies the exact tests and pending backend work.
 
  ## V06 development handoff
+
+ The overnight V06 candidate adds effect-time request identity checks for

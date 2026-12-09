@@ -8,8 +8,8 @@ const RUN = '00000000-0000-0000-0000-000000000020';
 const USER = '00000000-0000-0000-0000-000000000030';
 const ADMIN = '00000000-0000-0000-0000-000000000040';
 const MANIFEST = 'a'.repeat(64);
-const engineer = '/console/engineer/' + W + '/';
-const admin = '/console/workspace/' + W + '/';
+const engineer = '/console/user/' + W + '/';
+const admin = '/console/admin/' + W + '/';
 
 async function fixture(request: APIRequestContext, data: Record<string, string | boolean | number>) {
   expect((await request.post('/__fixture/control',{ data })).ok()).toBeTruthy();
@@ -21,11 +21,6 @@ async function signIn(page: Page, route: string, request: APIRequestContext, ide
   const popup = page.waitForEvent('popup');
   await page.getByRole('button',{ name:'Sign in', exact:true }).click();
   await popup;
-}
-async function connect(page: Page, route: string) {
-  await page.goto('/console/platform/' + route);
-  await page.getByLabel('Management credential').fill('c'.repeat(64));
-  await page.getByRole('button',{ name:'Connect to instance' }).click();
 }
 async function confirm(page: Page, name: string) {
   await page.getByRole('button',{ name, exact:true }).click();
@@ -81,7 +76,9 @@ test('@critical direct navigation cannot grant workspace or platform authority',
   expect((await request.get('/api/v1/workspaces/'+W+'/members',{headers:{Authorization:'Bearer fixture-engineer-token'}})).status()).toBe(404);
   expect((await request.get('/api/v1/observability/operations',{headers:{Authorization:'Bearer fixture-admin-token'}})).status()).toBe(401);
   await page.goto('/console/platform/operations');
-  await expect(page.getByLabel('Management credential')).toBeVisible();
+  await expect(page).toHaveURL(/\/console\/admin$/);
+  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+  await expect(page.getByLabel('Management credential')).toHaveCount(0);
   await expect(page.getByText('Resident memory',{exact:true})).toHaveCount(0);
 });
 test('@critical clarification binds current scope and unlocks only its current run', async ({ page,request }) => {
@@ -238,18 +235,33 @@ test('small cohorts do not disclose derived counts', async ({ page,request }) =>
   await expect(page.getByRole('table',{name:'Weekly adoption (active humans)'})).not.toContainText('eligibleHumans');
   await expect(page.locator('main svg.chart')).toHaveCount(0);
 });
-test('@critical @responsive platform diagnostics and infrastructure measurements stay instance scoped', async ({ page,request }) => {
-  await connect(page,'operations');
-  await expect(page.getByText('0.27',{exact:true})).toBeVisible();
-  await page.getByText('CPU utilization data and accessible chart alternative',{exact:true}).click();
-  await expect(page.getByRole('table',{name:'CPU utilization (effective cores)'})).toContainText('0.15');
-  await expect(page.getByRole('table',{name:'Retained operation latency'})).toContainText('4.25');
-  expect((await state(request)).telemetryRequests).toBe(1);
-  if (await page.getByRole('button',{name:'Navigation'}).isVisible()) await page.getByRole('button',{name:'Navigation'}).click();
-  await page.getByRole('link',{name:'Incidents & recovery'}).click();
-  await page.getByRole('button',{name:'Submit queue check'}).click();
-  await expect(page.getByText('queued',{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Diagnostic ID')).not.toHaveValue('');
+test('@critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority', async ({page,request}) => {
+  await signIn(page,admin+'setup',request,'admin');
+  await expect(page.getByRole('heading',{name:'System settings'})).toBeVisible();
+  await page.getByRole('searchbox',{name:'Search configuration capabilities'}).fill('Retention');
+  await expect(page.getByRole('table',{name:'Platform configuration availability'})).toContainText('Sampling');
+  await expect(page.getByRole('table',{name:'Platform configuration availability'})).not.toContainText('Provider registration');
+  await page.getByRole('link',{name:'User mode',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Engineering overview'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Members & access'})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Admin mode',exact:true})).toBeVisible();
+  await fixture(request,{demoteAdmin:true});
+  await page.getByRole('link',{name:'Admin mode',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Workspace administration denied'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Members & access'})).toHaveCount(0);
+  expect((await state(request)).calls.filter((item: {verifiedPkce?:boolean}) => item.verifiedPkce)).toHaveLength(1);
+});
+test('headless machine credential scopes still separate observation and queue effects', async ({ request }) => {
+  const reader = { Authorization:'Bearer ' + 'c'.repeat(64) };
+  const submitter = { Authorization:'Bearer ' + 'd'.repeat(64) };
+  const result = await request.get('/api/v1/observability/operations',{headers:reader});
+  expect(result.status()).toBe(200);
+  expect(await result.json()).toMatchObject({latest:{processCpuCores:.27},history:[{processCpuCores:.15},{processCpuCores:.27}],timings:[{p95Ms:4.25}]});
+  const path = '/api/v1/tasks/00000000-0000-0000-0000-000000000099';
+  expect((await request.put(path,{headers:reader})).status()).toBe(403);
+  expect((await request.get(path,{headers:reader})).status()).toBe(404);
+  expect((await request.put(path,{headers:submitter})).status()).toBe(202);
+  expect(await (await request.get(path,{headers:reader})).json()).toMatchObject({state:'queued'});
 });
 test('revocation clears workspace contents even when the backend hides the denial as 404', async ({ page,request }) => {
   await signIn(page,engineer+'tasks',request);
@@ -319,11 +331,10 @@ test('@responsive @accessibility keyboard, responsive reflow, dialog focus and d
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
-for (const area of ['platform','workspace','engineer']) {
+for (const area of ['admin','user']) {
   test('@visual @accessibility '+area+' landing',async ({ page,request },info) => {
     await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
-    if (area === 'platform') await connect(page,'overview');
-    else await signIn(page,(area === 'workspace' ? admin : engineer)+'overview',request,area === 'workspace' ? 'admin' : 'engineer');
+    await signIn(page,(area === 'admin' ? admin : engineer)+'overview',request,area === 'admin' ? 'admin' : 'engineer');
     await expect(page.getByRole('heading',{level:1,name:/overview/})).toBeVisible();
     await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
     await a11y(page);
@@ -396,12 +407,12 @@ test('a workspace role change and direct API refusal do not confer cross-workspa
 });
 test('service interruption shows unavailable values and refresh recovers', async ({page,request}) => {
   await fixture(request,{mode:'outage'});
-  await connect(page,'operations');
+  await signIn(page,engineer+'tasks',request);
   await expect(page.getByRole('alert')).toContainText('service or outcome is unavailable');
-  await expect(page.getByText('0.27',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
   await fixture(request,{mode:'normal'});
-  await page.getByRole('button',{name:'Refresh now'}).click();
-  await expect(page.getByText('0.27',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getByText('Restore scheduled build',{exact:true})).toBeVisible();
 });
 test('untrusted response redirect is refused without restoring stale content',async ({page,request}) => {
   await fixture(request,{mode:'redirect'});
@@ -415,11 +426,11 @@ test('untrusted response redirect is refused without restoring stale content',as
 });
 
 const visualPages = [
-  {name:'platform-infrastructure', page:'operations', area:'platform', heading:'Infrastructure'},
-  {name:'platform-providers', page:'providers', area:'platform', heading:'Providers and models'},
-  {name:'platform-configuration', page:'configuration', area:'platform', heading:'Platform configuration'},
-  {name:'platform-trust', page:'governance', area:'platform', heading:'Governance and trust'},
-  {name:'platform-recovery', page:'incidents', area:'platform', heading:'Incidents and recovery'},
+  {name:'admin-system-settings', page:'setup', area:'workspace', heading:'System settings'},
+  {name:'admin-comparisons', page:'providers', area:'workspace', heading:'Provider and model comparisons'},
+  {name:'admin-recovery', page:'recovery', area:'workspace', heading:'Workspace recovery'},
+  {name:'user-usage', page:'usage', area:'engineer', heading:'Usage and credits'},
+  {name:'user-quality', page:'quality', area:'engineer', heading:'Quality and outcomes'},
   {name:'workspace-members', page:'members', area:'workspace', heading:'Members and access'},
   {name:'workspace-finance', page:'finance', area:'workspace', heading:'Budgets and usage'},
   {name:'workspace-policy', page:'governance', area:'workspace', heading:'Policies and audit'},
@@ -433,8 +444,7 @@ const visualPages = [
 for (const item of visualPages) {
   test('@visual @accessibility '+item.name,async ({page,request}) => {
     await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
-    if (item.area === 'platform') await connect(page,item.page);
-    else await signIn(page,(item.area === 'workspace' ? admin : engineer)+item.page,request,item.area === 'workspace' ? 'admin' : 'engineer');
+    await signIn(page,(item.area === 'workspace' ? admin : engineer)+item.page,request,item.area === 'workspace' ? 'admin' : 'engineer');
     await expect(page.getByRole('heading',{level:1,name:item.heading,exact:true})).toBeVisible();
     await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
     await a11y(page);
@@ -458,27 +468,23 @@ test('@visual @accessibility permissions and outage states remain accessible',as
   await a11y(page);
   await expect(page).toHaveScreenshot('workspace-permission-denied.png',{animations:'disabled',maxDiffPixelRatio:0.002});
   await fixture(request,{mode:'outage'});
-  await connect(page,'operations');
+  await signIn(page,engineer+'tasks',request);
   await expect(page.getByRole('alert')).toContainText('service or outcome is unavailable');
   await a11y(page);
-  await expect(page).toHaveScreenshot('platform-outage.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+  await expect(page).toHaveScreenshot('user-outage.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+});
+test('@visual @accessibility Admin financial controls in dark mobile layout',async ({page,request}) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+  await page.setViewportSize({width:390,height:844});
+  await signIn(page,admin+'finance',request,'admin');
+  await page.getByRole('button',{name:'Dark theme'}).click();
+  await expect(page.getByRole('heading',{name:'Budgets and usage'})).toBeVisible();
+  await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await a11y(page);
+  await expect(page).toHaveScreenshot('admin-finance-dark-mobile.png',{animations:'disabled',maxDiffPixelRatio:0.002});
 });
 
-test('provider qualification, configuration search and transport evidence require instance access', async ({page,request}) => {
-  await connect(page,'providers');
-  const qualification = page.getByRole('table',{name:'Provider qualification observations'});
-  await expect(qualification).toContainText('fixture-local');
-  await expect(qualification).toContainText('2026-12-09T08:00:00Z');
-  await page.getByRole('link',{name:'Configuration',exact:true}).click();
-  await page.getByLabel('Search configuration capabilities').fill('Retention');
-  const settings = page.getByRole('table',{name:'Platform configuration availability'});
-  await expect(settings).toContainText('Sampling');
-  await expect(settings).not.toContainText('Provider registration');
-  await page.getByRole('link',{name:'Governance & trust'}).click();
-  await expect(page.getByRole('region',{name:'Transport policy'})).toContainText('Classical');
-  await expect(page.getByRole('region',{name:'Observed access denials'})).toContainText('2026-12-08T08:00:00Z');
-  expect((await state(request)).telemetryRequests).toBeGreaterThan(0);
-});
 test('continuing and cancelling a run update the exact current execution', async ({page,request}) => {
   await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
   await confirm(page,'Continue run');
@@ -531,4 +537,20 @@ test('member usage stays anchored to the selected principal and UTC interval', a
   const expectedPath='/api/v1/workspaces/'+W+'/members/'+USER+'/activity';
   expect((await state(request)).calls.some((record: {path:string;query?:{fromUtc:string}}) =>
     record.path === expectedPath && record.query?.fromUtc === '2026-12-01T00:00:00Z')).toBe(true);
+});
+
+test('@visual @accessibility individual installation enters User from the same Admin sign-in', async ({ page,request }) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T08:00:00Z'));
+  await fixture(request,{individual:true});
+  await signIn(page,admin+'setup',request,'admin');
+  await expect(page.getByRole('heading',{name:'Set up a personal installation'})).toBeVisible();
+  await a11y(page);
+  await expect(page).toHaveScreenshot('individual-admin-light-desktop.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+  await page.getByRole('link',{name:'User mode',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Engineering overview'})).toBeVisible();
+  await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
+  await a11y(page);
+  await expect(page).toHaveScreenshot('individual-user-light-desktop.png',{animations:'disabled',maxDiffPixelRatio:0.002});
+  expect(Object.keys((await state(request)).members)).toHaveLength(1);
+  expect((await state(request)).calls.filter((item: {verifiedPkce?:boolean}) => item.verifiedPkce)).toHaveLength(1);
 });

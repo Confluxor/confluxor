@@ -8,15 +8,15 @@ const target = new URL('../../../docs/frontend/v06.1/control-inventory.json', im
 const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import.meta.url);
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','summary']);
 const bindings = {
-  Link:['navigation.shared'], Shell:['navigation.shared'], TenantApp:['auth.pkce','auth.session','workspace.select','navigation.shared'],
-  MembershipGate:['workspace.accept','workspace.select','auth.session'], PlatformApp:['platform.access'],
+  Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch'],
+  MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],
   Paged:['engineer.task-list','engineer.runs','workspace.backlog','workspace.sources','workspace.mapping','workspace.recovery','workspace.members'],
   DateWindow:['workspace.execution','workspace.provider','workspace.funds','workspace.member-usage','engineer.cost','workspace.quality'],
   PlatformOverview:['platform.ready','platform.runtime'], Infrastructure:['platform.runtime'], Queue:['platform.queue'],
   PlatformProviders:['platform.provider-observe'], Trust:['platform.trust'], PlatformIncidents:['platform.queue'],
-  ConfigurationSection:['platform.provider-observe','blocked.global-provider'], Platform:['api-only.raw-metrics'],
+  ConfigurationSection:['admin.setup-guide','blocked.global-provider'], Platform:['api-only.raw-metrics'],
   Task:['engineer.task-detail'], StartRun:['engineer.start-analyze','engineer.start-assist','engineer.start-build'],
   Run:['engineer.run-actions','engineer.stage-evidence','engineer.review','engineer.runs'], RunList:['engineer.runs'],
   RunSearch:['engineer.runs'], TaskList:['engineer.task-list','workspace.backlog'], ClarificationForm:['engineer.clarification'],
@@ -58,7 +58,7 @@ for (const file of readdirSync(source,{recursive:true}).filter(name => name.ends
       controls.push({id:identity+'-'+count, component:name, source:location,
         line:root.getLineAndCharacterOfPosition(node.getStart(root)).line+1, element:tag,
         labelHint:signature, capabilityIds:possible, authoredScenarios:[...new Set(mapped.map(item => item.automatedTest).filter(Boolean))],
-        verification:'control-level execution pending'});
+        verification: file === 'pages/platform.tsx' ? 'retained component pending canonical installation authority' : 'control-level execution pending'});
     }
     ts.forEachChild(node,walk);
   });

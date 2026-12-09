@@ -1,19 +1,25 @@
 import { uuid } from './api';
-export type Area = 'platform' | 'workspace' | 'engineer';
-export const areas: Record<Area, string> = { platform: 'Platform administration', workspace: 'Workspace administration', engineer: 'Engineering portal' };
-export const navigation: Record<Area, [string, string, string][]> = {
-  platform: [['overview','Overview','grid'], ['operations','Infrastructure','pulse'], ['providers','Providers & models','layers'], ['finance','Funding & usage','wallet'], ['governance','Governance & trust','shield'], ['incidents','Incidents & recovery','bell'], ['configuration','Configuration','settings']],
-  workspace: [['overview','Overview','grid'], ['backlog','Team backlog','list'], ['members','Members & access','users'], ['sources','Work sources','layers'], ['finance','Budgets & usage','wallet'], ['providers','Model comparisons','layers'], ['quality','Quality & adoption','pulse'], ['governance','Policies & audit','shield'], ['incidents','Incidents','bell'], ['recovery','Recovery','link']],
-  engineer: [['overview','Overview','grid'], ['tasks','My work','list'], ['runs','Runs','layers'], ['clarifications','Clarifications','chat'], ['usage','Usage & credits','wallet'], ['quality','Quality & outcomes','pulse'], ['recovery','Recovery','link']],
+
+export type Mode = 'admin' | 'user';
+export const modes: Record<Mode, string> = { admin: 'Admin', user: 'User' };
+export const navigation: Record<Mode, [string, string, string][]> = {
+  admin: [['overview','Overview','grid'], ['backlog','Team backlog','list'], ['members','Members & access','users'], ['sources','Work sources','layers'], ['finance','Budgets & usage','wallet'], ['providers','Model comparisons','layers'], ['quality','Quality & adoption','pulse'], ['governance','Policies & audit','shield'], ['incidents','Incidents','bell'], ['recovery','Recovery','link'], ['setup','System settings','settings']],
+  user: [['overview','Overview','grid'], ['tasks','My work','list'], ['runs','Runs','layers'], ['clarifications','Clarifications','chat'], ['usage','Usage & credits','wallet'], ['quality','Quality & outcomes','pulse'], ['recovery','Recovery','link']],
 };
-export type Route = { area: Area; workspace: string; page: string; args: string[] };
+
+export type Route = { mode: Mode; workspace: string; page: string; args: string[] };
 export function route(url: URL): Route {
-  const parts = url.pathname.split('/').filter(Boolean).slice(1);
-  const area = parts[0] === 'platform' || parts[0] === 'workspace' ? parts[0] : 'engineer';
-  const workspace = area === 'platform' ? '' : uuid(parts[1]) ? parts[1].toLowerCase() : '';
-  const index = workspace ? 2 : 1;
-  const page = parts[index] ?? 'overview';
-  return { area, workspace, page, args: parts.slice(index + 1) };
+  const [namespace, area, ...rest] = url.pathname.split('/').filter(Boolean);
+  const mode = area === 'admin' || area === 'workspace' || area === 'platform' ? 'admin' : 'user';
+  if (namespace !== 'console' || !area) return { mode: 'user', workspace: '', page: 'overview', args: [] };
+  // Legacy instance links now lead to the Admin entry and require the same sign-in.
+  if (area === 'platform') return { mode, workspace: '', page: 'overview', args: [] };
+  if (area !== 'admin' && area !== 'workspace' && area !== 'user' && area !== 'engineer')
+    return { mode: 'user', workspace: '', page: 'overview', args: [] };
+  const workspace = uuid(rest[0]) ? rest[0].toLowerCase() : '';
+  if (!workspace) return { mode, workspace: '', page: 'overview', args: [] };
+  const [, page = 'overview', ...args] = rest;
+  return { mode, workspace, page, args };
 }
-export const href = (area: Area, workspace = '', page = 'overview', ...args: string[]) =>
-  ['/console', area, ...(area !== 'platform' && uuid(workspace) ? [workspace] : []), page, ...args].join('/');
+export const href = (mode: Mode, workspace = '', page = 'overview', ...args: string[]) =>
+  ['/console', mode, ...(uuid(workspace) ? [workspace.toLowerCase(), page, ...args] : [])].join('/');

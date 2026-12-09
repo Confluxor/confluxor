@@ -79,22 +79,25 @@ def run(binary, dist):
         check = str(uuid4())
 
         def portal():
-            page, headers, body = request("/console/platform/overview")
+            page, headers, body = request("/console/admin")
             assert page == 200 and body == (dist / "index.html").read_bytes()
             assert headers.get("cache-control") == "no-store"
             csp = headers["content-security-policy"]
             assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
             assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
-            assert request("/console/engineer/" + str(uuid4()) + "/runs/" + str(uuid4()) + "/" + str(uuid4()))[0] == 200
-            assert request("/console/platform/unapproved")[0] == 404
+            assert request("/console/user/" + str(uuid4()) + "/runs/" + str(uuid4()) + "/" + str(uuid4()))[0] == 200
+            assert request("/console/admin/unapproved")[0] == 404
             assert request("/console/assets/index.html")[0] == 404
             assert request("/console/registration")[0] == 404
-            assert request("/console/platform/overview", host="other.invalid:" + str(port))[0] == 400
+            assert request("/console/admin", host="other.invalid:" + str(port))[0] == 400
             for asset in (dist / "assets").iterdir():
                 status, asset_headers, content = request("/console/assets/" + asset.name)
                 assert status == 200 and sha256(content).digest() == sha256(asset.read_bytes()).digest()
                 assert "immutable" in asset_headers["cache-control"] and asset_headers["x-content-type-options"] == "nosniff"
-            assert request("/")[0] == 200
+            assert request("/")[2] == body
+            assert request("/console/platform/overview")[2] == body
+            assert request("/dashboard.js")[0] == 404 and request("/team")[0] == 404
+            assert request("/console/admin/" + str(uuid4()) + "/setup")[0] == 200
             path = "/api/v1/tasks/" + check
             assert request(path, "PUT", reader)[0] == 403
             assert request(path, "GET", reader)[0] == 404
@@ -110,12 +113,15 @@ def run(binary, dist):
                 raise AssertionError("Queue diagnostic did not reach its persisted terminal state")
 
         def api_only():
-            assert request("/console/platform/overview")[0] == 404 and request("/")[0] == 404
+            for path in ("/", "/console/admin", "/console/user", "/console/registration",
+                         "/console/callback", "/console/assets/" + next((dist / "assets").iterdir()).name):
+                assert request(path)[0] == 404
             status, _, result = request("/api/v1/tasks/" + check, token=reader)
             assert status == 200 and json.loads(result)["state"] == "completed"
 
         controlled({"PORTAL": "operations", "CONSOLE_ASSETS": str(dist)}, portal)
-        controlled({"PORTAL": "disabled"}, api_only)
+        controlled({"PORTAL": "disabled", "CONSOLE_ASSETS": str(dist),
+                    "CONSOLE_REGISTRATION": str(root / "unavailable-registration.json")}, api_only)
         print("Static Worker proposal: 2 scenarios passed, 0 failed, 0 skipped.")
 
 

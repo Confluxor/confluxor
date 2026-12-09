@@ -1,9 +1,13 @@
-# Proposed V06.1 decision · Scope-bound static browser application
+# V06.1 decision · One optional portal with Admin and User modes
 
-**Status.** Proposed for reconciliation after V06.
+**Status** Owner-approved frontend direction. Workspace frontend implementation and deterministic checks are in this branch. Installation authority, native verification and exact backend integration are open.
 
-Use a single static React application with three route namespaces and separate instance/workspace authorization lifetimes. The Worker owns every permission and side effect. The native platform operations API has its own management credential, while engineering and workspace administration share public OAuth issuer registration and independently verified membership. The optional static integration serves fully compiled versioned assets. It operates with the original Worker, which retains its legacy optional clients and direct/remote deployment checks.
+Deliver one build, one navigation shell, one public-client sign-in flow, one scoped API client and one component system. Admin groups administrative features with explicit workspace or installation scope. User groups the person's engineering, financial and observability data. The URL selects a view. The Worker decides whether canonical identity and current resource grants allow each read or effect.
 
-Use local CSS, native SVG and semantic tables for charts and graphs. This choice retains a strict CSP, keeps deployment portable and removes the need for external renderers or remote assets. Poll existing read endpoints conservatively according to their scope and visibility. Audit data, financial ledgers, qualification and execution remain on the server. New instance configuration requires scoped authoritative configuration APIs and independent activation evidence.
+Switching mode or workspace remounts the data boundary, cancels the old requests and revalidates before showing protected data. A workspace administrator also needs the existing scoped management read to enter Admin. Application authority remains distinct from provider claims, OAuth grant shape, and eligibility to perform an operation. Neither path restores approval consent, administrative drafts or previously cached data from another mode.
 
-ADR 0016 and ADR 0039 remain controlling. This proposal adds no provider-specific runtime dependencies or external telemetry components. Record final asset identity and exact integrated acceptance before enabling the new distribution.
+Keep existing machine credentials in their protected API and service paths. Retain the existing installation rendering modules and API predicates. The browser requires a canonical installation grant and server-controlled operation scope before those modules can be enabled. Separate recent owner authentication for eligible exceptions remains mandatory. [Backend contracts](backend-contracts.md)
+
+An installation may have one personal workspace and one principal. Team membership and additional workspaces are optional. Document the baseline handoff link and require idempotent owner bootstrap and a filtered workspace directory in the final backend. The same validated configuration lifecycle applies to all clients. The optional assets run without a frontend server, and disabling them leaves the authoritative Worker and CLI available.
+
+Use local CSS, native SVG and semantic tables for bounded graphs and dashboards. ADR 0016 and ADR 0039 govern provider independence and telemetry topology. There are no new package dependencies, product prerequisites, cloud calls or changes to the native subscription-first reference workflow.

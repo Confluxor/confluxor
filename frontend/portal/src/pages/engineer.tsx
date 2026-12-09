@@ -10,7 +10,7 @@ import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
 import { OutcomeEditor, WeeklyReports } from './reports';
 
-const link = (workspace: string, page: string, ...args: string[]) => href('engineer', workspace, page, ...args);
+const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
 export const taskColumns = [
   { key: 'task', render: (row: Row) => <><strong>{taskKey(row)}</strong><br/>{taskName(row)}</> },
   { key: 'status', render: (row: Row) => <Badge value={object(row.issue)?.status ?? row.availability}/> },
@@ -202,5 +202,5 @@ export function TaskList({ workspace, admin = false }: { workspace: string; admi
   const base = useWorkspace();
   return <Paged path={base + '/backlog'} title={admin ? 'Workspace backlog' : 'Assigned tasks'} columns={taskColumns} cursor={cursorBy('id')}
     filter={row => [taskKey(row), taskName(row), row.revision, object(row.issue)?.status].join(' ')}
-    action={row => uuid(row.id) && <Link to={admin ? href('workspace',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>Open {taskKey(row)}</Link>}/>;
+    action={row => uuid(row.id) && <Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>Open {taskKey(row)}</Link>}/>;
 }

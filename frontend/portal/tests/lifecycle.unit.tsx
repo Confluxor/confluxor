@@ -41,23 +41,60 @@ function oauth() {
     if (url.endsWith('/identity')) return json({principalId:actor});
   };
 }
-it('requires instance credential validation before mounting platform configuration', async () => {
+it('legacy platform entry shares sign-in and cannot materialize instance authority', async () => {
   history.replaceState(null,'','/console/platform/configuration');
-  const fetch = vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(json({},401)).mockResolvedValueOnce(json({},404));
+  const provider = oauth();
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const response = provider(String(input));
+    if (!response) throw new Error('Unexpected legacy management request');
+    return response;
+  });
   render(<App/>);
-  const credential = screen.getByLabelText('Management credential');
-  fireEvent.change(credential,{target:{value:'d'.repeat(64)}});
-  fireEvent.click(screen.getByRole('button',{name:'Connect to instance'}));
-  await screen.findByText('The instance rejected the management credential.');
-  expect(screen.queryByRole('link',{name:'Configuration'})).toBeNull();
-  fireEvent.change(credential,{target:{value:'c'.repeat(64)}});
-  fireEvent.click(screen.getByRole('button',{name:'Connect to instance'}));
-  await screen.findByRole('heading',{name:'Platform configuration'});
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(location.pathname).toBe('/console/admin');
   expect(screen.queryByLabelText('Management credential')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'Choose a workspace'});
+  expect(screen.queryByRole('link',{name:'System settings'})).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/'))).toEqual(['https://console.test/api/v1/identity']);
+});
+it('switches modes with one identity and revalidates authority before remounting Admin', async () => {
+  history.replaceState(null,'','/console/admin/'+first+'/setup');
+  const provider = oauth();
+  let role = 1;
+  let holdMembership = false;
+  let finishMembership: ((value: Response) => void) | undefined;
+  const grant = () => json({ workspace:first,principal:actor,role,status:1,revision:role === 1 ? 1 : 2 });
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = String(input);
+    const oauthResult = provider(url);
+    if (oauthResult) return oauthResult;
+    if (url.endsWith('/membership')) {
+      if (holdMembership) return new Promise(resolve => { finishMembership = resolve; });
+      return grant();
+    }
+    return json([]);
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'System settings'});
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'Sampling'}});
+  expect(screen.queryByText('Provider registration, endpoint recipients and enablement')).toBeNull();
+  fireEvent.click(screen.getByRole('link',{name:'User mode'}));
+  await screen.findByRole('heading',{name:'Engineering overview'});
+  const admin = screen.getByRole('link',{name:'Admin mode'});
+  holdMembership = true;
+  role = 0;
+  fireEvent.click(admin);
+  expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
+  await waitFor(() => expect(finishMembership).toBeDefined());
+  finishMembership?.(grant());
+  await screen.findByRole('heading',{name:'Workspace administration denied'});
+  expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/membership'))).toHaveLength(3);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
 });
 it('clears tenant data when a concealed refusal is confirmed by the membership endpoint', async () => {
-  history.replaceState(null,'','/console/engineer/'+first+'/tasks');
+  history.replaceState(null,'','/console/user/'+first+'/tasks');
   const provider = oauth();
   let revoked = false;
   const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
@@ -127,4 +164,86 @@ it('distinct approval and publish actions preserve the exact reviewed manifest',
   await screen.findByText('Draft receipt');
   expect(calls).toEqual([path+'/candidate/publication/'+proof+'/approve',path+'/candidate/publication/'+proof+'/publish']);
   expect(fetch.mock.calls.every(([,init]) => init?.redirect === 'error')).toBe(true);
+});
+
+it.each([401,403,404])('keeps a signed-in workspace member out of Admin after a %i management check', async denial => {
+  history.replaceState(null,'','/console/admin/'+first+'/setup');
+  const provider = oauth();
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = String(input);
+    const oauthResult = provider(url);
+    if (oauthResult) return oauthResult;
+    if (url.endsWith('/membership')) return json({ workspace:first,principal:actor,role:1,status:1,revision:1 });
+    if (url.endsWith('/members?limit=1')) return json({},denial);
+    if (url.includes('/backlog?') || url.endsWith('/questions') || url.includes('/runs?')) return json([]);
+    throw new Error('Unexpected request');
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'Workspace administration denied'});
+  expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
+  expect(screen.queryByRole('heading',{name:'System settings'})).toBeNull();
+  fireEvent.click(screen.getByRole('link',{name:'User mode'}));
+  await screen.findByRole('heading',{name:'Engineering overview'});
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+});
+
+it('opens a provisioned workspace and makes an invited principal accept the recorded revision before User content', async () => {
+  history.replaceState(null,'','/console/user');
+  const provider = oauth();
+  let accepted = false;
+  const commands: string[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input,init) => {
+    const url = String(input);
+    const oauthResult = provider(url);
+    if (oauthResult) return oauthResult;
+    if (url.endsWith('/membership')) return json({ workspace:first,principal:actor,role:0,status:accepted ? 1 : 0,revision:accepted ? 4 : 3 });
+    if (url.includes('/invitations/accept')) {
+      if (init?.method !== 'POST' || !url.endsWith('revision=3')) return json({},409);
+      commands.push(url);
+      accepted = true;
+      return json(null,204);
+    }
+    if (!accepted) throw new Error('Invited member requested protected User data');
+    return json([]);
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'Choose a workspace'});
+  const open = screen.getByRole('button',{name:'Open workspace'}) as HTMLButtonElement;
+  expect(open.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Workspace ID'),{target:{value:first}});
+  fireEvent.click(open);
+  await screen.findByRole('heading',{name:'Workspace invitation'});
+  expect(screen.queryByRole('heading',{name:'Engineering overview'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Accept invitation'}));
+  await screen.findByRole('heading',{name:'Engineering overview'});
+  expect(commands).toEqual([origin + base + '/invitations/accept?revision=3']);
+  fireEvent(window,new Event('pagehide'));
+  expect(screen.queryByRole('heading',{name:'Engineering overview'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
+});
+
+it('refuses approval if the exact manifest changes between review and approval', async () => {
+  const mutations: string[] = [];
+  let seal = proof;
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input,init) => {
+    const url = String(input);
+    if (init?.method === 'POST') { mutations.push(url); return json(null,204); }
+    if (url.endsWith('/review')) return json({
+      changes:[{path:'fixture.txt',before:{encoding:'utf-8',content:'before'},after:{encoding:'utf-8',content:'after'}}],
+      reportDigest:proof,evidence:{ run,taskRevision:'source-1',diffDigest:proof,baseRevisions:{ fixture:'sha' } },
+    });
+    return json({ digest:seal, manifest:{workspace:first,task,run,taskRevision:'source-1',diffDigest:proof,reportDigest:proof,git:{repositoryKey:'fixture',baseCommit:'sha'}} });
+  });
+  const scope = createScope('synthetic',first,vi.fn(),new AbortController().signal);
+  render(<DataScope scope={scope.scope}><CandidateReview path={path} task={task} run={run} revision="source-1"/></DataScope>);
+  fireEvent.click(screen.getByRole('button',{name:'Load candidate and manifest'}));
+  await screen.findByText('fixture.txt');
+  fireEvent.click(screen.getByRole('checkbox'));
+  seal = 'b'.repeat(64);
+  fireEvent.click(screen.getByRole('button',{name:'Approve exact manifest'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('The exact manifest changed');
+  expect(mutations).toEqual([]);
+  expect((screen.getByRole('button',{name:'Publish approved draft'}) as HTMLButtonElement).disabled).toBe(true);
 });

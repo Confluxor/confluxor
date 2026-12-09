@@ -1,13 +1,12 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ApiError, id, record, scopedRequest, uuid, workspacePath } from './api';
+import { ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
 import { membership, principal, signIn, type Membership } from './auth';
 import { createScope, DataScope } from './session';
-import { areas, href, navigation, route, type Route } from './routes';
+import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
 import { PageBoundary } from './page-boundary';
 
-const Platform = lazy(() => import('./pages/platform'));
 const Engineer = lazy(() => import('./pages/engineer'));
 const Workspace = lazy(() => import('./pages/workspace'));
 const Navigation = createContext<(url: string) => void>(() => undefined);
@@ -32,42 +31,48 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
   useEffect(() => {
     if (lastRoute.current !== current) document.getElementById('main-content')?.focus();
     lastRoute.current = current;
-    document.title = (navigation[current.area].find(item => item[0] === current.page)?.[1] ?? areas[current.area]) + ' · Orchestrix';
+    document.title = (navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? modes[current.mode]) + ' · Orchestrix';
   }, [current]);
   return <div className="layout">
     <a className="skip" href="#main-content">Skip to content</a>
     <aside className="sidebar">
-      <Link className="brand" to={href(current.area, current.workspace)}><span className="brand-mark"><Icon name="mark" /></span><span>Orchestrix</span></Link>
-      <div className="area-name">{areas[current.area]}</div>
+      <Link className="brand" to={href(current.mode, current.workspace)}><span className="brand-mark"><Icon name="mark" /></span><span>Orchestrix</span></Link>
+      <div className="area-name">{modes[current.mode]}</div>
       <button type="button" className="mobile-nav" aria-controls="section-nav" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Navigation</button>
-      <nav id="section-nav" className={expanded ? 'expanded' : ''} aria-label={areas[current.area]} onClick={() => setExpanded(false)}>
-        {(allowed ? navigation[current.area] : navigation[current.area].slice(0, 1)).map(([page, name, icon]) =>
-          <Link key={page} to={href(current.area, current.workspace, page)} current={current.page === page}><Icon name={icon}/><span>{name}</span></Link>)}
+      <nav id="section-nav" className={expanded ? 'expanded' : ''} aria-label={modes[current.mode]} onClick={() => setExpanded(false)}>
+        {(allowed ? navigation[current.mode] : navigation[current.mode].slice(0, 1)).map(([page, name, icon]) =>
+          <Link key={page} to={href(current.mode, current.workspace, page)} current={current.page === page}><Icon name={icon}/><span>{name}</span></Link>)}
       </nav>
       <p className="sidebar-footer"><span className="small-dot" /> Orchestrix management</p>
     </aside>
     <div className="body">
       <header className="toolbar">
-        <div className="crumb"><Link to={href(current.area, current.workspace)}>{areas[current.area]}</Link><span aria-hidden="true">/</span><span>{navigation[current.area].find(item => item[0] === current.page)?.[1] ?? 'Page'}</span></div>
+        <div className="crumb"><Link to={href(current.mode, current.workspace)}>{modes[current.mode]}</Link><span aria-hidden="true">/</span><span>{navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? 'Page'}</span></div>
         <div className="toolbar-actions">
           {actions}
           <button type="button" className="quiet" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name="sun" /> {theme === 'light' ? 'Dark theme' : 'Light theme'}</button>
         </div>
       </header>
-      <main id="main-content" tabIndex={-1}><PageBoundary resetKey={[current.area,current.workspace,current.page,...current.args].join(':')}>{children}</PageBoundary></main>
+      <main id="main-content" tabIndex={-1}><PageBoundary resetKey={[current.mode,current.workspace,current.page,...current.args].join(':')}>{children}</PageBoundary></main>
     </div>
   </div>;
 }
 
 type User = { secret: string; principal: string | null; expires: number | null; life: AbortController };
-function TenantApp({ current }: { current: Route }) {
+function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
   const [known, setKnown] = useState<string[]>([]);
   const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
-  const [activeGrant, setActiveGrant] = useState<{ workspace: string; admin: boolean } | null>(null);
+  const [activeGrant, setActiveGrant] = useState<{ workspace: string; mode: Mode; admin: boolean } | null>(null);
   const holder = useRef<AbortController | null>(null);
   const navigate = useNavigate();
   const [target, setTarget] = useState('');
+  const [scopeIdentity, setScopeIdentity] = useState({ mode: current.mode, workspace: current.workspace });
+  if (scopeIdentity.mode !== current.mode || scopeIdentity.workspace !== current.workspace) {
+    setScopeIdentity({ mode: current.mode, workspace: current.workspace });
+    setActiveGrant(null);
+    setTarget('');
+  }
   const logout = (message?: string) => {
     holder.current?.abort();
     holder.current = null;
@@ -111,27 +116,27 @@ function TenantApp({ current }: { current: Route }) {
     }
   }
 
-  const allowed = !!(user && activeGrant?.workspace === current.workspace && (current.area === 'engineer' || activeGrant.admin));
-  const shortcuts = user && known.length > 0 && <label className="workspace-picker">Workspace<select value={current.workspace} onChange={event => navigate(href(current.area, event.target.value))}>
+  const currentGrant = activeGrant?.workspace === current.workspace && activeGrant.mode === current.mode ? activeGrant : null;
+  const allowed = !!(user && currentGrant && (current.mode === 'user' || currentGrant.admin));
+  const shortcuts = user && known.length > 1 && <label className="workspace-picker">Workspace<select value={current.workspace} onChange={event => navigate(href(current.mode, event.target.value))}>
     <option value="">Choose a workspace</option>
     {known.map(item => <option key={item} value={item}>{item.slice(0, 8)}…</option>)}
   </select></label>;
-  return <Shell current={current} allowed={allowed} actions={<>{shortcuts}{user && current.workspace && <Link to={href(current.area)}>Switch workspace</Link>}
-      {user && current.area === 'workspace' && <Link to={href('engineer', current.workspace)}>Engineering portal</Link>}
-      {user && current.area === 'engineer' && activeGrant?.workspace === current.workspace && activeGrant?.admin &&
-        <Link to={href('workspace', current.workspace)}>Workspace administration</Link>}
-      {!user && <Link to={href('platform')}>Platform console</Link>}
+  return <Shell current={current} allowed={allowed} actions={<>{shortcuts}
+      {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
+      {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
+      {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}
       {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user ? <div className="sign-in"><Heading title={areas[current.area]} description="Sign in with your configured identity provider to open a workspace." />
-      <Panel title="Workspace sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
+    {!user ? <div className="sign-in"><Heading title="Sign in to Orchestrix" description="Use the identity provider configured for this installation." />
+      <Panel title="Orchestrix sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
-    </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Follow a workspace link from your administrator or enter its ID once to open it in this session." />
-      <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.area, id(target.trim()))); }}>
+    </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Open the workspace link supplied during installation or enter the workspace ID." />
+      <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.mode, id(target.trim()))); }}>
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>
         <button className="primary" disabled={!uuid(target.trim())}>Open workspace</button>
       </form></Panel></> :
-      <MembershipGate key={current.workspace} user={user} current={current} onExpired={() => logout('Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
-        setActiveGrant(grant.active ? { workspace: grant.workspace, admin: grant.administrator } : null);
+      <MembershipGate key={current.mode + ':' + current.workspace} user={user} current={current} onExpired={() => logout('Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
+        setActiveGrant(grant.active ? { workspace: grant.workspace, mode: current.mode, admin: grant.administrator } : null);
         setKnown(previous => previous.includes(grant.workspace) ? previous : [...previous, grant.workspace]);
       }} onDenied={() => {
         setActiveGrant(null);
@@ -147,11 +152,12 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
   const [reload, setReload] = useState(0);
   const callbacks = useRef({ onExpired, onGrant, onDenied });
   useEffect(() => { callbacks.current = { onExpired, onGrant, onDenied }; }, [onExpired, onGrant, onDenied]);
-  const workspace = current.workspace;
+  const { mode, workspace } = current;
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, user.life.signal]);
     const read = scopedRequest(user.secret, signal, () => callbacks.current.onExpired());
+    const checkAdmin = scopedRequest(user.secret, signal, () => undefined);
     let existing: Membership | null = null;
     let active: ReturnType<typeof createScope> | null = null;
     let pending: Promise<void> | null = null;
@@ -159,13 +165,21 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
       if (pending) return pending;
       pending = (async () => {
         try {
-          const grant = await read(workspacePath(workspace) + '/membership', value => {
+          let grant = await read(workspacePath(workspace) + '/membership', value => {
             const member = record(value);
             const verifiedPrincipal = user.principal ?? principal({ principalId: member.principal ?? null });
             const grant = membership(member, workspace, verifiedPrincipal);
             user.principal = grant.principal;
             return grant;
           });
+          if (mode === 'admin' && grant.active && grant.administrator) {
+            try {
+              await checkAdmin(workspacePath(workspace) + '/members?limit=1', rows);
+            } catch (reason) {
+              if (!(reason instanceof ApiError) || ![401, 403, 404].includes(reason.status)) throw reason;
+              grant = { ...grant, administrator: false };
+            }
+          }
           signal.throwIfAborted();
           if (existing?.revision === grant.revision && existing.active === grant.active && existing.administrator === grant.administrator) return;
           active?.dispose();
@@ -202,7 +216,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
       window.removeEventListener('focus', revalidate);
       document.removeEventListener('visibilitychange', revalidate);
     };
-  }, [workspace, user, reload]);
+  }, [mode, workspace, user, reload]);
 
   if (error) return <><Heading title="Workspace unavailable" /><Feedback error={error} /><button type="button" onClick={() => { setError(undefined); setReload(count => count + 1); }}>Recheck membership</button></>;
   if (!authority || !boundary) return <Feedback pending />;
@@ -214,61 +228,23 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
         await boundary.scope.verify?.();
       } catch (reason) { setError(reason instanceof Error ? reason : new ApiError(0)); }
     }}>Accept invitation</button></Panel></>;
-  if (current.area === 'workspace' && !authority.administrator)
-    return <><Heading title="Workspace administration denied" description="The current membership does not have workspace administrator access." /><Link to={href('engineer', workspace)}>Open engineering portal</Link></>;
+  if (current.mode === 'admin' && !authority.administrator)
+    return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
-    {current.area === 'workspace' ? <Workspace route={current} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.mode === 'admin' ? <Workspace route={current} /> : <Engineer route={current} principal={authority.principal} />}
   </Suspense></DataScope>;
 }
 
-function PlatformApp({ current }: { current: Route }) {
-  const [connection, setConnection] = useState<ReturnType<typeof createScope> | null>(null);
-  const [error, setError] = useState<Error>();
-  const [checking, setChecking] = useState(false);
-  const active = useRef<ReturnType<typeof createScope> | null>(null);
-  const close = () => { active.current?.dispose(); active.current = null; setConnection(null); setChecking(false); };
-  useEffect(() => {
-    const discard = () => { active.current?.dispose(); active.current = null; setConnection(null); setChecking(false); };
-    window.addEventListener('pagehide', discard);
-    return () => { active.current?.dispose(); window.removeEventListener('pagehide', discard); };
-  }, []);
-  async function connect(form: HTMLFormElement) {
-    if (active.current) return;
-    const secret = String(new FormData(form).get('credential') ?? '').trim();
-    if (!/^[0-9a-f]{64}$/i.test(secret)) { setError(new Error('Enter the 64-character management credential.')); return; }
-    form.reset();
-    setError(undefined);
-    setChecking(true);
-    const next = createScope(secret, '', () => { close(); setError(new Error('The instance rejected the management credential.')); }, new AbortController().signal);
-    active.current = next;
-    try {
-      // The queue status endpoint verifies the credential before returning a missing receipt.
-      await next.scope.request('/api/v1/tasks/' + crypto.randomUUID(), record);
-      if (!next.scope.signal.aborted) setConnection(next);
-    } catch (reason) {
-      if (next.scope.signal.aborted) return;
-      if (reason instanceof ApiError && reason.status === 404) setConnection(next);
-      else {
-        close();
-        setError(reason instanceof Error ? reason : new ApiError(0));
-      }
-    } finally { if (active.current === next) setChecking(false); }
-  }
-  return <Shell current={current} allowed={!!connection} actions={<><Link to={href('engineer')}>Engineering portal</Link>
-    {connection && <button className="quiet" type="button" onClick={close}>Disconnect</button>}</>}>
-    {connection ? <DataScope key={connection.scope.generation} scope={connection.scope}><Suspense fallback={<Feedback pending />}><Platform route={current}/></Suspense></DataScope> :
-      <div className="sign-in"><Heading title="Platform administration" description="Connect to this instance with an independently issued management credential."/>
-        <Panel title="Instance access"><form className="stack narrow" onSubmit={event => { event.preventDefault(); void connect(event.currentTarget); }}>
-          <Feedback error={error} pending={checking}/><label>Management credential<input type="password" name="credential" autoComplete="off" required maxLength={64} spellCheck={false}/></label>
-          <button className="primary" disabled={checking}>Connect to instance</button>
-          {checking && <button type="button" onClick={close}>Cancel connection</button>}
-        </form></Panel></div>}
-  </Shell>;
-}
 export function App() {
   const [current, setCurrent] = useState(() => route(new URL(location.href)));
   useEffect(() => {
-    const pop = () => setCurrent(route(new URL(location.href)));
+    const pop = () => {
+      const next = route(new URL(location.href));
+      const canonical = href(next.mode, next.workspace, next.page, ...next.args);
+      if (location.pathname !== canonical) history.replaceState(null, '', canonical);
+      setCurrent(previous => href(previous.mode, previous.workspace, previous.page, ...previous.args) === canonical ? previous : next);
+    };
+    pop();
     addEventListener('popstate', pop);
     return () => removeEventListener('popstate', pop);
   }, []);
@@ -277,5 +253,5 @@ export function App() {
     setCurrent(route(new URL(location.href)));
     window.scrollTo(0, 0);
   }
-  return <Navigation.Provider value={navigate}>{current.area === 'platform' ? <PlatformApp current={current} /> : <TenantApp current={current} />}</Navigation.Provider>;
+  return <Navigation.Provider value={navigate}><Portal current={current} /></Navigation.Provider>;
 }

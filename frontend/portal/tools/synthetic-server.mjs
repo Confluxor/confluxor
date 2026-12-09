@@ -106,6 +106,11 @@ async function serve(request, response) {
   if (pathname === '/__fixture/control' && method === 'POST') {
     const changes = JSON.parse(await read(request));
     if (changes.reset) state = reset();
+    if (changes.individual) {
+      delete state.members[USER];
+      state.assignment = { owner:ADMIN, delegate:null };
+    }
+    if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
     for (const key of ['login','revoked','expires','mode']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
@@ -150,7 +155,10 @@ async function serve(request, response) {
   if (pathname === '/health/ready') return state.mode === 'outage' ? fail(response,503) : json(response,null,204);
   if (pathname === '/health/identity-crypto') return json(response,{ policyVersion:1, transportKeyEstablishment:'Classical', tokenSignature:'Classical' });
   if (pathname === '/api/v1/observability/operations' || pathname.startsWith('/api/v1/tasks/')) {
-    if (request.headers.authorization !== 'Bearer ' + 'c'.repeat(64)) return fail(response,401);
+    const reader = request.headers.authorization === 'Bearer ' + 'c'.repeat(64);
+    const submitter = request.headers.authorization === 'Bearer ' + 'd'.repeat(64);
+    if (!reader && !submitter) return fail(response,401);
+    if (method === 'PUT' && !submitter) return fail(response,403);
     if (pathname.endsWith('/operations')) {
       state.telemetryRequests++;
       if (state.mode === 'outage') return fail(response,503);
@@ -196,6 +204,7 @@ async function serve(request, response) {
     return json(response,null,204);
   }
   if (resource === 'backlog' && !a) {
+    if (state.mode === 'outage') return fail(response,503);
     if (state.mode === 'oversized') {
       response.writeHead(200, { 'Content-Type':'application/json' });
       return response.end('["' + 'x'.repeat(1_100_000) + '"]');

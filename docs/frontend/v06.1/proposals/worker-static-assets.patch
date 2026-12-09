@@ -8,17 +8,27 @@ diff --git a/src/Orchestrix.Worker/Management/ManagementHost.cs b/src/Orchestrix
 +            var consoleAssets = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS");
 +            var consoleRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION");
 +            var consolePublicOrigin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_PUBLIC_ORIGIN");
-+            if (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null) ||
-+                consoleAssets is not null && portalProfile == "disabled" || consoleRegistration is not null && !workspaceEnabled)
++            if (portalProfile != "disabled" && (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null) ||
++                consoleRegistration is not null && !workspaceEnabled))
 +                throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
-+            var consolePortal = consoleAssets is null ? null :
++            var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
 +                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin);
              var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
              var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
              var protocols = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") switch
-@@ -256,6 +264,7 @@
+@@ -248,14 +256,15 @@
+                 runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
+             });
+
+-            if (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null)
++            if (consolePortal is null && (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null))
+             {
+                 app.MapGet(portalProfile == "operations" ? "/" : "/operations", () => Results.Content(Dashboard.Page(telemetry is not null, runtimeTelemetry is not null), "text/html; charset=utf-8"));
+                 app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
+                 app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
              }
-             if (teamPortal is not null)
+-            if (teamPortal is not null)
++            if (consolePortal is null && teamPortal is not null)
                  TeamPortal.Map(app, teamPortal);
 +            consolePortal?.Map(app);
              app.MapGet("/health/live", () => Results.Ok());
@@ -28,7 +38,7 @@ diff --git a/src/Orchestrix.Worker/Management/ConsolePortal.cs b/src/Orchestrix.
 new file mode 100644
 --- /dev/null
 +++ b/src/Orchestrix.Worker/Management/ConsolePortal.cs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,131 @@
 +using System.Text.Json;
 +using System.Text.RegularExpressions;
 +using Microsoft.AspNetCore.Builder;
@@ -90,7 +100,12 @@ new file mode 100644
 +
 +    internal void Map(WebApplication app)
 +    {
-+        foreach (var route in new[] { "/console", "/console/callback",
++        foreach (var route in new[] { "/", "/console", "/console/callback",
++            "/console/admin", "/console/admin/{workspace:guid}/{page}",
++            "/console/admin/{workspace:guid}/backlog/{task:guid}",
++            "/console/user", "/console/user/{workspace:guid}/{page}",
++            "/console/user/{workspace:guid}/tasks/{task:guid}",
++            "/console/user/{workspace:guid}/runs/{task:guid}/{run:guid}",
 +            "/console/platform", "/console/platform/{page}",
 +            "/console/engineer", "/console/engineer/{page}", "/console/engineer/{workspace:guid}/{page}",
 +            "/console/engineer/{workspace:guid}/tasks/{task:guid}",
@@ -112,7 +127,7 @@ new file mode 100644
 +    {
 +        if (!Allowed(context)) return false;
 +        var path = context.Request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
-+        if (path.Length == 1) return true;
++        if (path.Length <= 1) return true;
 +        var area = path[1];
 +        if (area == "callback") return path.Length == 2 && registration is not null;
 +        if (path.Length == 2) return true;
@@ -120,8 +135,8 @@ new file mode 100644
 +        return area switch
 +        {
 +            "platform" => page is "overview" or "operations" or "providers" or "finance" or "governance" or "incidents" or "configuration",
-+            "workspace" => page is "overview" or "backlog" or "members" or "sources" or "finance" or "providers" or "quality" or "governance" or "incidents" or "recovery",
-+            "engineer" => page is "overview" or "tasks" or "runs" or "clarifications" or "usage" or "quality" or "recovery",
++            "admin" or "workspace" => page is "setup" or "overview" or "backlog" or "members" or "sources" or "finance" or "providers" or "quality" or "governance" or "incidents" or "recovery",
++            "user" or "engineer" => page is "overview" or "tasks" or "runs" or "clarifications" or "usage" or "quality" or "recovery",
 +            _ => false
 +        };
 +    }

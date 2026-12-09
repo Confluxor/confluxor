@@ -1,30 +1,40 @@
 # V06.1 verification and troubleshooting
 
-From `frontend/portal` run `./verify-frontend.sh --profile fast` for pinned restoration, lint, production compiler/build, test coverage and asset budgets. Use `--frontend-revision <full-commit>` to demand a clean exact candidate. The command writes a machine-readable `evidence/acceptance.json`, a local `evidence/index.html`, per-stage diagnostic logs, JUnit XML, and SHA-256 asset evidence. Source coverage is under `coverage/`. Playwright writes trace, screenshot and video artifacts for failures and an HTML journey report. Browser test artifacts use disposable synthetic identities only. The real backend bridge retains no raw token, browser trace or request payload.
+## Owner-native acceptance
+
+Use a clean checkout of the delivered frontend commit and a normal native terminal on macOS ARM64 or a supported Linux host. Use .NET 10, Node 24 or 26, Python 3.12 or newer, OpenSSL, Git and PostgreSQL 17 with its private cluster utilities on PATH. Select the PostgreSQL tools already installed on the host. On the reference Mac they can be selected with `PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` if that directory exists.
+
+From the repository root:
+
+```sh
+revision=$(git rev-parse HEAD)
+(cd frontend/portal && ./verify-frontend.sh --profile native --frontend-revision "$revision" --install-browsers)
+```
+
+Supply the expected delivered revision explicitly when checking custody. Use the command without `--install-browsers` if the pinned binaries are already present. The install flag downloads the tracked Playwright binary versions to the project-local browser path using the restored package. The runner reuses the trusted Chromium checker and supports an explicitly selected `PLAYWRIGHT_BROWSERS_PATH`. It runs a fresh launch and minimal rendering probe for Chromium, Firefox and WebKit. Playwright is shared at version 1.65.2. The reference checker verifies reference Chromium content. Firefox and WebKit use the pinned package's versions and a fresh launch test.
+
+The runner builds production assets, checks the pinned dependency graph and registry signatures, exercises accessibility and responsive behavior, tests grants, measures a controlled browser workload and captures visual candidates. The visual cases cover both modes, personal and team views, configuration, finance, quality and drift, runs, governance, recovery, outage, and desktop and dark mobile routes. Candidate images appear under `frontend/portal/evidence/visual-candidates`. Independently approve and copy the named images into `frontend/portal/tests/visual-baselines/chromium` for comparison. The runner never promotes images itself.
+
+The PostgreSQL prerequisite runs the existing disposable preflight. The baseline tests use PostgreSQL 17 loopback fixtures and a real Worker, and the frontend browser bridge passes through to that Worker with its exact temporary TLS trust anchor. The browser trusts only the bridge's test SPKI in the baseline lane. The isolated UI fixture uses its disposable loopback test certificate for cross-browser rendering. Separately qualify final deployment trust, direct and remote ingress, CSP and OAuth CORS. Identity adapters use disposable signing keys and short-lived tokens, with no real IdP contact. The synthetic draft transport validates exact effects and simulated acknowledgement loss without external writes.
+
+The command runs three actual browser journeys and one independently invoked headless journey when prerequisites are ready. The headless lane starts with portal disabled, verifies CLI and API parity, and exercises the existing installed Worker workflow and recovery predicates. The procedure builds the static Worker patch from a temporary baseline archive, checks the proposal hashes and tests enabled and disabled routes. PostgreSQL fixture cleanup and browser/Worker teardown are automated. An interrupted or failed cleanup remains a failure and its private diagnostics stay local.
 
 | Profile | Scope |
 | --- | --- |
-| `fast` | Source checks, production build, unit and component assertions, pinned compressed asset budget |
-| `isolated` | Environment A, browser and initial reviewed visual gate along with static checks |
-| `cross-browser` | Critical Chromium, Firefox, WebKit, and representative mobile journeys with isolated data |
-| `accessibility` | Automated serious/critical axe findings and keyboard/reflow tests |
-| `security` | Current authority, cross-scope, stale approval, bounded response, redaction and session negatives |
-| `visual`, `capture-visual` | Compare reviewed images or write candidate images for review under `evidence/visual-candidates` |
-| `performance` | Controlled large backlog, navigation, heap where available, request count and render timing |
-| `baseline` | Environment B, exact baseline backend tree, disposable PostgreSQL and real management API via the isolated browser bridge |
-| `full`, `integrated` | Full gate composition. Environment C remains blocked on final accepted V06 and reviewed integration. |
+| `fast` | Lint, inventory, production build, unit and component suite, coverage by module, asset budgets |
+| `cross-browser` | Chromium function and accessibility, Firefox and WebKit critical assertions, representative mobile journeys |
+| `security`, `accessibility`, `performance` | Focused negatives, automated axe and keyboard checks, controlled browser timings |
+| `visual`, `capture-visual` | Compare reviewed snapshots or capture candidates for independent approval |
+| `baseline`, `headless` | Baseline browser journeys or headless journey with real Worker and disposable database |
+| `native` | Full automatic native procedure described above |
+| `full`, `integrated` | Track the required final integration gate. It remains blocked until an accepted V06 integration tree and full acceptance exist. |
 
-Install Playwright 1.65.2 after pinned npm restore with `PLAYWRIGHT_BROWSERS_PATH=<private-writable-path> npm exec -- playwright install chromium firefox webkit`. Preserve that variable for the verifier. A native test should run in an authorized normal terminal on a supported host with no competing workloads for the performance profile. The isolated browser server accepts only loopback synthetic fixture traffic. Its test context uses its disposable fixture TLS trust setting. The Environment B browser is pinned to the exact disposable TLS SPKI and its relay independently verifies the Worker certificate. TLS qualification is a separate integrated lane.
-
-## Acceptance mapping
-
-The [capability inventory](acceptance.json) identifies the current binding and an authored scenario for each implemented baseline capability. The [control inventory](control-inventory.json) lists the application JSX interaction templates by component with associated scenario references. The verifier detects additions, deletions and uncategorized templates. An inventory reference does not establish that each concrete instantiation or refusal has passed. Native execution and per-control, per-role and per-effect reviewed coverage remain required.
+Local receipts include `frontend/portal/evidence/acceptance.json`, JUnit results, asset hashes, per-stage logs, Playwright reports and per-module coverage. Keep fixture traces and screen captures local. A failed or blocked lane never becomes a pass. Automated axe results cover the exercised states and belong alongside independent accessibility review.
 
 ## Observed verification boundaries
 
-- The initial compiler exited 2 and the initial component suite exited 1. The source typing and test locator were corrected. Initial threshold misses in the OAuth implementation were covered by issuer and callback tests. The final static results are in the local acceptance receipt.
-- Browser provisioning succeeded. Chromium launch failed on `mach_port_rendezvous_mac.cc:159` with `bootstrap_check_in` permission denied (1100). Firefox failed to launch and WebKit closed before page setup. Browser CUA was unavailable for the installed Chrome session. No screenshots or browser acceptance assertions executed. The native alternatives retain all expected gates.
-- Environment B entered zero tests. Its protected prerequisite stopped at `sysctl -n kern.sysv.shmmni` with `Operation not permitted`, and the fixture also reported the same restriction during teardown. No PostgreSQL cluster was initialized. Run in an approved native environment with the pinned PostgreSQL 17 binaries and Playwright.
-- Static Worker proposal compiled in a disposable copy of the baseline. Local TLS startup with a canonical temporary path failed in `Interop.AppleCrypto.CreateTemporaryKeychain()`. The failed Worker diagnostic never reached HTTP readiness. The additive `static_host_check.py <worker.dll> <dist>` checks hashed assets, CSP, route allowlisting, readiness, queue persistence and API-only fallback when the native prerequisite is available.
-- Visual expected images are outstanding. Use `capture-visual`, review the produced images, and adopt the intended baseline images explicitly before comparison. The runner never promotes images from a failed comparison. Axe and browser timing measurements remain pending, and automated scans alone cannot establish WCAG conformance.
-- The profile reports must identify dirty source runs separately. Environment C requires a complete native browser, backend, visual and performance receipt for the exact final revision. The current `integrated` profile deliberately reports that gate blocked until the qualifying integration suite is available.
+- The delivered predecessor failed before rendering. Chromium reached macOS Mach rendezvous permission denial (1100), Firefox failed to start and WebKit closed before page setup. The current managed run reused that prerequisite refusal. No rendered assertion or screenshot was accepted. The Browser plugin is unavailable in this session. Playwright discovery ran with pinned frontend dependencies.
+- The previous Worker fixture ran zero tests after `sysctl -n kern.sysv.shmmni` was denied. Static native TLS startup stopped at temporary AppleCrypto Keychain creation. The current run did not repeat those restricted operations. The independent Worker proposal compilation is build evidence only.
+- The new unit tests initially failed on two fixture assertions. The financial fixture now supplies the actual envelope fields and the unavailable chart assertions check both value and state cells. A frontend type check caught unsupported Testing Library matcher options, which were removed without changing the expected controls. The final aggregate receipt records the post-correction build and tests.
+- Track the aggregate 90% line and 85% branch targets separately from enforced transport/auth module thresholds. The revised coverage evidence reports per-module results. Three isolated fault variants crossed the Admin grant, stale approval, and unknown-value boundaries. The existing focused assertions rejected all three.
+- [Backend gaps](backend-contracts.md) block first-owner automation and configuration consistency. Cognito, Auth0 and other actual issuers retain their own qualification gates. Final integrated acceptance remains open after native baseline evidence.
