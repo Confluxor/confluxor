@@ -50,6 +50,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         var (cases,_) = await ReadCurrentRunCasesAsync(db,input.Workspace,input.Actor,input.Runs.Single(),ct);
                         allowed = cases.SequenceEqual(input.ExpectedRunCases!);
                     }
+                    if (allowed && input.View == "self-provider-evidence")
+                    {
+                        var (evidence, _) = await ReadCurrentProviderEvidenceAsync(db, input.Workspace, input.Actor, input.Runs.Single(), ct);
+                        allowed = evidence.SequenceEqual(input.ExpectedProviderEvidence!);
+                    }
                     allowed = allowed && currentIdentity();
                     var decision = Evidence(allowed ? phase : GovernanceOutcome.Denied, member?.Revision);
                     var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)

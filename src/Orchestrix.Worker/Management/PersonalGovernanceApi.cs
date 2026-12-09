@@ -13,21 +13,30 @@ internal static partial class PersonalGovernanceApi
     private sealed record Page(Guid Workspace,Guid Task,Guid Run,Decision[] Rows,string Coverage,string Suppression,DateTimeOffset Watermark,Guid? NextAfter);
     private sealed record RunCase(Guid Job,Guid Dispatch,long Version,string Reason,DateTimeOffset OpenedAtUtc);
     private sealed record CasePage(Guid Workspace,Guid Task,Guid Run,RunCase[] Rows,string Coverage,string Suppression,DateTimeOffset Watermark,Guid? NextAfter);
+    private sealed record ProviderEvidence(Guid Job, Guid Dispatch, string? Provider, string? Model, string? ModelRevision,
+        string? ProviderOutcome, DateTimeOffset ObservedAtUtc);
+    private sealed record ProviderEvidencePage(Guid Workspace, Guid Task, Guid Run, ProviderEvidence[] Rows,
+        string Coverage, string Suppression, DateTimeOffset Watermark, Guid? NextAfter);
+    private enum View { Governance, Unresolved, ProviderEvidence }
     private sealed record Prepared(OperationalDisclosure Scope,byte[] Bytes);
     [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(Page))]
     [JsonSerializable(typeof(CasePage))]
+    [JsonSerializable(typeof(ProviderEvidencePage))]
     private sealed partial class PersonalGovernanceWire:JsonSerializerContext;
 
     internal static void Map(WebApplication app, IPersonalGovernanceReader store, Func<HttpContext,ApiActor?> identify)
     {
         var slots = new SemaphoreSlim(4);
         const string prefix="/api/v1/workspaces/{workspace:guid}/self/";
-        app.MapGet(prefix+"governance",(HttpContext context,Guid workspace)=>Read(context,workspace,false));
+        app.MapGet(prefix+"governance",(HttpContext context,Guid workspace)=>Read(context,workspace,View.Governance));
         if(store is IPersonalRunCaseReader)
-            app.MapGet(prefix+"unresolved",(HttpContext context,Guid workspace)=>Read(context,workspace,true));
+            app.MapGet(prefix+"unresolved",(HttpContext context,Guid workspace)=>Read(context,workspace,View.Unresolved));
 
-        async Task<IResult> Read(HttpContext context,Guid workspace,bool unresolved)
+        if (store is IPersonalProviderEvidenceReader)
+            app.MapGet(prefix+"provider-evidence",(HttpContext context,Guid workspace)=>Read(context,workspace,View.ProviderEvidence));
+
+        async Task<IResult> Read(HttpContext context,Guid workspace,View view)
         {
             context.Response.Headers.CacheControl="no-store";
             var actor=identify(context);
@@ -39,7 +48,7 @@ internal static partial class PersonalGovernanceApi
                 context.Request.ContentLength is >0 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
             var after=Guid.Empty;
             var limit=25;
-            if (unresolved && (q.ContainsKey("after") || q.ContainsKey("limit"))) return Results.BadRequest();
+            if (view != View.Governance && (q.ContainsKey("after") || q.ContainsKey("limit"))) return Results.BadRequest();
             if (q.ContainsKey("after") && (!Guid.TryParseExact(q["after"],"D",out after) || after==Guid.Empty) ||
                 q.ContainsKey("limit") && (!int.TryParse(q["limit"],NumberStyles.None,CultureInfo.InvariantCulture,out limit) || limit is <1 or >25))
                 return Results.BadRequest();
@@ -50,9 +59,12 @@ internal static partial class PersonalGovernanceApi
             var began=false;
             try
             {
-                var prepared=unresolved
-                    ? await PrepareCases((IPersonalRunCaseReader)store,workspace,actor.PrincipalId,task,run,deadline.Token)
-                    : await PrepareGovernance(store,workspace,actor.PrincipalId,task,run,after,limit,deadline.Token);
+                var prepared = view switch
+                {
+                    View.Unresolved => await PrepareCases((IPersonalRunCaseReader)store,workspace,actor.PrincipalId,task,run,deadline.Token),
+                    View.ProviderEvidence => await PrepareProviderEvidence((IPersonalProviderEvidenceReader)store,workspace,actor.PrincipalId,task,run,deadline.Token),
+                    _ => await PrepareGovernance(store,workspace,actor.PrincipalId,task,run,after,limit,deadline.Token)
+                };
                 if (prepared==null || !CurrentIdentity())
                 {
                     await store.RecordGovernanceDecisionAsync(new(GovernanceRule.EngineeringDisclosure,GovernanceOutcome.Denied,
@@ -99,5 +111,20 @@ internal static partial class PersonalGovernanceApi
         var scope=new OperationalDisclosure(workspace,actor,"self-unresolved",FormattableString.Invariant($"task={task:D}&run={run:D}"),[page.Target])
             {ExpectedRunCases=page.Rows};
         return new(scope,JsonSerializer.SerializeToUtf8Bytes(response,PersonalGovernanceWire.Default.CasePage));
+    }
+
+    private static async Task<Prepared?> PrepareProviderEvidence(IPersonalProviderEvidenceReader store, Guid workspace,
+        Guid actor, Guid task, Guid run, CancellationToken token)
+    {
+        var page = await store.ReadPersonalProviderEvidenceAsync(workspace, actor, task, run, token);
+        if (page is null || page.Target.Task != task || page.Target.Run != run) return null;
+        var response = new ProviderEvidencePage(workspace, task, run,
+            [.. page.Rows.Select(row => new ProviderEvidence(row.Job, row.Dispatch, row.Provider, row.Model, row.ModelRevision,
+                row.ProviderOutcome?.ToString(), row.ObservedAtUtc))],
+            "operational-window-personal-run-provider-evidence", "unattributed-and-other-recipients-excluded", page.Watermark, null);
+        var scope = new OperationalDisclosure(workspace, actor, "self-provider-evidence",
+            FormattableString.Invariant($"task={task:D}&run={run:D}"), [page.Target])
+            { ExpectedProviderEvidence = page.Rows };
+        return new(scope, JsonSerializer.SerializeToUtf8Bytes(response, PersonalGovernanceWire.Default.ProviderEvidencePage));
     }
 }

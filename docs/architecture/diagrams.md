@@ -1270,6 +1270,10 @@ flowchart LR
     sampler --> ops
     stream -->|scoped read and replay| api
     ledger -->|financial and engineering projections| api
+    stream -->|exact attributed dispatch| personal[Assigned-run provider evidence]
+    ledger -->|immutable dispatch checkpoint| personal
+    execution[(Persisted provider outcome)] -->|matching dispatch, task and provider| personal
+    personal -->|bounded handoff after current assignment check| api
     ledger --> rules[Versioned cohort and rule evaluator]
     rules --> incidents[(Incidents, transitions and notification delivery)]
     incidents --> api

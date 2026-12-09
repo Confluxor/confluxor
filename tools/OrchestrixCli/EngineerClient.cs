@@ -202,6 +202,10 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["observe","run-unresolved",var caseTask,var caseRun] when Id(caseTask,out var taskId) && Id(caseRun,out var runId):
                     path=root+$"/self/unresolved?task={taskId:D}&run={runId:D}";
                     break;
+                case ["observe", "run-provider-evidence", var evidenceTask, var evidenceRun]
+                    when Id(evidenceTask, out var et) && Id(evidenceRun, out var er):
+                    path = root + $"/self/provider-evidence?task={et:D}&run={er:D}";
+                    break;
                 case ["observe","run-governance",var governanceTask,var governanceRun] when Id(governanceTask,out var gt) && Id(governanceRun,out var gr):
                     path = root+"/self/governance?task="+gt.ToString("D")+"&run="+gr.ToString("D");
                     if (paging.Count>0) { path+="&"+string.Join("&",paging);paging.Clear(); }
