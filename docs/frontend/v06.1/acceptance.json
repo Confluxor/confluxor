@@ -2972,6 +2972,78 @@
         "tests/independent/team-workspace-creation/TeamWorkspaceCreationChecks.csproj",
         "tests/independent/team-workspace-creation/postgres-wasm.mjs"
       ]
+    },
+    {
+      "id": "workspace.provider-delegation",
+      "interface": "admin and user",
+      "route": "/console/workspace/{workspace}",
+      "requiredPermission": "Issuer needs both active workspace and installation authority; recipient needs the active exact workspace.providers.read delegation and workspace:providers:read.",
+      "identityScope": "Linked human, exact team workspace, original issuer and recipient membership revisions",
+      "interaction": "Read effective provider eligibility and manage or withdraw one member’s grant.",
+      "endpoint": "GET and POST /api/v1/workspaces/{workspace}/delegations",
+      "request": "Exact recipient and workspace, operation UUID, grant revision, expected record revision, requested state and optional expiry",
+      "response": "Versioned grant, exact receipt or bounded effective provider references",
+      "expectedVisible": "Only the selected authorized target or personal provider eligibility is disclosed.",
+      "durableState": "Append-only workspace delegation revisions and operation receipt",
+      "financialConsequences": "No funding or dispatch authority is delegated.",
+      "governanceEvidence": "Current actor, selected workspace, recipient, expiration and independently checked response handoff",
+      "acceptance": {
+        "positive": "Create and read an eligible recipient grant",
+        "negative": "Changed membership, tenant, grant or expiry denies access",
+        "failure": "A rejected command refreshes exact recipient authority; ambiguous outcomes retain exact operation",
+        "recovery": "An alternate recipient can proceed independently, then the original recipient can reconcile"
+      },
+      "automatedTest": "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member’s original command isolated while another target proceeds",
+      "testClassification": "Unit, Worker HTTP/CLI, dual-lineage SQL and integrated native browser journey",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/workspace-provider-delegations.unit.tsx :: rejects unrelated or extra provider eligibility projections",
+          "tests/workspace-provider-delegations.unit.tsx :: shows effective refs only after a delegated read and hides the management control for a member",
+          "tests/workspace-provider-delegations.unit.tsx :: submits only the chosen principal, workspace, narrow action and exact CAS revision",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 0",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 1",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 2",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 3",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 4",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 5",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 6",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 7",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 8",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 9",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent exact-member authority datum 10",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 0",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 1",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 2",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 3",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 4",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 5",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 6",
+          "tests/workspace-provider-delegations.unit.tsx :: rejects an inconsistent minimal provider response 7",
+          "tests/workspace-provider-delegations.unit.tsx :: revalidates on refresh and removes previous provider names when the read is denied",
+          "tests/workspace-provider-delegations.unit.tsx :: requires a fresh recorded state before correcting 400, including after remount",
+          "tests/workspace-provider-delegations.unit.tsx :: requires a fresh recorded state before correcting 409, including after remount",
+          "tests/workspace-provider-delegations.unit.tsx :: requires a fresh recorded state before correcting 422, including after remount",
+          "tests/workspace-provider-delegations.unit.tsx :: keeps an ambiguous command across authority refresh, isolates session subjects and uses the exact original withdrawal",
+          "tests/workspace-provider-delegations.unit.tsx :: blocks replay under a changed activation until it has refreshed the exact target and permits a fresh command",
+          "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 0",
+          "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 1",
+          "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 2",
+          "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 3",
+          "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member’s original command isolated while another target proceeds",
+          "tests/workspace-provider-delegations.unit.tsx :: does not discard an ambiguous 404 and reselects its exact original recipient for replay"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/workspace-provider-delegations/WorkspaceProviderDelegationChecks.csproj",
+        "tests/independent/workspace-provider-delegations/postgres-wasm.mjs"
+      ]
     }
   ],
   "previousCandidate": {

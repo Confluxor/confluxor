@@ -38,6 +38,7 @@ export default defineConfig({
         'src/pages/personal-governance.tsx':criticalThreshold,
         'src/pages/installation-governance.tsx':criticalThreshold,
         'src/pages/installation.tsx':criticalThreshold,
+        'src/pages/workspace-provider-delegations.tsx':criticalThreshold,
         'src/pages/team-workspace-creation.tsx':criticalThreshold,
         'src/pages/workspace.tsx':criticalThreshold,
         'src/pages/workspace-operations.tsx':criticalThreshold,

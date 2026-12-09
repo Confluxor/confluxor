@@ -9,6 +9,7 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','summary']);
 const bindings = {
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
+  WorkspaceProviderDelegations:['workspace.provider-delegation'], DelegationAdmin:['workspace.provider-delegation'],
   TeamWorkspaceCreation:['platform.team-workspace-create'],
   FundingCeiling:['platform.finance-ceiling'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
