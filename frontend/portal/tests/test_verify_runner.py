@@ -23,6 +23,21 @@ class VerificationRunner(unittest.TestCase):
         for name, value in (("EVIDENCE", self.evidence), ("steps", {}), ("counts", {}), ("artifacts", {})):
             self.enterContext(patch.object(verify, name, value))
 
+    def test_case_inventory_rejects_substitution_and_lost_parameterized_cases(self):
+        expected = ["one", "two", "two"]
+        verify.require_exact(expected, verify.Counter(expected))
+        for actual in (["one", "one", "two"], ["one", "two"], ["one", "two", "two", "three"]):
+            with self.subTest(actual=actual), self.assertRaises(ValueError):
+                verify.require_exact(expected, verify.Counter(actual))
+
+    def test_browser_inventory_compares_project_and_case_independently_of_line_numbers(self):
+        path = self.evidence / "browser.xml"
+        path.write_text('<testsuites><testsuite hostname="firefox"><testcase classname="portal.spec.ts" name="withdrawn access"/></testsuite></testsuites>')
+        case = "[firefox] › portal.spec.ts:42:7 › withdrawn access"
+        verify.require_exact(verify.browser_list(case), verify.browser_junit(path))
+        with self.assertRaises(ValueError):
+            verify.require_exact(verify.browser_list(case.replace("firefox", "webkit")), verify.browser_junit(path))
+
     def list_browser(self, name, command, *_args, **_kwargs):
         self.assertIn("--list", command)
         self.assertIn("--reporter=list", command)

@@ -23,6 +23,7 @@ ROOT = PORTAL.parents[1]
 EVIDENCE = PORTAL / "evidence"
 sys.path.insert(0, str(PORTAL / "tools"))
 from candidate_identity import matches_integration
+from case_inventory import browser_junit, browser_list, python_passes, require_exact, unit_identities
 
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 PRODUCT_CHECKPOINT = "2e747525b7b4f45e4e1a2d73ad8a4699477485c3"
@@ -48,6 +49,11 @@ CRITICAL_MODULES = {
     "src/app.tsx": "sign-in, workspace and mode authority",
     "src/routes.ts": "route and workspace selection",
     "src/session.tsx": "cancellation, polling and current authority",
+    "src/pages/platform.tsx": "reference installation operations",
+    "src/pages/data.tsx": "scoped data pagination and versioned source mutations",
+    "src/page-boundary.tsx": "authority changes during navigation",
+    "src/pages/installation.tsx": "installation-level authority and projections",
+    "src/main.tsx": "portal bootstrap",
     "src/pages/engineer.tsx": "personal engineering workflows",
     "src/pages/workspace-directory.tsx": "principal-scoped directory and tenant selection",
     "src/pages/settings.tsx": "privileged configuration presentation",
@@ -148,7 +154,7 @@ def blocked_cases(name, selected, reason):
 
 def disposable_backend(lane, env=None, *, integrated_revision=None):
     name = "baseline" if lane == "browser" else "headless"
-    selected = 4 if lane == "browser" else 1
+    selected = (5 if integrated_revision else 4) if lane == "browser" else 1
     if not all(shutil.which(program) for program in ("dotnet", "openssl", "initdb", "postgres", "pg_ctl", "psql")):
         blocked_cases(name, selected, "Missing .NET, OpenSSL or PostgreSQL 17 fixture executables.")
         return
@@ -272,6 +278,11 @@ def browsers(profile, unavailable, *, label='browser', env=None):
         counts[label]["blocked"] += max(0, selected - counts[label]["selected"])
         counts[label]["selected"] = selected
         artifact(label + "JUnit", junit.name)
+    if passed and env.get("ORCHESTRIX_V061_INTEGRATION_REVISION"):
+        try:
+            require_exact(browser_list(log), browser_junit(junit))
+        except (OSError, ValueError, KeyError, etree.ParseError) as error:
+            steps[label].update(status="failed", diagnostic=str(error))
     if startup_blocked:
         reason = "A browser startup failure stopped this and all later browser lanes."
         if not junit.is_file():
@@ -336,7 +347,7 @@ def native(env, install_browsers, integrated_revision=None):
     postgres = step("postgres-prerequisites", ["python3", "-I", "-B", "-c", postgres_code, str(ROOT / "scripts")], browser_env)
     if postgres:
         if unavailable:
-            blocked_cases("baseline", 4, unavailable)
+            blocked_cases("baseline", 5 if integrated_revision else 4, unavailable)
         else:
             if integrated_revision:
                 disposable_backend("browser", browser_env, integrated_revision=integrated_revision)
@@ -347,7 +358,7 @@ def native(env, install_browsers, integrated_revision=None):
         else:
             disposable_backend("headless")
     else:
-        blocked_cases("baseline", 4, "PostgreSQL prerequisite unavailable.")
+        blocked_cases("baseline", 5 if integrated_revision else 4, "PostgreSQL prerequisite unavailable.")
         blocked_cases("headless", 1, "PostgreSQL prerequisite unavailable.")
     if integrated_revision:
         with tempfile.TemporaryDirectory(prefix="orchestrix-integrated-worker-") as directory:
@@ -392,6 +403,18 @@ def report(profile, revision, backend):
                 "branches": metrics["branches"]["pct"] if metrics else None,
             }
     if profile == "integrated":
+        try:
+            expected = json.loads((MANIFEST.parent / "mandatory-cases.json").read_text())
+            require_exact(expected["unit"], unit_identities(EVIDENCE / "unit.xml"))
+            require_exact(expected["verificationRunner"], python_passes((EVIDENCE / "verification-runner.log").read_text()))
+            require_exact(expected["browser"], browser_list((EVIDENCE / "all-browser-cases.log").read_text()))
+            if all(steps.get(lane, {}).get("status") == "passed" for lane in ("browser", "visual")):
+                require_exact(expected["browser"], browser_junit(EVIDENCE / "browser.xml") | browser_junit(EVIDENCE / "visual.xml"))
+            for lane in ("baseline", "headless"):
+                if steps.get(lane, {}).get("status") == "passed":
+                    require_exact(expected[lane], python_passes((EVIDENCE / (lane + ".log")).read_text()))
+        except (OSError, ValueError, KeyError, etree.ParseError) as error:
+            steps["case-identities"] = {"status": "failed", "diagnostic": str(error)}
         missing = [entry["id"] for entry in inventory["capabilities"]
                    if entry["status"] in {"backend-blocked", "bound-unmapped"}]
         if missing:
@@ -464,6 +487,7 @@ def main():
     for target in ("unit.xml", "browser.xml", "assets.json"):
         (EVIDENCE / target).unlink(missing_ok=True)
     env = dict(os.environ)
+    env.pop("ORCHESTRIX_V061_INTEGRATION_REVISION", None)
     env.setdefault("npm_config_cache", str(PORTAL / "evidence/npm-cache"))
     if not step("dependency-restore", ["npm", "ci", "--ignore-scripts", "--no-audit"], env):
         return report(profile, revision, args.backend_revision)
@@ -498,6 +522,8 @@ def main():
     if built and profile == "native":
         native(env, args.install_browsers)
     if built and profile == "integrated":
+        env["ORCHESTRIX_V061_INTEGRATION_REVISION"] = revision
+        step("all-browser-cases", ["npm", "run", "browser", "--", "--list", "--reporter=list"], env)
         native(env, args.install_browsers, revision)
         if not matches_integration(ROOT, revision):
             blocked("revision-end", "Candidate identity changed during the integrated run.")
