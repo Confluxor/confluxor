@@ -7,58 +7,73 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ReconciliationCase(Guid Job, Guid Dispatch, long Version, string Reason);
 public sealed record ReceiptResolution(SchedulingStatus Status, ScheduledState? State = null);
 
+public interface IAuthenticatedWorkspaceReconciliation
+{
+    Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
+        Func<bool> currentIdentity, CancellationToken token);
+    Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
+        Func<bool> hasCurrentIdentity, CancellationToken token);
+}
+
 /// <summary>Review outstanding effects and apply only terminal evidence already persisted by the coordinator.</summary>
 public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
-    Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock)
+    Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock) : IAuthenticatedWorkspaceReconciliation
 {
+    public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
+        Func<bool> currentIdentity, CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
+        if (workspace == Guid.Empty || actor == Guid.Empty || storage is not IReconciliationDecisionStore authority) return null;
+        var request = new ReconciliationDecision(Guid.NewGuid(), workspace, actor, default, default, 0,
+            ReconciliationPhase.CaseDisclosure, after, limit);
+        var result = await authority.DecideReconciliationAsync(request, null, currentIdentity, token);
+        return currentIdentity() ? result.Cases : null;
+    }
+
     public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
         CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
+        if (storage is IReconciliationDecisionStore) return await ListAsync(workspace, actor, after, limit, () => true, token);
         return (await ReadAsync(token)).ReconciliationCases(workspace, actor, after, limit);
     }
 
     public Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
-        CancellationToken token) => ResolveAsync(workspace, actor, job, dispatch, version, () => true, token);
+        CancellationToken token) => ResolveAsync(workspace, actor, job, dispatch, version, () => true, false, token);
 
-    public async Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
-        Func<bool> hasCurrentIdentity, CancellationToken token)
+    public Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
+        Func<bool> hasCurrentIdentity, CancellationToken token) =>
+        ResolveAsync(workspace, actor, job, dispatch, version, hasCurrentIdentity, true, token);
+
+    private async Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
+        Func<bool> hasCurrentIdentity, bool requireDurableDecision, CancellationToken token)
     {
-        if (job == Guid.Empty || dispatch == Guid.Empty || version < 1) return new(SchedulingStatus.Denied);
-        var state = await ReadAsync(token);
-        var initial = hasCurrentIdentity() ? state.CheckResolution(workspace, actor, job, dispatch, version)
-            : new ReceiptResolution(SchedulingStatus.NotFound);
-        var request = Guid.NewGuid();
-        await RecordEvaluation(initial);
-        if (initial.Status != SchedulingStatus.Applied) return initial;
-        if (!hasCurrentIdentity())
+        if (workspace == Guid.Empty || actor == Guid.Empty || job == Guid.Empty || dispatch == Guid.Empty || version < 1 ||
+            requireDurableDecision && storage is not IReconciliationDecisionStore) return new(SchedulingStatus.Denied);
+        var decision = new ReconciliationDecision(Guid.NewGuid(), workspace, actor, job, dispatch, version,
+            ReconciliationPhase.ReceiptAdmission);
+        var admission = await DecideAsync(decision, null);
+        var result = admission.Resolution;
+        if (result.Status == SchedulingStatus.Applied)
         {
-            var denied = new ReceiptResolution(SchedulingStatus.NotFound);
-            await RecordEvaluation(denied);
-            return denied;
+            var receipt = hasCurrentIdentity() ? await readExecution(dispatch, token) : null;
+            result = (await DecideAsync(decision with { Phase = ReconciliationPhase.Settlement }, receipt)).Resolution;
         }
-        // Only trusted storage selects the immutable completion. The client supplies identifiers and an expected version.
-        var record = await readExecution(dispatch, token);
-        var result = await storage.TransactAsync(tx => hasCurrentIdentity()
-            ? tx.ApplyReceipt(workspace, actor, job, dispatch, version, record, request)
-            : new ReceiptResolution(SchedulingStatus.NotFound), token);
-        if (result.Status != SchedulingStatus.Applied)
-            await RecordEvaluation(result);
-        return result;
+        if (result.Status is SchedulingStatus.NotFound or SchedulingStatus.Denied) return new(SchedulingStatus.NotFound);
+        var disclosure = await DecideAsync(decision with { Phase = ReconciliationPhase.ResultDisclosure }, null);
+        if (!hasCurrentIdentity() || disclosure.Resolution.Status is SchedulingStatus.NotFound or SchedulingStatus.Denied)
+            return new(SchedulingStatus.NotFound);
+        return disclosure.Resolution.Status == SchedulingStatus.Conflict ? new(SchedulingStatus.Conflict) : result;
 
-        Task RecordEvaluation(ReceiptResolution evaluation)
+        Task<ReconciliationDecisionResult> DecideAsync(ReconciliationDecision step, ExecutionRecord? receipt)
         {
-            if (storage is not IGovernanceDecisionJournal journal) return Task.CompletedTask;
-            var (outcome, decision) = evaluation.Status switch
-            {
-                SchedulingStatus.Applied => (GovernanceOutcome.Allowed, SecurityDecision.ReconciliationRequired),
-                SchedulingStatus.AlreadyApplied => (GovernanceOutcome.Replayed, SecurityDecision.FinancialReplay),
-                SchedulingStatus.Conflict => (GovernanceOutcome.Conflict, SecurityDecision.ConflictingEvidence),
-                _ => (GovernanceOutcome.Denied, SecurityDecision.AuthorizationDenied)
-            };
-            return journal.RecordGovernanceDecisionAsync(new(GovernanceRule.FinancialAuthority, outcome,
-                request, actor == Guid.Empty ? null : actor, After: (int)evaluation.Status), decision, token);
+            if (storage is IReconciliationDecisionStore authority)
+                return authority.DecideReconciliationAsync(step, receipt, hasCurrentIdentity, token);
+            // Storage-only callers retain the same atomic membership and receipt checks. The authenticated
+            // management entry point above requires durable decision support before reaching this path.
+            return storage.TransactAsync(tx => step.Evaluate(tx, hasCurrentIdentity(), receipt), token);
         }
     }
 
