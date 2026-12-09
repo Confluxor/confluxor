@@ -63,6 +63,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.ProviderPolicy p => FormattableString.Invariant($"workspace:admin/providers/{p.Workspace:N}/{p.Revision}/{p.Operation:N}"),
             WorkspaceProjection.ProviderDelegationAdmin d => FormattableString.Invariant($"workspace:admin/provider-delegation/{d.Workspace:N}/{d.Principal:N}/{d.Grant?.Revision}/{d.Grant?.Operation:N}/{d.Receipt}"),
             WorkspaceProjection.DelegatedProviderRead d => FormattableString.Invariant($"workspace:provider-read/{d.Grant.Workspace:N}/{d.Grant.Revision}/{d.PolicyRevision}"),
+            WorkspaceProjection.GovernanceDelegation d => FormattableString.Invariant(
+                $"workspace:governance-delegation/{d.Workspace:N}/{d.Principal:N}/{d.Binding.Rule:N}/{d.Binding.PolicyVersion}/{d.Binding.PolicyDigest}/{d.Grant?.Authority.Revision}"),
+            WorkspaceProjection.DelegatedGovernanceRead d => FormattableString.Invariant(
+                $"workspace:governance-read/{d.Evidence.Grant.Authority.Workspace:N}/{d.Evidence.Grant.Binding.Rule:N}/{d.Evidence.Grant.Binding.PolicyVersion}/{d.Evidence.Grant.Binding.PolicyDigest}/{d.Evidence.Grant.Authority.Revision}"),
             WorkspaceProjection.TeamCreation t => $"installation:workspaces/create/{t.Deployment:N}/{t.Receipt.Operation:N}/{t.Receipt.Workspace:N}",
             WorkspaceProjection.NameChange n => $"workspace:admin/name/{n.Receipt.Workspace:N}/{n.Receipt.Operation:N}",
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
@@ -98,6 +102,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.ProviderPolicy p => p.Workspace,
             WorkspaceProjection.ProviderDelegationAdmin d => d.Workspace,
             WorkspaceProjection.DelegatedProviderRead d => d.Grant.Workspace,
+            WorkspaceProjection.GovernanceDelegation d => d.Workspace,
+            WorkspaceProjection.DelegatedGovernanceRead d => d.Evidence.Grant.Authority.Workspace,
             WorkspaceProjection.Settings s => s.View.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
@@ -115,6 +121,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             WorkspaceProjection.TeamCreation => GovernanceRule.WorkspaceAuthorization,
             WorkspaceProjection.OutcomeReport or WorkspaceProjection.OutcomeMutationReceipt => GovernanceRule.OutcomeReporting,
+            WorkspaceProjection.GovernanceDelegation or WorkspaceProjection.DelegatedGovernanceRead => GovernanceRule.OperationalMonitoring,
             _ => GovernanceRule.MembershipAuthority
         };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
@@ -194,6 +201,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         WorkspaceProjection.Finance.CreditReceipt credit => credit.Entry.Command.Operation,
         WorkspaceProjection.ReconciliationPage page => page.Request,
         WorkspaceProjection.ReconciliationReceipt receipt => receipt.Request,
+        WorkspaceProjection.GovernanceDelegation { Receipt: true, Grant: { } grant } => grant.Authority.Operation,
         _ => Guid.NewGuid()
     };
 
@@ -301,6 +309,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                     return SchedulingStatus.Denied;
                 var delegatedPolicy = await ReadProviderPolicyAsync(db, delegatedGrant.Workspace, ct);
                 return (delegatedPolicy?.Revision ?? 0) == delegated.PolicyRevision ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.GovernanceDelegation governance:
+                return await ValidateGovernanceDelegationAsync(db, actor, governance, ct);
+            case WorkspaceProjection.DelegatedGovernanceRead governance:
+                return await ValidateDelegatedGovernanceReadAsync(db, actor, governance.Evidence, ct);
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);
                 if (teamMember is not { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator })

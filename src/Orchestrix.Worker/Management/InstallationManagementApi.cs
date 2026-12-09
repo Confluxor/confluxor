@@ -43,6 +43,7 @@ internal sealed partial class InstallationManagementApi
         [ExecutionManage] = ExecutionManageScope,
         [RecoveryRead] = RecoveryScope,
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
+        [WorkspaceGovernanceDelegationApi.Grant] = WorkspaceGovernanceDelegationApi.Scope,
         [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
@@ -89,7 +90,7 @@ internal sealed partial class InstallationManagementApi
         if (manifest is not { Version: 1, Grants.Length: <= 512 } || deployment == Guid.Empty ||
             manifest.Deployment != deployment || manifest.Grants.Any(entry => entry is null ||
                 entry.Principal == Guid.Empty || (entry.Operation == null || !Scopes.ContainsKey(entry.Operation)) ||
-                (entry.Operation == WorkspaceProviderPolicyApi.Grant
+                (entry.Operation is WorkspaceProviderPolicyApi.Grant or WorkspaceGovernanceDelegationApi.Grant
                     ? entry.Workspace is null || entry.Workspace == Guid.Empty || entry.ExpiresAtUtc is { Offset: var offset } && offset != TimeSpan.Zero
                     : entry.Workspace is not null || entry.ExpiresAtUtc is not null)) ||
             manifest.Grants.DistinctBy(entry => (entry.Principal, entry.Operation, entry.Workspace)).Count() != manifest.Grants.Length)

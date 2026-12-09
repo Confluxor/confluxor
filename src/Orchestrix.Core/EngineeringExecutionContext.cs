@@ -22,6 +22,9 @@ public sealed record ExecutionContextReceipt(int Version, string RepositoryRevis
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelRevision { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelRevisionReference { get; init; }
+
     public string? QualifiedRuntimeVersion { get; init; }
     public string? ComparableAuthorInputSha256 { get; init; }
 }

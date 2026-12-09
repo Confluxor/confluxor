@@ -42,7 +42,7 @@ public sealed partial class SchedulingTransaction
         (evidence.ProviderPolicy is null || evidence.ProviderPolicy.Valid && evidence.Latest is { } latest &&
             TryWorkspace(latest.Inputs.Authority.Scope.Workspace, out var workspace) &&
             evidence.ProviderPolicy.Workspace == workspace &&
-            evidence.ProviderPolicy.AllowedProviderRefs.Contains(evidence.Job.Work.ProviderId, StringComparer.Ordinal));
+            evidence.ProviderPolicy.Allows(evidence.Job.Work, latest.Inputs));
 
     private static bool ValidCheckpoint(ScheduledJob job, ClarificationEvent checkpoint) =>
         job.Governed && checkpoint.JobId == job.Work.Id && checkpoint.Id != Guid.Empty && checkpoint.Version >= 1 &&

@@ -88,6 +88,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','workspace_name_events' WHERE to_regclass('orchestration.workspace_name_events') IS NOT NULL
             UNION ALL SELECT 'orchestration','team_workspace_creation' WHERE to_regclass('orchestration.team_workspace_creation') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_provider_read_delegations' WHERE to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL
+            UNION ALL SELECT 'orchestration','workspace_routing_policy_limits' WHERE to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL
+            UNION ALL SELECT 'orchestration','workspace_governance_delegations' WHERE to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -344,6 +346,31 @@ internal static class PortableBoundarySql
                    'CHECK (active OR expires_at IS NULL)','CHECK (command_digest ~ ''^[a-f0-9]{64}$''::text)']))
                    FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.workspace_provider_read_delegations'))
            ))
+           AND (to_regclass('orchestration.workspace_routing_policy_limits') IS NULL OR (
+               (SELECT count(*)=6 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                    ARRAY['workspace_id:uuid','revision:bigint','model_refs:text[]','maximum_fallbacks:integer','explicit_limit:boolean','funding_classes:text[]']
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.workspace_routing_policy_limits') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=5 AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                   'PRIMARY KEY (workspace_id, revision)',
+                   'FOREIGN KEY (workspace_id, revision) REFERENCES orchestration.workspace_provider_policy_events(workspace_id, revision)',
+                   'CHECK (cardinality(model_refs) <= 64)', 'CHECK (cardinality(funding_classes) <= 4)', 'CHECK (maximum_fallbacks = ANY (ARRAY[0, 1]))']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.workspace_routing_policy_limits'))
+           ))
+           AND (to_regclass('orchestration.workspace_governance_delegations') IS NULL OR (
+               (SELECT count(*)=15 AND bool_and(a.attnotnull=(a.attname<>'expires_at') AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                    ARRAY['deployment_id:uuid','workspace_id:uuid','principal_id:uuid','rule_id:uuid','policy_version:integer','policy_digest:text',
+                          'actor_id:uuid','revision:bigint','operation_id:uuid','activation_id:uuid','issuer_revision:bigint',
+                          'recipient_revision:bigint','active:boolean','expires_at:timestamp with time zone','command_digest:text']
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.workspace_governance_delegations') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=9 AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                   'PRIMARY KEY (workspace_id, principal_id, rule_id, revision)','UNIQUE (workspace_id, operation_id)',
+                   'CHECK (policy_version >= 1 AND policy_version <= 1024)','CHECK (policy_digest ~ ''^[a-f0-9]{64}$''::text)',
+                   'CHECK (revision > 0)','CHECK (issuer_revision > 0)','CHECK (recipient_revision > 0)',
+                   'CHECK (active = (expires_at IS NOT NULL))','CHECK (command_digest ~ ''^[a-f0-9]{64}$''::text)']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.workspace_governance_delegations'))
+           ))
            AND (to_regclass('orchestration.team_workspace_creation') IS NULL OR (
                (SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -505,6 +532,8 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.workspace_name_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.team_workspace_creation') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END

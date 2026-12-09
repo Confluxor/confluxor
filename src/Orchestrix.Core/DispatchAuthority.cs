@@ -168,7 +168,7 @@ public sealed partial class SchedulingTransaction
 
         if (evidence.ProviderPolicy is { } policy && (!policy.Valid ||
             !TryWorkspace(registered.Inputs.Authority.Scope.Workspace, out var policyWorkspace) ||
-            policyWorkspace != policy.Workspace || !policy.AllowedProviderRefs.Contains(job.Work.ProviderId, StringComparer.Ordinal)))
+            policyWorkspace != policy.Workspace || !policy.Allows(job.Work, latest.Inputs, prepared: true)))
             return false;
 
         if (!evidence.WorkspaceUsesCredit) return evidence.Enrollment is null && evidence.Allowance is null && evidence.AllowanceHold is null;
