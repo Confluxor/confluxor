@@ -105,6 +105,13 @@ Keep `tlsMode: "verifyFull"` for remote or TLS-only connections. Set `transportP
 
 ## Run authorised test migration and runtime checks
 
+Apply portable migration `1035` before starting the current management Worker.
+It allows the existing `AuthorityAllowed` classification in both the operational
+stream and its independent governance archive. Each retains its prior records
+and rejects unknown classifications. The legacy database catalog applies the
+same change at migration `35`. Upgrades use the existing authorised migration
+entry point and leave archive permissions in place.
+
 Run these Bash commands from the checkout after test provisioning. The
 environment references are scoped to the subshell and its trusted .NET
 processes. Set both values from the distinct test passwords using the

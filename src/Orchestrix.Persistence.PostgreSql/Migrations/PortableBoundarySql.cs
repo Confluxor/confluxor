@@ -55,6 +55,14 @@ internal static class PortableBoundarySql
         FROM target d
         """;
 
+    // Migration history selects one exact constraint stage. The Worker requires the current pair.
+    internal const string SecurityDecisionStage = """
+        SELECT (SELECT count(*) FROM pg_constraint c
+                WHERE c.conrelid IN (to_regclass('observability.operational_events'), to_regclass('observability.governance_archive'))
+                  AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
+                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))') = CASE WHEN $1 THEN 2 ELSE 0 END
+        """;
+
     // $3: metadata bootstrapped. $4: namespace migration. $5: persistence. $6: scheduling.
     internal static string Schema { get; } = $$"""
         WITH identities AS (
@@ -228,7 +236,7 @@ internal static class PortableBoundarySql
            AND CASE WHEN v05.security_decisions THEN EXISTS (
                SELECT FROM pg_constraint c WHERE c.conrelid=to_regclass('observability.operational_events')
                  AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
-                 AND pg_get_constraintdef(c.oid,true) = 'CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND state >= 1 AND state <= 12 AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))')
+                 AND pg_get_constraintdef(c.oid,true) IN ('CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND state >= 1 AND state <= 12 AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))', 'CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))'))
                ELSE NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('observability.operational_events')
                  AND conname='operational_security_decision') END
            AND NOT EXISTS (
@@ -282,6 +290,12 @@ internal static class PortableBoundarySql
                JOIN pg_index ix ON ix.indrelid=a.oid AND ix.indisprimary
                WHERE a.oid=to_regclass('observability.governance_archive') AND a.relowner=i.owner_oid
                  AND a.relkind='r' AND a.relpersistence='p' AND NOT a.relrowsecurity
+                 AND EXISTS (
+                     SELECT FROM pg_constraint live JOIN pg_constraint archived ON archived.conrelid=a.oid
+                     WHERE live.conrelid=to_regclass('observability.operational_events')
+                       AND live.conname='operational_security_decision' AND archived.conname=live.conname
+                       AND archived.contype='c' AND archived.convalidated
+                       AND pg_get_constraintdef(archived.oid,true)=pg_get_constraintdef(live.oid,true))
                  AND NOT a.relispartition AND NOT a.relhasrules
                  AND ix.indisvalid AND ix.indisready AND ix.indkey::text='1 2'
                  AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(a.relacl,acldefault('r',a.relowner))) p

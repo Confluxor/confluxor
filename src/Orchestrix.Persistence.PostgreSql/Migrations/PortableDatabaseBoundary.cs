@@ -79,6 +79,7 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             """, connection, transaction);
         allocationStage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1034 });
         if (await allocationStage.ExecuteScalarAsync(token) is not true) return false;
+        if (!await VerifySecurityDecisionStageAsync(connection, transaction, lastMigration >= 1035, token)) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
@@ -105,12 +106,23 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         if (decisionRetentionExists is null && options.RequireDecisionRetention)
             decisionRetentionExists = true;
         if (governanceArchiveExists is null && options.RequireGovernanceArchive)
+        {
+            if (!await VerifySecurityDecisionStageAsync(connection, transaction, true, token)) return false;
             governanceArchiveExists = true;
+        }
         if (governanceAttributionExists is null && options.RequireGovernanceArchive)
             governanceAttributionExists = true;
         foreach (var stage in new[] { securityDecisionsExist, stageReferenceIndexExists, decisionRetentionExists,
             guardrailJournalExists, governanceArchiveExists, governanceAttributionExists, draftContinuationsExist })
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Boolean, Value = (object?)stage ?? DBNull.Value });
+        return await command.ExecuteScalarAsync(token) is true;
+    }
+
+    private static async Task<bool> VerifySecurityDecisionStageAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool authorityAllowed, CancellationToken token)
+    {
+        using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.SecurityDecisionStage);
+        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = authorityAllowed });
         return await command.ExecuteScalarAsync(token) is true;
     }
 
