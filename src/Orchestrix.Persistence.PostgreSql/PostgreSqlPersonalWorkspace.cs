@@ -115,20 +115,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalWorksp
             return status;
         }, token);
 
-    public Task<(Guid Workspace, string Name)?> ReadPersonalWorkspaceNameAsync(Guid actor, Guid[] workspaces, CancellationToken token) =>
-        ReadAsync<(Guid Workspace, string Name)?>(async (db, ct) =>
-        {
-            if (workspaces.Length == 0 || await db.ScalarAsync("SELECT to_regclass('orchestration.personal_workspace') IS NOT NULL", ct) is not true) return null;
-            using var cmd = db.Command("""
-                SELECT p.workspace_id,p.display_name FROM orchestration.personal_workspace p
-                JOIN LATERAL (SELECT member_status FROM orchestration.workspace_membership_events
-                    WHERE workspace_id=p.workspace_id AND principal_id=$1 ORDER BY revision DESC LIMIT 1) m ON true
-                WHERE p.workspace_id=ANY($2) AND m.member_status IN ($3,$4)
-                """, Uuid(actor), Ids(workspaces), Small((short)MembershipStatus.Active), Small((short)MembershipStatus.Invited));
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetString(1)) : null;
-        }, token);
-
     private static async Task<(PersonalWorkspaceClaim? Prior, bool Existing, WorkspaceMembership? Member)> ReadPersonalFactsAsync(Session db, Guid actor, CancellationToken ct)
     {
         PersonalWorkspaceClaim? prior = null;

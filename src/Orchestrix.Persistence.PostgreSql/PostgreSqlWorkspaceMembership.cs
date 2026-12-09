@@ -32,23 +32,29 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembe
         return ReadAsync(async (db, ct) =>
         {
             await CheckSchedulingFormatAsync(db, false, ct);
-            // Select the latest revision before filtering status so withdrawal hides the prior invitation or grant.
-            using var command = db.Command("""
-                SELECT workspace_id, revision, member_role, member_status FROM (
-                    SELECT DISTINCT ON (workspace_id) workspace_id, revision, member_role, member_status
-                    FROM orchestration.workspace_membership_events WHERE principal_id=$1 AND workspace_id>$2
-                    ORDER BY workspace_id, revision DESC
-                ) AS current_memberships
-                WHERE member_status IN ($3,$4) ORDER BY workspace_id LIMIT $5
-                """, Uuid(principal), Uuid(after), Small((short)MembershipStatus.Active),
-                Small((short)MembershipStatus.Invited), Big(maximumRows));
-            var results = ImmutableArray.CreateBuilder<WorkspaceMembership>();
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-                results.Add(new(reader.GetGuid(0), principal, reader.GetInt64(1),
-                    (WorkspaceRole)reader.GetInt16(2), (MembershipStatus)reader.GetInt16(3)));
-            return results.ToImmutable();
+            return await ReadDirectoryPageAsync(db, principal, after, maximumRows, ct);
         }, token);
+    }
+
+    private static async Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryPageAsync(Session db, Guid principal,
+        Guid after, int maximumRows, CancellationToken ct)
+    {
+        // Select the latest revision before filtering status so withdrawal hides the prior invitation or grant.
+        using var command = db.Command("""
+            SELECT workspace_id, revision, member_role, member_status FROM (
+                SELECT DISTINCT ON (workspace_id) workspace_id, revision, member_role, member_status
+                FROM orchestration.workspace_membership_events WHERE principal_id=$1 AND workspace_id>$2
+                ORDER BY workspace_id, revision DESC
+            ) AS current_memberships
+            WHERE member_status IN ($3,$4) ORDER BY workspace_id LIMIT $5
+            """, Uuid(principal), Uuid(after), Small((short)MembershipStatus.Active),
+            Small((short)MembershipStatus.Invited), Big(maximumRows));
+        var results = ImmutableArray.CreateBuilder<WorkspaceMembership>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            results.Add(new(reader.GetGuid(0), principal, reader.GetInt64(1),
+                (WorkspaceRole)reader.GetInt16(2), (MembershipStatus)reader.GetInt16(3)));
+        return results.ToImmutable();
     }
 
     private static async Task<WorkspaceMembership?> CurrentMembershipAsync(Session db, Guid workspace, Guid principal,

@@ -5,6 +5,12 @@ import {pathToFileURL} from 'node:url';
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
 const migrations = new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/', import.meta.url);
 const sql = new URL('Sql/', migrations);
+const pg = new URL('../',migrations);
+const membershipSource=await readFile(new URL('PostgreSqlWorkspaceMembership.cs',pg),'utf8');
+const disclosureSource=await readFile(new URL('PostgreSqlDirectoryDisclosure.cs',pg),'utf8');
+const directorySql=literal(membershipSource,'private static async Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryPageAsync');
+const revalidateSql=literal(disclosureSource,'var current = ImmutableArray.CreateBuilder');
+const personalSql=literal(disclosureSource,'private static async Task<(Guid Workspace, Guid Owner, string Name)?> ReadVisiblePersonalAsync');
 const history = await readFile(new URL('MigrationHistorySql.cs', migrations),'utf8');
 const boundary = await readFile(new URL('PortableBoundarySql.cs', migrations),'utf8');
 function literal(source, marker) {const pos=source.indexOf(marker); assert(pos>=0); return source.slice(pos).match(/"""\s*([\s\S]*?)\s*"""/)[1];}
@@ -35,7 +41,7 @@ for (const portable of [false,true]) {
         if(portable){await db.exec('GRANT CONNECT ON DATABASE template1 TO fixture_migrator');await db.exec(bootstrap);}
         const names=(await readdir(sql)).filter(n=>portable===n.startsWith('portable.')).sort((a,b)=>parseInt(a.replace('portable.',''))-parseInt(b.replace('portable.','')));
         for(const name of names) await db.transaction(async tx=>{await tx.query("SELECT set_config('orchestrix.runtime_role',$1,true)",[runtime]);await tx.exec(await readFile(new URL(name,sql),'utf8'));});
-        check(names.length,20);
+        check(names.length,21);
         if (portable) {
             // PGlite reserves catalog inspection to the fixture login. The query evaluates
             // the separately bound runtime role's ownership and effective permissions.
@@ -46,7 +52,8 @@ for (const portable of [false,true]) {
                 'ALTER TABLE orchestration.personal_workspace DROP CONSTRAINT personal_workspace_singleton_check',
                 'ALTER TABLE orchestration.personal_workspace ADD COLUMN unwanted text',
                 'GRANT UPDATE ON orchestration.personal_workspace TO fixture_runtime',
-                'CREATE TABLE orchestration.unregistered_table(id uuid)'
+                'CREATE TABLE orchestration.unregistered_table(id uuid)',
+                'DROP INDEX orchestration.membership_directory_by_principal; CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events(workspace_id,principal_id,revision DESC)'
             ]) {
                 await db.exec('BEGIN');
                 try {
@@ -67,6 +74,31 @@ for (const portable of [false,true]) {
         await db.transaction(async tx=>{await tx.query(member,[ws,actor]);await tx.query(insert,args);});
         await assert.rejects(db.query(insert,[ws,actor,randomUUID(),randomUUID()]),e=>e.code==='23505');verified++;
         await assert.rejects(db.exec('DELETE FROM orchestration.personal_workspace'),e=>e.code==='42501');verified++;
+        await db.exec('BEGIN');
+        try {
+            const foreign = randomUUID(), stranger=randomUUID(), guest=randomUUID();
+            await db.query(member,[foreign,stranger]);
+            const update = 'INSERT INTO orchestration.workspace_membership_events VALUES($1,$2,$3,0,$4,$5,clock_timestamp())';
+            await db.query(update,[ws,guest,1,0,actor]);
+            const rows=async (q,params)=>(await db.query(q,params,{rowMode:'array'})).rows;
+            const dir=id=>rows(directorySql,[id,'00000000-0000-0000-0000-000000000000',1,0,101]);
+            const personal=(id,ids)=>rows(personalSql,[id,ids,1]);
+            const firstPage=await dir(actor);
+            check(firstPage.length,1);
+            check(firstPage[0][0],ws);
+            check(await personal(actor,[]),[[ws,actor,'Personal workspace']]);
+            check(await personal(stranger,[ws]),[]);
+            check((await dir(guest)).map(row=>[row[0],row[3]]),[[ws,0]]);
+            check(await personal(guest,[ws]),[]);
+            await db.query(update,[ws,guest,2,1,actor]);
+            check(await personal(guest,[ws]),[[ws,actor,'Personal workspace']]);
+            check(await personal(guest,[]),[]);
+            await db.query(update,[ws,actor,2,2,actor]);
+            const latest=await rows(revalidateSql,[actor,firstPage.map(row=>row[0])]);
+            check(latest.map(row=>[row[0],row[3]]),[[ws,2]]);
+            check(await dir(actor),[]);
+            check(await personal(actor,[ws]),[]);
+        } finally {await db.exec('ROLLBACK');}
         const verifyRows='SELECT workspace_id,owner_id,operation_id,receipt_id,display_name FROM orchestration.personal_workspace';
         const original=(await db.query(verifyRows,[],{rowMode:'array'})).rows;
         check(original,[[...args,'Personal workspace']]);

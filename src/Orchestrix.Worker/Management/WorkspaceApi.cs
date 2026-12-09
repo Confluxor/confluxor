@@ -28,17 +28,34 @@ internal static class WorkspaceApi
             if (pageSize is < 1 or > 100 || context.Request.Query.Any(parameter =>
                     parameter.Key is not ("limit" or "after") || parameter.Value.Count != 1))
                 return Results.BadRequest();
-            var asOfUtc = DateTimeOffset.UtcNow;
-            var rows = await memberships.ReadDirectoryAsync(actor.PrincipalId, after ?? Guid.Empty,
-                pageSize + 1, context.RequestAborted);
-            var name = storage is Orchestrix.Persistence.PostgreSql.PostgreSqlOrchestrationPersistence database
-                ? await database.ReadPersonalWorkspaceNameAsync(actor.PrincipalId, rows.Take(pageSize).Select(m => m.Workspace).ToArray(), context.RequestAborted) : null;
+            context.Response.Headers.CacheControl = "no-store";
+            if (storage is not IWorkspaceDirectoryDisclosure disclosure) return Results.StatusCode(503);
+            var page = await disclosure.DiscloseDirectoryAsync(actor.PrincipalId, after ?? Guid.Empty, pageSize + 1,
+                () => Actor(context, "workspace:read") == actor, context.RequestAborted);
+            ManagementGovernanceHttp.AlreadyRecorded(context);
+            if (page.Status == SchedulingStatus.Conflict) return Results.Conflict();
+            if (page.Status != SchedulingStatus.Applied) return Results.Unauthorized();
+            var rows = page.Entries;
             if (Actor(context, "workspace:read") != actor) return Results.Unauthorized();
-            var entries = rows.Take(pageSize).Select(member => new DirectoryWorkspace(member.Workspace,
-                member.Status == MembershipStatus.Active ? "active" : "invited", member.Revision,
-                name?.Workspace == member.Workspace ? name.Value.Name : null)).ToArray();
+            var entries = rows.Take(pageSize).Select(row => new DirectoryWorkspace(row.Membership.Workspace,
+                row.Membership.Status == MembershipStatus.Active ? "active" : "invited", row.Membership.Revision, row.DisplayName)).ToArray();
             return Results.Json(new WorkspaceDirectoryPage(entries,
-                rows.Length > pageSize ? entries[^1].Id : null, asOfUtc), LegacyCreditJson.Default.WorkspaceDirectoryPage);
+                rows.Length > pageSize ? entries[^1].Id : null, page.AsOfUtc, page.PersonalDefault), LegacyCreditJson.Default.WorkspaceDirectoryPage);
+        });
+
+        app.MapGet(route + "/settings", async (HttpContext context, Guid workspace) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var actor = Actor(context, "workspace:read");
+            if (actor == null) return Results.Unauthorized();
+            if (workspace == Guid.Empty || context.Request.Query.Count != 0 || context.Request.ContentLength > 0 ||
+                context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
+            if (storage is not IWorkspaceDirectoryDisclosure disclosure) return Results.StatusCode(503);
+            var view = await disclosure.DiscloseSettingsAsync(actor.PrincipalId, workspace,
+                () => Actor(context, "workspace:read") == actor, context.RequestAborted);
+            ManagementGovernanceHttp.AlreadyRecorded(context);
+            if (view == null || Actor(context, "workspace:read") != actor) return Results.NotFound();
+            return Results.Json(new WorkspaceSettings(view.Workspace, view.Revision, view.Ownership, view.DisplayName), LegacyCreditJson.Default.WorkspaceSettings);
         });
 
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>
@@ -204,10 +221,14 @@ internal static class WorkspaceApi
 
 internal sealed record DirectoryWorkspace(Guid Id, string Relation, long MembershipRevision,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null);
-internal sealed record WorkspaceDirectoryPage(DirectoryWorkspace[] Entries, Guid? NextAfter, DateTimeOffset AsOfUtc);
+internal sealed record WorkspaceDirectoryPage(DirectoryWorkspace[] Entries, Guid? NextAfter, DateTimeOffset AsOfUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DefaultPersonalWorkspace = null);
+internal sealed record WorkspaceSettings(Guid Workspace, long Revision, string Ownership,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName);
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(WorkspaceDirectoryPage))]
+[JsonSerializable(typeof(WorkspaceSettings))]
 [JsonSerializable(typeof(MemberCreditCommand))]
 [JsonSerializable(typeof(WorkspaceMembership))]
 [JsonSerializable(typeof(ImmutableArray<MembershipEvent>))]

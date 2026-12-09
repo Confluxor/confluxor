@@ -15,6 +15,16 @@ public interface IWorkspaceDirectoryReader
         int maximumRows, CancellationToken token);
 }
 
+public sealed record NamedMembership(WorkspaceMembership Membership, string? DisplayName);
+public sealed record WorkspaceDirectoryDisclosure(SchedulingStatus Status, ImmutableArray<NamedMembership> Entries,
+    Guid? PersonalDefault, DateTimeOffset AsOfUtc);
+public sealed record WorkspaceSettingsView(Guid Workspace, long Revision, string Ownership, string? DisplayName);
+public interface IWorkspaceDirectoryDisclosure
+{
+    Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> currentIdentity, CancellationToken token);
+    Task<WorkspaceSettingsView?> DiscloseSettingsAsync(Guid actor, Guid workspace, Func<bool> currentIdentity, CancellationToken token);
+}
+
 public sealed class WorkspaceMembershipReads(IAtomicSchedulingStorage storage)
 {
     public async Task<WorkspaceMembership?> ReadMembershipAsync(Guid workspace, Guid principal, CancellationToken token)
