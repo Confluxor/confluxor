@@ -149,7 +149,7 @@ internal static class WorkSourceConfiguration
 {
     internal static HttpClient CreateClient() => Environment.GetEnvironmentVariable("ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY") switch
     {
-        null or "compatible" => new(CreateClassicalHandler()),
+        null or "compatible" => new WorkSourceTransport.CompatibleClient(CreateClassicalHandler()),
         "hybrid-required" => CreateGuardedHybridClient(),
         _ => throw new InvalidOperationException("Unsupported work source HTTPS policy.")
     };
@@ -169,7 +169,10 @@ internal static class WorkSourceConfiguration
         UseProxy = false,
         AutomaticDecompression = DecompressionMethods.None,
         PooledConnectionLifetime = TimeSpan.Zero,
-        ConnectCallback = WorkSourceTransport.ConnectAsync
+        ActivityHeadersPropagator = null,
+        SslOptions = new() { AllowTlsResume = false },
+        ConnectCallback = WorkSourceTransport.ConnectAsync,
+        PlaintextStreamFilter = WorkSourceTransport.AuthorizePlaintextAsync
     };
 
     internal static IEnumerable<WorkSourceAdapter> Load(string json, HttpClient http, Func<string, string?> credential,

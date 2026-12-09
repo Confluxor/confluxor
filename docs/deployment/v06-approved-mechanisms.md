@@ -20,7 +20,7 @@ provider connection has independently verified endpoint hostname and trust.
 Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hybrid-transport.md)
 
 Managed Jira and GitHub sync uses `ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY=compatible`
-by default. The scheduler checks current source authority for each request. A
+by default. The scheduler holds current source authority across each nonblocking request write. A
 WorkSources deployment selecting `hybrid-required` with the installed bridge
 denies sync before native transfer. The bridge requires a qualified, versioned
 pre-request authority handoff to support this operation. The strict gateway path

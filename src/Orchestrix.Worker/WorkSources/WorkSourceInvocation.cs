@@ -10,10 +10,33 @@ internal sealed class WorkSourceInvocation(IWorkSourceInvocationStorage storage,
 {
     private int sends;
 
+    internal void PrepareRequest()
+    {
+        // GitHub can make three separately fenced requests per page.
+        if (Interlocked.Increment(ref sends) > 3 || !current()) throw new WorkSourceInvocationDenied();
+    }
+
+    internal async Task WriteAsync(Action write, CancellationToken token)
+    {
+        try
+        {
+            if (!await storage.WriteWorkSourceInvocationAsync(decision, checkpoint, current, ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!current()) throw new WorkSourceInvocationDenied();
+                write();
+            }, token))
+                throw new WorkSourceInvocationDenied();
+        }
+        catch (Exception error) when (error is not WorkSourceInvocationDenied)
+        {
+            throw new WorkSourceInvocationUnconfirmed(error);
+        }
+    }
+
     internal async Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> send, CancellationToken token)
     {
-        // GitHub performs three separately fenced requests per page. No adapter can replay one.
-        if (Interlocked.Increment(ref sends) > 3 || !current()) throw new WorkSourceInvocationDenied();
+        PrepareRequest();
         var used = 0;
         var abandoned = 0;
         Task<T>? started = null;

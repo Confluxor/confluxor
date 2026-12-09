@@ -71,16 +71,27 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionExact
         };
         request.Headers.ConnectionClose = true;
-        request.Options.Set(WorkSourceTransport.Connection, new WorkSourceTransport());
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var ownsPhysicalWrite = http is WorkSourceTransport.CompatibleClient;
+        var transport = new WorkSourceTransport(ownsPhysicalWrite ? invocation : null, deadline.Token);
+        request.Options.Set(WorkSourceTransport.Connection, transport);
         request.Headers.Authorization = credential;
         request.Headers.UserAgent.ParseAdd("Orchestrix-WorkSources");
         request.Headers.Accept.ParseAdd(version is null ? "application/json" : "application/vnd.github+json");
         if (version is not null) request.Headers.Add("X-GitHub-Api-Version", version);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
         Task<HttpResponseMessage> Send(CancellationToken authorized) =>
             http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, authorized);
-        using var response = await (invocation == null ? Send(deadline.Token) : invocation.StartAsync(Send, deadline.Token));
+        using var response = await SendRequestAsync();
+        async Task<HttpResponseMessage> SendRequestAsync()
+        {
+            if (!ownsPhysicalWrite)
+                return await (invocation == null ? Send(deadline.Token) : invocation.StartAsync(Send, deadline.Token));
+            if (invocation == null) throw new WorkSourceInvocationDenied();
+            invocation.PrepareRequest();
+            try { return await Send(deadline.Token); }
+            catch when (transport.Denial is { } denial) { throw denial; }
+        }
         if (!response.IsSuccessStatusCode)
         {
             var now = clock.GetUtcNow();

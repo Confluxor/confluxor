@@ -36,7 +36,7 @@ if (args is ["native", var name, var portText] && int.TryParse(portText, out var
     runtime = Connect(PostgreSqlConnectionPurpose.TestRuntime);
     raw = new PostgreSqlOrchestrationPersistence(runtime);
 }
-else if (args.Length != 0) throw new ArgumentException("Unexpected fixture invocation.");
+else if (args.Length != 0 && args is not ["loopback-tls"]) throw new ArgumentException("Unexpected fixture invocation.");
 await using var database = runtime;
 
 var checks = 0;
@@ -103,6 +103,71 @@ foreach (var fixture in cases)
     Check(handler.Sends == fixture.ExpectedSends && checkpoint?.Version == version && decision.Request == intent.Request, fixture.Name);
 }
 
+foreach (var mode in new[] { "compatible", "withdrawn", "partial", "writer-race" })
+{
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var key = new WorkSourceKey(workspace, Guid.NewGuid(), "physical-fixture");
+    var registration = new WorkSourceRegistration(key, "physical-binding", TimeSpan.FromMinutes(5), [admin]);
+    var storage = new Boundary(raw);
+    await storage.TransactAsync(tx => { tx.BootstrapWorkspace(workspace, admin); return true; }, ct);
+    using var handler = new PhysicalHttp(storage, mode == "partial");
+    using var client = new WorkSourceTransport.CompatibleClient(handler);
+    var auth = new AuthenticationHeaderValue("Bearer", "synthetic-fixture");
+    var source = new GitHubIssueSource(client, auth, clock, "synthetic", "fixture", "43");
+    var backlog = new WorkSourceBacklog(storage, [new(registration, source)], clock) { RequireInvocationAuthority = true };
+    await backlog.InitializeAsync(ct);
+
+    var sync = backlog.SyncAsync(key, admin, ct);
+    await handler.Ready.Task.WaitAsync(ct);
+    if (mode == "withdrawn")
+        await storage.TransactAsync(tx => { tx.ConfigureWorkSources([]); return true; }, ct);
+    Task<bool>? writer = null;
+    if (mode == "writer-race")
+    {
+        handler.PauseFirstWrite = true;
+        handler.Proceed.SetResult();
+        await handler.InsideWrite.Task.WaitAsync(ct);
+        var writerScheduled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        writer = Task.Run(() => storage.TransactAsync(tx =>
+        {
+            tx.ConfigureWorkSources([]);
+            return true;
+        }, ct, writerScheduled), ct);
+        await writerScheduled.Task.WaitAsync(ct);
+        if (writer.IsCompleted) throw new InvalidOperationException("A source writer crossed the active physical write fence.");
+        handler.ReleaseWrite.SetResult();
+        await writer;
+        handler.Receive.SetResult();
+    }
+    else handler.Proceed.SetResult();
+
+    var label = mode switch
+    {
+        "compatible" => "Compatible adapter authorizes each physical record before an exact socket start",
+        "withdrawn" => "Withdrawal during deferred TLS preparation withholds the physical write",
+        "partial" => "Partial physical write closes once and retains uncertainty without retry",
+        _ => "Source withdrawal waits for an admitted physical write and withholds the next request"
+    };
+    var outcome = mode == "compatible" ? GovernanceOutcome.Resolved : GovernanceOutcome.Denied;
+    if (mode == "partial")
+    {
+        try { await sync; throw new InvalidOperationException("Expected physical write uncertainty."); }
+        catch (WorkSourceInvocationUnconfirmed) { }
+        outcome = GovernanceOutcome.Unconfirmed;
+    }
+    else
+    {
+        var result = await sync;
+        if (result.Status != (mode == "compatible" ? SchedulingStatus.Applied : SchedulingStatus.Denied))
+            throw new InvalidOperationException("Unexpected physical sync result.");
+    }
+    var sends = mode switch { "compatible" => 3, "withdrawn" => 0, _ => 1 };
+    var closes = mode == "compatible" ? 0 : 1;
+    Check(handler.Writes == sends && handler.Closes == closes &&
+        storage.Events.Count == 2 && storage.Events[^1].Governance?.Outcome == outcome, label);
+}
+
 using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInvocation()))
 {
     try
@@ -114,6 +179,13 @@ using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInv
     {
         Check(true, "Hybrid source handoff uses a denial handler with no native send path");
     }
+}
+if (args is ["loopback-tls"])
+{
+    await PhysicalTlsCheck.RunAsync(false, ct);
+    Check(true, "Stock HTTP/1.1 TLS sends the authorized Jira request to a loopback peer");
+    await PhysicalTlsCheck.RunAsync(true, ct);
+    Check(true, "Stock HTTP/1.1 TLS sends zero application bytes after pre-write withdrawal");
 }
 Console.WriteLine($"Work source invocation checks: {checks} passed, 0 failed, 0 skipped.");
 void Check(bool result, string name)
@@ -151,9 +223,54 @@ sealed class SyntheticHttp(Boundary storage, bool wait) : HttpMessageHandler
     }
 }
 
+sealed class PhysicalHttp(Boundary storage, bool partial) : HttpMessageHandler
+{
+    public int Writes { get; private set; }
+    public int Closes { get; private set; }
+    public bool PauseFirstWrite { get; set; }
+    public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Proceed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource InsideWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource ReleaseWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Receive { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (!request.Options.TryGetValue(WorkSourceTransport.Connection, out var transport))
+            throw new InvalidOperationException("Missing exact request transport.");
+        transport.Arm();
+        Ready.TrySetResult();
+        await Proceed.Task.WaitAsync(token);
+        try
+        {
+            await transport.WriteRecordAsync(new byte[] { 1, 2, 3 }, record =>
+            {
+                if (storage.Events.Single().Governance?.Outcome != GovernanceOutcome.Allowed)
+                    throw new InvalidOperationException("Missing accepted authority before the physical write.");
+                Writes++;
+                if (PauseFirstWrite && Writes == 1)
+                {
+                    InsideWrite.SetResult();
+                    ReleaseWrite.Task.WaitAsync(TimeSpan.FromSeconds(1), token).GetAwaiter().GetResult();
+                }
+                return partial ? 1 : record.Length;
+            }, () => Closes++, token);
+        }
+        catch (Exception failure)
+        {
+            // SslStream/HttpClient can surface an I/O wrapper around the original guard failure.
+            throw new HttpRequestException("Synthetic TLS wrapper", failure);
+        }
+        if (PauseFirstWrite && Writes == 1) await Receive.Task.WaitAsync(token);
+        var json = request.RequestUri!.AbsolutePath.EndsWith("/issues", StringComparison.Ordinal) ? "[]" : """{"id":43}""";
+        return new(HttpStatusCode.OK) { Content = new StringContent(json) };
+    }
+}
+
 sealed class Boundary(PostgreSqlOrchestrationPersistence? native)
     : IAtomicSchedulingStorage, IWorkSourceDecisionStore, IWorkSourceInvocationStorage
 {
+    private readonly SemaphoreSlim writer = new(1);
     private SchedulingSnapshot snapshot = SchedulingSnapshot.Empty;
     private int attempts;
     public List<OperationalEvent> Events { get; } = [];
@@ -162,13 +279,28 @@ sealed class Boundary(PostgreSqlOrchestrationPersistence? native)
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) =>
         throw new InvalidOperationException("Expected matching scoped source authority.");
 
-    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> action, CancellationToken token = default)
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> action, CancellationToken token = default) =>
+        TransactAsync(action, token, null);
+
+    public async Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> action, CancellationToken token, TaskCompletionSource? waiting)
     {
-        if (native != null) return native.TransactAsync(action, token);
-        var transaction = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
-        var result = action(transaction);
-        snapshot = transaction.Snapshot;
-        return Task.FromResult(result);
+        if (native != null)
+        {
+            var operation = native.TransactAsync(action, token);
+            waiting?.SetResult();
+            return await operation;
+        }
+        var acquired = writer.WaitAsync(token);
+        waiting?.SetResult();
+        await acquired;
+        try
+        {
+            var transaction = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
+            var result = action(transaction);
+            snapshot = transaction.Snapshot;
+            return result;
+        }
+        finally { writer.Release(); }
     }
 
     public Task<WorkSourceCheckpoint?> ReadWorkSourceCheckpointAsync(WorkSourceKey key, Guid actor, string binding, CancellationToken token) =>
@@ -206,4 +338,17 @@ sealed class Boundary(PostgreSqlOrchestrationPersistence? native)
         if (LoseHandoff && started != null) throw new IOException("Synthetic handoff failure after launching the request.");
         return started;
     }
+    public Task<bool> WriteWorkSourceInvocationAsync(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Action<CancellationToken> write, CancellationToken token) =>
+        native != null ? native.WriteWorkSourceInvocationAsync(decision, expected, current, write, token) :
+            TransactAsync(tx =>
+            {
+                if (decision.Admit(tx, current()) != SchedulingStatus.Applied ||
+                    tx.ReadWorkSource(decision.Key, decision.Actor) != expected ||
+                    Events.All(entry => entry.Governance is not { Outcome: GovernanceOutcome.Allowed } evidence ||
+                        evidence.Request != decision.Request)) return false;
+                write(token);
+                return true;
+            }, token);
+
 }

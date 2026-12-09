@@ -51,4 +51,8 @@ public interface IWorkSourceInvocationStorage
 {
     Task<Task<T>?> BeginWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
         Func<bool> current, Func<CancellationToken, Task<T>> launch, CancellationToken token);
+
+    /// <summary>Runs one synchronous, nonblocking physical write while the scheduler fence is held.</summary>
+    Task<bool> WriteWorkSourceInvocationAsync(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Action<CancellationToken> write, CancellationToken token);
 }

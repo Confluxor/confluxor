@@ -8,13 +8,31 @@ namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceInvocationStorage
 {
-    public async Task<Task<T>?> BeginWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
-        Func<bool> current, Func<CancellationToken, Task<T>> launch, CancellationToken token)
+    public Task<Task<T>?> BeginWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Func<CancellationToken, Task<T>> launch, CancellationToken token) =>
+        WithWorkSourceInvocationAsync<Task<T>?>(decision, expected, current,
+            (invoke, ct) => Task.Factory.StartNew(() => invoke() ? launch(ct) : null, ct,
+                TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).WaitAsync(ct), token);
+
+    public Task<bool> WriteWorkSourceInvocationAsync(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Action<CancellationToken> write, CancellationToken token) =>
+        WithWorkSourceInvocationAsync<bool>(decision, expected, current, (invoke, ct) =>
+        {
+            if (!invoke()) return Task.FromResult(false);
+            // The stock socket call cannot wait for writability. Keep the writer fence
+            // until the syscall returns, including partial send and failure.
+            write(ct);
+            return Task.FromResult(true);
+        }, token);
+
+    private async Task<T> WithWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Func<Func<bool>, CancellationToken, Task<T>> invoke, CancellationToken token)
     {
-        ArgumentNullException.ThrowIfNull(launch);
+        var cutoff = TimeSpan.FromSeconds(2);
+        var custodyStart = Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(TimeSpan.FromSeconds(2));
-        return await UseAsync<Task<T>?>(async (connection, _, ct) =>
+        budget.CancelAfter(cutoff);
+        return await UseAsync<T>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
@@ -26,7 +44,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceInvo
             // Source enablement, checkpoint, bindings and workspace membership use this same writer fence.
             await CheckSchedulingFormatAsync(db, true, ct);
             var observed = await ReadWorkSourceCheckpointAsync(db, decision.Key, decision.Actor, decision.Binding, ct);
-            if (observed == null || observed != expected || observed.Version != decision.Version || !current()) return null;
+            if (observed == null || observed != expected || observed.Version != decision.Version || !current()) return default!;
 
             var intent = decision.Evidence(GovernanceOutcome.Allowed, SchedulingStatus.Applied, default).Governance!;
             if (await db.ScalarAsync("""
@@ -39,19 +57,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceInvo
                 Text(intent.ArtifactDigest), Text(intent.PolicyDigest),
                 Text(((int)GovernanceRule.SourceAuthority).ToString(CultureInfo.InvariantCulture)),
                 Text(((int)GovernanceOutcome.Allowed).ToString(CultureInfo.InvariantCulture)), Uuid(decision.Key.Workspace)) is not true)
-                return null;
+                return default!;
 
             var start = Stopwatch.GetTimestamp();
             var now = await DirectoryClockAsync(db, ct);
-            var begun = await Task.Factory.StartNew(() =>
+            var begun = await invoke(() =>
             {
                 ct.ThrowIfCancellationRequested();
                 var latest = now + Stopwatch.GetElapsedTime(start);
-                if (!current() || observed.RetryAt > latest ||
-                    observed.Cursor == null && decision.Since != null && (observed.FreshUntil is not { } until || until <= latest))
-                    return null;
-                return launch(ct);
-            }, ct, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).WaitAsync(ct);
+                return Stopwatch.GetElapsedTime(custodyStart) < cutoff &&
+                    current() && !(observed.RetryAt > latest) &&
+                    (observed.Cursor != null || decision.Since == null || observed.FreshUntil > latest);
+            }, ct);
             await transaction.RollbackAsync(ct);
             return begun;
         }, budget.Token);

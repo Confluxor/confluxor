@@ -1,17 +1,22 @@
 # V06 work source invocation authority
 
-Managed sync records the source decision before connector use. A second bounded
-scheduler transaction checks the exact acknowledged request, source binding,
-checkpoint, freshness, current workspace administrator and request credential
-epoch. It releases the scheduler writer fence after starting the compatible
-HTTP operation. The connector performs one Jira search or three independently
-authorized GitHub requests, including repository identity confirmation. The
-compatible handler assigns one fresh HTTP/1.1 connection per request, excludes
-redirects and proxies, and refuses connection replay. The transport start is the
-application's send boundary. DNS, TLS and remote processing are asynchronous.
-After an uncertain handoff the Worker requests cancellation, retains the
-unconfirmed decision and leaves the checkpoint for reconciliation. Connector
-results can commit only through the existing current-authority import path.
+Managed sync records the source decision before connector use. The connector
+performs one Jira search or three independently authorized GitHub requests,
+including repository identity confirmation. The compatible stock handler
+assigns one fresh HTTP/1.1 connection to the exact request. Its post-TLS
+plaintext filter binds the verified connection to that request and activates the
+socket write guard. Each subsequent TLS record is sent by one synchronous
+nonblocking socket call while a bounded scheduler transaction holds current
+source/administrator authority. The transaction checks the acknowledged request,
+source binding, exact checkpoint, freshness, administrator membership and
+request credential epoch. DNS, TLS negotiation and response reads run outside
+this fence. Redirect, proxy, session resumption and connection reuse are
+disabled. Partial, withheld and would-block sends close the connection and
+retain uncertainty if a record may already have been sent. There is no replay.
+A successful socket write acknowledges acceptance by the local transport.
+Connector results can commit only through the existing current-authority import
+path. [Plaintext filter](https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.plaintextstreamfilter)
+· [Nonblocking socket](https://learn.microsoft.com/dotnet/api/system.net.sockets.socket.blocking)
 
 The installed optional hybrid curl ABI has no scoped admission callback for
 WorkSources. Selecting `hybrid-required` keeps the operator's library pin and
@@ -21,13 +26,18 @@ gate its native pre-request boundary, preserve credential exclusion before
 admission, enforce one request, and support a bounded timeout and abort
 contract. Cancellation alone supplies no proof of an external outcome.
 
-The independent fixture exercises the actual Jira and GitHub adapter paths
-against a synthetic handler with no outbound connection. It covers the success
-paths, source withdrawal before the first request and between requests, a
-changed checkpoint before GitHub confirmation, cancellation after an uncertain
-handoff and denial through the installed bridge's current WorkSources binding.
-The same acceptance fixture can select either disposable PostgreSQL lineage.
-Native execution and network transport qualification remain pending.
+The independent fixture exercises the actual Jira and GitHub adapter paths.
+Eleven deterministic cases pass with synthetic HTTP and socket callbacks. These
+cover source withdrawal during deferred connection preparation, each GitHub
+request, a changed checkpoint, partial writes, and a scheduler writer racing
+an admitted physical send. Both disposable PostgreSQL lineages are enumerated
+for the same cases and await native execution.
+
+The optional `loopback-tls` fixture uses the stock HTTP/TLS implementation and
+counts bytes at an isolated peer for both allowed and withdrawn requests. On
+the sandboxed Apple Silicon host, .NET failed to create a temporary Keychain
+while loading the synthetic certificate. The fixture stopped before binding a
+listener. Network transport qualification remains pending.
 
 ## Versioned native bridge assessment
 
