@@ -2469,7 +2469,7 @@
       "id": "b7c88688a39d-1",
       "component": "RuntimeHistory",
       "source": "pages/runtime-history.tsx",
-      "line": 71,
+      "line": 72,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
       "capabilityIds": [
@@ -2484,7 +2484,7 @@
       "id": "0b606855c898-1",
       "component": "RuntimeHistory",
       "source": "pages/runtime-history.tsx",
-      "line": 72,
+      "line": 73,
       "element": "select",
       "labelHint": "<select value={refresh} onChange={e=>setRefresh(Number(e.target.value))}>",
       "capabilityIds": [
@@ -2499,7 +2499,7 @@
       "id": "cd53e7b8d728-1",
       "component": "RuntimeHistory",
       "source": "pages/runtime-history.tsx",
-      "line": 80,
+      "line": 81,
       "element": "select",
       "labelHint": "<select value={metric} onChange={event=>setMetric(event.target.value as Metric)}>",
       "capabilityIds": [
