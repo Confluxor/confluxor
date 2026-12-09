@@ -27,7 +27,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             _ => megabyte
         };
         if (actor == Guid.Empty || payload.IsEmpty || payload.Length > maximumBytes) throw new ArgumentException("Invalid workspace response.");
-        var request = projection is WorkspaceProjection.OutcomeMutationReceipt mutation ? mutation.Entry.EventId : Guid.NewGuid();
+        var request = DisclosureRequest(projection);
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
@@ -46,6 +46,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.OutcomeReport r => FormattableString.Invariant($"report:read/{r.Workspace:N}/{r.Scope}/{r.Subject:N}/{r.Week:yyyy-MM-dd}/{r.SchedulerVersion}"),
             WorkspaceProjection.OutcomeMutationReceipt r => FormattableString.Invariant(
                 $"report:mutation-receipt/{r.Entry.Workspace:N}/{r.Task:N}/{r.Entry.EventId:N}/{r.Kind}/{r.Entry.LogicalId:N}/{r.Entry.Revision}/{r.SchedulerVersion}/{r.PolicyDigest}"),
+            WorkspaceProjection.Finance finance => FinanceDisclosureScope(finance),
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
@@ -69,6 +70,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
             WorkspaceProjection.EngineeringOutput e => e.Workspace,
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
+            WorkspaceProjection.Finance finance => finance.Workspace,
             WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
             WorkspaceProjection.History h => h.Workspace,
             WorkspaceProjection.Membership m => m.View.Workspace,
@@ -87,7 +89,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var rule = projection switch
         {
             WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
-            WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
+            WorkspaceProjection.Finance or WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt
+                => GovernanceRule.FinancialAuthority,
             WorkspaceProjection.ProviderPolicy or WorkspaceProjection.ProviderDelegationAdmin or WorkspaceProjection.DelegatedProviderRead
                 => GovernanceRule.RouteScope,
             WorkspaceProjection.SchedulerResource.Clarification => GovernanceRule.ClarificationAuthority,
@@ -167,6 +170,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         return SchedulingStatus.Applied;
     }
 
+    private static Guid DisclosureRequest(WorkspaceProjection projection) => projection switch
+    {
+        WorkspaceProjection.OutcomeMutationReceipt mutation => mutation.Entry.EventId,
+        WorkspaceProjection.Finance.CreditReceipt credit => credit.Entry.Command.Operation,
+        _ => Guid.NewGuid()
+    };
+
     private abstract record ProjectionCheckpoint(long SchedulerVersion);
     private sealed record HistoryCheckpoint(long SchedulerVersion, long EventCount) : ProjectionCheckpoint(SchedulerVersion);
     private sealed record CaseCheckpoint(long SchedulerVersion, bool MatchesPage) : ProjectionCheckpoint(SchedulerVersion);
@@ -213,6 +223,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (d.Page.PersonalDefault != (label?.Owner == actor ? label.Value.Workspace : (Guid?)null)) return SchedulingStatus.Conflict;
                 return d.Page.Entries.SequenceEqual(await IncludeNamesAsync(db,rows,label,ct))
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.Finance finance:
+                return await ValidateFinanceDisclosureAsync(db, actor, finance, ct);
             case WorkspaceProjection.ReconciliationPage r when checkpoint is CaseCheckpoint cases:
                 if (!await IsReconciliationAdminAsync(db,r.Workspace,actor,ct)) return SchedulingStatus.Denied;
                 if (await SchedulingRevisionAsync(db,ct) != checkpoint.SchedulerVersion) return SchedulingStatus.Deferred;
