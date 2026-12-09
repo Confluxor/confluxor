@@ -22,6 +22,8 @@ export default defineConfig({
         'src/pages/engineering-generations.tsx':criticalThreshold,
         'src/pages/installation-finance.tsx':criticalThreshold,
         'src/pages/funding-ceiling.tsx':criticalThreshold,
+        'src/pages/workspace-name.tsx':criticalThreshold,
+        'src/pages/personal-governance.tsx':criticalThreshold,
         'src/pages/installation-governance.tsx':criticalThreshold,
         'src/pages/installation.tsx':criticalThreshold,
         'src/pages/workspace.tsx':criticalThreshold,

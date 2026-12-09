@@ -96,6 +96,22 @@ class BaselineBrowser(BaselineFixture):
         outcome = self.api("GET", base + "/reports/tasks/" + self.task)[1]
         self.assertTrue(any(row["run"] == report["runs"]["Analyze"] and row["disposition"] == "Accepted"
                             for row in outcome["outcomes"]))
+        if INTEGRATION:
+            run = report["runs"]["Analyze"]
+            governed = report["governance"]
+            cli = self.cli("observe", "run-governance", self.task, run, "--limit", "25")
+            self.assertEqual(governed["rows"], cli["rows"])
+            self.assertEqual(governed["suppression"], cli["suppression"])
+            path = f"{base}/self/governance?task={self.task}&run={run}"
+            self.assertEqual(404, self.api("GET", path, subject="outsider")[0])
+            self.assertEqual(404, self.api("GET", path.replace(run, str(uuid.uuid4())))[0])
+            for row in governed["rows"]:
+                self.assertEqual({"request","rule","outcome","observedAtUtc"},set(row))
+                request = str(uuid.UUID(row["request"]))
+                retained = self.sql("orchestrix_test", f"""SELECT governance->>'actor'
+                    FROM observability.operational_events WHERE workspace_id='{self.workspace}' AND task_id='{self.task}'
+                     AND run_id='{run}' AND governance->>'request'='{request}' ORDER BY sequence DESC LIMIT 1""")
+                self.assertEqual(self.owner,retained.stdout.strip())
         for mode, run in report["runs"].items():
             self.assertEqual(str(uuid.UUID(run)), run)
             run_path = f"{base}/backlog/{self.task}/runs/{run}"
@@ -127,6 +143,16 @@ class BaselineBrowser(BaselineFixture):
     def test_team_expansion(self):
         report = self.browser_journey("team", "auth0")
         base = f"/api/v1/workspaces/{self.workspace}"
+        if INTEGRATION:
+            operation = str(uuid.UUID(report["nameReceipt"]["operation"]))
+            self.assertEqual({"workspace":self.workspace,"operation":operation,"revision":1},report["nameReceipt"])
+            settings = self.cli("workspace","settings")
+            self.assertEqual((1,"Synthetic engineering team"),(settings["revision"],settings["displayName"]))
+            self.assertTrue(any(e["id"]==self.workspace and e["displayName"]==settings["displayName"]
+                                for e in self.cli("workspace","list")["entries"]))
+            self.assertEqual(f"{self.owner}|{operation}|1|Synthetic engineering team", self.sql("orchestrix_test", f"""
+                SELECT actor_id,operation_id,revision,display_name FROM orchestration.workspace_name_events
+                WHERE workspace_id='{self.workspace}' ORDER BY revision""").stdout.strip())
         statuses = self.api("GET", base + "/members?limit=50", subject="owner")[1]
         selected = next(row for row in statuses if row["principal"] == self.outsider)
         self.assertEqual((2, 1, 4), (selected["status"], selected["role"], selected["revision"]))
@@ -422,6 +448,23 @@ class BaselineBrowser(BaselineFixture):
                 engineering.update(self.generation_environment)
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
+            if INTEGRATION and journey == "team":
+                label_policy = self.root / "workspace-names.json"
+                deployment = json.loads(telemetry.read_text())["deployment"]
+                payload = {"version":1,"deployment":deployment,"managePersonal":False,"workspaces":[
+                    {"workspace":self.workspace,"ownership":"managed","displayName":None}]}
+                label_policy.write_text(json.dumps(payload))
+                label_policy.chmod(0o600)
+                engineering.update(ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID=deployment,
+                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE=str(label_policy),
+                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256=hashlib.sha256(label_policy.read_bytes()).hexdigest())
+                activation = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),
+                    "workspace-names","activate",str(label_policy),deployment,"uninitialized",
+                    engineering["ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256"]],
+                    cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"},
+                    capture_output=True,text=True,timeout=20)
+                self.assertEqual(0,activation.returncode,"Could not activate fixture workspace naming policy")
+                self.assertEqual(str(uuid.UUID(activation.stdout.strip())),activation.stdout.strip())
             self.start_worker(engineering_env=engineering)
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
@@ -504,7 +547,7 @@ class BaselineBrowser(BaselineFixture):
                 der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
                 data = dict(origin=application_origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
-                            directoryMaterial=self.directory_material if journey == "directory" else None,
+                            integrated=bool(INTEGRATION), directoryMaterial=self.directory_material if journey == "directory" else None,
                             generationMaterial=self.generation_material if journey.startswith("engineering-") else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],

@@ -5,6 +5,7 @@ import { Link, useNavigate } from '../app';
 import { href, type Route } from '../routes';
 import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } from '../ui';
 import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
+import { PersonalGovernance } from './personal-governance';
 import { Investigation, StageGraph } from './execution';
 import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
@@ -143,8 +144,9 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
         </div>
         <Feedback error={mutation.error} pending={mutation.busy}/>{mutation.result && <Facts data={mutation.result}/>}
       </Panel>
-      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication']].map(([key, title]) =>
+      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
+      {tab === 'governance' && <PersonalGovernance key={[workspace,task,run].join(':')} task={task} run={run}/>}
       {tab === 'overview' && <Investigation task={task} run={run}/>}
       {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}
       {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}

@@ -12,6 +12,8 @@ const bindings = {
   FundingCeiling:['platform.finance-ceiling'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
+  WorkspaceName:['workspace.name-managed'],
+  PersonalGovernance:['engineer.personal-governance'],
   InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { WorkspaceName } from './workspace-name';
+import { setupName } from './personal-setup';
 import { ApiError, id, query, record, rows, sameId, uuid, version, workspacePath } from '../api';
 import { useRead } from '../session';
 import { Facts, Feedback, Panel } from '../ui';
@@ -51,6 +53,15 @@ export function WorkspaceDirectory({ open }: { open:(workspace: string) => void 
 export function readWorkspaceSettings(value:unknown, workspace:string) {
   const result = record(value);
   if (!sameId(result.workspace,workspace)) throw new ApiError(0,'Workspace settings could not be verified.');
+  if (result.policyRevision !== undefined) {
+    if (typeof result.policyRevision !== 'string' || !/^[a-f0-9]{64}$/.test(result.policyRevision) ||
+        !['managed','declarative'].includes(String(result.ownership)) || !version(result.revision) ||
+        result.revision>=Number.MAX_SAFE_INTEGER || !(result.displayName == null ||
+          typeof result.displayName==='string' && setupName(result.displayName)===result.displayName))
+      throw new ApiError(0,'Enrolled workspace settings could not be verified.');
+    return {workspace, ownership:String(result.ownership), revision:result.revision, policy:result.policyRevision,
+      displayName:typeof result.displayName==='string' ? result.displayName : undefined};
+  }
   if (result.ownership === 'bootstrap' && result.revision === 1 && typeof result.displayName === 'string' &&
       result.displayName.trim() && result.displayName.length <= 128)
     return {workspace, ownership:'bootstrap', revision:1, displayName:result.displayName};
@@ -59,7 +70,7 @@ export function readWorkspaceSettings(value:unknown, workspace:string) {
   throw new ApiError(0,'Workspace settings could not be verified.');
 }
 
-export function WorkspaceSettings({ workspace }: { workspace:string }) {
+export function WorkspaceSettings({ workspace, administrator=false }: { workspace:string; administrator?:boolean }) {
   const [opened,setOpened] = useState(false);
   const view = useRead(opened ? workspacePath(workspace)+'/settings' : null,value => readWorkspaceSettings(value,workspace));
   return <Panel title="Workspace settings" actions={<button type="button" onClick={() => {
@@ -67,6 +78,9 @@ export function WorkspaceSettings({ workspace }: { workspace:string }) {
   }}>{opened ? 'Refresh workspace settings' : 'View workspace settings'}</button>}>
     {opened && <><Feedback pending={view.isPending} error={view.error}/>
       {!view.error && view.data && <Facts data={{workspace,ownership:view.data.ownership,revision:view.data.revision,
-        ...(view.data.displayName ? {displayName:view.data.displayName} : {})}}/>}</>}
+        ...(view.data.displayName ? {displayName:view.data.displayName} : {})}}/>}
+      {!view.error && administrator && view.data?.ownership==='managed' && view.data.policy &&
+        <WorkspaceName key={[workspace,view.data.revision,view.data.policy].join('/')} workspace={workspace}
+          revision={view.data.revision} policy={view.data.policy} name={view.data.displayName}/>}</>}
   </Panel>;
 }

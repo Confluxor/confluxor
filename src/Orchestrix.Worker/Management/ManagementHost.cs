@@ -452,6 +452,9 @@ public static class ManagementHost
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
+                    if (scheduling is IPersonalGovernanceReader personalGovernance)
+                        PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
+                            "workspace:read",ApiIdentityKind.User,Transport(context)));
                     if (scheduling is IOrchestrationPersistence executionReceipts)
                         ReconciliationApi.Map(app, new(scheduling, executionReceipts.GetExecutionAsync, clock), identity, Transport);
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);

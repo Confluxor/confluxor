@@ -56,6 +56,12 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1026 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1027 });
         if (await stage.ExecuteScalarAsync(token) is not true) return false;
+        using var personalIndexes = new NpgsqlCommand("""
+            SELECT (to_regclass('observability.personal_governance_actor_seek') IS NOT NULL)=$1
+               AND (to_regclass('observability.personal_governance_request_head') IS NOT NULL)=$1
+            """, connection, transaction);
+        personalIndexes.Parameters.Add(new NpgsqlParameter<bool> {TypedValue=lastMigration >= 1028});
+        if (await personalIndexes.ExecuteScalarAsync(token) is not true) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,

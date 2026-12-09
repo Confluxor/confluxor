@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, manageNames:false, workspaceName:null, labelRevision:0, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged','manageNames']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -182,7 +182,8 @@ async function serve(request, response) {
     const after = searchParams.get('after') ?? '';
     const limit = Number(searchParams.get('limit') ?? 50);
     const remaining = permitted.filter(id => id > after);
-    const entries = remaining.slice(0,limit).map(id => ({id, relation:membership.status === 0 ? 'invited' : 'active',membershipRevision:membership.revision}));
+    const entries = remaining.slice(0,limit).map(id => ({id, relation:membership.status === 0 ? 'invited' : 'active',membershipRevision:membership.revision,
+      ...(state.manageNames && id===W && membership.status===1 && state.workspaceName ? {displayName:state.workspaceName} : {})}));
     return json(response,{entries,nextAfter:remaining.length > limit ? entries.at(-1).id : null,asOfUtc:stamp});
   }
   const install = principal === ADMIN && state.installationGrant;
@@ -396,6 +397,23 @@ async function serve(request, response) {
       return json(response,{ status:'Applied',state:'Completed' });
     }
     return fail(response,409);
+  }
+  if (resource === 'settings' && workspace === W && state.manageNames) {
+    if (!a && method==='GET') return json(response,{workspace,revision:state.labelRevision,policyRevision:DIGEST,
+      ownership:'managed',...(state.workspaceName ? {displayName:state.workspaceName} : {})});
+    if (a==='display-name' && method==='POST' && admin) {
+      const input=JSON.parse(await read(request));
+      if (input.expectedPolicy!==DIGEST || input.expectedRevision!==state.labelRevision) return fail(response,409);
+      state.workspaceName=input.displayName;state.labelRevision++;
+      return json(response,{workspace,revision:state.labelRevision,operation:input.operation},201);
+    }
+    return fail(response,404);
+  }
+  if (resource === 'self' && a === 'governance') {
+    if (workspace !== W || principal !== USER || searchParams.get('task') !== T || searchParams.get('run') !== R) return fail(response,404);
+    return json(response,{workspace:W,task:T,run:R,coverage:'operational-window-personal-run-decisions',
+      suppression:'unattributed-and-other-recipients-excluded',watermark:stamp,nextAfter:null,
+      rows:[{request:DISPATCH,rule:'DispatchAuthority',outcome:'Unconfirmed',observedAtUtc:stamp}]});
   }
   if (resource === 'observability') {
     if (a === 'incidents') {

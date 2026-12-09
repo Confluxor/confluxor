@@ -646,3 +646,24 @@ test('@critical @responsive global USD ceilings respect account bounds and a sep
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await expect(panel).toHaveCount(0);
 });
+
+test('@critical @responsive personal governance shows only the selected assigned run',async ({page,request}) => {
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await page.getByRole('button',{name:'Governance evidence',exact:true}).click();
+  const decisions=page.getByRole('table',{name:'Personal decisions for this run'});
+  await expect(decisions).toContainText('DispatchAuthority');
+  await expect(decisions).toContainText('Unconfirmed');
+  await expect(page.getByRole('button',{name:'Next decisions'})).toBeDisabled();
+  await a11y(page);
+});
+
+test('@critical @responsive administrator changes an enrolled workspace display name',async({page,request})=>{
+  await fixture(request,{manageNames:true});
+  await signIn(page,admin+'overview',request,'admin');
+  await page.getByRole('button',{name:'View workspace settings'}).click();
+  await page.getByLabel('New workspace display name').fill('Integration team');
+  await confirm(page,'Save workspace name');
+  await expect(page.getByRole('region',{name:'Workspace settings'}).getByText('Integration team',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save workspace name'})).toBeDisabled();
+  await a11y(page);
+});
