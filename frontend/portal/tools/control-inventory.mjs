@@ -32,7 +32,7 @@ const bindings = {
   PlatformProviders:['platform.provider-observe'], Trust:['platform.trust'], PlatformIncidents:['api-only.machine-queue'],
   ConfigurationSection:['admin.setup-guide','blocked.global-provider'], Platform:['api-only.raw-metrics'],
   Task:['engineer.task-detail'], StartRun:['engineer.start-analyze','engineer.start-assist','engineer.start-build'],
-  Run:['engineer.run-actions','engineer.stage-evidence','engineer.review','engineer.runs'], RunList:['engineer.runs'],
+  Run:['engineer.personal-incidents','engineer.run-actions','engineer.stage-evidence','engineer.review','engineer.runs'], RunList:['engineer.runs'],
   RunHistory:['engineer.runs'], RunSearch:['engineer.runs'], TaskList:['engineer.task-list','workspace.backlog'], ClarificationForm:['engineer.clarification'],
   Clarifications:['engineer.clarification'],
   CandidateReview:['engineer.review','engineer.draft-approve','engineer.draft-publish','engineer.draft-reconcile'],

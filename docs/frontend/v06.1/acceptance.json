@@ -1598,6 +1598,42 @@
       ]
     },
     {
+      "id": "engineer.personal-incidents",
+      "interface": "engineer",
+      "route": "/console/user/{workspace}/runs/{task}/{run}",
+      "requiredPermission": "workspace:read, active membership and exact current requester assignment",
+      "identityScope": "Linked human requester for the exact registered task and run",
+      "interaction": "Inspect directly attributed failed Build verification",
+      "endpoint": "GET /api/v1/workspaces/{workspace}/self/incidents",
+      "request": "Exact task and run UUIDs within the selected workspace",
+      "response": "At most 25 confirmed evidence references, observation time, lookback coverage and suppression",
+      "expectedVisible": "Confirmed Build verification incidents and retained scope",
+      "durableState": "Terminal settlement and attributed verification event in the scheduler transaction, durable current delivery",
+      "financialConsequences": "None",
+      "governanceEvidence": "Operational monitoring event, exact actor/recipient/source attribution and disclosure evidence",
+      "acceptance": {
+        "positive": "Current engineer receives exact retained confirmed failure through CLI and portal.",
+        "negative": "Reject other run or participant, withdrawn recipient, successful verification and unconfirmed evidence.",
+        "failureRecovery": "Check retained evidence only. The incident view starts no retry or recalculation."
+      },
+      "automatedTest": "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
+      "testClassification": "Component, scoped HTTP and CLI, and production SQL mechanism",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-sql-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/personal-incidents.unit.tsx :: binds retained incident evidence to the exact workspace run and displays coverage",
+          "tests/personal-incidents.unit.tsx :: withholds incident evidence returned for a different run"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/personal-incidents/Incidents.csproj",
+        "tests/independent/personal-incidents/projection.mjs"
+      ]
+    },
+    {
       "id": "platform.engineering-execution",
       "interface": "admin",
       "route": "/console/admin",
