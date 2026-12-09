@@ -7,7 +7,7 @@ The current token, running transport epoch and exact loaded reporting declaratio
 | Check | Evidence |
 | --- | --- |
 | Member access record and aggregate release, including precommit withdrawal and conflicts | Eight deterministic service cases in `tests/independent/governance/reporting-read-authority` |
-| Read response, selected scope, changed source, exact body, aggregate suppression, identity withdrawal at Kestrel start | Fourteen managed selection, transaction and HTTP cases in the same project with `--handoff` |
+| Read response, selected scope, changed source, exact body, aggregate suppression, identity withdrawal at Kestrel start | Sixteen managed selection, transaction and HTTP cases in the same project with `--handoff` |
 | Original reporting contracts | Existing reporting server and aggregate suites |
 | Actual scheduler/redaction/prune ordering and independent durable evidence | Two lineage workloads in `test_native.py`; native qualification pending |
 

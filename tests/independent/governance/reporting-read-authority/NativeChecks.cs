@@ -1,11 +1,14 @@
 using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Persistence.PostgreSql;
+using Orchestrix.Persistence.PostgreSql.Migrations;
 
 internal static class NativeChecks
 {
     internal static async Task Run(string lineage, int port)
     {
+        if (port is < 1024 or > 65535 || !Console.IsInputRedirected)
+            throw new ArgumentException("A private disposable database and synthetic credential are required.");
         var ids = lineage switch
         {
             "legacy" => PostgreSqlDeploymentIdentity.Legacy,
@@ -18,6 +21,15 @@ internal static class NativeChecks
         var password = Console.ReadLine() ?? throw new InvalidOperationException("Missing disposable credential.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
+        var migrationOptions = new PostgreSqlConnectionOptions(PostgreSqlConnectionPurpose.TestMigration,
+            PostgreSqlTlsMode.DisableOnLoopback, ids, options.Lineage)
+            { Host = "127.0.0.1", Port = port, Database = ids.Test.Database, Username = ids.Test.Migrator };
+        await using (var migration = new PostgreSqlConnectionSource(migrationOptions, password))
+        {
+            var migrationResult = await new MigrationRunner(MigrationCatalog.LoadEmbedded(options.Lineage))
+                .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
+            if (migrationResult.Error != MigrationError.None) throw new InvalidOperationException("Disposable migrations failed.");
+        }
         await using var connections = new PostgreSqlConnectionSource(options, password);
         var store = new PostgreSqlOrchestrationPersistence(connections);
         var workspace = Guid.NewGuid();

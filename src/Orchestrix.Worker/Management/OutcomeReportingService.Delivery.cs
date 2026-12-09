@@ -15,6 +15,8 @@ public sealed partial class OutcomeReportingService
         bool CurrentRecipient() => currentIdentity() && DeclarationCurrent();
         if (!CurrentRecipient()) return Results.Unauthorized();
         if (policy is null) return Results.NotFound();
+        if (requireDurable && scope is ("aggregate" or "export") && store is not Orchestrix.Core.Observability.IReportingReleaseStorage)
+            return Results.StatusCode(503);
         var token = context.RequestAborted;
         try
         {

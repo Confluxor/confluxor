@@ -81,6 +81,14 @@ internal static class HandoffChecks
             Check(!identity.Current && received.Count == 0 && gate.Sent.Length == 0, "identity withdrawn at Kestrel start releases no body");
         }
         await app.StopAsync(timeout.Token);
+        var unsupported = new DeliveryOnlyStore(snapshot,now);
+        var incomplete = new OutcomeReportingService(unsupported, unsupported, null!, config, clock: new Clock(now));
+        foreach (var scope in new[] { "aggregate", "export" })
+        {
+            var refused = await incomplete.DeliverReportAsync(new DefaultHttpContext(), workspace, actor, scope, null, week,
+                true, () => true, () => throw new InvalidOperationException("An unguarded selector ran."));
+            Check(refused is IStatusCodeHttpResult { StatusCode: 503 }, $"hosted {scope} requires guarded release");
+        }
         foreach (var result in new[] { ReportingWriteStatus.Conflict, ReportingWriteStatus.Denied })
         {
             var racing = new ReportingStore(snapshot, now) { ReleaseRefusal = result };
@@ -97,6 +105,15 @@ internal static class HandoffChecks
             count++;
             Console.WriteLine("PASS " + name);
         }
+    }
+
+    private sealed class DeliveryOnlyStore(SchedulingSnapshot snapshot, DateTimeOffset now) : Store(snapshot,now),
+        IWorkspaceResponseDelivery, IWorkspaceResourceObservations
+    {
+        public Task<WorkspaceResourceObservation<T>> ObserveWorkspaceResourceAsync<T>(Func<SchedulingTransaction,
+            WorkspaceResourceValue<T>?> project, CancellationToken token) => throw new InvalidOperationException("Started source read.");
+        public Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+            Func<bool> current, Func<CancellationToken,Task> beginWrite, CancellationToken token) => throw new InvalidOperationException("Started delivery.");
     }
 
     private sealed class ReportingStore(SchedulingSnapshot snapshot, DateTimeOffset now) : Store(snapshot, now),
