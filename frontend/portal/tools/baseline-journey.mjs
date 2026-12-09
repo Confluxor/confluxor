@@ -239,19 +239,30 @@ async function directoryOnboarding() {
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
   step = 'independent installation grants disclose only the approved host and configuration fields';
-  const [configResponse, healthResponse, providersResponse, financeResponse] = await Promise.all([
+  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse] = await Promise.all([
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/providers'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/finance?limit=50'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance'),
     link(visitor, 'Installation administration').click(),
   ]);
-  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse]) {
+  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse]) {
     assert.equal(reply.status(), 200);
     assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
   }
   const config = await configResponse.json();
   const health = await healthResponse.json();
+  const audit = await auditResponse.json();
+  assert.equal(audit.source,'retained-operational-events');
+  assert.ok(audit.decisions.length > 0 && audit.decisions.length <= 100);
+  assert.equal(typeof audit.hasMore,'boolean');
+  const auditRequests = [];
+  for (const row of audit.decisions) {
+    assert.deepEqual(Object.keys(row).sort(),['artifactDigest','observedAtUtc','outcome','policyDigest','request','rule']);
+    auditRequests.push(row.request);
+  }
+  await expect(visitor.getByRole('table',{name:'Retained installation decisions'})).toContainText(auditRequests[0]);
   const {accounts:globalAccounts,nextAfter} = await financeResponse.json();
   assert.equal(nextAfter,null);
   assert.deepEqual(globalAccounts.map(row => row.id),directoryMaterial.fundingIds);
@@ -283,7 +294,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.read','installation.observability.read','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -306,6 +317,7 @@ async function directoryOnboarding() {
   await expect(visitor.getByRole('region',{name:'Installation health'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Registered providers'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Global financial accounts'})).toHaveCount(0);
+  await expect(visitor.getByRole('region',{name:'Recent installation governance decisions'})).toHaveCount(0);
   await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);
@@ -335,7 +347,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts };
+  return { ownerEntries, globalAccounts, auditRequests };
 }
 
 async function personalBootstrap() {
