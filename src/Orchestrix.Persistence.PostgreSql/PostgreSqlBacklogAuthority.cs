@@ -12,11 +12,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBacklogAuthori
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, false, ct);
-            var source = await ReadAuthoritySourceAsync(db, task, ct);
-            if (source is null || source.Registration.Key.Workspace != workspace) return null;
-            var members = await ReadSourceMembersAsync(db, workspace, source, requester, ct);
-            var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
-                ?? throw new InvalidOperationException("The database clock is unavailable."));
-            return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now));
+            return await ReadBacklogAuthorityAsync(db, workspace, task, requester, ct);
         }, token);
+
+    private static async Task<StepInputAuthority?> ReadBacklogAuthorityAsync(Session db, Guid workspace, Guid task,
+        Guid requester, CancellationToken ct)
+    {
+        var source = await ReadAuthoritySourceAsync(db, task, ct);
+        if (source is null || source.Registration.Key.Workspace != workspace) return null;
+        var members = await ReadSourceMembersAsync(db, workspace, source, requester, ct);
+        var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+            ?? throw new InvalidOperationException("The database clock is unavailable."));
+        return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now));
+    }
 }

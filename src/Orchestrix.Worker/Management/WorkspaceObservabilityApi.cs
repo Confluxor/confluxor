@@ -81,19 +81,22 @@ public static class WorkspaceObservabilityApi
                 .OrderBy(job => job.Work.Id);
             const int limit = 25;
             var result = new List<object>(limit);
+            var resources = new List<OperationalRunTarget>(limit);
             Guid? cursor = null;
+            bool more = false;
             foreach (var job in eligible)
             {
                 var input = admissions[job.Work.Id].FirstOrDefault()?.Inputs;
                 if (!Guid.TryParse(input?.Authority.Scope.Task, out var taskId) || task.HasValue && task != taskId ||
                     tx.ResolveBacklogAuthority(workspace, taskId, actor.PrincipalId)?.Scope != input!.Authority.Scope) continue;
-                if (result.Count == limit)
-                    return Results.Json(new { Runs = result, NextAfter = cursor });
+                if (result.Count == limit) { more = true; break; }
+                resources.Add(new(taskId, job.Work.Id, input.Authority.Scope.Revision));
                 result.Add(new { Task = taskId, Run = job.Work.Id, Revision = input.Authority.Scope.Revision,
                     Mode = input.Definition?.Mode.ToString(), State = job.State.ToString(), job.EnqueuedAt });
                 cursor = job.Work.Id;
             }
-            return Results.Json(new { Runs = result, NextAfter = (Guid?)null });
+            if (!await Disclose(context, workspace, actor, "workflow:run", "runs", resources)) return Results.NotFound();
+            return Results.Json(new { Runs = result, NextAfter = more ? cursor : null });
         });
 
         routes.MapGet("/{view}", async (HttpContext context, Guid workspace, string view) =>
@@ -141,7 +144,8 @@ public static class WorkspaceObservabilityApi
                     _ => "Scoped accounting evidence"
                 };
             }
-            if (!await Granted(workspace, actor.PrincipalId, !personal, context.RequestAborted)) return Results.NotFound();
+            if (!await Disclose(context, workspace, actor, personal ? "workspace:read" : "workspace:admin", view, []))
+                return Results.NotFound();
             return Results.Json(new { Version = 1, Workspace = workspace, View = view, FromUtc = from, UntilUtc = until,
                 AsOfUtc = DateTimeOffset.UtcNow, Source = rehearsal ? "Synthetic provider rehearsal" : "Deployment", Coverage = coverage, Data = data });
         });
@@ -176,11 +180,8 @@ public static class WorkspaceObservabilityApi
             var reviews = storage is IOperationalReviewStore reviewStore
                 ? await reviewStore.ReadReviewsAsync(workspace, [run], token) : [];
             // Re-check exact resource authority after the independent event and artifact reads.
-            var current = storage is IBacklogAuthorityReader scoped
-                ? await scoped.ReadBacklogAuthorityAsync(workspace, task, actor.PrincipalId, token)
-                : SchedulingTransaction.ReadAtCurrentTime(await Snapshot(token), TimeProvider.System)
-                    .ResolveBacklogAuthority(workspace, task, actor.PrincipalId);
-            if (current is null || current.Scope.Revision != graph.Revision || current.Requester != actor.PrincipalId) return Results.NotFound();
+            if (!await Disclose(context, workspace, actor, "workflow:run", "run", [new(task, run, graph.Revision)]))
+                return Results.NotFound();
             var spans = readSpans?.Invoke(workspace, task, graph.Stages.Where(stage => stage.Job.HasValue)
                 .Select(stage => stage.Job!.Value).Append(run).ToHashSet());
             return Results.Json(new
@@ -211,6 +212,20 @@ public static class WorkspaceObservabilityApi
                 Events = events.Take(pageSize), NextAfter = events.Length > pageSize ? (long?)events[pageSize - 1].Sequence : null
             });
         });
+
+        async Task<bool> Disclose(HttpContext context, Guid workspace, ApiActor actor, string scope, string view,
+            IReadOnlyList<OperationalRunTarget> targets)
+        {
+            bool Current() => Actor(context, scope) == actor;
+            var decision = new OperationalDisclosure(workspace, actor.PrincipalId, view, context.Request.QueryString.Value ?? "", targets);
+            if (storage is PostgreSqlOrchestrationPersistence database)
+                return await database.AuthorizeOperationalDisclosureAsync(decision, Current, context.RequestAborted) && Current();
+            var current = SchedulingTransaction.ReadAtCurrentTime(await Snapshot(context.RequestAborted), TimeProvider.System);
+            var member = current.FindMembership(workspace, actor.PrincipalId);
+            return Current() && member is { Status: MembershipStatus.Active } &&
+                (!decision.RequiresAdministrator || member.Role == WorkspaceRole.Administrator) &&
+                targets.All(target => current.ResolveBacklogAuthority(workspace, target.Task, actor.PrincipalId)?.Scope.Revision == target.Revision);
+        }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>
             storage is IOperationalSnapshotReader bounded
