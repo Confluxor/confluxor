@@ -58,6 +58,15 @@ public sealed class CodexProvider : IProviderCapabilitySource, IModelCatalogue, 
         ArgumentNullException.ThrowIfNull(registry);
         registry.Register(Descriptor, enabled,
             async cancellationToken => await ConnectAsync(options, logger, cancellationToken).ConfigureAwait(false));
+        registry.RegisterModelDiscovery(Descriptor.ProviderId, async (limit, current, token) =>
+        {
+            await using var provider = await ConnectAsync(options, logger, token).ConfigureAwait(false);
+            if (!current()) throw new UnauthorizedAccessException("Catalogue authority changed.");
+            var page = await provider.models.ReadPageAsync((uint)limit, null, false, token).ConfigureAwait(false);
+            if (page.Models.Count > limit) throw new InvalidDataException("Catalogue page exceeds its requested size.");
+            var visible = page.Models.Where(m => !m.Hidden).Select(m => new PublicModelIdentifier(m.Id, m.Model)).ToArray();
+            return new PublicModelPage(visible, page.NextCursor is not null);
+        });
     }
 
     public static async Task<CodexProvider> ConnectAsync(

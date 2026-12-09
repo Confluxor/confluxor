@@ -134,6 +134,9 @@ public enum ProviderHealthStatus
 
 public sealed record ProviderHealth(ProviderHealthStatus Status, string? Detail = null);
 
+public sealed record PublicModelIdentifier(string Id, string Model);
+public sealed record PublicModelPage(IReadOnlyList<PublicModelIdentifier> Models, bool HasMore);
+
 public interface IModelCatalogue
 {
     Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(

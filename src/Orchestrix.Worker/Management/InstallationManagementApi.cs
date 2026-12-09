@@ -16,6 +16,7 @@ internal sealed partial class InstallationManagementApi
     internal const string Observe = "installation.observability.read";
     internal const string Configuration = "installation.configuration.read";
     internal const string Audit = "installation.governance.read";
+    internal const string DiscoverModels = "installation.providers.discover";
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
@@ -25,9 +26,11 @@ internal sealed partial class InstallationManagementApi
         [Audit] = "platform:governance:read",
         [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
-        [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read"
+        [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
+        [DiscoverModels] = "platform:providers:discover"
     };
-    internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location);
+    internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
+    internal sealed record DiscoveredModels(string Provider, PublicModelIdentifier[] Models, bool HasMore);
     internal sealed record ProviderList(Provider[] Providers);
     internal sealed record Entry(Guid Principal, string Operation);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
@@ -49,6 +52,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(CeilingRequest))]
     [JsonSerializable(typeof(CeilingReceipt))]
     [JsonSerializable(typeof(FundingPage))]
+    [JsonSerializable(typeof(DiscoveredModels))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
@@ -95,6 +99,10 @@ internal sealed partial class InstallationManagementApi
         };
         if (fundingManaged && (path == null || journal is not IGlobalFundingCeilings))
             throw new InvalidOperationException("Managed financial ceilings require installation grants and durable accounting.");
+        var discovery = ModelDiscoveryEnrollment.Read(Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY"));
+        if (discovery.Any(id => path == null || providers?.HasModelDiscovery(id) != true))
+            throw new InvalidOperationException("Model discovery requires a registered metadata adapter and installation grants.");
+        bool CanDiscover(string id) => discovery.Contains(id) && !config.DisabledProviders.Contains(id);
         if (path != null)
         {
             if (config.Deployment == null || journal == null || !identity.SupportsWorkspaceClients ||
@@ -104,7 +112,7 @@ internal sealed partial class InstallationManagementApi
             InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null)
         {
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation == ManageFunding) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
@@ -120,6 +128,9 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
+            if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
+                context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
+                return Results.BadRequest();
             var after = Guid.Empty;
             var limit = 50;
             if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) : context.Request.Query.Count != 0)
@@ -145,11 +156,12 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadFunding() => current.Grants.Contains(new(actor.PrincipalId,Finance)) && Authorize(Scopes[Finance]) == actor;
                 bool CanReadEngineering() => current.Grants.Contains(new(actor.PrincipalId, EngineeringRead)) &&
                     Authorize(Scopes[EngineeringRead]) == actor;
+                bool CanReadProviders() => current.Grants.Contains(new(actor.PrincipalId, Providers)) && Authorize(Scopes[Providers]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
-                    (op != ManageFunding || CanReadFunding());
+                    (op != ManageFunding || CanReadFunding()) && (op != DiscoverModels || CanReadProviders());
                 var permits = operation == null || Permits(operation);
-                var target = operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var target = operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
@@ -188,6 +200,37 @@ internal sealed partial class InstallationManagementApi
                 }
                 var status = 200;
                 byte[]? lifecyclePayload = null;
+                if (operation == DiscoverModels)
+                {
+                    bool Recipient() => CanReadProviders() && Authorize(scope) == actor &&
+                        InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
+                    using var lease = InstallationGrantActivation.Hold(path, writer:false);
+                    if (!Recipient() || !CanDiscover(provider!))
+                    {
+                        await Record(decision with { Outcome = GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
+                    await Record(decision with { Outcome = GovernanceOutcome.Unconfirmed }, true);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(12));
+                    try
+                    {
+                        var page = await providers!.DiscoverModelsAsync(provider!, 64, Recipient, deadline.Token);
+                        var visible = ModelDiscoveryEnrollment.PublicPage(provider!, page);
+                        await Record(decision with { Outcome = GovernanceOutcome.Resolved }, true);
+                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(visible, Wire.Default.DiscoveredModels);
+                    }
+                    catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+                    {
+                        return Results.StatusCode(503);
+                    }
+                    catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+                    {
+                        // An interrupted adapter can already have sent its request. Retain the uncertain intent.
+                        return Results.StatusCode(503);
+                    }
+                }
                 if (lifecycle || operation == ManageFunding)
                 {
                     bool Current()
@@ -222,7 +265,7 @@ internal sealed partial class InstallationManagementApi
                     Providers => JsonSerializer.SerializeToUtf8Bytes(new ProviderList((providers?.ListRegistered() ?? [])
                         .Select(r => new Provider(r.Capabilities.ProviderId, r.Enabled && !config.DisabledProviders.Contains(r.Capabilities.ProviderId),
                             model(r.Capabilities.ProviderId), r.Capabilities.ModelDiscovery.ToString(), r.Capabilities.Funding.ToString(),
-                            r.Capabilities.InferenceLocation.ToString())).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
+                            r.Capabilities.InferenceLocation.ToString(), CanDiscover(r.Capabilities.ProviderId))).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
                     PlanConfiguration => JsonSerializer.SerializeToUtf8Bytes(plan!, Wire.Default.PlanResponse),
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
@@ -236,6 +279,7 @@ internal sealed partial class InstallationManagementApi
                 {
                     bool CurrentRecipient() => Authorize(scope) == actor &&
                         (operation != ManageFunding || CanReadFunding()) &&
+                        (operation != DiscoverModels || CanReadProviders()) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
                         InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
@@ -265,6 +309,8 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
+        app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)
+            (context => Handle(context, DiscoverModels, provider: context.Request.RouteValues["provider"] as string)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
         app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));

@@ -47,6 +47,47 @@ public sealed class ProviderRegistry : IAsyncDisposable
         }
     }
 
+    /// <summary>Register a bounded metadata-only operation independently of inference acquisition.</summary>
+    public void RegisterModelDiscovery(string providerId, Func<int, Func<bool>, CancellationToken, Task<PublicModelPage>> discover)
+    {
+        ArgumentNullException.ThrowIfNull(discover);
+        lock (gate)
+        {
+            ThrowIfDisposing();
+            var entry = GetEntry(providerId);
+            if (!entry.Registration.Capabilities.SupportsModelCatalogue || entry.Discover is not null)
+                throw new InvalidOperationException("Model discovery is unavailable or already registered.");
+            entry.Discover = discover;
+        }
+    }
+
+    public bool HasModelDiscovery(string providerId)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposing();
+            return entries.TryGetValue(providerId, out var entry) && entry.Discover is not null;
+        }
+    }
+
+    public Task<PublicModelPage> DiscoverModelsAsync(string providerId, int limit, Func<bool> current, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (limit is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(limit));
+        lock (gate)
+        {
+            ThrowIfDisposing();
+            var discover = GetEntry(providerId).Discover ?? throw new InvalidOperationException("Model discovery is unavailable.");
+            return RunBorrowedAsync(async () =>
+            {
+                using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+                budget.Token.ThrowIfCancellationRequested();
+                if (!current()) throw new UnauthorizedAccessException("Model discovery authority changed.");
+                return await discover(limit, current, budget.Token).ConfigureAwait(false);
+            }, token);
+        }
+    }
+
     public IReadOnlyList<ProviderRegistration> ListRegistered() => Snapshot(_ => true);
 
     public IReadOnlyList<ProviderRegistration> ListEnabled() => Snapshot(registration => registration.Enabled);
@@ -248,6 +289,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
     private sealed class Entry(ProviderRegistration registration,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory)
     {
+        internal Func<int, Func<bool>, CancellationToken, Task<PublicModelPage>>? Discover { get; set; }
         internal ProviderRegistration Registration { get; } = registration;
         internal Func<CancellationToken, Task<IProviderCapabilitySource>> Factory { get; } = factory;
         internal TaskCompletionSource<IProviderCapabilitySource>? Attempt { get; set; }
