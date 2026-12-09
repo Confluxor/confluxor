@@ -7,8 +7,8 @@ public abstract record WorkspaceProjection
     private WorkspaceProjection() { }
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
-    public sealed record BootstrapStatus(PersonalWorkspaceStatus Status) : WorkspaceProjection;
-    public sealed record BootstrapClaim(PersonalWorkspaceClaim Claim) : WorkspaceProjection;
+    public sealed record BootstrapStatus(PersonalWorkspaceStatus Status, Guid AuthorityReceipt) : WorkspaceProjection;
+    public sealed record BootstrapClaim(PersonalWorkspaceClaim Claim, Guid AuthorityReceipt) : WorkspaceProjection;
 }
 
 public interface IWorkspaceResponseDelivery

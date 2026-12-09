@@ -18,15 +18,16 @@ internal static class PersonalWorkspaceApi
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             try { return await next(context); }
-            catch (Exception e) when (e is PostgreSqlPersistenceException or OperationCanceledException) { return Results.StatusCode(503); }
+            catch (Exception e) when (e is PostgreSqlPersistenceException or OperationCanceledException or IOException or UnauthorizedAccessException or InvalidDataException) { return Results.StatusCode(503); }
         });
         routes.MapGet("/status", async (HttpContext context) =>
         {
             if (Owner(context) is not { } actor) return await Refuse(context, null);
             if (context.Request.Query.Count != 0 || context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
-            var result = await store.ReadPersonalWorkspaceAsync(actor.PrincipalId, () => Owner(context) == actor, context.RequestAborted);
-            return result != null && Owner(context) == actor ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapStatus(result),
-                () => Owner(context) == actor, new BootstrapStatus(result.State, result.Revision, actor.PrincipalId,
+            using var authority = OwnerRevocationActivation.HoldCurrent(identity);
+            var result = await store.ReadPersonalWorkspaceAsync(actor.PrincipalId, authority.Receipt.Id, () => Owner(context) == actor && authority.Current(), context.RequestAborted);
+            return result != null && Owner(context) == actor ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapStatus(result, authority.Receipt.Id),
+                () => Owner(context) == actor && authority.Current(), new BootstrapStatus(result.State, result.Revision, actor.PrincipalId,
                 result.PersonalWorkspace, result.ReadinessReceipt), BootstrapJson.Default.BootstrapStatus) : Results.NotFound();
         });
         routes.MapPost("/personal-workspace", async (HttpContext context) =>
@@ -42,12 +43,13 @@ internal static class PersonalWorkspaceApi
             if (input.ExpectedOwner is { } expected && expected != actor.PrincipalId) return await Refuse(context, actor);
             var command = new PersonalWorkspaceCommand(input.Operation, input.ExpectedRevision, input.DisplayName);
             if (!command.Valid) return Results.BadRequest();
-            var decision = await store.ClaimPersonalWorkspaceAsync(actor.PrincipalId, command, () => Owner(context) == actor, context.RequestAborted);
+            using var authority = OwnerRevocationActivation.HoldCurrent(identity);
+            var decision = await store.ClaimPersonalWorkspaceAsync(actor.PrincipalId, authority.Receipt.Id, command, () => Owner(context) == actor && authority.Current(), context.RequestAborted);
             if (Owner(context) != actor) return Results.NotFound();
             if (decision.Status == SchedulingStatus.Conflict) return Results.Conflict();
             return decision.Claim is { } claim && decision.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied
-                ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapClaim(claim),
-                    () => Owner(context) == actor, new BootstrapReply("claimed", claim.Workspace, claim.Owner, 1, claim.Receipt), BootstrapJson.Default.BootstrapReply) : Results.NotFound();
+                ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapClaim(claim, authority.Receipt.Id),
+                    () => Owner(context) == actor && authority.Current(), new BootstrapReply("claimed", claim.Workspace, claim.Owner, 1, claim.Receipt), BootstrapJson.Default.BootstrapReply) : Results.NotFound();
         });
         async Task<IResult> Refuse(HttpContext context, ApiActor? owner)
         {
