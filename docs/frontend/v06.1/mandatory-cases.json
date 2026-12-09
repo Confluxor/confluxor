@@ -665,6 +665,7 @@
     "tests/workspace-name.unit.tsx :: requires administrator and managed ownership false managed": 1,
     "tests/workspace-name.unit.tsx :: requires administrator and managed ownership true declarative": 1,
     "tests/workspace-name.unit.tsx :: retries the exact display name operation and reloads the authoritative settings": 1,
+    "tests/workspace-providers.unit.tsx :: accepts exact namespaced provider IDs only as checkbox text and opaque JSON values": 1,
     "tests/workspace-providers.unit.tsx :: does not mutate an unreadable scope, replaces changed commands and hides prior policy on withdrawal": 1,
     "tests/workspace-providers.unit.tsx :: preserves inheriting rights, explicitly confirms an empty allowlist and reconciles a lost reply with the original operation": 1,
     "tests/workspace-providers.unit.tsx :: rejects malformed workspace eligibility 0": 1,
@@ -688,7 +689,19 @@
     "tests/workspace-providers.unit.tsx :: rejects mismatched restriction receipts 2": 1,
     "tests/workspace-providers.unit.tsx :: rejects mismatched restriction receipts 3": 1,
     "tests/workspace-providers.unit.tsx :: rejects mismatched restriction receipts 4": 1,
-    "tests/workspace-providers.unit.tsx :: rejects mismatched restriction receipts 5": 1
+    "tests/workspace-providers.unit.tsx :: rejects mismatched restriction receipts 5": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 0": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 1": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 10": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 11": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 2": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 3": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 4": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 5": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 6": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 7": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 8": 1,
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 9": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,

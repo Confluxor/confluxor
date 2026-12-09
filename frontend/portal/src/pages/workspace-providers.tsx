@@ -6,7 +6,7 @@ import {Confirm,Feedback,Panel} from '../ui';
 const invalid=()=>new ApiError(0,'Workspace provider eligibility could not be verified.');
 const proof=(value:unknown):value is string=>digest(value) && value===value.toLowerCase();
 function providers(raw:unknown):string[] {
-  if(!Array.isArray(raw) || raw.length>64 || raw.some(s=>typeof s!=='string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(s)) ||
+  if(!Array.isArray(raw) || raw.length>64 || raw.some(s=>typeof s!=='string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(s)) ||
     new Set(raw).size!==raw.length)throw invalid();
   return [...raw].sort();
 }
