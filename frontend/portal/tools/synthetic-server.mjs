@@ -413,6 +413,12 @@ async function serve(request, response) {
     }
     return fail(response,404);
   }
+  if (resource === 'self' && a==='unresolved') {
+    if(workspace!==W || principal!==USER || searchParams.get('task')!==T || searchParams.get('run')!==R)return fail(response,404);
+    return json(response,{workspace:W,task:T,run:R,rows:state.recordedReceipt?[]:[{job:R,dispatch:DISPATCH,version:4,
+      reason:'UncertainDispatch',openedAtUtc:stamp}],watermark:stamp,coverage:'current-personal-run-dispatches',
+      suppression:'unattributed-and-other-recipients-excluded',nextAfter:null});
+  }
   if (resource === 'self' && a === 'governance') {
     if (workspace !== W || principal !== USER || searchParams.get('task') !== T || searchParams.get('run') !== R) return fail(response,404);
     return json(response,{workspace:W,task:T,run:R,coverage:'operational-window-personal-run-decisions',

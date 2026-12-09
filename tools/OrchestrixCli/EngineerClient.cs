@@ -140,6 +140,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["workspace","rename",var op,var expected,var policy,var name]:
                     body=WorkspaceDisplayName.Encode(op,expected,policy,name);
                     method=HttpMethod.Post; path=root+"/settings/display-name"; break;
+                case ["observe","run-unresolved",var caseTask,var caseRun] when Id(caseTask,out var taskId) && Id(caseRun,out var runId):
+                    path=root+$"/self/unresolved?task={taskId:D}&run={runId:D}";
+                    break;
                 case ["observe","run-governance",var governanceTask,var governanceRun] when Id(governanceTask,out var gt) && Id(governanceRun,out var gr):
                     path = root+"/self/governance?task="+gt.ToString("D")+"&run="+gr.ToString("D");
                     if (paging.Count>0) { path+="&"+string.Join("&",paging);paging.Clear(); }

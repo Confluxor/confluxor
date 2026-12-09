@@ -488,6 +488,15 @@ async function engineeringGeneration() {
 
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
+  const personal= integrated ? await signIn('owner','user','runs/'+task+'/'+recovery.job) : null;
+  let unresolved;
+  if(personal){
+    const selected=await assertStatus(personal.page,'GET',root+'/self/unresolved',200,
+      ()=>button(personal.page,'Unresolved dispatches').click());
+    unresolved=(await selected.json()).rows;
+    assert.equal(unresolved.length,1);assert.equal(unresolved[0].job,recovery.job);assert.equal(unresolved[0].dispatch,recovery.dispatch);
+    await expect(personal.page.getByRole('table',{name:'Personal dispatches requiring reconciliation'})).toContainText(recovery.dispatch);
+  }
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
   await heading(page, 'Workspace recovery').waitFor();
   const row = page.getByRole('row').filter({ hasText:recovery.job });
@@ -500,6 +509,11 @@ async function terminalReceipt() {
   const result = await response.json();
   assert.equal(result.status, 'Applied');
   await expect(row).toHaveCount(0);
+  if(personal){
+    await assertStatus(personal.page,'GET',root+'/self/unresolved',200,()=>button(personal.page,'Refresh unresolved dispatches').click());
+    await expect(personal.page.getByText('No attributed dispatches currently require reconciliation for this run.')).toBeVisible();
+    assert.deepEqual(personal.errors,[]);await personal.context.close();
+  }
   assert.deepEqual(errors, []);
   return { version, state:result.state };
 }

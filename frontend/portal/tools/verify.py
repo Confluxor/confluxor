@@ -58,6 +58,7 @@ CRITICAL_MODULES = {
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
     "src/pages/provider-models.tsx": "explicit metadata discovery authority",
     "src/pages/workspace-name.tsx": "managed workspace naming authority",
+    "src/pages/personal-cases.tsx": "exact attributed unresolved run dispatches",
     "src/pages/personal-governance.tsx": "exact principal and run personal decision evidence",
     "src/pages/installation-governance.tsx": "scope-bound retained installation decisions",
     "src/pages/funding-ceiling.tsx": "exact USD ceilings with current installation authority",

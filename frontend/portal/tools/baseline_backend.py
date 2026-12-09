@@ -544,6 +544,21 @@ class BaselineBrowser(BaselineFixture):
                 recorded, = [row for row in self.api("GET", base + "/reconciliation")[1] if row["job"] == run]
                 self.assertEqual(recovery["dispatch"], recorded["dispatch"])
                 recovery = {**recovery, "version": recorded["version"]}
+                if INTEGRATION:
+                    personal = self.cli("observe", "run-unresolved", self.task, run)
+                    case, = personal["rows"]
+                    self.assertEqual((self.workspace, self.task, run, None),
+                                     (personal["workspace"], personal["task"], personal["run"], personal["nextAfter"]))
+                    self.assertEqual((run, recovery["dispatch"], recorded["version"]),
+                                     (case["job"], case["dispatch"], case["version"]))
+                    self.assertEqual(404, self.api("GET", f"{base}/self/unresolved?task={self.task}&run={run}", subject="outsider")[0])
+                    witness = self.sql("orchestrix_test", f"""SELECT j.job_id,j.dispatch_id,j.version,e.governance->>'actor'
+                        FROM orchestration.scheduled_jobs j JOIN observability.operational_events e
+                          ON e.job_id=j.job_id AND e.dispatch_id=j.dispatch_id AND e.governance->>'request'=j.dispatch_id::text
+                        WHERE j.job_id='{run}' AND j.state=4 AND e.workspace_id='{self.workspace}' AND e.run_id='{run}'
+                          AND e.task_id='{self.task}' AND e.kind='security-decision' AND e.governance->>'rule'='14'
+                          AND e.governance->>'outcome'='4' ORDER BY e.sequence DESC LIMIT 1""").stdout.strip()
+                    self.assertEqual(f"{run}|{case['dispatch']}|{case['version']}|{self.owner}", witness)
             for claims in ({"iss": "https://invalid.example"}, {"aud": "other"},
                            {"exp": 1, "iat": 0}, {"client_id": "unregistered"}):
                 token = self.signed("owner", issuer=issuer, adapter=adapter, overrides=claims)
@@ -700,6 +715,8 @@ class BaselineReceipt(BaselineBrowser):
             self.sql(db, f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {guard}")
 
         observed = self.browser_journey("recovery", "auth0", recovery={"job": job, "dispatch": dispatch})
+        if INTEGRATION:
+            self.assertEqual([], self.cli("observe", "run-unresolved", self.task, job)["rows"])
         version = observed["version"]
         self.assertIsInstance(version, int)
         self.assertGreater(version, 0)

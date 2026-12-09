@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Orchestrix.Core.Observability;
 using Orchestrix.Worker.Management;
 
+if (args is ["--unresolved"]) { await RunCaseChecks.RunAsync(); return; }
+
 var store = new Reader();
 var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args=[] });
 builder.Services.AddRouting();

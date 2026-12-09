@@ -677,3 +677,11 @@ test('@critical @responsive enrolled provider metadata requires an explicit cata
   await expect(table).toHaveCount(0);await button.click();await expect(table).toContainText('fixture-v1');
   await a11y(page);
 });
+
+test('@critical @responsive personal recovery shows attributed dispatches without mutation controls',async({page,request})=>{
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await page.getByRole('button',{name:'Unresolved dispatches',exact:true}).click();
+  const cases=page.getByRole('table',{name:'Personal dispatches requiring reconciliation'});
+  await expect(cases).toContainText('UncertainDispatch');await expect(cases).toContainText(RUN);
+  await expect(cases.getByRole('button')).toHaveCount(0);await a11y(page);
+});
