@@ -1,0 +1,52 @@
+---
+import Guide from "../layouts/Guide.astro";
+import PortalPreview from "../components/PortalPreview.astro";
+import { href } from "../config/publication.mjs";
+---
+
+<Guide path="portal/">
+  <p class="callout">
+    <strong>Intended V1 experience.</strong> The two access modes and related
+    management workflows await frontend and deployment acceptance.
+  </p>
+  <PortalPreview path="portal/" />
+  <section class="prose-block">
+    <h2>Admin</h2>
+    <p>
+      Configure an installation, providers, eligible models and routing.
+      Administer workspaces, users, role grants, allowances, governance and
+      security from the same portal.
+    </p>
+    <p>
+      Inspect infrastructure, provider health, cost and quality projections,
+      drift policies, incident history and recovery evidence under the
+      appropriate administrative grants.
+    </p>
+  </section>
+  <section class="prose-block">
+    <h2>User</h2>
+    <p>
+      Start authorised Analyze, Assist and Build workflows, monitor execution,
+      respond to clarification and inspect candidate evidence. Review and
+      approve exact publication where the user holds that authority.
+    </p>
+    <p>
+      Examine personal consumption, review outcomes and permitted execution
+      details. Tasks and decisions use the same management APIs as the CLI.
+    </p>
+  </section>
+  <section class="prose-block">
+    <h2>Identity and headless operation</h2>
+    <p>
+      The reference identity provider for V1 is Amazon Cognito. Compatible
+      alternatives can include Auth0, organisation-managed providers and
+      in-house systems. Signing in to Orchestrix grants only the applicable
+      workspace authority. Model credentials stay at the provider boundary.
+    </p>
+    <p>
+      Individuals and organisations can omit portal assets and operate through
+      the CLI and configuration or through applicable management APIs.
+    </p>
+    <a href={href("architecture/#deployments")}>Compare deployment patterns</a>
+  </section>
+</Guide>

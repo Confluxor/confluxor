@@ -1,0 +1,28 @@
+---
+import Guide from "../layouts/Guide.astro";
+import groups from "../content/docs-allowlist.json";
+import { getRoute } from "../content/routes.mjs";
+import { href, publication } from "../config/publication.mjs";
+---
+
+<Guide path="docs/">
+  <p class="callout">
+    Documentation edition <strong>{publication.docsVersion}</strong>. The guides
+    identify source workflow evidence and features that await qualification.
+  </p>
+  {groups.map((group) => (
+    <section class="prose-block">
+      <h2>{group.label}</h2>
+      <dl class="definition-list">
+        {group.routes.map((item) => (
+          <div>
+            <dt>
+              <a href={href(item)}>{getRoute(item).title}</a>
+            </dt>
+            <dd>{getRoute(item).description}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  ))}
+</Guide>

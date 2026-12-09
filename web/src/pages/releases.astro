@@ -1,0 +1,65 @@
+---
+import Guide from "../layouts/Guide.astro";
+import { href, publication } from "../config/publication.mjs";
+---
+
+<Guide path="releases/">
+  <p class="callout">
+    <strong>{publication.label}.</strong> {publication.description}
+  </p>
+  <section class="prose-block">
+    {publication.indexable ? (
+      <>
+        <h2>{publication.version}</h2>
+        <p>
+          Documentation edition {publication.docsVersion}. This website lists
+          artifacts explicitly selected for the approved release.
+        </p>
+        <p>
+          <a
+            href={`${publication.repository}/releases/tag/${publication.version}`}
+            rel="external"
+          >
+            Read the release announcement on GitHub
+          </a>
+        </p>
+        {publication.downloads.length > 0 && (
+          <ul>
+            {publication.downloads.map((artifact) => (
+              <li>
+                <a href={artifact.url} rel="external">
+                  Download {artifact.file}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p>
+          <a href={href("installation/")}>
+            Installation channels and checksums
+          </a>
+        </p>
+      </>
+    ) : (
+      <>
+        <h2>V1 availability</h2>
+        <p>
+          The repository is private. Public package downloads and release
+          history are pending approval of the exact release candidate.
+        </p>
+        <ul class="plain-links">
+          <li>
+            <a href={href("roadmap/")}>
+              View the release qualification sequence
+            </a>
+          </li>
+          <li>
+            <a href={href("installation/")}>
+              View the documented developer source workflow
+            </a>
+          </li>
+        </ul>
+      </>
+    )}
+  </section>
+</Guide>

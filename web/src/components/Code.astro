@@ -1,0 +1,27 @@
+---
+interface Props {
+  title: string;
+  code: string;
+  where: string;
+}
+const { title, code, where } = Astro.props;
+---
+
+<figure class="command">
+  <figcaption>
+    <span>
+      <strong>{title}</strong>
+      <small>{where}</small>
+    </span>
+    <button
+      type="button"
+      hidden
+      aria-label={`Copy code for ${title}`}
+      data-copy
+    >
+      Copy
+    </button>
+  </figcaption>
+  <pre tabindex="0"><code>{code}</code></pre>
+  <div class="copy-status" role="status"></div>
+</figure>

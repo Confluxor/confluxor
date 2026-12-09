@@ -1,0 +1,15 @@
+[
+  {
+    "label": "Start here",
+    "routes": ["getting-started/", "installation/", "configuration/", "cli/"]
+  },
+  {
+    "label": "Understand the system",
+    "routes": ["features/", "architecture/", "portal/"]
+  },
+  { "label": "Operate and review", "routes": ["security/", "observability/"] },
+  {
+    "label": "Follow the project",
+    "routes": ["releases/", "roadmap/", "contributing/"]
+  }
+]

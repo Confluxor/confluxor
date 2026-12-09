@@ -1,0 +1,22 @@
+---
+import Site from "../layouts/Site.astro";
+import { href } from "../config/publication.mjs";
+---
+
+<Site path="404">
+  <div class="wrap not-found">
+    <p class="mono">HTTP 404</p>
+    <h1>Page not found</h1>
+    <p>
+      The address may have changed. Browse the current guides or return home.
+    </p>
+    <div class="actions">
+      <a class="button primary" href={href("docs/")}>
+        Browse documentation
+      </a>
+      <a class="button" href={href()}>
+        Return home
+      </a>
+    </div>
+  </div>
+</Site>
