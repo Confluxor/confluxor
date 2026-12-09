@@ -54,10 +54,10 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         Authorize(adapter, bearer, resource, scope, kind, transport, null);
 
     internal ApiActor? Authorize(IApiIssuerAdapter adapter, string bearer, string resource, string scope,
-        ApiIdentityKind kind, CryptoEvidence transport, OwnerReauthentication? owner)
+        ApiIdentityKind kind, CryptoEvidence transport, OwnerReauthentication? owner, Func<VerifiedApiToken, Guid, bool>? activatedTrust = null)
     {
         if (string.IsNullOrWhiteSpace(scope) || !Enum.IsDefined(kind)) return null;
-        return Verify(adapter, bearer, resource, transport, scope, kind, owner);
+        return Verify(adapter, bearer, resource, transport, scope, kind, owner, activatedTrust);
     }
 
     // This weaker check only supplies an authenticated identity to the refusal journal.
@@ -66,7 +66,7 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
         Verify(adapter, bearer, resource, transport, null, null, null);
 
     private ApiActor? Verify(IApiIssuerAdapter adapter, string bearer, string resource, CryptoEvidence transport,
-        string? scope, ApiIdentityKind? kind, OwnerReauthentication? owner)
+        string? scope, ApiIdentityKind? kind, OwnerReauthentication? owner, Func<VerifiedApiToken, Guid, bool>? activatedTrust = null)
     {
         if (!policy.IsSupported || !Meets(policy.Transport, transport) || string.IsNullOrWhiteSpace(resource) ||
             string.IsNullOrWhiteSpace(adapter.Issuer) || string.IsNullOrWhiteSpace(bearer))
@@ -83,7 +83,7 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
             return null;
 
         return links.FindVerified(token.Issuer, token.Subject) is { } link &&
-            link.PrincipalId != Guid.Empty && (kind is null || link.Kind == kind) && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
+            link.PrincipalId != Guid.Empty && (activatedTrust?.Invoke(token, link.PrincipalId) ?? true) && (kind is null || link.Kind == kind) && (currentTrust?.Invoke(token, link.PrincipalId) ?? true)
                 && (owner is null || owner.Accepts(link, token, now))
                 ? new(link.PrincipalId, link.Kind) : null;
     }
