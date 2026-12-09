@@ -255,7 +255,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
         {
             // These commands own their commit boundary even when the caller has an ambient transaction.
             using var scope = new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled);
-            await using var connection = await source.OpenConnectionAsync(deadline.Token);
+            await using var checkout = await source.OpenRuntimeCheckoutAsync(deadline.Token);
+            var connection = checkout.Connection;
             var result = await execute(connection, () => committing = true, deadline.Token);
             scope.Complete();
             return result;

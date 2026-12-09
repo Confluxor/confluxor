@@ -13,6 +13,11 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 {
     private NpgsqlDataSource? _dataSource;
     private readonly Func<bool>? credentialEpoch;
+    private readonly Func<IDisposable>? holdCredentialEpoch;
+    private int retired;
+    // A failed driver close has an unknown physical lifetime. Keep the OS lease alive
+    // until process exit. Each such failure permanently retires its owning source.
+    private static readonly System.Collections.Concurrent.ConcurrentBag<IDisposable> UncertainClosures = new();
     private readonly X509Certificate2Collection? approvedRoots;
 
     internal PostgreSqlConnectionPurpose Purpose { get; }
@@ -26,9 +31,17 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
 
     internal PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password, Func<bool>? credentialEpoch,
         X509Certificate2Collection? approvedRoots = null)
+        : this(options, password, credentialEpoch, approvedRoots, null) { }
+
+    internal PostgreSqlConnectionSource(PostgreSqlConnectionOptions options, string password, Func<bool>? credentialEpoch,
+        X509Certificate2Collection? approvedRoots, Func<IDisposable>? holdCredentialEpoch)
     {
         ArgumentNullException.ThrowIfNull(options);
         var host = options.ValidateAndGetHost(password);
+        if (holdCredentialEpoch != null && (credentialEpoch == null ||
+            options.Purpose is not (PostgreSqlConnectionPurpose.ProductionRuntime or PostgreSqlConnectionPurpose.TestRuntime)))
+            throw new InvalidOperationException("Credential ownership requires a current runtime epoch.");
+        this.holdCredentialEpoch = holdCredentialEpoch;
         this.credentialEpoch = credentialEpoch;
         this.approvedRoots = approvedRoots;
         Purpose = options.Purpose;
@@ -61,6 +74,9 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("An approved PostgreSQL trust epoch requires verified TLS and a nonempty root set.");
         if (approvedRoots is null && options.RootCertificateFile is { } rootCertificateFile)
             settings.RootCertificate = rootCertificateFile;
+        // An enlisted transaction may retain a physical connector after the logical
+        // checkout closes. Enrolled sessions must have one explicit lifetime.
+        if (holdCredentialEpoch != null) settings.Enlist = false;
         if (PortableBoundary is not null)
         {
             settings.SearchPath = "pg_catalog, pg_temp";
@@ -83,9 +99,75 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
     /// <summary>Opens a pooled connection. The caller must dispose the returned connection.</summary>
     public ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
     {
+        if (holdCredentialEpoch != null)
+            throw new InvalidOperationException("An enrolled PostgreSQL source requires an owned checkout.");
+        return OpenRuntimeAsync(cancellationToken);
+    }
+
+    internal async ValueTask<RuntimeCheckout> OpenRuntimeCheckoutAsync(CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (holdCredentialEpoch == null)
+            return new RuntimeCheckout(this, await OpenRuntimeAsync(token), null);
+        if (Volatile.Read(ref retired) != 0) throw new InvalidOperationException("The PostgreSQL source has been retired.");
+        var pool = Volatile.Read(ref _dataSource) ?? throw new ObjectDisposedException(nameof(PostgreSqlConnectionSource));
+        var ownership = holdCredentialEpoch() ?? throw new InvalidOperationException("PostgreSQL credential checkout authority is unavailable.");
+        NpgsqlConnection connection;
+        try
+        {
+            RequireCurrent();
+            connection = await pool.OpenConnectionAsync(token);
+        }
+        catch
+        {
+            ownership.Dispose();
+            throw;
+        }
+        var checkout = new RuntimeCheckout(this, connection, ownership);
+        try
+        {
+            if (PortableBoundary is { } boundary) await VerifyRuntimeAsync(connection, boundary, token);
+            RequireCurrent();
+            return checkout;
+        }
+        catch
+        {
+            await checkout.DisposeAsync();
+            throw;
+        }
+
+        void RequireCurrent()
+        {
+            if (Volatile.Read(ref retired) == 0 && credentialEpoch!()) return;
+            WithdrawPool();
+            throw new InvalidOperationException("The PostgreSQL credential epoch is no longer current.");
+        }
+    }
+
+    internal sealed class RuntimeCheckout(PostgreSqlConnectionSource source, NpgsqlConnection connection, IDisposable? ownership) : IAsyncDisposable
+    {
+        internal NpgsqlConnection Connection { get; } = connection;
+        public async ValueTask DisposeAsync()
+        {
+            // Return the physical connector to its owning pool before releasing the
+            // credential coordinator. A subsequent fence can now clear this idle connector.
+            try { await Connection.DisposeAsync(); }
+            catch when (ownership != null)
+            {
+                UncertainClosures.Add(ownership);
+                source.WithdrawPool();
+                throw;
+            }
+            ownership?.Dispose();
+        }
+    }
+
+    private ValueTask<NpgsqlConnection> OpenRuntimeAsync(CancellationToken cancellationToken)
+    {
         var dataSource = Volatile.Read(ref _dataSource)
             ?? throw new ObjectDisposedException(nameof(PostgreSqlConnectionSource));
-
+        if (Volatile.Read(ref retired) != 0)
+            throw new InvalidOperationException("The PostgreSQL source has been retired.");
         if (cancellationToken.IsCancellationRequested)
             return ValueTask.FromCanceled<NpgsqlConnection>(cancellationToken);
         if (credentialEpoch is not null)
@@ -105,7 +187,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         var connection = PortableBoundary is { } boundary
             ? await OpenVerifiedRuntimeAsync(dataSource, boundary, token)
             : await dataSource.OpenConnectionAsync(token);
-        if (credentialEpoch()) return connection;
+        if (Volatile.Read(ref retired) == 0 && credentialEpoch()) return connection;
         dataSource.Clear();
         await connection.DisposeAsync();
         throw new InvalidOperationException("The PostgreSQL credential epoch changed during checkout.");
@@ -119,20 +201,7 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         var connection = await dataSource.OpenConnectionAsync(token);
         try
         {
-            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
-            using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
-            await configure.ExecuteNonQueryAsync(token);
-            var relations = await ReadRuntimeRelationsAsync(connection, transaction, token);
-            if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
-                !await boundary.VerifySchemaAsync(connection, transaction, true, true, true,
-                    schedulingExists: relations.Scheduling, clarificationExists: relations.Scheduling,
-                    membershipExists: relations.Scheduling, workSourcesExist: relations.WorkSources,
-                    memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
-                    draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
-                    operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
-                    securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, guardrailJournalExists: null, governanceArchiveExists: null, governanceAttributionExists: null, draftContinuationsExist: null, token: token))
-                throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
-            await transaction.RollbackAsync(token);
+            await VerifyRuntimeAsync(connection,boundary,token);
             return connection;
         }
         catch
@@ -140,6 +209,24 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
             await connection.DisposeAsync();
             throw;
         }
+    }
+
+    private static async Task VerifyRuntimeAsync(NpgsqlConnection connection, PortableDatabaseBoundary boundary, CancellationToken token)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+        using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
+        await configure.ExecuteNonQueryAsync(token);
+        var relations = await ReadRuntimeRelationsAsync(connection, transaction, token);
+        if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
+            !await boundary.VerifySchemaAsync(connection, transaction, true, true, true,
+                schedulingExists: relations.Scheduling, clarificationExists: relations.Scheduling,
+                membershipExists: relations.Scheduling, workSourcesExist: relations.WorkSources,
+                memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
+                draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
+                operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
+                securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, guardrailJournalExists: null, governanceArchiveExists: null, governanceAttributionExists: null, draftContinuationsExist: null, token: token))
+            throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
+        await transaction.RollbackAsync(token);
     }
 
     // Each column selects the same schema stage as its former scalar probe. A false value
@@ -217,7 +304,11 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         finally { DisposeRoots(); }
     }
 
-    internal void WithdrawPool() => Volatile.Read(ref _dataSource)?.Clear();
+    internal void WithdrawPool()
+    {
+        if (holdCredentialEpoch != null) Interlocked.Exchange(ref retired, 1);
+        Volatile.Read(ref _dataSource)?.Clear();
+    }
 
     private void DisposeRoots()
     {
