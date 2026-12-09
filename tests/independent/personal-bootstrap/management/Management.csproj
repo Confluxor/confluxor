@@ -3,19 +3,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementAccess.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/PersonalWorkspaceApi.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/BoundedResponseHandoff.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/WorkspaceResponse.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/WorkspaceApi.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementGovernanceHttp.cs" />
+    <ProjectReference Include="../../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
     <ProjectReference Include="../../../../tools/OrchestrixCli/OrchestrixCli.csproj" />
   </ItemGroup>
 </Project>

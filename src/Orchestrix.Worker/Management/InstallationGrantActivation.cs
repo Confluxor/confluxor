@@ -7,7 +7,8 @@ internal static partial class InstallationGrantActivation
 {
     internal const string First = "uninitialized";
     internal sealed record Receipt(int Version, Guid Id, Guid Deployment, Guid? Previous, string PriorRevision,
-        string Revision, string Operator, DateTimeOffset ActivatedAt);
+        string Revision, string Operator, DateTimeOffset ActivatedAt,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? OwnerPrincipal = null);
     [JsonSerializable(typeof(Receipt))]
     private sealed partial class GrantReceiptJson : JsonSerializerContext;
 
@@ -69,13 +70,13 @@ internal static partial class InstallationGrantActivation
 
     private static bool Digest(string text) => text.Length == 64 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    private static Receipt? Active(string path, Guid deployment)
+    internal static Receipt? Active(string path, Guid deployment, Guid? owner = null)
     {
         using var pin = OpenState(path + ".active");
         if (pin == null) return null;
         var bytes = ReadBounded(pin);
         var receipt = JsonSerializer.Deserialize(bytes, GrantReceiptJson.Default.Receipt);
-        if (receipt == null || receipt.Version != 1 || receipt.Id == Guid.Empty || receipt.Deployment != deployment ||
+        if (receipt == null || receipt.Version != 1 || receipt.Id == Guid.Empty || receipt.Deployment != deployment || receipt.OwnerPrincipal != owner ||
             receipt.Revision == null || !Digest(receipt.Revision) || string.IsNullOrWhiteSpace(receipt.Operator))
             throw new InvalidDataException("Invalid installation grant activation.");
         using var evidence = OpenState(path + "." + receipt.Id.ToString("N") + ".receipt");
@@ -104,15 +105,21 @@ internal static partial class InstallationGrantActivation
 
     internal static Guid Activate(string path, Guid deployment, string expected, string approved)
     {
-        if (deployment == Guid.Empty || expected != First && (!Guid.TryParseExact(expected, "D", out var expectedId) || expectedId == Guid.Empty || expectedId.ToString("D") != expected) || !Digest(approved))
+        using var gate = Hold(path, writer:true);
+        return ActivateLocked(path, deployment, null, expected, approved, () => InstallationManagementApi.ReadDeclaration(path, deployment).Revision);
+    }
+
+    // The caller owns the exclusive stable gate across every additional authority acknowledgement.
+    internal static Guid ActivateLocked(string path, Guid deployment, Guid? owner, string expected, string approved, Func<string> readRevision)
+    {
+        if ((deployment == Guid.Empty) != (owner != null && owner != Guid.Empty) || expected != First && (!Guid.TryParseExact(expected, "D", out var expectedId) || expectedId == Guid.Empty || expectedId.ToString("D") != expected) || !Digest(approved))
             throw new InvalidDataException("An exact deployment, prior revision and approved digest are required.");
         var parent = Parent(path);
         using var directory = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(parent) :
             (IDisposable)PosixPrivateStorage.OpenDirectory(parent);
-        using var gate = Hold(path, writer:true);
-        var declaration = InstallationManagementApi.ReadDeclaration(path, deployment);
-        var prior = Active(path, deployment);
-        if (declaration.Revision != approved)
+        var declaration = readRevision();
+        var prior = Active(path, deployment, owner);
+        if (declaration != approved)
             throw new InvalidDataException("Staged declaration differs from approval.");
         var priorId = prior?.Id.ToString("D") ?? First;
         if (prior != null && approved == prior.Revision &&
@@ -123,7 +130,7 @@ internal static partial class InstallationGrantActivation
         var actor = OperatingSystem.IsWindows() ? windowsActor?.User?.Value :
             "uid/" + PosixPrivateStorage.User.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (actor == null) throw new InvalidDataException("Missing local operator identity.");
-        var receipt = new Receipt(1, Guid.NewGuid(), deployment, prior?.Id, prior?.Revision ?? First, approved, actor, DateTimeOffset.UtcNow);
+        var receipt = new Receipt(1, Guid.NewGuid(), deployment, prior?.Id, prior?.Revision ?? First, approved, actor, DateTimeOffset.UtcNow, owner);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(receipt, GrantReceiptJson.Default.Receipt);
         var record = path + "." + receipt.Id.ToString("N") + ".receipt";
         var temporary = record + ".pending";
