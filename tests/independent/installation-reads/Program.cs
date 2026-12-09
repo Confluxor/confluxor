@@ -100,6 +100,15 @@ try
         end.RootElement.GetProperty("accounts")[0].GetProperty("currency").ValueKind != JsonValueKind.Null)
         throw new InvalidDataException("Monetary and nonmonetary resources must stay distinct.");
     WriteGrants();
+    WriteGrants(true, "installation.governance.read");
+    await Read("platform/governance", "other", 403);
+    await Read("platform/governance", "admin", 400, "?actor=other");
+    using var audit = JsonDocument.Parse(await Read("platform/governance", "admin", 200));
+    var evidence = audit.RootElement.GetProperty("decisions").EnumerateArray().Single();
+    if (evidence.GetProperty("outcome").GetString() != "Unconfirmed" || evidence.GetProperty("rule").GetString() != "DeploymentControls" ||
+        evidence.EnumerateObject().Count() != 6 || audit.RootElement.GetProperty("source").GetString() != "retained-operational-events" ||
+        journal.DeploymentRead != deployment) throw new InvalidDataException("Unscoped or misrepresented audit evidence.");
+    WriteGrants();
     journal.Unavailable = true;
     await Read("platform/observability", "admin", 503);
     journal.Unavailable = false;
@@ -138,14 +147,22 @@ sealed class FixtureIssuer : IApiIssuerAdapter
     {
         var now = DateTimeOffset.UtcNow.AddSeconds(-1);
         return new(Issuer, bearer, "management", bearer == "limited" ? ["identity:read"] :
-            ["identity:read", "platform:observe", "platform:configuration:read", "platform:providers:read", "platform:finance:read"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
+            ["identity:read", "platform:observe", "platform:configuration:read", "platform:providers:read", "platform:finance:read", "platform:governance:read"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
     }
 }
-sealed class Journal : IGovernanceDecisionJournal, IGlobalFundingReader
+sealed class Journal : IGovernanceDecisionJournal, IGlobalFundingReader, IInstallationAuditReader
 {
     public List<GovernanceAttribution> Decisions { get; } = [];
     public Guid First { get; } = new("11111111-0000-0000-0000-000000000001");
     public int Reads { get; private set; }
+    public Guid? DeploymentRead { get; private set; }
+    public Task<IReadOnlyList<InstallationAuditEvent>> ReadInstallationAuditAsync(Guid deployment, int maximumRows, CancellationToken token)
+    {
+        if (maximumRows != 101) throw new InvalidDataException("Unbounded audit projection.");
+        DeploymentRead = deployment;
+        return Task.FromResult<IReadOnlyList<InstallationAuditEvent>>([new(Guid.NewGuid(), GovernanceRule.DeploymentControls,
+            GovernanceOutcome.Unconfirmed, DateTimeOffset.UnixEpoch, null, null)]);
+    }
     public Task<IReadOnlyList<GlobalFundingAccount>> ReadGlobalFundingAsync(Guid after, int limit, CancellationToken token)
     {
         Reads++;

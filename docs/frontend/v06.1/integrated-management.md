@@ -25,6 +25,7 @@ Set `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID` and `ORCHESTRIX_MANAGEMENT_
 | `platform observability` | `GET /api/v1/platform/observability` | `platform:observe` and `installation.observability.read`. Returns service readiness, time and a nullable infrastructure sample. |
 | `platform configuration` | `GET /api/v1/platform/configuration` | `platform:configuration:read` and `installation.configuration.read`. Returns effective startup admission, dispatch, publication and disabled-provider settings with their policy digest. |
 | `platform providers` | `GET /api/v1/platform/providers` | `platform:providers:read` and `installation.providers.read`. Reads registered capabilities and a known configured model without acquiring a provider or contacting a service. |
+| `platform governance` | `GET /api/v1/platform/governance` | `platform:governance:read` and `installation.governance.read`. Reads the most recent 100 retained operational decisions for this deployment. Actor identities, tenant events and exception contents are excluded from this projection. |
 | `platform finance` | `GET /api/v1/platform/finance` | `platform:finance:read` and `installation.finance.read`. Lists global accounting ceilings, recorded consumption and reservations as exact decimal strings. Each account retains its resource and unit. |
 | `workspace list` | `GET /api/v1/session/workspaces` | The current human principal's active and invited workspace memberships. Use an exclusive UUID cursor and a page size from 1 through 100. |
 
