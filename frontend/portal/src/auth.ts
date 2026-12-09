@@ -46,11 +46,25 @@ export function callbackCode(event: MessageEvent, origin: string, popup: Window,
     ? data.code as string : null;
 }
 
-export async function signIn(signal: AbortSignal): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
+const bootstrapScope = 'installation:bootstrap';
+function ownerContext(config: ReturnType<typeof record>) {
+  const context = text(config.authenticationContext);
+  if (config.scope !== bootstrapScope || !context || context.length > 256 || /[\s\p{Cc}\p{Cf}]/u.test(context))
+    throw new Error('Invalid owner registration');
+  return context;
+}
+
+export async function ownerRegistrationAvailable(signal: AbortSignal) {
+  const response = await bounded('/console/owner-registration', { signal }, 16_384);
+  ownerContext(record(parse(response.body)));
+}
+
+export async function signIn(signal: AbortSignal, purpose: 'session' | 'bootstrap' = 'session'): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
   const popup = window.open('about:blank', '_blank', 'popup,width=600,height=750');
   if (!popup) throw new ApiError(0, 'Allow the sign-in popup and try again.');
   try {
-    const config = record(parse((await bounded('/console/registration', { signal }, 16_384)).body));
+    const config = record(parse((await bounded(purpose === 'bootstrap' ? '/console/owner-registration' : '/console/registration', { signal }, 16_384)).body));
+    const context = purpose === 'bootstrap' ? ownerContext(config) : null;
     const issuer = secureUrl(config.issuer);
     const discovery = secureUrl(config.discovery);
     const authorization = secureUrl(config.authorizationEndpoint);
@@ -73,6 +87,11 @@ export async function signIn(signal: AbortSignal): Promise<{ secret: string; exp
     const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     authorization.search = new URLSearchParams({ response_type: 'code', client_id: clientId,
       redirect_uri: redirect.href, scope, [resourceParameter]: resource, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+    if (context) {
+      authorization.searchParams.set('prompt', 'login');
+      authorization.searchParams.set('max_age', '0');
+      authorization.searchParams.set('acr_values', context);
+    }
     signal.throwIfAborted();
     const code = await new Promise<string>((resolve, reject) => {
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
@@ -100,6 +119,7 @@ export async function signIn(signal: AbortSignal): Promise<{ secret: string; exp
     }, 32_768)).body));
     if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
       !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error();
+    if (context && result.scope !== undefined && result.scope !== bootstrapScope) throw new Error();
     const expiry = result.expires_in;
     return { secret: result.access_token, canReadIdentity: scope.split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
       ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };

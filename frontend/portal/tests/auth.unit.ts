@@ -121,3 +121,28 @@ describe('callback window', () => {
     expect(location.search).toBe('');
   });
 });
+
+describe('fresh owner proof', () => {
+  const ownerRegistration = { ...registration, scope:'installation:bootstrap', clientId:'fixture-owner', resource:'urn:owner', authenticationContext:'urn:assurance:owner' };
+  it('uses the separate public owner registration with a fresh login and its exact client, audience and assurance', async () => {
+    popupFixture((url, source) => {
+      for (const [key,value] of Object.entries({ client_id:'fixture-owner', resource:'urn:owner', scope:'installation:bootstrap', max_age:'0', prompt:'login', acr_values:'urn:assurance:owner' }))
+        expect(url.searchParams.get(key)).toBe(value);
+      deliver(url,source);
+    });
+    const fetch = responseSequence(ownerRegistration, metadata, { ...secret, scope:'installation:bootstrap' });
+    await expect(signIn(new AbortController().signal, 'bootstrap')).resolves.toMatchObject({canReadIdentity:false});
+    expect(fetch.mock.calls[0]?.[0]).toBe('/console/owner-registration');
+  });
+  it.each([{ scope:'identity:read' }, { authenticationContext:'a b' }, { authenticationContext:'' }, { authenticationContext:'z'.repeat(257) }])('rejects alternate owner authority %#', async change => {
+    const popup = popupFixture();
+    responseSequence({ ...ownerRegistration, ...change });
+    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
+    expect(popup.location.replace).not.toHaveBeenCalled();
+  });
+  it('rejects a bootstrap token returned with different scopes', async () => {
+    popupFixture((url,source) => deliver(url,source));
+    responseSequence(ownerRegistration,metadata,{ ...secret, scope:'installation:bootstrap workspace:admin' });
+    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
+  });
+});

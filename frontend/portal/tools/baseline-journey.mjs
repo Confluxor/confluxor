@@ -239,17 +239,24 @@ async function directoryOnboarding() {
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
   step = 'independent installation grants disclose only the approved host and configuration fields';
-  const [configResponse, healthResponse] = await Promise.all([
+  const [configResponse, healthResponse, providersResponse] = await Promise.all([
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/providers'),
     link(visitor, 'Installation administration').click(),
   ]);
-  for (const reply of [configResponse, healthResponse]) {
+  for (const reply of [configResponse, healthResponse, providersResponse]) {
     assert.equal(reply.status(), 200);
     assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
   }
   const config = await configResponse.json();
   const health = await healthResponse.json();
+  const {providers} = await providersResponse.json();
+  assert.ok(providers.length > 0);
+  for (const provider of providers) {
+    assert.deepEqual(Object.keys(provider).sort(), ['configuredModel','enabled','funding','id','location','modelDiscovery']);
+    await expect(visitor.getByRole('table',{name:'Registered providers'})).toContainText(provider.id);
+  }
   assert.deepEqual(Object.keys(config).sort(), ['admissionEnabled','disabledProviders','dispatchEnabled','owner','publicationEnabled','restartRequired','revision']);
   assert.equal(config.owner,'deployment');
   assert.equal(config.restartRequired,true);
@@ -257,7 +264,7 @@ async function directoryOnboarding() {
   assert.deepEqual(Object.keys(health).sort(),['measurement','observedAtUtc','ready']);
   if (health.measurement !== null) assert.deepEqual(Object.keys(health.measurement).sort(),
     ['busyWorkers','databaseHealth','observedAt','processCpuCores','readyWorkers','residentBytes']);
-  await expect(visitor.getByRole('region',{name:'Effective installation configuration'})).toContainText(config.revision);
+  await expect(visitor.getByRole('region',{name:'Installation startup configuration'})).toContainText(config.revision);
   await expect(visitor.getByRole('region',{name:'Installation health'})).toBeVisible();
   await expect(link(visitor, 'Members & access')).toHaveCount(0);
   const capabilities = '/api/v1/session/capabilities';
@@ -265,15 +272,16 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.read','installation.observability.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.read','installation.observability.read','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'same session loses both installation projections after a fixture-owned policy withdrawal';
   renameSync(directoryMaterial.withdrawn, directoryMaterial.active);
   const revoked = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.deepEqual(revoked.installationGrants, []);
-  await expect(visitor.getByRole('region',{name:'Effective installation configuration'})).toHaveCount(0);
+  await expect(visitor.getByRole('region',{name:'Installation startup configuration'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Installation health'})).toHaveCount(0);
+  await expect(visitor.getByRole('region',{name:'Registered providers'})).toHaveCount(0);
   await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);
@@ -306,6 +314,35 @@ async function directoryOnboarding() {
   return { ownerEntries };
 }
 
+async function personalBootstrap() {
+  step = 'ordinary and owner-bound interactive authentication on a fresh installation';
+  const {page, errors} = await signIn('owner','user');
+  const panel = page.getByRole('region',{name:'Personal installation setup'});
+  const verify = () => button(panel,'Verify owner and check setup').click();
+  const status = '/api/v1/bootstrap/status';
+  const before = await (await assertStatus(page,'GET',status,200,verify)).json();
+  assert.equal(before.state,'unclaimed');
+  assert.equal(before.revision,0);
+  await panel.getByLabel('Personal workspace name').fill('Synthetic personal workspace');
+  step = 'same owner reconfirms and Worker creates a single personal workspace';
+  const claim = await (await assertStatus(page,'POST','/api/v1/bootstrap/personal-workspace',200,
+    () => button(panel,'Verify owner and create workspace').click())).json();
+  assert.equal(claim.owner,before.owner);
+  assert.equal(claim.state,'claimed');
+  await expect(panel).toContainText(claim.receipt);
+  const membership = await (await assertStatus(page,'GET','/api/v1/workspaces/'+claim.workspace+'/membership',200,
+    () => button(panel,'Open personal workspace').click())).json();
+  assert.equal(membership.principal,claim.owner);
+  assert.equal(membership.revision,1);
+  await expect(link(page,'Admin mode')).toBeVisible();
+  await link(page,'Switch workspace').click();
+  const after = await (await assertStatus(page,'GET',status,200,verify)).json();
+  assert.deepEqual(after,{ state:'claimed', owner:claim.owner, revision:1, personalWorkspace:claim.workspace, readinessReceipt:claim.receipt });
+  await expect(panel.getByLabel('Personal workspace name')).toHaveCount(0);
+  assert.deepEqual(errors,[]);
+  return { workspace:claim.workspace, receipt:claim.receipt };
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
@@ -333,7 +370,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding };
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

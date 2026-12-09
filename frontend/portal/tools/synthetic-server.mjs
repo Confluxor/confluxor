@@ -188,10 +188,12 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.observability.read'].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.observability.read','installation.providers.read'].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install || method !== 'GET') return fail(response,404);
+    if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
+      configuredModel:null, modelDiscovery:'Unsupported', funding:'Local', location:'InsideDeployment'}]});
     if (pathname === '/api/v1/platform/configuration') return json(response,{owner:'deployment',revision:'c'.repeat(64),
       admissionEnabled:true,dispatchEnabled:false,publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true});
     if (pathname === '/api/v1/platform/observability') return json(response,{observedAtUtc:stamp,ready:true,

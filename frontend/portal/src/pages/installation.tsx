@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
 import { createScope, DataScope, useRead } from '../session';
-import { Facts, Feedback, Panel } from '../ui';
+import { Facts, Feedback, Panel, Table } from '../ui';
 
 const configurationGrant = 'installation.configuration.read';
+const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -15,7 +16,7 @@ export function installationGrants(value: unknown, principal: string) {
   const grants = new Set<string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant) grants.add(grant.operation);
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant) grants.add(grant.operation);
   }
   return grants;
 }
@@ -88,6 +89,30 @@ export function deploymentSettings(value: unknown) {
     disabledProviders:config.disabledProviders, restartRequired:config.restartRequired};
 }
 
+export function registeredProviders(value: unknown) {
+  const seen = new Set<string>();
+  return rows(record(value).providers).map(provider => {
+    const { id, enabled, configuredModel, modelDiscovery, funding, location } = provider;
+    if (typeof id !== 'string' || !id.trim() || seen.has(id) || typeof enabled !== 'boolean' ||
+      !(configuredModel === null || typeof configuredModel === 'string' && configuredModel.trim()) ||
+      !['Unknown','Unsupported','Unverified','Supported'].includes(String(modelDiscovery)) || typeof modelDiscovery !== 'string' ||
+      !['Unknown','Subscription','PrepaidMonetaryCredit','MeteredMonetary','Local'].includes(String(funding)) || typeof funding !== 'string' ||
+      !['Unspecified','InsideDeployment','OutsideDeployment'].includes(String(location)) || typeof location !== 'string') throw invalid();
+    seen.add(id);
+    return {id, enabled, configuredModel, modelDiscovery, funding, location};
+  });
+}
+
+function Providers() {
+  const view = useRead('/api/v1/platform/providers', registeredProviders);
+  if (withdrawn(view.error)) return null;
+  return <Panel title="Registered providers"><Feedback error={view.error} pending={view.isPending}/>
+    {!view.error && view.data && <Table caption="Registered providers" data={view.data} columns={[
+      {key:'id',title:'Provider'}, {key:'enabled',title:'Enabled at startup'}, {key:'configuredModel'}, {key:'modelDiscovery'}, {key:'funding'}, {key:'location'},
+    ]}/>}
+  </Panel>;
+}
+
 function withdrawn(error: Error | null) { return error instanceof ApiError && [401,403,404].includes(error.status); }
 function Health() {
   const view = useRead('/api/v1/platform/observability', observedHealth);
@@ -100,7 +125,7 @@ function Health() {
 function Configuration() {
   const view = useRead('/api/v1/platform/configuration', deploymentSettings);
   if (withdrawn(view.error)) return null;
-  return <Panel title="Effective installation configuration"><Feedback error={view.error} pending={view.isPending}/>
+  return <Panel title="Installation startup configuration"><Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <>
       <Facts data={view.data} fields={['owner','revision','admissionEnabled','dispatchEnabled','publicationEnabled','restartRequired']}/>
       <h3>Disabled providers</h3>{view.data.disabledProviders.length ?
@@ -111,6 +136,7 @@ function Configuration() {
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
     {access.grants.has(observabilityGrant) && <Health/>}
+    {access.grants.has(providerGrant) && <Providers/>}
     {access.grants.has(configurationGrant) && <Configuration/>}
   </DataScope>;
 }
