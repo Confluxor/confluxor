@@ -8,18 +8,23 @@ namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence
 {
-    public async Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure input, ReadOnlyMemory<byte> payload,
-        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
+    public Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure input, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token) =>
+        DeliverWithCurrentAuthorityAsync(input, payload, currentIdentity, (_,ct) => beginWrite(ct), token);
+
+    public async Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure input, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<Func<bool>,CancellationToken,Task> beginWrite, CancellationToken token)
     {
         if (!input.Valid || payload.IsEmpty) throw new ArgumentException("Invalid operational disclosure scope.", nameof(input));
         var request = Guid.NewGuid();
         var resource = input.ResourceDigest();
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         GovernanceAttribution? accepted = null;
-        return await OperationalResponseDelivery.RunAsync(Mediate, beginWrite, () => RecordGovernanceDecisionAsync(
+        return await OperationalResponseDelivery.RunWithGrantAsync<(Func<bool> Current,CancellationToken Token)>(Mediate,
+            grant => beginWrite(grant.Current,grant.Token), () => RecordGovernanceDecisionAsync(
             accepted! with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token));
 
-        async Task<bool> Mediate(GovernanceOutcome phase, Func<CancellationToken,Task>? handoff)
+        async Task<bool> Mediate(GovernanceOutcome phase, Func<(Func<bool> Current,CancellationToken Token),Task>? handoff)
         {
             try
             {
@@ -33,14 +38,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         (!input.RequiresAdministrator || member.Role == WorkspaceRole.Administrator);
                     // The registration for each run is immutable. Task assignment, revision, freshness and
                     // recipient membership may have changed while the page was assembled.
+                    DateTimeOffset? earliestExpiry = null;
                     if (allowed && input.Runs.Count > 0)
                         allowed = await MatchesRegistrationsAsync(db, input, ct);
                     if (allowed)
                     {
                         foreach (var target in input.Runs.DistinctBy(target => (target.Task, target.Revision)))
                         {
-                            var current = await ReadBacklogAuthorityAsync(db, input.Workspace, target.Task, input.Actor, ct);
-                            if (current?.Scope.Revision == target.Revision && current.Requester == input.Actor) continue;
+                            var window = await ReadBacklogWindowAsync(db, input.Workspace, target.Task, input.Actor, ct);
+                            if (window is { } authorized && authorized.Authority.Scope.Revision == target.Revision &&
+                                authorized.Authority.Requester == input.Actor)
+                            {
+                                if (earliestExpiry is null || authorized.Until < earliestExpiry) earliestExpiry = authorized.Until;
+                                continue;
+                            }
                             allowed = false;
                             break;
                         }
@@ -55,18 +66,28 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         var (evidence, _) = await ReadCurrentProviderEvidenceAsync(db, input.Workspace, input.Actor, input.Runs.Single(), ct);
                         allowed = evidence.SequenceEqual(input.ExpectedProviderEvidence!);
                     }
-                    allowed = allowed && currentIdentity();
+                    var clock = TimeProvider.System;
+                    var started = clock.GetTimestamp();
+                    var now = await DirectoryClockAsync(db,ct);
+                    var validity = new OperationalDisclosureWindow(earliestExpiry,now,started,clock);
+                    bool Current() => currentIdentity() && validity.Open;
+                    allowed = allowed && Current();
                     var decision = Evidence(allowed ? phase : GovernanceOutcome.Denied, member?.Revision);
-                    var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
-                        ?? throw new InvalidOperationException("The database clock is unavailable."));
                     await AppendOperationalEventsAsync(db, [SecurityEvent(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied,
-                        allowed ? input.Workspace : null, null, null, null, null, new DateTimeOffset(now)) with { Governance = decision }], ct);
-                    if (allowed && !currentIdentity()) throw new DisclosureIdentityWithdrawn();
+                        allowed ? input.Workspace : null, null, null, null, null, now) with { Governance = decision }], ct);
+                    if (allowed && !Current()) throw new DisclosureIdentityWithdrawn();
                     if (allowed && handoff != null)
                     {
                         ct.ThrowIfCancellationRequested();
                         // Worker aborts the transport if the local handoff misses its deadline.
-                        await handoff(ct);
+                        using var authority = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        if (validity.Remaining() is { } remaining)
+                        {
+                            if (remaining <= TimeSpan.Zero) throw new DisclosureIdentityWithdrawn();
+                            // A bounded HTTP handoff also has its own subsecond timeout. Never extend the grant.
+                            authority.CancelAfter(remaining < TimeSpan.FromSeconds(5) ? remaining : TimeSpan.FromSeconds(5));
+                        }
+                        await handoff((Current,authority.Token));
                         accepted = decision;
                     }
                     committing();

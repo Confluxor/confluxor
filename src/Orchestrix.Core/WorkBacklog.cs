@@ -334,6 +334,10 @@ public sealed partial class SchedulingTransaction
         return new(task.Id, task.Source, availability, state, owner, delegatePrincipal, revision, task.Issue);
     }
 
+    public DateTimeOffset? BacklogSourceFreshUntil(Guid workspace, Guid taskId) =>
+        importedTaskSources.TryGetValue(taskId, out var source) && source.Workspace == workspace
+            ? workSources[source].Checkpoint.FreshUntil : null;
+
     public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester) =>
         OwnerAuthority(workspace, taskId, requester, ReadBacklogItem(workspace, requester, taskId));
 

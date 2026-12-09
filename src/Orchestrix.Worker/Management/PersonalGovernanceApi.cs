@@ -72,9 +72,9 @@ internal static partial class PersonalGovernanceApi
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.NotFound();
                 }
-                var sent=await store.DeliverOperationalResponseAsync(prepared.Scope,prepared.Bytes,CurrentIdentity,authority=>{
+                var sent=await store.DeliverWithCurrentAuthorityAsync(prepared.Scope,prepared.Bytes,CurrentIdentity,(current,authority)=>{
                     began=true;
-                    return BoundedResponseHandoff.WriteAsync(context,prepared.Bytes,CurrentIdentity,authority);
+                    return BoundedResponseHandoff.WriteAsync(context,prepared.Bytes,current,authority);
                 },deadline.Token);
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 return sent ? Results.Empty : Results.NotFound();

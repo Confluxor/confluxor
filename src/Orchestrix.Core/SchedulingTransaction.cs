@@ -10,6 +10,7 @@ public sealed partial class SchedulingTransaction
     private readonly Dictionary<(Guid Job, long Epoch, Guid Account), ResourceReservation> reservations;
     private readonly Dictionary<Guid, RecordedSettlement> settlements;
     private readonly DateTimeOffset now;
+    public DateTimeOffset TransactionTime => now;
     public const int FormatVersion = 1;
     internal const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
 

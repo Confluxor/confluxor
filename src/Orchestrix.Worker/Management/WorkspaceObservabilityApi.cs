@@ -226,10 +226,10 @@ public static class WorkspaceObservabilityApi
                 var began = false;
                 try
                 {
-                    var allowed = await database.DeliverOperationalResponseAsync(decision, payload, Current, authority =>
+                    var allowed = await database.DeliverWithCurrentAuthorityAsync(decision, payload, Current, (current,authority) =>
                     {
                         began = true;
-                        return BeginWrite(authority);
+                        return BoundedResponseHandoff.WriteAsync(context,payload,current,authority);
                     }, context.RequestAborted);
                     return allowed ? Results.Empty : Results.NotFound();
                 }
@@ -244,21 +244,30 @@ public static class WorkspaceObservabilityApi
 
             // Custom in-process adapters use their own serialized scheduling transaction. Stock
             // Worker construction always selects the journal-backed PostgreSQL adapter above.
-            Task? delivery = null;
-            await storage.TransactAsync(current =>
+            var clock = TimeProvider.System;
+            var start = clock.GetTimestamp();
+            var delivered = await storage.TransactAsync(current =>
             {
                 var member = current.FindMembership(workspace, actor.PrincipalId);
-                if (Current() && member is { Status: MembershipStatus.Active } &&
-                    (!decision.RequiresAdministrator || member.Role == WorkspaceRole.Administrator) &&
-                    targets.All(target => current.ResolveBacklogAuthority(workspace, target.Task, actor.PrincipalId)?.Scope.Revision == target.Revision))
-                    delivery = BeginWrite(context.RequestAborted);
-                return delivery != null;
+                if (!Current() || member is not { Status: MembershipStatus.Active } ||
+                    decision.RequiresAdministrator && member.Role != WorkspaceRole.Administrator) return false;
+                DateTimeOffset? expiry = null;
+                foreach (var target in targets)
+                {
+                    if (current.ResolveBacklogAuthority(workspace,target.Task,actor.PrincipalId)?.Scope.Revision != target.Revision ||
+                        current.BacklogSourceFreshUntil(workspace,target.Task) is not { } until) return false;
+                    if (expiry is null || until < expiry) expiry = until;
+                }
+                // This adapter uses the transaction's own clock. The callback must finish while its lock is held.
+                var valid = new OperationalDisclosureWindow(expiry,current.TransactionTime,start,clock);
+                bool CurrentDuringWrite() => Current() && valid.Open;
+                if (!CurrentDuringWrite()) return false;
+                BoundedResponseHandoff.WriteAsync(context,payload,CurrentDuringWrite,context.RequestAborted)
+                    .GetAwaiter().GetResult();
+                return true;
             }, context.RequestAborted);
-            if (delivery == null) return Results.NotFound();
-            await delivery;
-            return Results.Empty;
+            return delivered ? Results.Empty : Results.NotFound();
 
-            Task BeginWrite(CancellationToken authority) => BoundedResponseHandoff.WriteAsync(context, payload, Current, authority);
         }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>

@@ -24,11 +24,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IClarificationD
                 var result=decision.Apply(tx,currentIdentity,verifiedUser);
                 if (result.Status is SchedulingStatus.Applied or SchedulingStatus.Deferred)
                 {
-                    var after=tx.Snapshot;
-                    if (Guid.TryParse(decision.Scope.Task,out var task))
-                        sourceUntil=after.WorkSources.SingleOrDefault(s=>s.Tasks.Any(t=>t.Id==task))?.Checkpoint.FreshUntil;
+                    if (Guid.TryParse(decision.Scope.Workspace,out var workspace) && Guid.TryParse(decision.Scope.Task,out var task))
+                        sourceUntil=tx.BacklogSourceFreshUntil(workspace,task);
                     if (decision.Change is ClarificationChange.Answer && result.Job?.State==ScheduledState.Queued)
-                        resumed=after.Clarifications.LastOrDefault(item=>item.JobId==decision.Job)?.Inputs;
+                        resumed=tx.Snapshot.Clarifications.LastOrDefault(item=>item.JobId==decision.Job)?.Inputs;
                 }
                 return result;
             },dependencies,token,acknowledged:decision.Evidence,checkBeforeCommit: async (db,result,ct)=>

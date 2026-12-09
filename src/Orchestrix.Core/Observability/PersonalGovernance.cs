@@ -7,6 +7,10 @@ public interface IPersonalGovernanceReader : IGovernanceDecisionJournal
 {
     Task<PersonalGovernancePage?> ReadPersonalGovernanceAsync(Guid workspace, Guid actor, Guid task, Guid run,
         Guid after, int limit, CancellationToken token);
+    Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<Func<bool>, CancellationToken,Task> write, CancellationToken token) =>
+        DeliverOperationalResponseAsync(disclosure, payload, currentIdentity, ct => write(currentIdentity, ct), token);
+
     Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<CancellationToken,Task> write, CancellationToken token);
 }

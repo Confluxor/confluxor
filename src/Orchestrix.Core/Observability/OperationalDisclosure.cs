@@ -43,8 +43,12 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
 /// finish under the resource grant. A failed or incomplete handoff leaves the intent uncertain.</summary>
 public static class OperationalResponseDelivery
 {
-    public static async Task<bool> RunAsync(Func<GovernanceOutcome, Func<CancellationToken,Task>?, Task<bool>> mediate,
-        Func<CancellationToken,Task> write, Func<Task> recordCompletion)
+    public static Task<bool> RunAsync(Func<GovernanceOutcome, Func<CancellationToken,Task>?, Task<bool>> mediate,
+        Func<CancellationToken,Task> write, Func<Task> recordCompletion) =>
+        RunWithGrantAsync(mediate, write, recordCompletion);
+
+    public static async Task<bool> RunWithGrantAsync<TGrant>(Func<GovernanceOutcome, Func<TGrant,Task>?, Task<bool>> mediate,
+        Func<TGrant,Task> write, Func<Task> recordCompletion)
     {
         if (!await mediate(GovernanceOutcome.Unconfirmed, null)) return false;
         var delivered = false;

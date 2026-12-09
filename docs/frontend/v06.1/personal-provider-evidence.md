@@ -21,3 +21,5 @@ An empty result means no eligible dispatch evidence remains in the operational w
 The focused development run built eight .NET projects (exit 0, zero compiler errors and the existing NU1510 restore warning). The Kestrel and CLI fixture passed 18 checks, the PostgreSQL 17.5 WebAssembly fixture passed 32, and the portal component passed 24. The existing personal governance and unresolved HTTP suites passed 16 and 14 checks respectively. TypeScript, targeted ESLint and the private development integrity check exited 0.
 
 Native PostgreSQL with the production role and an integrated Worker/browser journey still require exact-candidate verification. This change adds no dependency, deployment setting or provider assumption. The subscription-first reference remains configurable under the existing policy.
+
+The delivery transaction obtains the current source deadline for every distinct task and revision. The earliest deadline applies to the complete response. The Worker uses the database observation and a monotonic elapsed-time measurement to check that deadline before each HTTP response chunk. A partially delivered response retains its uncertain intent.
