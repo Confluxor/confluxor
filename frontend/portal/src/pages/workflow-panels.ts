@@ -5,3 +5,4 @@ export { default as WorkspaceProviderDelegations } from './workspace-provider-de
 export { InstallationAdministration } from './installation';
 export { WorkspaceProviders } from './workspace-providers';
 export { WorkspaceDirectory, WorkspaceSettings } from './workspace-directory';
+export { WorkspaceDelegatedPolicies } from './workspace-delegated-policies';

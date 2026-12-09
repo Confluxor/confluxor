@@ -87,6 +87,7 @@ public sealed partial class MigrationCatalog
         [1030] = ("team_workspace_creation", "4f1a046cea08dc0a6beb383420daa52b27573159d0467ae25a2b2ac9888d4537"),
         [1031] = ("workspace_provider_read_delegations", "ccf71c2c01566d98730ce1e0fbf98e7abae7d6b3da509a02ef1857bae9dbb388"),
         [1032] = ("telemetry_profiles", "512df023a6aa26ffc29deaca61eab7a48b22bb8289485901bc429d8575526b28"),
+        [1033] = ("workspace_delegated_policies", "7a349f0f62a3b37b3cc649be4001b28aac804abd2bc296380eeefc9fe1a2ebb2"),
         [1034] = ("funding_allocations", "e5162f6dc278251fd4047391c6da2febe29bfe64b4dc0a70ea918db558f6bd56")
     };
     public ImmutableArray<MigrationDefinition> Migrations { get; }

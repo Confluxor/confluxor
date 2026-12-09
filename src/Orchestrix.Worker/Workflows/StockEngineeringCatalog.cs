@@ -539,7 +539,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             var qualified = granted.Plan(plan, work, prompt, settings.Workspace, clock.GetUtcNow());
             return qualified with { Execution = qualified.Execution with
                 { Execution = qualified.Execution.Execution with { ContextBudget = budgetLimit, ContextReceipt = assembled.Receipt with
-                    { ModelRevision = granted.Service.Evidence.ModelRevision, QualifiedRuntimeVersion = granted.Service.ReviewedRuntimeVersion } } } };
+                    { ModelRevision = granted.Service.Evidence.ModelRevision, QualifiedRuntimeVersion = granted.Service.ReviewedRuntimeVersion,
+                      ModelRevisionReference = granted.Service.Evidence.ModelRevision is null ? null : granted.Service.EvidenceDigest.ToLowerInvariant() } } } };
         }
         var route = new RouteIdentity(ProviderId, OfflineEngineeringProvider.Model);
         var now = clock.GetUtcNow();

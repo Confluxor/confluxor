@@ -65,6 +65,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             string path;
             Guid? teamWorkspaceOperation = null;
             WorkspaceDelegationCommand.Receipt? expectedDelegation = null;
+            Func<JsonElement?, bool>? expectedWorkspacePolicy = null;
             var method = HttpMethod.Get;
             byte[]? body = null;
             var poll = 1;
@@ -317,6 +318,32 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     body = WorkspaceDelegationCommand.Encode(workspace, delegatedOp, recipient, previous, grantRevision, disposition, expiry, out expectedDelegation);
                     method = HttpMethod.Post;
                     break;
+                case ["workspace", "routing-policy"]:
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/routing";
+                    break;
+                case ["workspace", "restrict-routing", var routeOperation, var routeRevision, var routeInstallation,
+                    var maximumFallbacks, var routeProviders, var routeFunding, .. var modelRefs]:
+                    body = WorkspacePolicyCommand.Routing(workspace, routeOperation, routeRevision, routeInstallation,
+                        maximumFallbacks, routeProviders, routeFunding, modelRefs, out expectedWorkspacePolicy);
+                    method = HttpMethod.Post;
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/routing";
+                    break;
+                case ["workspace", "governance-delegation", var governancePrincipal, var governanceRule]
+                    when Id(governancePrincipal, out var governanceRecipient) && Id(governanceRule, out var ruleId):
+                    path = root + $"/governance/delegations/{governanceRecipient:D}/{ruleId:D}";
+                    break;
+                case ["workspace", "set-governance-delegation", var policyPrincipal, var policyRule, var governanceOperation,
+                    var governanceRevision, var outerRevision, var policyVersion, var policyDigest, var governanceState, .. var governanceExpiry]
+                    when Id(policyPrincipal, out var targetMember) && Id(policyRule, out var incidentRule):
+                    path = root + $"/governance/delegations/{targetMember:D}/{incidentRule:D}";
+                    body = WorkspacePolicyCommand.Governance(workspace, targetMember, incidentRule, governanceOperation,
+                        governanceRevision, outerRevision, policyVersion, policyDigest, governanceState, governanceExpiry, out expectedWorkspacePolicy);
+                    method = HttpMethod.Post;
+                    break;
+                case ["workspace", "governance-evidence", var evidenceRule, var evidenceVersion]
+                    when Id(evidenceRule, out var verifiedRule) && WorkspacePolicyCommand.PolicyVersion(evidenceVersion, out var verifiedVersion):
+                    path = root + $"/governance/evidence/{verifiedRule:D}/{verifiedVersion}";
+                    break;
                 case ["workspace", "providers"]:
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
                     break;
@@ -451,6 +478,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 return Emit("invalid-response", 502, null, json);
             if (expectedDelegation is not null && response.Code is 200 or 201 &&
                 !WorkspaceDelegationCommand.MatchesReceipt(response.Data, expectedDelegation))
+                return Emit("invalid-response", 502, null, json);
+            if (expectedWorkspacePolicy is not null && response.Code is 200 or 201 && !expectedWorkspacePolicy(response.Data))
                 return Emit("invalid-response", 502, null, json);
             return Emit(response.Status, response.Code, response.Data, json);
         }

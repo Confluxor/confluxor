@@ -18,6 +18,7 @@ const WorkspaceSettings = deferredPanel(panels => panels.WorkspaceSettings);
 const Engineer = deferredPanel(panels => panels.Engineer);
 const Workspace = deferredPanel(panels => panels.default);
 const WorkspaceProviderDelegations = deferredPanel(panels => panels.WorkspaceProviderDelegations);
+const WorkspaceDelegatedPolicies = deferredPanel(panels => panels.WorkspaceDelegatedPolicies);
 const Navigation = createContext<(url: string) => void>(() => undefined);
 export const useNavigate = () => useContext(Navigation);
 export function Link({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
@@ -244,6 +245,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
     {current.page === 'overview' && current.mode==='admin' && authority.administrator && <WorkspaceProviders key={workspace} workspace={workspace}/>}
     {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
+    {current.page === 'overview' && <WorkspaceDelegatedPolicies workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
     {current.page === 'overview' && <WorkspaceProviderDelegations workspace={workspace} actor={authority.principal}
       lifetime={user.life.signal} administrator={current.mode==='admin' && authority.administrator}/>}
   </Suspense></DataScope>;
