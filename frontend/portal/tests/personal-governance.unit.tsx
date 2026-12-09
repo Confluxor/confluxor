@@ -8,7 +8,7 @@ const [w,t,r]=[id(40),id(41),id(42)] as const;
 const stamp='2026-12-09T12:22:00+00:00';
 const row=(i:number) => ({request:id(i),rule:'EngineeringAdmission',outcome:'Allowed',observedAtUtc:stamp});
 const base={workspace:w,task:t,run:r,watermark:stamp,rows:[row(1)],nextAfter:null,
-  coverage:'retained-personal-run-decisions',suppression:'unattributed-and-other-recipients-excluded'};
+  coverage:'operational-window-personal-run-decisions',suppression:'unattributed-and-other-recipients-excluded'};
 const read=(raw:unknown,after?:string) => personalEvidence(raw,w,t,r,after);
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it.each([{workspace:id(3)},{task:id(3)},{run:id(3)},{coverage:'all'},{suppression:null},{watermark:0},
@@ -39,7 +39,7 @@ it('pages exact personal decisions and removes prior evidence after withdrawal',
   const {scope}=createScope('synthetic',w,()=>{},new AbortController().signal);
   render(<DataScope scope={scope}><PersonalGovernance task={t} run={r}/></DataScope>);
   await screen.findByRole('table');fireEvent.click(screen.getByRole('button',{name:'Next decisions'}));
-  await screen.findByText('No attributed decisions were retained on this page.');
+  await screen.findByText('No matching decisions remain in the operational window on this page.');
   expect(seen.at(-1)).toContain('after='+id(25));
   fireEvent.click(screen.getByRole('button',{name:'First decisions'}));await screen.findByRole('table');
   withdrawn=true;fireEvent.click(screen.getByRole('button',{name:'Refresh personal evidence'}));

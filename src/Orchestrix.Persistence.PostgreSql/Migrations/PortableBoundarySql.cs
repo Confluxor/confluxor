@@ -295,6 +295,18 @@ internal static class PortableBoundarySql
                  AND t.tgnargs=0 AND t.tgqual IS NULL
            ) ELSE to_regclass('observability.governance_archive') IS NULL
                  AND to_regprocedure('observability.archive_governance_event()') IS NULL END
+           AND NOT EXISTS (
+               SELECT FROM (VALUES
+                   ('observability.personal_governance_actor_seek', 'CREATE INDEX personal_governance_actor_seek ON observability.operational_events USING btree (workspace_id, task_id, run_id, ((governance ->> ''actor''::text)), (((governance ->> ''request''::text))::uuid)) WHERE ((governance IS NOT NULL) AND (task_id IS NOT NULL) AND (run_id IS NOT NULL))'),
+                   ('observability.personal_governance_request_head', 'CREATE INDEX personal_governance_request_head ON observability.operational_events USING btree (workspace_id, task_id, run_id, (((governance ->> ''request''::text))::uuid), sequence DESC) WHERE ((governance IS NOT NULL) AND (task_id IS NOT NULL) AND (run_id IS NOT NULL))')
+               ) expected(name,definition)
+               LEFT JOIN pg_index px ON px.indexrelid=to_regclass(expected.name)
+               LEFT JOIN pg_class ix ON ix.oid=px.indexrelid
+               WHERE to_regclass(expected.name) IS NOT NULL AND (px.indexrelid IS NULL OR
+                   px.indrelid IS DISTINCT FROM to_regclass('observability.operational_events') OR
+                   ix.relowner<>i.owner_oid OR NOT(px.indisvalid AND px.indisready AND px.indislive) OR
+                   pg_get_indexdef(px.indexrelid)<>expected.definition)
+           )
            AND (to_regclass('orchestration.membership_directory_by_principal') IS NULL OR EXISTS (
                SELECT FROM pg_index dx JOIN pg_class ix ON ix.oid=dx.indexrelid
                WHERE dx.indexrelid=to_regclass('orchestration.membership_directory_by_principal')

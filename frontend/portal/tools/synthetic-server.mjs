@@ -399,7 +399,7 @@ async function serve(request, response) {
   }
   if (resource === 'self' && a === 'governance') {
     if (workspace !== W || principal !== USER || searchParams.get('task') !== T || searchParams.get('run') !== R) return fail(response,404);
-    return json(response,{workspace:W,task:T,run:R,coverage:'retained-personal-run-decisions',
+    return json(response,{workspace:W,task:T,run:R,coverage:'operational-window-personal-run-decisions',
       suppression:'unattributed-and-other-recipients-excluded',watermark:stamp,nextAfter:null,
       rows:[{request:DISPATCH,rule:'DispatchAuthority',outcome:'Unconfirmed',observedAtUtc:stamp}]});
   }

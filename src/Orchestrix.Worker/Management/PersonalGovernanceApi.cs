@@ -49,7 +49,7 @@ internal static partial class PersonalGovernanceApi
                     return Results.NotFound();
                 }
                 var result=new Page(workspace,task,run,[..page.Rows.Select(row=>new Decision(row.Request,row.Rule.ToString(),row.Outcome.ToString(),row.ObservedAtUtc))],
-                    "retained-personal-run-decisions","unattributed-and-other-recipients-excluded",page.Watermark,page.NextAfter);
+                    "operational-window-personal-run-decisions","unattributed-and-other-recipients-excluded",page.Watermark,page.NextAfter);
                 var bytes=JsonSerializer.SerializeToUtf8Bytes(result,PersonalGovernanceWire.Default.Page);
                 var scope=new OperationalDisclosure(workspace,actor.PrincipalId,"self-governance",
                     FormattableString.Invariant($"task={task:D}&run={run:D}&after={after:D}&limit={limit}"),[page.Target]);
@@ -60,6 +60,7 @@ internal static partial class PersonalGovernanceApi
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 return sent ? Results.Empty : Results.NotFound();
             }
+            catch (OperationalQueryCapacityException) { return Results.StatusCode(429); }
             catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException)
             {
                 if (began) {context.Abort();return Results.Empty;}

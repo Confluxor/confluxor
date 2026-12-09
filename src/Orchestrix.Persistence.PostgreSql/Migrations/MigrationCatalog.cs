@@ -80,6 +80,7 @@ public sealed partial class MigrationCatalog
         [1023] = ("bootstrap_owner_fence", "f030bc3bc2691cde13d84199d1daafebd6dbe626d90c60fad4dca79e8116c749"),
         [1024] = ("engineering_generation", "d8f40511622a4c1283c4c61ad42a3d38e929001fb64cd76dfabdb71b9dbe862f"),
         [1025] = ("global_funding_ceilings", "440adcce49d0ce727e5995bfa151dbb250964b3f832c762a04ec41c054c8df64"),
+        [1028] = ("personal_governance_seek", "81ffbbd5bc17d24bb644686213974beecd654b9894e117cb36c79cf5b8ffdcda"),
         [1026] = ("funding_wake_progress", "0c41f42ad69cf5c57391ee450b5cefa0e9ec6e0c7bf395577d1aee960b29ec41")
     };
     public ImmutableArray<MigrationDefinition> Migrations { get; }

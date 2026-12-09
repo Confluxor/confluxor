@@ -12,7 +12,7 @@ const invalid = () => new ApiError(0,'The returned governance evidence does not 
 export function personalEvidence(raw:unknown, workspace:string, task:string, run:string, after:string|undefined) {
   const page = record(raw);
   if (!sameId(page.workspace,workspace) || !sameId(page.task,task) || !sameId(page.run,run) ||
-      page.coverage !== 'retained-personal-run-decisions' || page.suppression !== 'unattributed-and-other-recipients-excluded' ||
+      page.coverage !== 'operational-window-personal-run-decisions' || page.suppression !== 'unattributed-and-other-recipients-excluded' ||
       !utc(page.watermark)) throw invalid();
   let prior = after?.toLowerCase() ?? '';
   const entries = rows(page.rows).map(({request,rule,outcome,observedAtUtc}) => {
@@ -35,10 +35,10 @@ export function PersonalGovernance({task,run}:{task:string;run:string}) {
   return <Panel title="Personal governance evidence" actions={<button type="button" onClick={() => void result.refetch()}>Refresh personal evidence</button>}>
     <Feedback error={result.error} pending={result.isPending}/>
     {page && <>
-      <p>Latest retained decision per request attributed to you for this run, as of {page.watermark}. Decisions for other recipients and unattributed events are excluded.</p>
+      <p>This page shows the latest decision per request attributed to you in the current operational window, as of {page.watermark}. Archived decisions require separate access. Decisions for other recipients and unattributed events are excluded.</p>
       {page.entries.length ? <Table caption="Personal decisions for this run" data={page.entries}
         columns={[{key:'request',title:'Request ID'},{key:'rule'},{key:'outcome'},{key:'observedAtUtc',title:'Observed at (UTC)'}]}/> :
-        <p>No attributed decisions were retained on this page.</p>}
+        <p>No matching decisions remain in the operational window on this page.</p>}
       <button type="button" disabled={!after} onClick={() => setAfter(undefined)}>First decisions</button>
       <button type="button" disabled={!page.next} onClick={() => { if (page.next) setAfter(page.next); }}>Next decisions</button>
     </>}

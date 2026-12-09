@@ -19,26 +19,44 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalGovern
             if (!await MatchesRegistrationsAsync(db,new(workspace,actor,"self-governance","",[target]),ct)) return null;
             var watermark = await DirectoryClockAsync(db,ct);
             using var command = db.Command("""
-                WITH latest AS (
-                  SELECT DISTINCT ON ((governance->>'request')::uuid)
-                         (governance->>'request')::uuid AS request, governance, observed_at
-                    FROM observability.operational_events
-                   WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND persisted_at <= $8
-                     AND (governance->>'request')::uuid > $5
-                   ORDER BY (governance->>'request')::uuid, sequence DESC
+                WITH RECURSIVE scan(request,steps,visible_count,visible,governance,observed_at) AS (
+                    SELECT $5::uuid,0,0,false,NULL::jsonb,NULL::timestamptz
+                    UNION ALL
+                    SELECT candidate.request, prior.steps+1, prior.visible_count+allowed.visible::int,
+                           allowed.visible, head.governance, head.observed_at
+                      FROM scan prior
+                      CROSS JOIN LATERAL (
+                          SELECT (governance->>'request')::uuid AS request
+                            FROM observability.operational_events
+                           WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND governance IS NOT NULL
+                             AND governance->>'actor'=$4 AND (governance->>'request')::uuid>prior.request
+                           ORDER BY (governance->>'request')::uuid LIMIT 1
+                      ) candidate
+                      CROSS JOIN LATERAL (
+                          SELECT governance, observed_at, persisted_at FROM observability.operational_events
+                           WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND governance IS NOT NULL
+                             AND (governance->>'request')::uuid=candidate.request
+                           ORDER BY sequence DESC LIMIT 1
+                      ) head
+                      CROSS JOIN LATERAL (SELECT coalesce(head.persisted_at <= $8
+                             AND head.governance->>'version'='1' AND head.governance->>'actor'=$4
+                             AND (head.governance->>'recipient' IS NULL OR head.governance->>'recipient'=$4)
+                             AND (head.governance->>'workspace' IS NULL OR head.governance->>'workspace'=$6)
+                             AND head.governance->>'privilegedEffect' IS NULL AND head.governance->>'deployment' IS NULL,
+                             false) AS visible) allowed
+                     WHERE prior.steps<129 AND prior.visible_count<$7
                 )
-                SELECT request, (governance->>'rule')::int AS rule, (governance->>'outcome')::int AS outcome, observed_at
-                  FROM latest
-                 WHERE governance->>'version'='1' AND governance->>'actor'=$4
-                   AND (governance->>'recipient' IS NULL OR governance->>'recipient'=$4)
-                   AND (governance->>'workspace' IS NULL OR governance->>'workspace'=$6)
-                   AND governance->>'privilegedEffect' IS NULL AND governance->>'deployment' IS NULL
-                 ORDER BY request LIMIT $7
+                SELECT scan.request, (scan.governance->>'rule')::int AS rule,
+                       (scan.governance->>'outcome')::int AS outcome, scan.observed_at, budget.exhausted
+                  FROM (SELECT EXISTS(SELECT FROM scan WHERE steps=129 AND visible_count<$7) AS exhausted) budget
+                  LEFT JOIN scan ON scan.visible ORDER BY scan.request
                 """,Uuid(workspace),Uuid(task),Uuid(run),Text(actor.ToString("D")),Uuid(after),Text(workspace.ToString("D")),Big(limit+1),Time(watermark));
             var rows = new List<PersonalGovernanceDecision>();
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
+                if (reader.GetBoolean(4)) throw new OperationalQueryCapacityException();
+                if (reader.IsDBNull(0)) continue;
                 var rule = (GovernanceRule)reader.GetInt32(1);
                 var outcome = (GovernanceOutcome)reader.GetInt32(2);
                 if (!Enum.IsDefined(rule) || !Enum.IsDefined(outcome)) throw new InvalidDataException("Unknown governance decision format.");

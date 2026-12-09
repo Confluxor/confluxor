@@ -48,7 +48,7 @@ try
             if (!bytes.SequenceEqual(store.LastSeal) || page.GetProperty("run").GetGuid()!=store.Run ||
                 page.GetProperty("rows")[0].GetProperty("request").GetGuid()!=store.Request ||
                 page.GetProperty("rows")[0].EnumerateObject().Count()!=4 ||
-                page.GetProperty("coverage").GetString()!="retained-personal-run-decisions") throw new Exception("Unsealed disclosure.");
+                page.GetProperty("coverage").GetString()!="operational-window-personal-run-decisions") throw new Exception("Unsealed disclosure.");
         }
         else if(bytes.Length!=0) throw new Exception("Refusal exposed a result.");
         Console.WriteLine($"PASS HTTP {(int)status} {suffix}");
