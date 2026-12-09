@@ -6,6 +6,13 @@ For a V06 registered suite inventory failure, check the exact protected PostgreS
 
 ## V06 database and service verification
 
+When a configured self-identity request returns HTTP 503, check whether the
+deployment declares a governance deployment ID or composes a scheduler store.
+Those profiles require acknowledgment from the existing security-decision
+journal before returning identity bytes. Check journal readiness and verify a
+current bearer on retry. An unconfirmed delivery records a possible local HTTP
+handoff under its original request ID. [Identity verification and limits](verification/v06-self-identity-disclosure.md)
+
 If the isolated T05 exact-approval preflight stalls before any API
 response, check the fixture's host builder and use private canonical
 scratch with `DOTNET_USE_POLLING_FILE_WATCHER=1`, already selected by

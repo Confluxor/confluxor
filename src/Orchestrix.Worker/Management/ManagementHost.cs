@@ -269,6 +269,10 @@ public static class ManagementHost
             builder.Logging.ClearProviders();
             builder.WebHost.UseKestrel().PreferHostingUrls(false);
             builder.Services.AddRouting();
+            if (identity is not null)
+                builder.Services.AddSingleton(new SelfIdentityDisclosure(scheduling as IGovernanceDecisionJournal,
+                    journalRequired: scheduling is not null || operationConfiguration.Deployment is not null,
+                    operationConfiguration.Deployment, epoch is null ? null : epoch.Current));
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
             if (epoch is not null)
                 builder.Services.AddHostedService(services => PostgreSqlRuntimeEpoch.Monitor(epoch,
@@ -680,12 +684,11 @@ public static class ManagementHost
                 tokenSignature = status.TokenSignature.ToString()
             });
         });
-        app.MapGet("/api/v1/identity", (HttpContext context) =>
-            identity.Authorize(context.Request.Headers.Authorization, "identity:read", ApiIdentityKind.User, Transport(context))
-                is { } actor ? Results.Json(actor) : Results.Unauthorized());
-        app.MapGet("/api/v1/service-identity", (HttpContext context) =>
-            identity.Authorize(context.Request.Headers.Authorization, "service:identify", ApiIdentityKind.Service, Transport(context))
-                is { } actor ? Results.Json(actor) : Results.Unauthorized());
+        var disclosure = app.Services.GetService<SelfIdentityDisclosure>() ?? SelfIdentityDisclosure.Standalone;
+        app.MapGet(SelfIdentityDisclosure.User.Route, (Func<HttpContext, Task<IResult>>)(context =>
+            disclosure.WriteAsync(context, identity, SelfIdentityDisclosure.User, Transport)));
+        app.MapGet(SelfIdentityDisclosure.Service.Route, (Func<HttpContext, Task<IResult>>)(context =>
+            disclosure.WriteAsync(context, identity, SelfIdentityDisclosure.Service, Transport)));
         if (questions is not null)
             questions.Map(app, context => Transport(context), identity);
     }

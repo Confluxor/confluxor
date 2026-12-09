@@ -339,6 +339,12 @@ On Windows, stage the management identity configuration and current revocation f
 
 The management identity file accepts `PolicyVersion: 1`. Omitting the version selects the existing version 1 profile. Each dimension, `Transport` and `Signature`, accepts `Classical`, `PostQuantumRequired` or `HybridRequired`. A hybrid requirement needs independently verified hybrid evidence for that dimension. The stock listener reports classical TLS evidence. Each issuer key pins one signing algorithm through its optional `Algorithm` field. Existing keys default to `RS256`; `PS256` selects RSA-PSS with SHA-256. The token header must match that pin. Enabling live key withdrawal requires one identifier per public key within each issuer. The built-in verifiers use platform RSA. Deployments requiring hybrid or post-quantum evidence remain ineligible on that path. `GET /health/identity-crypto` exposes the version and assessment for each dimension. The signature status on this credential-free health route is unverified. Unsupported configured policy versions prevent startup.
 
+Direct user and service identification use separate scopes. Deployments with
+an atomic scheduler store or an explicit `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID`
+require an available governance decision journal for these requests.
+Standalone identity with neither setting retains the same transport, scope
+and withdrawal checks. [Direct management API](implementation/milestone-core.md#direct-management-api)
+
 `ClockSkewSeconds` defaults to zero. An explicit value from 0 through 60 permits an issue or start time that far ahead of the worker clock. Expiry is strict, the configured 1–900 second maximum lifetime still applies, and expiry must follow both issue and start.
 
 Operators can configure `RevocationFile` as an absolute path owned by the trusted supervisor. When configured, startup requires a complete version 1 file. For example, before any withdrawals its contents are:

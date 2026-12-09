@@ -60,6 +60,13 @@ controls queued and resumed work. Membership administration and task-owner
 question authority have distinct rules. PostgreSQL is an optional adapter
 for the atomic store. See the [T01 boundary](diagrams.md#t01-draft-boundaries).
 
+The Worker keeps explicit self-identity disclosure separate from workspace
+membership. User and service routes verify their own grants and recheck the
+same bearer before accepting response bytes. When the deployment composes a
+scheduler store or declares a governance deployment ID, the existing journal
+must acknowledge intent and a pending exact-payload receipt first. Standalone
+identity keeps its original scope. [CORE handoff flow](diagrams.md#core-draft-boundaries)
+
 T02 drafts a server-side backlog over the same atomic store. Configured
 adapters read only approved Jira projects or GitHub repositories. Clients use
 the scoped management API. Task revision, ownership and freshness participate

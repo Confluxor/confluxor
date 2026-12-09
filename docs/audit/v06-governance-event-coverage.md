@@ -38,6 +38,17 @@ Migration 18/1018 adds typed attribution to the existing journal and transaction
 | 26 Development policy, host administration and external identity/credential configuration | External | Development integrity, migration verifier, host-provisioning and identity authorities | External authority. The Worker cannot attest the operator, exact admin action or the durability of its evidence solely from process configuration. | Require independently administered records if these actions change runtime policy, permissions or custody. Host-admin actions outside the product are not contained by its journal. |
 
 
+## Self-identity route coverage
+
+The direct user and service self-identity routes use the existing RouteScope
+journal record for their governed profile. An acknowledged intent and exact
+pending receipt precede body handoff. The Worker appends a denial after a
+withdrawal detected before handoff, or records an observed local result after
+a completed handoff. The route retains pending evidence when local delivery is
+uncertain. Loopback Kestrel and an injected journal confirm this slice.
+Physical PostgreSQL acknowledgment, retention and custody still require
+qualification. [Self-identity verification](../verification/v06-self-identity-disclosure.md)
+
 ## Focused continuation evidence
 
 Before the final focused continuation, this matrix recorded 21 covered paths. The continuation qualifies paths 12 and 13, for 23 covered, 2 conditional paths inactive as preventive gates in the stock deployment, and 1 external authority. The other 21 covered dispositions are unchanged.

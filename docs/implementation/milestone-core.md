@@ -67,6 +67,17 @@ independently denies classical signatures. The host passes only the resolved
 internal principal into question operations. User bearers are scoped to the
 HTTP request.
 
+These two GETs return the verified caller's own internal principal ID and
+numeric identity kind. Each rechecks its original bearer, current issuer and
+link trust, transport and any configured credential epoch before the bounded
+HTTP body handoff. A profile with an atomic scheduler store or an explicit
+governance deployment ID requires the existing governance decision journal.
+A missing or unconfirmed pre-write receipt returns HTTP 503 before disclosure.
+A withdrawn bearer returns HTTP 401 when caught before response start.
+Standalone identity can operate without a scheduler or governance deployment ID.
+This mode performs the same current-authority check for the self identity
+projection. [Evidence and scope](../verification/v06-self-identity-disclosure.md)
+
 With `ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB=portable`, the host composes the
 portable production runtime profile with verified PostgreSQL TLS. Set
 `ORCHESTRIX_MANAGEMENT_DB_HOST`, `ORCHESTRIX_MANAGEMENT_DB_PORT` and the

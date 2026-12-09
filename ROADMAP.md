@@ -25,6 +25,11 @@ Both Windows architectures passed scoped native management qualification on thei
 
 ## Approved V06 to public V1 sequence
 
+The direct user and service self-identity disclosures now require current
+recipient authority at the HTTP handoff and acknowledged evidence in governed
+deployments. Physical journal fault and independent end-to-end qualification
+remain open. [Verification scope](docs/verification/v06-self-identity-disclosure.md)
+
 | Milestone | Deliverable |
 | --- | --- |
 | V06 | Architecture, governance and security completion |

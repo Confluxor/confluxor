@@ -14,6 +14,14 @@ The portable catalog verifier checks the policy, its role and its expressions on
 
 ## Consequences
 
+The governed Worker also uses this retained decision journal for the two
+direct self-identity routes. Their versioned route grant, verified actor,
+recipient and exact response digest bind intent, an unconfirmed pre-write
+receipt and the observed local HTTP result. The standalone CORE identity
+profile has no scheduler store or governance deployment ID and authenticates
+only its minimal self projection under this contract.
+[Self-identity boundary](../verification/v06-self-identity-disclosure.md)
+
 Deployment upgrades the catalog before enabling a V06 management worker. Review binary rollback against schema compatibility. Restoring an older application must preserve all decisions and reconcile ambiguous effects before resuming. The migration does not introduce a second outbox, immutable proof store, global retention limit or operator exception path. Independent evidence custody, safe retention policy and end-to-end journal completeness remain qualification requirements.
 
 [Enforcement map](../audit/v06-enforcement-map.md) · [Recovery and upgrade](../deployment/recovery.md)
