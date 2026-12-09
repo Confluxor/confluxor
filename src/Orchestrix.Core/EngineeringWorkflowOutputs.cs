@@ -11,9 +11,16 @@ public interface IEngineeringOutputStore
     Task<string?> ReadAsync(Guid dispatch, CancellationToken token);
 }
 
+public sealed record AuthorizedEngineeringOutput(Guid Dispatch, WorkflowMode Mode, EngineeringModeOutput Output);
+
 public sealed partial class EngineeringWorkflowService
 {
+    public IWorkspaceResponseDelivery? ResponseDelivery => storage as IWorkspaceResponseDelivery;
+
     public async Task<EngineeringModeOutput?> ReadOutputAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token) => (await ReadOutputDisclosureAsync(workspace,task,principal,run,token))?.Output;
+
+    public async Task<AuthorizedEngineeringOutput?> ReadOutputDisclosureAsync(Guid workspace, Guid task, Guid principal,
         Guid run, CancellationToken token)
     {
         if (outputs is null) return null;
@@ -21,7 +28,8 @@ public sealed partial class EngineeringWorkflowService
         if (accepted is null) return null;
         var response = await outputs.ReadAsync(accepted.Value.Dispatch, token);
         var output = EngineeringModeOutput.Parse(accepted.Value.Mode, response);
-        return output is not null && await ResolveAsync() == accepted ? output : null;
+        return output is not null && await ResolveAsync() == accepted
+            ? new(accepted.Value.Dispatch,accepted.Value.Mode,output) : null;
 
         Task<(Guid Dispatch, WorkflowMode Mode)?> ResolveAsync() =>
             scheduler.ReadAuthorizedOutputAsync(workspace, task, principal, run, token);
