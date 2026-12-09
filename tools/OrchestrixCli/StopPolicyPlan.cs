@@ -92,7 +92,8 @@ internal static class StopPolicyPlan
     private static Controls Validate(string admission, string dispatch, string publication, string[] disabled)
     {
         if (disabled.Length > 128 ||
-            disabled.Any(id => id.Length is < 1 or > 128 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))) ||
+            disabled.Any(id => !WorkspaceProviderCommand.QualifiedReference(id) &&
+                (id.Length is < 1 or > 128 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))) ||
             disabled.Distinct(StringComparer.Ordinal).Count() != disabled.Length || string.Join(',', disabled).Length > 4096)
             throw new ArgumentException("Invalid disabled provider identifiers.");
         return new(Enabled(admission), Enabled(dispatch), Enabled(publication), disabled);

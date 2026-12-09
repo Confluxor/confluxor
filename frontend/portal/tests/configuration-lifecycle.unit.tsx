@@ -41,12 +41,12 @@ it('persists only the confirmed stage with exact expected deployment, values and
   });
   await screen.findByText('Stage managed startup settings');
   fireEvent.click(screen.getByLabelText('Allow admission'));
-  fireEvent.change(screen.getByLabelText('Managed disabled providers'),{target:{value:'p/q'}});
+  fireEvent.change(screen.getByLabelText('Managed disabled providers'),{target:{value:'/unqualified'}});
   expect((screen.getByText('Stage settings',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('Managed disabled providers'),{target:{value:'a,b'}});
+  fireEvent.change(screen.getByLabelText('Managed disabled providers'),{target:{value:'a,b,catalog:team/fixture'}});
   confirm('Stage settings');
   await waitFor(()=>expect(payloads).toHaveLength(1));
-  expect(payloads[0]).toEqual({version:1,expectedVersion:0,expectedBase:base,sourceVersion:0,operation:expect.any(String),proposed:{...values,admissionEnabled:false,disabledProviders:['a','b']}});
+  expect(payloads[0]).toEqual({version:1,expectedVersion:0,expectedBase:base,sourceVersion:0,operation:expect.any(String),proposed:{...values,admissionEnabled:false,disabledProviders:['a','b','catalog:team/fixture']}});
 });
 it('replays identical ambiguous operations and uses a new identity after an explicit edit',async()=>{
   const seen:string[]=[];
@@ -105,7 +105,7 @@ it('cancels an in-flight write after scope withdrawal',async()=>{
 });
 it.each([{version:-1},{operation:''},{actor:''},{baseRevision:'A'.repeat(64)},{sourceVersion:-1},{sourceVersion:1},{action:'other'},
   {action:'activate'},{value:{...event.value,disabledProviders:null}},{value:{...event.value,disabledProviders:['a','a']}},
-  {value:{...event.value,disabledProviders:['a/b']}},{value:{...event.value,revision:''}},
+  {value:{...event.value,disabledProviders:['/bad-start']}},{value:{...event.value,revision:''}},
   ...['admissionEnabled','dispatchEnabled','publicationEnabled'].map(key=>({value:{...event.value,[key]:0}}))
 ])('rejects invalid lifecycle events %#',changes=>expect(()=>lifecycleEvent({...event,...changes})).toThrow());
 it.each([{owner:'unknown'},{version:1},{loadedVersion:-1},{loadedVersion:1},{baseRevision:'bad'},{runningRevision:'bad'},{rollbackVersions:null},

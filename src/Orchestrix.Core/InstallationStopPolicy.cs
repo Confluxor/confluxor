@@ -6,8 +6,13 @@ namespace Orchestrix.Core.Workflows;
 /// <summary>Only the deployment's public engineering stops. Credentials, long-lived exceptions and money are separate authorities.</summary>
 public sealed record InstallationStopPolicy(bool AdmissionEnabled, bool DispatchEnabled, bool PublicationEnabled, string[] DisabledProviders)
 {
+    // Declarations predating qualified gateway IDs can start with punctuation.
+    public static bool ValidProviderReference(string? value) =>
+        Scheduling.WorkspaceProviderPolicy.ValidProvider(value) ||
+        value is { Length: > 0 and <= 128 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
     public bool Valid => DisabledProviders is { Length: <= 128 } &&
-        DisabledProviders.All(id => id is { Length: >= 1 and <= 128 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) &&
+        DisabledProviders.All(ValidProviderReference) &&
         string.Join(',', DisabledProviders).Length <= 4096 && DisabledProviders.Distinct(StringComparer.Ordinal).Count() == DisabledProviders.Length;
 
     public string Revision => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(

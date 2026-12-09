@@ -24,8 +24,7 @@ public sealed class EngineeringOperationalControls
     public void StopAll() => Interlocked.Or(ref stopped, Admission | Dispatch | Publication);
     public void DisableProvider(string provider)
     {
-        if (string.IsNullOrWhiteSpace(provider) || provider.Length > 128 ||
-            !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+        if (!InstallationStopPolicy.ValidProviderReference(provider))
             throw new ArgumentException("Invalid provider identifier.", nameof(provider));
         disabledProviders.TryAdd(provider, 0);
     }

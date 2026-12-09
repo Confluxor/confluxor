@@ -52,8 +52,7 @@ public sealed class ManagementOperationalConfiguration
         var providers = configured is null ? [] : configured.Split(',').Select(value => value.Trim()).ToImmutableArray();
         if (configured?.Length > 4096 || providers.Length > 128 ||
             providers.Distinct(StringComparer.Ordinal).Count() != providers.Length ||
-            providers.Any(provider => provider.Length is < 1 or > 128 ||
-                !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            !providers.All(InstallationStopPolicy.ValidProviderReference))
             throw new InvalidOperationException("Invalid disabled provider identifiers.");
         var deployment = environment("ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID");
         if (deployment is null) return new(admission, dispatch, publication, providers, null);

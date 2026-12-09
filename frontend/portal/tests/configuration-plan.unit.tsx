@@ -67,5 +67,7 @@ it.each([ {version:2},{owner:'operator'},{current:{...initial,revision:proposed.
 it.each(['dup,dup','a,,b','with space','invalid!','a'.repeat(129),Array.from({length:129},(_,i)=>String(i)).join(','),
   Array.from({length:40},(_,i)=>'a'.repeat(126)+i).join(',')])('rejects an invalid provider set %#', raw => expect(providersInput(raw)).toBeNull());
 it('accepts case-sensitive and empty disable lists', () => {
+  expect(providersInput('vendor:region/default, _legacy')).toEqual(['vendor:region/default','_legacy']);
+  expect(providersInput('_bad/namespace')).toBeNull();
   expect(providersInput(' ')).toEqual([]); expect(providersInput('x, X, local.test-1_a')).toEqual(['x','X','local.test-1_a']);
 });

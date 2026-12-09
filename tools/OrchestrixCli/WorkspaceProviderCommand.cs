@@ -5,15 +5,16 @@ namespace Orchestrix.Cli;
 
 internal static class WorkspaceProviderCommand
 {
+    internal static bool QualifiedReference(string id) => id.Length is > 0 and <= 128 && char.IsAsciiLetterOrDigit(id[0]) &&
+        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/');
+
     internal static byte[] Encode(string operation, string expected, string installation, string[] providers)
     {
         if (!Guid.TryParseExact(operation, "D", out var id) || id == Guid.Empty ||
             !long.TryParse(expected, NumberStyles.None, CultureInfo.InvariantCulture, out var revision) ||
             revision is < 0 or long.MaxValue || installation.Length != 64 || !installation.All(char.IsAsciiHexDigitLower) ||
             providers.Length > 64 || providers.Distinct(StringComparer.Ordinal).Count() != providers.Length ||
-            providers.Any(provider => provider.Length is < 1 or > 128 ||
-                !char.IsAsciiLetterOrDigit(provider[0]) ||
-                !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/')))
+            !providers.All(QualifiedReference))
             throw new ArgumentException("Invalid workspace provider restriction.");
         using var bytes = new MemoryStream();
         using (var writer = new Utf8JsonWriter(bytes))

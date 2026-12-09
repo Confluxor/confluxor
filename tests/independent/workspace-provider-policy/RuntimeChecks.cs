@@ -61,6 +61,13 @@ internal static class RuntimeChecks
         var envelope = WorkspaceProviderPolicyApi.FromInstallation(registry, new string('a', 64), configuration, null);
         check(envelope.Eligible.SequenceEqual(["alternate", "catalog:team/fixture", "primary"]) && factories == 0,
             "installed namespaced provider joins the policy envelope without invoking an adapter");
+        var stopped = ManagementOperationalConfiguration.Read(key => key == "ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS"
+            ? "catalog:team/fixture,_legacy" : null);
+        var controls = new EngineeringOperationalControls();
+        stopped.Apply(controls);
+        check(stopped.Values.Valid && !controls.MayDispatch("_legacy") && !controls.MayDispatch("catalog:team/fixture") &&
+            WorkspaceProviderPolicyApi.FromInstallation(registry, new string('a', 64), stopped, controls)
+                .Eligible.SequenceEqual(["alternate", "primary"]), "installed declaration and effective stop retain qualified and historical identifiers");
         var admission = new EngineeringWorkflowAdmission(scheduler, registry, new Quote(now));
         Task<SchedulingResult> Admit(Guid run, string provider, Guid? fallback = null) =>
             admission.EnqueueAsync(workspace, task.Id, engineer,

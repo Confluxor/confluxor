@@ -4,12 +4,16 @@ import { useAction } from '../session';
 import { Feedback } from '../ui';
 
 const invalid = () => new ApiError(0, 'The configuration response could not be verified.');
+export function stopProviderRef(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128 &&
+    !/[^A-Za-z0-9._:/-]/.test(value) && (!/[:/]/.test(value) || /^[A-Za-z0-9]/.test(value));
+}
 export function deploymentSettings(value: unknown) {
   const config = record(value);
   if (config.owner !== 'deployment' || !digest(config.revision) || config.restartRequired !== true ||
       typeof config.admissionEnabled !== 'boolean' || typeof config.dispatchEnabled !== 'boolean' ||
       typeof config.publicationEnabled !== 'boolean' || !Array.isArray(config.disabledProviders) ||
-      !config.disabledProviders.every((key): key is string => typeof key === 'string' && key.length > 0)) throw invalid();
+      !config.disabledProviders.every(stopProviderRef)) throw invalid();
   return {owner:config.owner, revision:config.revision, admissionEnabled:config.admissionEnabled,
     dispatchEnabled:config.dispatchEnabled, publicationEnabled:config.publicationEnabled,
     disabledProviders:config.disabledProviders, restartRequired:config.restartRequired};
@@ -23,7 +27,7 @@ type Proposed = Pick<Policy,Field>;
 export function providersInput(raw: string): string[] | null {
   if (!raw.trim()) return [];
   const names = raw.split(',').map(value => value.trim());
-  if (names.length > 128 || names.join(',').length > 4096 || names.some(value => !/^[A-Za-z0-9._-]{1,128}$/.test(value)) ||
+  if (names.length > 128 || names.join(',').length > 4096 || !names.every(stopProviderRef) ||
     new Set(names).size !== names.length) return null;
   return names;
 }

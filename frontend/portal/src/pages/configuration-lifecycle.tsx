@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ApiError, digest, record, sameId, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
 import { Confirm, Facts, Feedback } from '../ui';
-import { providersInput, type deploymentSettings } from './configuration-plan';
+import { providersInput, stopProviderRef, type deploymentSettings } from './configuration-plan';
 
 const route = '/api/v1/platform/configuration/';
 export const lifecycleActions = ['stage','activate','rollback'] as const;
@@ -19,7 +19,7 @@ export function lifecycleEvent(input:unknown) {
       !version(e.sourceVersion) || e.sourceVersion >= e.version ||
       !(e.action === 'stage' && e.sourceVersion === 0 || e.action === 'activate' && e.sourceVersion > 0 || e.action === 'rollback') ||
       !hash(v.revision) || typeof v.admissionEnabled !== 'boolean' || typeof v.dispatchEnabled !== 'boolean' || typeof v.publicationEnabled !== 'boolean' ||
-      !Array.isArray(v.disabledProviders) || !v.disabledProviders.every((id):id is string => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id)) ||
+      !Array.isArray(v.disabledProviders) || !v.disabledProviders.every(stopProviderRef) ||
       providersInput(v.disabledProviders.join(',')) === null) throw fail();
   return {version:e.version,operation:e.operation,actor:e.actor,action:e.action,sourceVersion:e.sourceVersion,baseRevision:e.baseRevision,
     value:{revision:v.revision,admissionEnabled:v.admissionEnabled,dispatchEnabled:v.dispatchEnabled,publicationEnabled:v.publicationEnabled,disabledProviders:v.disabledProviders}};
