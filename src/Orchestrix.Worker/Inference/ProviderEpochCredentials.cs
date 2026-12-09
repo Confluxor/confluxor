@@ -62,7 +62,7 @@ internal sealed partial class ProviderEpochCredentials
         using var lease=HoldInvocation();
         if (!entries.TryGetValue(provider,out var entry) || entry.CredentialVersion!=expected)
             throw new InvalidDataException("Provider custody selection differs from the expected version.");
-        ProviderCredentialVersion.Verify(directory,expected,entry.Commitment);
+        ProviderCredentialVersion.Verify(directory,expected,entry.Commitment,entry.Provider,entry.Binding);
         if(!Current) throw new InvalidOperationException("Provider credential approval was withdrawn.");
     }
 

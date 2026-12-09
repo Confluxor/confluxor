@@ -46,6 +46,9 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         credential = fixtureCredential ?? (() => Environment.GetEnvironmentVariable(gateway.CredentialVariable));
     }
 
+    internal static bool ValidToken(string? value) => value is { Length: > 0 and <= 4096 } &&
+        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '~' or '+' or '/' or '=');
+
     private bool PermitsIssuerRequest(Uri uri)
     {
         if (!gateway.Current) return false;
@@ -115,8 +118,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (raw is not { Length: > 0 and <= 8192 }
                 || JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is not { } auth
                 || auth.Endpoint != gateway.Endpoint.AbsoluteUri || auth.CertificateSha256 != gateway.Evidence.CertificateSha256
-                || auth.Provider != gateway.Route.ProviderId || auth.Token is not { Length: > 0 and <= 4096 }
-                || !auth.Token.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '~' or '+' or '/' or '='))
+                || auth.Provider != gateway.Route.ProviderId || !ValidToken(auth.Token))
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,

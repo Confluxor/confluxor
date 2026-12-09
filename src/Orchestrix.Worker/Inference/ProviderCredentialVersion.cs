@@ -70,12 +70,17 @@ internal static class ProviderCredentialVersion
             throw new InvalidDataException("Provider custody version differs from its approved commitment.");
     }
 
-    internal static void Verify(string directory, Guid version, string commitment)
+    internal static void Verify(string directory, Guid version, string commitment, string provider, string binding)
     {
         var bytes = Load(directory,version);
         try
         {
             VerifyTag(bytes,commitment);
+            var value = JsonSerializer.Deserialize<GatewayInferenceProvider.Credential>(bytes.AsSpan(KeyBytes), QualifiedGateway.Json);
+            if (value==null || value.Provider!=provider || value.Endpoint==null || value.CertificateSha256==null ||
+                QualifiedGateway.CredentialBinding(provider,value.Endpoint,value.CertificateSha256)!=binding ||
+                !GatewayInferenceProvider.ValidToken(value.Token))
+                throw new InvalidDataException("Private gateway credential differs from the selected provider and recipient.");
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }

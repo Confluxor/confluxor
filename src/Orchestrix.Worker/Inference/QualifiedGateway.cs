@@ -49,8 +49,10 @@ public sealed class QualifiedGateway
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
-    public string CredentialVariable => "ORCHESTRIX_GATEWAY_TOKEN_" + Convert.ToHexString(SHA256.HashData(
-        Encoding.UTF8.GetBytes(Route.ProviderId + "\n" + Endpoint.AbsoluteUri + "\n" + Evidence.CertificateSha256)));
+    public string CredentialVariable => CredentialBinding(Route.ProviderId, Endpoint.AbsoluteUri, Evidence.CertificateSha256);
+    internal static string CredentialBinding(string provider,string endpoint,string certificate) =>
+        "ORCHESTRIX_GATEWAY_TOKEN_" + Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(provider + "\n" + endpoint + "\n" + certificate)));
     public decimal MaximumUsd => Evidence.MaximumUsd;
     public MonetaryApiCreditBalance? PrepaidBalance => Evidence.PrepaidBalanceUsd is { } usd && Current
         && Clock.GetUtcNow() < StatusExpiresAt ? new(usd, "USD") : null;
