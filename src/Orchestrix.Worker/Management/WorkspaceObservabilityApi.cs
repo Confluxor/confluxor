@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Orchestrix.Core.Observability;
@@ -95,8 +98,7 @@ public static class WorkspaceObservabilityApi
                     Mode = input.Definition?.Mode.ToString(), State = job.State.ToString(), job.EnqueuedAt });
                 cursor = job.Work.Id;
             }
-            if (!await Disclose(context, workspace, actor, "workflow:run", "runs", resources)) return Results.NotFound();
-            return Results.Json(new { Runs = result, NextAfter = more ? cursor : null });
+            return await Deliver(context, workspace, actor, "workflow:run", "runs", resources, new { Runs = result, NextAfter = more ? cursor : null });
         });
 
         routes.MapGet("/{view}", async (HttpContext context, Guid workspace, string view) =>
@@ -144,9 +146,8 @@ public static class WorkspaceObservabilityApi
                     _ => "Scoped accounting evidence"
                 };
             }
-            if (!await Disclose(context, workspace, actor, personal ? "workspace:read" : "workspace:admin", view, []))
-                return Results.NotFound();
-            return Results.Json(new { Version = 1, Workspace = workspace, View = view, FromUtc = from, UntilUtc = until,
+            return await Deliver(context, workspace, actor, personal ? "workspace:read" : "workspace:admin", view, [],
+                new { Version = 1, Workspace = workspace, View = view, FromUtc = from, UntilUtc = until,
                 AsOfUtc = DateTimeOffset.UtcNow, Source = rehearsal ? "Synthetic provider rehearsal" : "Deployment", Coverage = coverage, Data = data });
         });
 
@@ -179,12 +180,9 @@ public static class WorkspaceObservabilityApi
                 : OperationalIntelligence.Project(snapshot, workspace, start, start.AddTicks(1), task, actor.PrincipalId);
             var reviews = storage is IOperationalReviewStore reviewStore
                 ? await reviewStore.ReadReviewsAsync(workspace, [run], token) : [];
-            // Re-check exact resource authority after the independent event and artifact reads.
-            if (!await Disclose(context, workspace, actor, "workflow:run", "run", [new(task, run, graph.Revision)]))
-                return Results.NotFound();
             var spans = readSpans?.Invoke(workspace, task, graph.Stages.Where(stage => stage.Job.HasValue)
                 .Select(stage => stage.Job!.Value).Append(run).ToHashSet());
-            return Results.Json(new
+            return await Deliver(context, workspace, actor, "workflow:run", "run", [new(task, run, graph.Revision)], new
             {
                 Version = 1, Source = rehearsal ? "Synthetic provider rehearsal" : "Deployment", Workspace = workspace, Task = task, Run = run, graph.Revision, graph.State,
                 Stages = graph.Stages.Select(stage => new
@@ -213,18 +211,60 @@ public static class WorkspaceObservabilityApi
             });
         });
 
-        async Task<bool> Disclose(HttpContext context, Guid workspace, ApiActor actor, string scope, string view,
-            IReadOnlyList<OperationalRunTarget> targets)
+        async Task<IResult> Deliver<T>(HttpContext context, Guid workspace, ApiActor actor, string scope, string view,
+            IReadOnlyList<OperationalRunTarget> targets, T value)
         {
             bool Current() => Actor(context, scope) == actor;
             var decision = new OperationalDisclosure(workspace, actor.PrincipalId, view, context.Request.QueryString.Value ?? "", targets);
+            using var stream = new ResponseBuffer(maximumBytes);
+            var options = context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            JsonSerializer.Serialize(stream, value, options);
+            var payload = stream.GetBuffer().AsMemory(0, checked((int)stream.Length));
+
             if (storage is PostgreSqlOrchestrationPersistence database)
-                return await database.AuthorizeOperationalDisclosureAsync(decision, Current, context.RequestAborted) && Current();
-            var current = SchedulingTransaction.ReadAtCurrentTime(await Snapshot(context.RequestAborted), TimeProvider.System);
-            var member = current.FindMembership(workspace, actor.PrincipalId);
-            return Current() && member is { Status: MembershipStatus.Active } &&
-                (!decision.RequiresAdministrator || member.Role == WorkspaceRole.Administrator) &&
-                targets.All(target => current.ResolveBacklogAuthority(workspace, target.Task, actor.PrincipalId)?.Scope.Revision == target.Revision);
+            {
+                var began = false;
+                try
+                {
+                    var allowed = await database.DeliverOperationalResponseAsync(decision, payload, Current, () =>
+                    {
+                        began = true;
+                        return BeginWrite();
+                    }, context.RequestAborted);
+                    return allowed ? Results.Empty : Results.NotFound();
+                }
+                catch when (began)
+                {
+                    // The peer may have received a prefix. Never append an error document or
+                    // classify a partially delivered response as successfully received.
+                    context.Abort();
+                    throw;
+                }
+            }
+
+            // Custom in-process adapters use their own serialized scheduling transaction. Stock
+            // Worker construction always selects the journal-backed PostgreSQL adapter above.
+            Task? delivery = null;
+            await storage.TransactAsync(current =>
+            {
+                var member = current.FindMembership(workspace, actor.PrincipalId);
+                if (Current() && member is { Status: MembershipStatus.Active } &&
+                    (!decision.RequiresAdministrator || member.Role == WorkspaceRole.Administrator) &&
+                    targets.All(target => current.ResolveBacklogAuthority(workspace, target.Task, actor.PrincipalId)?.Scope.Revision == target.Revision))
+                    delivery = BeginWrite();
+                return delivery != null;
+            }, context.RequestAborted);
+            if (delivery == null) return Results.NotFound();
+            await delivery;
+            return Results.Empty;
+
+            async Task BeginWrite()
+            {
+                context.Response.ContentType = "application/json; charset=utf-8";
+                context.Response.ContentLength = payload.Length;
+                var result = await context.Response.BodyWriter.WriteAsync(payload, context.RequestAborted);
+                if (result.IsCanceled || result.IsCompleted) throw new IOException("Operational response delivery is uncertain.");
+            }
         }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>
@@ -304,4 +344,20 @@ public static class WorkspaceObservabilityApi
                 .OrderBy(g => g.Key).Select(g => new { Day = DateOnly.FromDateTime(g.Key), Admissions = g.Count() })
         };
     }
+
+    private sealed class ResponseBuffer(int capacity) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (count > capacity - Length) throw new OperationalQueryCapacityException();
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (buffer.Length > capacity - Length) throw new OperationalQueryCapacityException();
+            base.Write(buffer);
+        }
+    }
+
 }
