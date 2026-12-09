@@ -158,6 +158,17 @@ try
     var corrupted=File.ReadAllBytes(secretPath);corrupted[^1]^=1;File.WriteAllBytes(secretPath,corrupted);
     verifyArgs[3]=Hash(File.ReadAllBytes(marker));
     Check(ProviderCredentialVersion.Run(verifyArgs)==2,"operator proof rejects substituted bytes under a retained version UUID");
+    var otherVersion=Guid.NewGuid();
+    using(var wrong=new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new {provider=providerId,certificateSha256=certificate,
+        endpoint="https://127.0.0.1:18443/other",token})))
+    {
+        var otherCommitment=ProviderCredentialVersion.Stage(folder.FullName,otherVersion,wrong);
+        route=JsonSerializer.SerializeToUtf8Bytes(new {version=1,routes=new[]{new {provider=providerId,model,binding=gateway.CredentialVariable,
+            credentialVersion=otherVersion,commitment=otherCommitment}}});
+        File.WriteAllBytes(manifest,route); _=Select(3);
+        verifyArgs[3]=Hash(File.ReadAllBytes(marker));verifyArgs[^1]=otherVersion.ToString("D");
+        Check(ProviderCredentialVersion.Run(verifyArgs)==2,"a genuine private version for a different endpoint cannot attest to this route");
+    }
     Console.WriteLine($"Credential reference checks: {count} passed, 0 failed, 0 skipped.");
 }
 finally
