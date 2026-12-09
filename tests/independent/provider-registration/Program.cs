@@ -106,7 +106,8 @@ try
     boot.Running.Register(original);
     Check(original.ListEnabled().Select(item => item.Capabilities.ProviderId).SequenceEqual(["fixture-stable"]),
         "initial registry contains the retained provider and withholds the unenrolled selection");
-    ActivateGrants("installation.providers.registration.read", "installation.providers.registration.manage");
+    ActivateGrants("installation.providers.registration.read", "installation.providers.registration.manage",
+        "installation.engineering.read", "installation.engineering.activate");
     Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantFile);
     var issuer = new FixtureIdentity(actor);
     var identity = new ManagementIdentity(new(issuer, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical),
@@ -159,7 +160,8 @@ try
         "ordinary provider access and registration-read scope confer no management effect");
     ActivateGrants("installation.providers.registration.read");
     Check((await Call("/declare", declaration)).Status == 403, "management token scope also needs the dedicated activated grant");
-    ActivateGrants("installation.providers.registration.read", "installation.providers.registration.manage");
+    ActivateGrants("installation.providers.registration.read", "installation.providers.registration.manage",
+        "installation.engineering.read", "installation.engineering.activate");
     Check((await Call("/declare", Request(Guid.NewGuid(), 0, primary, "register", changedPolicy))).Status == 409 &&
         (await Call("/declare", Request(Guid.NewGuid(), 0, primary, "register", Guid.NewGuid()))).Status == 422 &&
         (await Call("/declare", new { version = 1, endpoint = "unapproved" })).Status == 400,
@@ -176,6 +178,15 @@ try
         (await Call("/activate", Request(Guid.NewGuid(), 1, primary, "register", alternate, Guid.NewGuid(), 1))).Status == 409 &&
         (await Call("/activate", Request(Guid.NewGuid(), 0, primary, "register", alternate, id, 1))).Status == 409,
         "different input with the same operation, substituted consent and stale activation are refused");
+    using (var generic = new HttpRequestMessage(HttpMethod.Post, "/api/v1/platform/engineering/activate"))
+    {
+        generic.Headers.Authorization = new("Bearer", "engineering");
+        generic.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new { version = 1,
+            operation = Guid.NewGuid(), expectedVersion = 1, expectedInventory = inventory, sourceVersion = 1, generation = (Guid?)null }));
+        generic.Content.Headers.ContentType = new("application/json");
+        using var result = await http.SendAsync(generic, ct);
+        Check((int)result.StatusCode == 409, "general engineering activation cannot consume a provider-specific declaration");
+    }
     var qualificationBytes = File.ReadAllBytes(target.Evidence);
     File.WriteAllText(target.Evidence, "{}");
     Check((await Call("/activate", Request(Guid.NewGuid(), 1, primary, "register", alternate, id, 1))).Status == 409,
@@ -271,6 +282,7 @@ sealed class FixtureIdentity(Guid actor) : IApiIdentityLinks, IApiIssuerAdapter
         {
             "operator" => new[] { "identity:read", "platform:providers:registration:read", "platform:providers:registration:manage" },
             "read-only" => ["platform:providers:registration:read"],
+            "engineering" => ["platform:engineering:read", "platform:engineering:activate"],
             "ordinary" => ["platform:providers:read", "platform:providers:configure"],
             _ => null
         };
@@ -306,7 +318,18 @@ sealed class FixtureStore(PostgreSqlOrchestrationPersistence? native) : IGoverna
 
     public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringGenerationAsync(Guid deployment, Guid actor,
         string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, Func<bool> current,
-        CancellationToken token) => throw new InvalidOperationException("Expected the independent provider registration authority.");
+        CancellationToken token)
+    {
+        if (native != null) return native.ChangeEngineeringGenerationAsync(deployment, actor, grantRevision, inventory, command, current, token);
+        lock (gate)
+        {
+            var source = events.SingleOrDefault(entry => entry.Version == command.SourceVersion);
+            if (!current()) return Task.FromResult<(int, EngineeringGenerationEvent?)>((403, null));
+            if (command.Action == InstallationControlAction.Activate && source != null && seals.ContainsKey(source.Operation))
+                return Task.FromResult<(int, EngineeringGenerationEvent?)>((409, null));
+            throw new InvalidOperationException("General engineering unexpectedly supplied an independent stage.");
+        }
+    }
 
     public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeProviderRegistrationAsync(Guid deployment, Guid actor,
         string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,

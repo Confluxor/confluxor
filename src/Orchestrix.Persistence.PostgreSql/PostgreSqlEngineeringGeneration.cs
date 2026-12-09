@@ -62,6 +62,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
     {
         if (deployment == Guid.Empty || actor == Guid.Empty || grantRevision.Length != 64 || !grantRevision.All(char.IsAsciiHexDigit))
             throw new ArgumentException("A deployment, actor and current grant digest are required.");
+        var rule = registration == null ? GovernanceRule.DeploymentControls : GovernanceRule.ProviderRegistrationAuthority;
         try
         {
             return await UseAsync(async (connection, committing, ct) =>
@@ -80,17 +81,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
                 }
                 var prior = await Lookup("operation_id=$2", Uuid(command.Operation));
                 var source = command.SourceVersion == 0 ? null : await Lookup("version=$2", Big(command.SourceVersion));
-                Task<object?> HasRegistration(Guid operation, string digest) => db.ScalarAsync("""
-                    SELECT EXISTS(SELECT FROM observability.operational_events WHERE workspace_id=$1 AND kind='security-decision'
-                      AND governance->>'deployment'=$2 AND governance->>'actor'=$3 AND governance->>'request'=$4
-                      AND governance->>'artifactDigest'=$5 AND governance->>'outcome'=$6 AND governance->>'rule'=$7)
-                    """, ct, Uuid(Guid.Empty), Text(deployment.ToString("D")), Text(actor.ToString("D")), Text(operation.ToString("D")),
-                    Text(digest), Text(((int)GovernanceOutcome.Changed).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    Text(((int)GovernanceRule.DeploymentControls).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-                var matches = registration == null ||
-                    (prior != null && await HasRegistration(prior.Operation, registration.RequestDigest) is true ||
-                    prior == null && (registration.DeclarationDigest == null ||
-                        source != null && await HasRegistration(source.Operation, registration.DeclarationDigest) is true));
+                async Task<bool> IsRegistrationDecisionAsync(EngineeringGenerationEvent record, string? digest = null) =>
+                    await db.ScalarAsync("""
+                        SELECT EXISTS(SELECT FROM observability.operational_events WHERE workspace_id=$1 AND kind='security-decision'
+                          AND governance->>'deployment'=$2 AND governance->>'actor'=$3 AND governance->>'request'=$4
+                          AND ($5::text IS NULL OR governance->>'artifactDigest'=$5)
+                          AND governance->>'outcome'=$6 AND governance->>'rule'=$7)
+                        """, ct, Uuid(Guid.Empty), Text(deployment.ToString("D")), Text(record.Actor.ToString("D")),
+                        Text(record.Operation.ToString("D")), Text(digest),
+                        Text(((int)GovernanceOutcome.Changed).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                        Text(((int)GovernanceRule.ProviderRegistrationAuthority).ToString(System.Globalization.CultureInfo.InvariantCulture))) is true;
+                // The broader engineering grants can declare their own generation selection.
+                // They cannot consume another operation's narrower provider registration consent.
+                var matches = registration == null
+                    ? (prior == null || !await IsRegistrationDecisionAsync(prior)) &&
+                        (command.Action != InstallationControlAction.Activate || source == null ||
+                            !await IsRegistrationDecisionAsync(source))
+                    : prior != null ? await IsRegistrationDecisionAsync(prior, registration.RequestDigest)
+                        : registration.DeclarationDigest == null ||
+                            source != null && await IsRegistrationDecisionAsync(source, registration.DeclarationDigest);
                 var result = matches ? inventory.Decide(state, prior, source, actor, command) : (Status: 409, Event: (EngineeringGenerationEvent?)null);
 
                 if (result is { Status: 201, Event: { } accepted })
@@ -113,7 +122,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
                 var allowed = result.Status is 200 or 201;
                 await AppendOperationalEventsAsync(db, [SecurityEvent(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied,
                     null,null,null,null,null,new DateTimeOffset(clock)) with {
-                    Governance = new(GovernanceRule.DeploymentControls,outcome,command.Operation,actor,
+                    Governance = new(rule,outcome,command.Operation,actor,
                         registration?.RequestDigest ?? result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
                 if (result is { Status: 201, Event: { } selection } && !inventory.SelectionCurrent(selection.Generation))
                     throw new GenerationSelectionWithdrawn();
@@ -125,13 +134,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
         }
         catch (GenerationAuthorityWithdrawn)
         {
-            await RecordGovernanceDecisionAsync(new(GovernanceRule.DeploymentControls, GovernanceOutcome.Denied, command.Operation, actor,
+            await RecordGovernanceDecisionAsync(new(rule, GovernanceOutcome.Denied, command.Operation, actor,
                 inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
             return (403, null);
         }
         catch (GenerationSelectionWithdrawn)
         {
-            await RecordGovernanceDecisionAsync(new(GovernanceRule.DeploymentControls, GovernanceOutcome.Denied, command.Operation, actor,
+            await RecordGovernanceDecisionAsync(new(rule, GovernanceOutcome.Denied, command.Operation, actor,
                 inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
             return (422, null);
         }

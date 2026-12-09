@@ -245,7 +245,8 @@ internal sealed partial class InstallationManagementApi
                 if (providerRegistration && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderRegistrationManage}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
+                    _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);

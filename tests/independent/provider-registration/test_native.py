@@ -25,13 +25,13 @@ class NativeProviderRegistration(DisposablePostgreSqlFixture, unittest.TestCase)
                               "--", "native", lineage, str(self.port)], input=self.password + "\n", env=self.env,
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(0, run.returncode, f"{lineage} failed after {run.stdout.count('PASS ')} checks")
-        self.assertIn("Provider registration checks: 19 passed, 0 failed, 0 skipped.", run.stdout)
+        self.assertIn("Provider registration checks: 20 passed, 0 failed, 0 skipped.", run.stdout)
         history = self.sql(database, "SELECT string_agg(action::text,',' ORDER BY version) FROM orchestration.engineering_generation").stdout.strip()
         self.assertEqual("1,2,1,2,1,2", history, "canonical ledger must contain one declaration and one activation per qualification change")
         durable = self.sql(database, """SELECT count(*) FROM orchestration.engineering_generation e
             JOIN observability.governance_archive a ON a.governance->>'request'=e.operation_id::text
               AND a.governance->>'deployment'=e.deployment_id::text AND a.governance->>'actor'=e.actor_id::text
-              AND a.governance->>'outcome'='6' AND length(a.governance->>'artifactDigest')=64""").stdout.strip()
+              AND a.governance->>'outcome'='6' AND a.governance->>'rule'='23' AND length(a.governance->>'artifactDigest')=64""").stdout.strip()
         self.assertEqual("6", durable, "operation evidence must be durable in the same generation ledger")
 
     def test_legacy_provider_registration_lifecycle(self):

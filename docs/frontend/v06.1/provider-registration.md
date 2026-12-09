@@ -23,10 +23,11 @@ upstream endpoints and adapters.
 | --- | --- |
 | Register | Add a signed, currently qualified registration named in the exact enrolled variant. |
 | Disable | Remove the enabled selection from the running registry. Stock dispatch rejects its absence before adapter acquisition. |
-| Re-enable | Restore the exact signed provider evidence from an approved earlier selection retained by the canonical ledger. |
+| Re-enable | Restore the exact signed provider evidence from the enrolled deployment default or an earlier selection retained by the canonical ledger. |
 
 An operator can declare a transition for the selected baseline, then activate
-that exact declaration. Use a unique operation UUID at each step. Both steps
+that exact declaration. General engineering activation cannot consume a
+provider registration declaration. Use a unique operation UUID at each step. Both steps
 require the expected canonical ledger version, inventory digest, exact base,
 provider alias, action and target. Activation additionally takes the
 declaration operation UUID and its stored version. Declaration commits consent
