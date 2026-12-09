@@ -1,5 +1,7 @@
 # V01 verification inventory
 
+For remaining V1 milestones, apply the [V1 qualification scope](v1-qualification-contracts.md#binding-v1-qualification-scope) when selecting mandatory suites. Historical inventory counts include suites from withdrawn programmes. Keep their actual outcomes and identify owner-withdrawn entries separately when deriving current mandatory totals. Preserve retained assertions in mixed suites.
+
 Audit tree `31a1983e0129cfbbc1eea22dd165a013da769104`. These are historical outcomes and source-level checks. V01 did not rerun inference, database, browser or regression suites. Unbound results below must be verified against the future candidate.
 
 ## Count reconciliation

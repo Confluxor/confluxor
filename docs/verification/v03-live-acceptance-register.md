@@ -1,5 +1,7 @@
 # External qualification and real-world acceptance
 
+The [binding V1 qualification scope](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope) withdraws controlled performance, dedicated remote transport and unattended/system launchd qualification in addition to further platform and container programmes. Record single-owner custody and its limitations. Retain reference-Mac functional acceptance and the representative V08–V08.3 deployment exercises with their existing live-operation authority boundaries.
+
 The 9 December 2026 owner decision closes V1 cross-platform qualification with the historical receipts and explicit residual-risk acceptance. The approved reference-Mac cumulative run continues. V08.1 and V08.2 retain the practical Mac and EC2 deployment exercises. [Platform acceptance disposition](platform-acceptance.md#v1-owner-disposition-9-december-2026)
 
 V08.3 closure feeds V09 cleanup and V10 deterministic governance and exact private candidate freeze, followed by mandatory V11 independent cybersecurity assurance. All live and provisioning authority is operation-specific. [Current acceptance contracts](../audit/v1-qualification-contracts.md)

@@ -1,5 +1,7 @@
 # Dependency-ordered V1 completion plan
 
+For remaining V1 work apply the [V1 qualification scope](v1-qualification-contracts.md#binding-v1-qualification-scope) to all historical milestone allocations and release-blocking statements below. An owner-withdrawn programme carries its recorded residual risk through public release.
+
 Current scope is the union of the original milestone rows and the [versioned V06–V10 contracts](v1-qualification-contracts.md). The matrix contains 248 IDs. Historical counts below refer to the original milestone allocation.
 
 V01 ends with these proposals. For every phase preserve the reference defaults and all runtime controls. Record source and artifact revisions, actual exits, pass/fail/skip counts, target and unresolved evidence. Update configuration, implementation notes, architecture diagrams, ADRs and matrix at closure. Routine engineering follows private governance; live effects, spending, credentials, host changes, deployment, public release and external integrations require separate authority. No milestone authorises automatic public release.

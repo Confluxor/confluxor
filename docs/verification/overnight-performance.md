@@ -1,5 +1,7 @@
 # V04.1 performance decision and remaining qualification
 
+Historical performance receipts and decisions are retained at their original revisions. On 9 December 2026 the owner withdrew controlled performance qualification as a V1 milestone and release gate. [Current qualification scope](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope)
+
 The native gate at `048379584613b6115dd1281f089627b516dac853` exited 1. The sole failed predicate was OFF-first throughput. The paired suite failed under its original contract. The other 62 mandatory suites passed, with six separately gated exclusions. The two conditional performance repetitions did not run. No new or amended contract grants this revision a retrospective pass.
 
 ## Recorded native measurements

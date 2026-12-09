@@ -46,9 +46,9 @@ endorsement.
 
 1. Run the authorised Daybreak assessment and independent review against the full candidate. Record scope, coverage and limitations.
 2. Independently validate findings and assign severity, affected controls and remediation. Resolve every Critical or High finding and every foundational governance violation regardless of severity. Medium and Low findings require a documented, independently reviewed disposition.
-3. Remediate confirmed findings and independently re-verify the resulting exact candidate. Affected prior acceptance evidence becomes invalid until the relevant checks are rerun. Repeat affected correctness and performance regression, including applicable R-OBS-026 evidence, and assess any new exposure introduced by the remediation.
-4. Resolve both private-integration exceptions before public release. Establish definitive Object Lock attribution and organisationally independent custody. Retain their exact evidence and required independent authority.
-5. Record final candidate identities, the completed threat model, findings and dispositions, remediation and independent retest receipts, affected acceptance and performance receipts, and evidence for all earlier mandatory gates.
+3. Remediate confirmed findings and independently re-verify the resulting exact candidate. Repeat affected security and correctness checks and assess new exposure introduced by remediation. Retain earlier evidence under its tested revision.
+4. Retain the original Object Lock attribution and organizational custody records. Substantiate any security claims and resolve known evidence-integrity defects. Document single-owner custody and its residual separation-of-duties limits under the [owner decision](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope).
+5. Record final candidate identities, the completed threat model, findings and dispositions, remediation and independent retest receipts, affected functional and security receipts, and the applicable earlier evidence and owner dispositions.
 6. Obtain explicit owner approval for public V1 on that exact evidence-bound candidate before changing visibility or publishing source or artifacts.
 
 The 248 canonical requirements, 39 V06 assignments and existing acceptance

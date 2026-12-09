@@ -6,7 +6,7 @@ The optional POSIX provider withdrawal has synthetic stock gateway and upstream 
 
 Admin and the CLI expose current qualification for installed providers, versioned discovery of approved metadata and an independently granted local custody proof. Target provider and native management qualification remain open. [Provider model verification](docs/verification/v06-provider-model-lifecycle.md)
 
-The private integration candidate includes purpose-scoped model discovery, workspace naming, assigned-run governance, and the Worker and CLI contract for delegated workspace provider eligibility, including serialized adapter handoff. Merge review still depends on exact protected authority, native verification, target-platform qualification, and controlled performance. The website and its delivery workflows follow the authoritative main revision `9aedf4885c19`. [Integrated management](docs/frontend/v06.1/integrated-management.md)
+The private integration candidate includes purpose-scoped model discovery, workspace naming, assigned-run governance, and the Worker and CLI contract for delegated workspace provider eligibility, including serialized adapter handoff. Merge review still depends on exact protected authority, applicable reference-Mac functional verification and resolution of demonstrated blocking defects. The website and its delivery workflows follow the authoritative main revision `9aedf4885c19`. [Integrated management](docs/frontend/v06.1/integrated-management.md)
 
 
 Private V06/V06.1 integration is in progress. The Worker, CLI and optional console share personal onboarding, membership discovery, scoped installation reads, managed stop controls, enrolled engineering generations and bounded global USD limits. Installation administrators can read local diagnostic queue totals through both clients. A separate trust grant exposes installed identity policy, request transport evidence and optional HTTP response counters. Clarification and backlog reads use durable current-authority delivery. The enrolled provider/model lifecycle selects a qualified stock configuration for restart. Native qualification remains open for these paths. Assigned-run provider evidence uses the same scoped read across these clients. [Assigned-run provider evidence](docs/frontend/v06.1/personal-provider-evidence.md) Remaining work includes independently verified rule coverage, backend-specific credential withdrawal, management and reporting parity, native qualification, protected approvals and controlled performance. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md) · [Queue implementation](docs/frontend/v06.1/installation-queue.md)
@@ -42,7 +42,7 @@ V06 Batch 2 adds an optional Windows guest executor and portable Windows cutoff 
 
 V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. Both corrected authority cases passed on the reference Mac at `35081cf`. Registration adoption, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain open. [Closure ledger](docs/verification/v06-implementation-closure.md)
 
-V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Definitive Object Lock attribution and independent organizational custody remain mandatory public-release blockers. The owner permits private integration with those two items outstanding once all other mandatory V06 acceptance requirements pass. V07 has not started.
+V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Preserve the historical Object Lock attribution and organizational custody limitations. Continue to substantiate security claims and resolve demonstrated evidence-integrity defects. The owner accepts single-owner operation throughout V1. V07 has not started.
 
 Both Windows architectures passed scoped native management qualification on their recorded revisions. ARM64 also passed the complete fresh fixture provisioning path. Broader Windows workspace, database and engineering acceptance gates remain open. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md) · [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
@@ -69,20 +69,20 @@ credential withdrawal before writing the response body. [Verification scope](doc
 
 | Milestone | Deliverable |
 | --- | --- |
-| V06 | Architecture, governance and security completion |
+| V06 / V06.1 | Mandatory backend and portal functionality, reference-Mac functional acceptance, security and correctness |
+| V06.2 | Mechanical technical rename and affected regression |
 | V07 | Installation, packaging and distribution |
 | V08 | Integrated local verification |
 | V08.1 | Authorised native ChatGPT subscription and Bedrock verification |
 | V08.2 | Hosted EC2 portal and engineer CLI verification |
 | V08.3 | Integrated remediation and retest |
 | V09 | Subtractive engineering, documentation, SBOM and CBOM |
-| V10 | Release preparation, independent deterministic governance and exact private candidate freeze |
+| V10 | Final candidate freeze and consolidated release acceptance using applicable existing evidence |
 | V11 | Mandatory independent cybersecurity assurance of the complete release candidate |
 | Public V1 | Successful V11 acceptance and explicit owner authorisation for the exact candidate |
 
 The owner has obtained Daybreak access. Validate capabilities and permitted
-scope before any assessment. Both private-integration custody exceptions
-must be closed before release. [V11 specification](docs/implementation/milestone-v11.md)
+scope before any assessment. Apply the [owner-approved V1 qualification scope](docs/audit/v1-qualification-contracts.md#binding-v1-qualification-scope) through public release. [V11 specification](docs/implementation/milestone-v11.md)
 
 The owner adopted the Batch 1 remediation and three exact fixture changes. The joined restore passed. Batch 2 repairs the Build activity projection and adds private NTFS Git storage, service stop fencing and native CMS archive protection/recovery. Installed reporting parity, pre-login launchd, Windows preventive execution, recovery and native lifecycle acceptance remain open. [Exact evidence and native procedures](docs/verification/v06-product-batch2.md)
 
@@ -92,7 +92,7 @@ The V05 baseline contains 227 requirements. The current matrix adds 21 and retai
 
 V05 covers 37 original security, accounting and recovery requirements. [Per-requirement gates](docs/audit/v05-requirement-dispositions.md)
 
-V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
+V04.1 and V05 are integrated for private development. Their historical verification and earlier performance dispositions remain recorded. The owner withdrew controlled performance qualification and accepts applicable historical evidence for V1. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 
