@@ -93,14 +93,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceProvi
                 if (routing is not null)
                     canonical += FormattableString.Invariant($"\nmodel-revisions-v1\n{routing.MaximumFallbacks}\n{string.Join(',', routing.FundingClasses)}\n{string.Join('\n', routing.ModelRevisionRefs)}");
                 var artifact = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
-                await AppendOperationalEventsAsync(db, [SecurityEvent(status == 200 ? SecurityDecision.AuthorityAllowed :
-                    SecurityDecision.AuthorizationDenied, null, null, null, null, null, now) with
+                var decision = new GovernanceAttribution(GovernanceRule.RouteScope, outcome, change.Operation, actor,
+                    artifact, grantRevision, Deployment: deployment) { Workspace = status == 404 ? null : workspace };
+                Task Append(Session session, GovernanceAttribution attribution) => AppendOperationalEventsAsync(session,
+                    [SecurityEvent(attribution.Outcome is GovernanceOutcome.Changed or GovernanceOutcome.Replayed
+                        ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied,
+                        null, null, null, null, null, now) with { Governance = attribution }], ct);
+                await Append(db, decision);
+                if (status != 404 && !current())
                 {
-                    Governance = new(GovernanceRule.RouteScope, outcome, change.Operation, actor, artifact, grantRevision,
-                        Deployment: deployment) { Workspace = status == 404 ? null : workspace }
-                }], ct);
-                // Either the mutation and its decision commit together, or withdrawal rolls both back.
-                if (status != 404 && !current()) return new(404);
+                    await transaction.RollbackAsync(ct);
+                    await using var denial = await connection.BeginTransactionAsync(ct);
+                    await Append(new Session(connection, denial), decision with { Outcome = GovernanceOutcome.Denied, Workspace = null });
+                    ct.ThrowIfCancellationRequested();
+                    markCommitting();
+                    await denial.CommitAsync(ct);
+                    return new(404);
+                }
                 ct.ThrowIfCancellationRequested();
                 markCommitting();
                 await transaction.CommitAsync(ct);
