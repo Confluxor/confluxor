@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1' && !process.argv.includes('--list')) {
+  throw new Error('Run browser workloads through verify-owner-native.sh in a normal native terminal.');
+}
+
 const port = Number(process.env.FRONTEND_FIXTURE_PORT ?? '4187');
 const origin = 'https://127.0.0.1:' + port;
 const evidenceLabel = process.env.FRONTEND_BROWSER_LABEL ?? 'browser';

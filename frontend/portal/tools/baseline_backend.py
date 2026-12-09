@@ -5,13 +5,16 @@ import importlib.util
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import shlex
+import signal
 import sys
 import uuid
 from pathlib import Path
 import ssl
 import subprocess
 import threading
+import time
 import unittest
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -31,6 +34,35 @@ def require_baseline():
     for command in (["status", "--porcelain", "--"], ["diff", "--name-only", BASE, "HEAD", "--"]):
         if subprocess.check_output(["git", *command, *paths], cwd=ROOT).strip():
             raise SystemExit("Environment B requires the exact baseline backend tree")
+
+
+
+class BrowserStartupUnavailable(RuntimeError):
+    """Stop subsequent cases after a native Chromium startup failure."""
+
+
+class NativeTestResult(unittest.TextTestResult):
+    def startTestRun(self):
+        super().startTestRun()
+        self.handlers = {sig: signal.signal(sig, self.interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def stopTestRun(self):
+        for sig, handler in self.handlers.items():
+            signal.signal(sig, handler)
+        super().stopTestRun()
+
+    def interrupt(self, _signum, _frame):
+        # An ordinary test error lets unittest run the registered fixture cleanups.
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        self.stop()
+        raise InterruptedError("Verification interrupted during disposable fixture work.")
+
+    def addError(self, test, error):
+        super().addError(test, error)
+        if issubclass(error[0], BrowserStartupUnavailable):
+            print("V061_BROWSER_STARTUP_BLOCKED", file=sys.stderr)
+            self.stop()
 
 
 class BaselineFixture(installed.InstalledEngineeringWorker):
@@ -122,7 +154,16 @@ class BaselineBrowser(BaselineFixture):
             WHERE payload->>'Workspace'='{self.workspace}' AND payload->>'Member'='{self.outsider}'""").stdout.strip()
         self.assertEqual("1", credits)
 
-    def browser_journey(self, journey, adapter):
+    def provision_sole_owner(self, base):
+        owner = self.api("GET", base + "/membership")[1]
+        if owner["role"] == 0:
+            self.assertEqual(204, self.api("PUT", f"{base}/members/{self.owner}/role?role=Administrator&revision={owner['revision']}", subject="admin")[0])
+            admin = self.api("GET", base + "/membership", subject="admin")[1]
+            self.assertEqual(204, self.api("PUT", f"{base}/members/{self.admin}/disabled?revision={admin['revision']}")[0])
+        members = self.api("GET", base + "/members?limit=50")[1]
+        self.assertEqual([self.owner], [row["principal"] for row in members if row["status"] == 1])
+
+    def browser_journey(self, journey, adapter, *, recovery=None):
         # Both the browser issuers and the separately invoked CLI map into the same fixture principals.
         identity_path = self.root / "identity.json"
         identity_bytes = identity_path.read_bytes()
@@ -253,16 +294,20 @@ class BaselineBrowser(BaselineFixture):
                 humans=[{"principal": self.owner, "human": True}],
                 grants=[{"principal": self.owner, "confirm": True}])
             reporting.write_text(json.dumps(report_config))
-            self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
-                                               "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)})
+            engineering = {"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
+                           "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)}
+            if recovery is not None:
+                engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
+            self.start_worker(engineering_env=engineering)
             base = f"/api/v1/workspaces/{self.workspace}"
-            owner = self.api("GET", base + "/membership")[1]
-            if owner["role"] == 0:
-                self.assertEqual(204, self.api("PUT", f"{base}/members/{self.owner}/role?role=Administrator&revision={owner['revision']}", subject="admin")[0])
-                admin = self.api("GET", base + "/membership", subject="admin")[1]
-                self.assertEqual(204, self.api("PUT", f"{base}/members/{self.admin}/disabled?revision={admin['revision']}")[0])
-            members = self.api("GET", base + "/members?limit=50")[1]
-            self.assertEqual([self.owner], [row["principal"] for row in members if row["status"] == 1])
+            self.provision_sole_owner(base)
+            if recovery is not None:
+                run = recovery["job"]
+                path = f"{base}/backlog/{self.task}/runs/{run}"
+                self.assertEqual(202, self.api("POST", path + "/cancel")[0])
+                recorded, = [row for row in self.api("GET", base + "/reconciliation")[1] if row["job"] == run]
+                self.assertEqual(recovery["dispatch"], recorded["dispatch"])
+                recovery = {**recovery, "version": recorded["version"]}
             for claims in ({"iss": "https://invalid.example"}, {"aud": "other"},
                            {"exp": 1, "iat": 0}, {"client_id": "unregistered"}):
                 token = self.signed("owner", issuer=issuer, adapter=adapter, overrides=claims)
@@ -277,9 +322,12 @@ class BaselineBrowser(BaselineFixture):
                 public = self.openssl("x509", "-in", str(self.tls_cert), "-pubkey", "-noout")
                 der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
                 data = dict(origin=origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
-                            journey=journey, spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
+                            journey=journey, recovery=recovery,
+                            spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
                                         input=json.dumps(data), text=True, capture_output=True, timeout=220)
+                if result.returncode == 75 and "V061_BROWSER_STARTUP_BLOCKED" in result.stderr:
+                    raise BrowserStartupUnavailable("Chromium startup failed. Remaining browser cases stopped.")
                 # Print only the failed predicate label so browser data stays out of verification receipts.
                 self.assertEqual(0, result.returncode, "Baseline browser returned a failed journey: " +
                                  next((line for line in result.stderr.splitlines() if line.startswith("Journey check: ")), "launch or assertion"))
@@ -356,6 +404,61 @@ class BaselinePublication(BaselineBrowser):
         self.assertIn("dispatches=2", self.state(run))
 
 
+class BaselineReceipt(BaselineBrowser):
+    log_directory = "v06-1/portal-terminal-receipt"
+
+    def test_operator_terminal_receipt(self):
+        self.start_worker()
+        self.jwt = self.signed
+        workspace = f"/api/v1/workspaces/{self.workspace}"
+        self.provision_sole_owner(workspace)
+        job = str(uuid.uuid4())
+        path = f"{workspace}/backlog/{self.task}/runs/{job}"
+        self.assertEqual(202, self.api("POST", path + "?mode=Analyze")[0])
+        question, = [row for row in self.api("GET", workspace + "/questions")[1] if row["run"] == job]
+
+        # Let exactly this synthetic execution record a provider receipt while preventing settlement.
+        guard = "v061_fixture_hold_settlement"
+        db = "orchestrix_test"
+        self.sql(db, f"""ALTER TABLE observability.governance_archive ADD CONSTRAINT {guard}
+            CHECK (job_id <> '{job}' OR kind <> 'settlement')""")
+        try:
+            answer = {"version": question["version"], "scope": question["scope"],
+                      "values": {"acceptance": "regression"}}
+            self.assertEqual(204, self.api("POST", f"/api/v1/runs/{job}/clarification/answer", answer)[0])
+            deadline = time.monotonic() + 35
+            dispatch = ""
+            while time.monotonic() < deadline:
+                dispatch = self.sql(db, f"""SELECT j.dispatch_id FROM orchestration.scheduled_jobs j
+                    JOIN observability.execution_completions e ON e.execution_id=j.dispatch_id
+                    WHERE j.job_id='{job}'""").stdout.strip()
+                if dispatch:
+                    break
+                time.sleep(0.15)
+            self.assertEqual(str(uuid.UUID(dispatch)), dispatch, "Expected one persisted synthetic dispatch receipt.")
+        finally:
+            self.stop()
+            self.sql(db, f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {guard}")
+
+        observed = self.browser_journey("recovery", "auth0", recovery={"job": job, "dispatch": dispatch})
+        version = observed["version"]
+        self.assertIsInstance(version, int)
+        self.assertGreater(version, 0)
+        state = self.api("GET", path)[1]["state"]
+        self.assertEqual(observed["state"], state)
+        self.assertEqual([], [row for row in self.api("GET", workspace + "/reconciliation")[1] if row["job"] == job])
+        effect = f"{workspace}/reconciliation/{job}/receipts/{dispatch}?version={version}"
+        self.assertEqual(404, self.api("POST", effect, subject="outsider")[0])
+        status, replay = self.api("POST", effect)
+        self.assertEqual((200, "AlreadyApplied"), (status, replay["status"]))
+        ledger = self.sql(db, f"""SELECT governance::text FROM observability.governance_archive
+            WHERE kind='settlement' AND job_id='{job}'""").stdout
+        settlement, = map(json.loads, ledger.splitlines())
+        self.assertEqual((self.owner, 13, 5, 4, 5),
+                         tuple(settlement[key] for key in ("actor", "rule", "outcome", "before", "after")))
+        self.assertIn("dispatches=1", self.state(job))
+
+
 class BaselineHeadless(BaselineFixture):
     def test_headless_with_cli(self):
         self.start_worker()
@@ -372,15 +475,18 @@ class BaselineHeadless(BaselineFixture):
 
 
 if __name__ == "__main__":
-    require_baseline()
-    lane = sys.argv[1:] or ["browser", "headless"]
+    lane = sys.argv[1:] or ["headless"]
     if any(name not in {"browser", "headless"} for name in lane):
         raise SystemExit("Choose browser and/or headless")
+    if "browser" in lane and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+        raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
+    require_baseline()
     cases = []
     if "browser" in lane:
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
+        cases.append(BaselineReceipt("test_operator_terminal_receipt"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(cases))
+    result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))
     raise SystemExit(0 if result.wasSuccessful() and result.testsRun == len(cases) else 1)

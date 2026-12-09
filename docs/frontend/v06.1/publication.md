@@ -1,13 +1,14 @@
-# Import and publish the private frontend candidate
+# Adopt the exact V06.1 checkpoint and publish the dedicated branch
 
-The continuation is packaged as a thin Git bundle rooted at the delivered frontend commit `7147a5350d130d268366f1c48bc1b2ce024b3d5e`. Its manifest identifies the final candidate commit, Git tree, bundle SHA-256, and the canonical full tree manifest. Verify those values before importing. Work from the clean, dedicated `feature/v06-1-production-frontend` checkout at the starting commit.
+The approved product checkpoint is `2e747525b7b4f45e4e1a2d73ad8a4699477485c3` with Git tree `d005525459388fb043a863682012d961281cc29f`. It descends directly from `7147a5350d130d268366f1c48bc1b2ce024b3d5e`. The verification handoff is a frontend-only descendant of the approved checkpoint. Obtain the expected bundle SHA-256, target commit and tree from the corresponding delivery manifest.
+
+Use a clean checkout of `feature/v06-1-production-frontend` in the private Orchestrix repository. If the checkout starts at `7147a535…`, import the unified product bundle first. If it already contains the exact product checkpoint, import the verification bundle directly. For each import:
 
 ```sh
 branch=feature/v06-1-production-frontend
-base=7147a5350d130d268366f1c48bc1b2ce024b3d5e
 test "$(git branch --show-current)" = "$branch" &&
-test "$(git rev-parse HEAD)" = "$base" &&
 test -z "$(git status --porcelain)" &&
+test "$(shasum -a 256 "$bundle" | awk '{ print $1 }')" = "$bundle_sha256" &&
 git bundle verify "$bundle" &&
 git fetch --no-tags "$bundle" "refs/heads/$branch" &&
 test "$(git rev-parse FETCH_HEAD)" = "$candidate" &&
@@ -15,6 +16,20 @@ test "$(git rev-parse "$candidate^{tree}")" = "$candidate_tree" &&
 git merge --ff-only "$candidate"
 ```
 
-Set `bundle`, `candidate` and `candidate_tree` to the delivery manifest values. Inspect the frontend-only list from `git diff --name-only "$base" "$candidate"`, run development integrity, and run the [owner-native procedure](verification.md) on that revision. Keep native verification evidence local until reviewed.
+For custody, regenerate the binary-safe, NUL-delimited canonical tree manifest with:
 
-Before publication, confirm the origin is the private Orchestrix repository, the tracked verification workflows remain disabled, and the dedicated remote branch is an ancestor of the candidate. Check the current hosting records for both tracked workflows. With those checks satisfied, use `git push origin "$candidate:refs/heads/$branch"`. Verify the resulting remote ref against the exact candidate. Retain this frontend branch and the concurrent backend branch. Shared backend integration, public exposure and release have separate approval gates.
+```sh
+git ls-tree -rz "$candidate" > canonical-tree.manifest
+shasum -a 256 canonical-tree.manifest
+```
+
+Confirm the product checkpoint is an ancestor of the verification commit with `git merge-base --is-ancestor 2e747525b7b4f45e4e1a2d73ad8a4699477485c3 "$candidate"`. Compare frontend-only file scope and run the [owner-native verifier](verification.md). The approved product archive has SHA-256 `4b751c35c0223956d01e3b0f0268a4a5bfdcd4e75fad194ed353e6ae63509053`.
+
+Before pushing, verify that `origin` is the private Orchestrix repository and both tracked workflows `offline-regression.yml` and `test-integrity.yml` are disabled in GitHub. For example, run `gh repo view --json nameWithOwner,isPrivate` and `gh api "repos/$repo/actions/workflows/$workflow" --jq .state` for each workflow using the verified repository name. Inspect the dedicated branch using `git ls-remote --exit-code --heads origin "refs/heads/$branch"`. If it exists, fetch only that ref and require its fetched tip to be an ancestor of the candidate. Exit 2 with no ref means the branch is absent. Resolve any other failure before publishing.
+
+```sh
+git push origin "$candidate:refs/heads/feature/v06-1-production-frontend"
+git ls-remote --heads origin refs/heads/feature/v06-1-production-frontend
+```
+
+The push uses Git's normal fast-forward protection. Compare the returned remote tip to the exact candidate. Keep this dedicated branch and the active V06 branch for later reconciliation.

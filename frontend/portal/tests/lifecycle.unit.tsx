@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
 
-function oauth() {
+function oauth(expiresIn = 600) {
   const popup = { closed:false,close:vi.fn(),location:{replace:(url: string) => {
     const params = new URL(url).searchParams;
     window.dispatchEvent(new MessageEvent('message',{origin,source:popup as unknown as Window,
@@ -37,7 +37,7 @@ function oauth() {
     if (url.endsWith('/registration')) return json({issuer,discovery:issuer+'/metadata',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
       redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:orchestrix',resourceParameter:'resource',scope:'identity:read workspace:read'});
     if (url.endsWith('/metadata')) return json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']});
-    if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:600});
+    if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:expiresIn});
     if (url.endsWith('/identity')) return json({principalId:actor});
   };
 }
@@ -246,4 +246,63 @@ it('refuses approval if the exact manifest changes between review and approval',
   expect((await screen.findByRole('alert')).textContent).toContain('The exact manifest changed');
   expect(mutations).toEqual([]);
   expect((screen.getByRole('button',{name:'Publish approved draft'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('expires a verified session locally and removes workspace data without a second authentication request', async () => {
+  history.replaceState(null,'','/console/user/'+first+'/tasks');
+  const provider = oauth(1);
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = String(input);
+    const oauthResult = provider(url);
+    if (oauthResult) return oauthResult;
+    if (url.endsWith('/membership')) return json({ workspace:first,principal:actor,role:0,status:1,revision:1 });
+    return json([{ id:task, revision:'current', issue:{ title:'Expiring fixture task' } }]);
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByText('Expiring fixture task');
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Session expired'), { timeout:2_000 });
+  expect(screen.queryByText('Expiring fixture task')).toBeNull();
+  expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+});
+
+it('reconciles the existing exact draft after an unavailable publication response without publishing again', async () => {
+  const mutations: string[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input, init) => {
+    const target = new URL(String(input), origin).pathname;
+    if (init?.method === 'POST') {
+      mutations.push(target);
+      if (target.endsWith('/approve')) return json(null,204);
+      if (target.endsWith('/publish')) return json({},503);
+      return json({ state:'Published', evidence:'Existing draft receipt' });
+    }
+    if (target.endsWith('/review')) return json({
+      changes:[{path:'fixture.txt',after:{encoding:'utf-8',content:'after'}}],
+      reportDigest:proof,evidence:{ run,taskRevision:'source-1',diffDigest:proof,baseRevisions:{fixture:'sha'} },
+    });
+    return json({ digest:proof,manifest:{workspace:first,task,run,taskRevision:'source-1',
+      diffDigest:proof,reportDigest:proof,git:{repositoryKey:'fixture',baseCommit:'sha'}} });
+  });
+  const scope = createScope('synthetic',first,vi.fn(),new AbortController().signal);
+  render(<DataScope scope={scope.scope}><CandidateReview path={path} task={task} run={run} revision="source-1"/></DataScope>);
+  fireEvent.click(screen.getByRole('button',{name:'Load candidate and manifest'}));
+  await screen.findByText('fixture.txt');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button',{name:'Approve exact manifest'}));
+  await screen.findByText('Exact manifest approved. Publication is ready for a separate request.');
+  fireEvent.click(screen.getByRole('button',{name:'Publish approved draft'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Confirm'}));
+  await screen.findByText(/Publication may be unresolved/);
+  const recover = screen.getByLabelText('Previously claimed manifest digest') as HTMLInputElement;
+  const retry = screen.getByRole('button',{name:'Check for existing draft'}) as HTMLButtonElement;
+  expect(recover.value).toBe(proof);
+  fireEvent.change(recover,{target:{value:'unknown'}});
+  expect(retry.disabled).toBe(true);
+  fireEvent.change(recover,{target:{value:proof}});
+  fireEvent.submit(retry.closest('form')!);
+  await screen.findByText('Existing draft receipt');
+  expect((screen.getByRole('button',{name:'Publish approved draft'}) as HTMLButtonElement).disabled).toBe(true);
+  const binding = path + '/candidate/publication/' + proof;
+  expect(mutations).toEqual([binding+'/approve',binding+'/publish',binding+'/reconcile']);
 });

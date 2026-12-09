@@ -9,17 +9,50 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import tarfile
 import tempfile
+import time
 import xml.etree.ElementTree as etree
 
 PORTAL = Path(__file__).resolve().parents[1]
 ROOT = PORTAL.parents[1]
 EVIDENCE = PORTAL / "evidence"
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
+PRODUCT_CHECKPOINT = "2e747525b7b4f45e4e1a2d73ad8a4699477485c3"
+PRODUCT_PATHS = [
+    "frontend/portal/src", "frontend/portal/index.html", "frontend/portal/package.json",
+    "frontend/portal/package-lock.json", "frontend/portal/tsconfig.json", "frontend/portal/vite.config.ts",
+]
 PROFILES = ("fast", "isolated", "baseline", "cross-browser", "security", "accessibility", "visual",
             "capture-visual", "performance", "headless", "native", "full", "integrated")
+OWNER_NATIVE = "ORCHESTRIX_V061_OWNER_NATIVE"
+NATIVE_ONLY = "Browser execution is environmentally blocked in this sandbox. Run verify-owner-native.sh from a normal native terminal."
+NATIVE_BROWSER_LANES = (
+    ("cross-browser", "browser"), ("security", "security"), ("accessibility", "accessibility"),
+    ("performance", "performance"), ("capture-visual", "visual-candidates"), ("visual", "visual"),
+)
+BROWSER_STARTUP_ERROR = re.compile(
+    r"browserType\.launch(?:PersistentContext)?:|Failed to launch the browser process|"
+    r"Mach port rendezvous|bootstrap_check_in|Segmentation fault|Browser prerequisite cleanup failed", re.IGNORECASE
+)
+CRITICAL_MODULES = {
+    "src/api.ts": "response and request boundary",
+    "src/auth.ts": "issuer, PKCE and canonical identity",
+    "src/app.tsx": "sign-in, workspace and mode authority",
+    "src/routes.ts": "route and workspace selection",
+    "src/session.tsx": "cancellation, polling and current authority",
+    "src/pages/settings.tsx": "privileged configuration presentation",
+    "src/pages/engineering-review.tsx": "exact approval, publication and recovery",
+    "src/pages/execution.tsx": "scoped execution and chart evidence",
+    "src/pages/financial.tsx": "scoped financial presentation",
+    "src/pages/membership-admin.tsx": "membership and versioned credit",
+    "src/pages/workspace-operations.tsx": "incident and receipt operations",
+    "src/pages/workspace.tsx": "assignment, funding and Admin views",
+    "src/pages/reports.tsx": "outcome and suppression",
+}
 MANIFEST = ROOT / "docs/frontend/v06.1/acceptance.json"
 protected = ["src", "tests", "scripts", "config", "deploy", "governance", ".github", "README.md",
              "ROADMAP.md", "CHANGELOG.md", "LICENSE", "NOTICE"]
@@ -32,23 +65,67 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
+def matches_product_checkpoint(revision):
+    proof = subprocess.run(["git", "merge-base", "--is-ancestor", PRODUCT_CHECKPOINT, revision], cwd=ROOT,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proof.returncode == 0 and not git("diff", "--name-only", PRODUCT_CHECKPOINT, revision, "--", *PRODUCT_PATHS)
+
+
+def stop_group(process, grace=45):
+    """Reap this step's process group, including children of npm and Playwright."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        process.poll()
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait(timeout=5)
+    return False
+
+
 def step(name, command, env=None, cwd=PORTAL, timeout=480):
     result = EVIDENCE / (name + ".log")
+    graceful = True
     with result.open("w") as log:
         log.write(" ".join(command) + "\n")
         log.flush()
         try:
-            exit_code = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exception:
-            log.write(type(exception).__name__ + "\n")
-            exit_code = 127 if isinstance(exception, FileNotFoundError) else 124
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        except FileNotFoundError:
+            log.write("FileNotFoundError\n")
+            exit_code = 127
+        else:
+            try:
+                exit_code = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                log.write("Step deadline expired. Stopping owned processes.\n")
+                exit_code = 124
+            finally:
+                graceful = stop_group(process)
+                if not graceful:
+                    log.write("Owned process group required forced shutdown. Inspect teardown evidence.\n")
+                    steps[name] = {"status": "failed", "exit": 125, "diagnostic": "Forced process shutdown", "log": result.name}
+    if not graceful:
+        print(f"{name} exit 125")
+        return False
     steps[name] = {"status": "passed" if exit_code == 0 else "failed", "exit": exit_code, "log": result.name}
     print(f"{name} exit {exit_code}")
     return exit_code == 0
 
 
 def blocked(name, reason):
-    steps[name] = {"status": "blocked", "diagnostic": reason}
+    steps[name] = {**steps.get(name, {}), "status": "blocked", "diagnostic": reason}
     print(f"{name} blocked. {reason}")
 
 
@@ -63,23 +140,28 @@ def blocked_cases(name, selected, reason):
     counts[name] = dict(selected=selected, entered=0, passed=0, failed=0, skipped=0, blocked=selected)
 
 
-def disposable_backend(lane):
+def disposable_backend(lane, env=None):
     name = "baseline" if lane == "browser" else "headless"
-    selected = 3 if lane == "browser" else 1
+    selected = 4 if lane == "browser" else 1
     if not all(shutil.which(program) for program in ("dotnet", "openssl", "initdb", "postgres", "pg_ctl", "psql")):
         blocked_cases(name, selected, "Missing .NET, OpenSSL or PostgreSQL 17 fixture executables.")
         return
     if git("diff", "--name-only", BASE, "HEAD", "--", *protected) or git("status", "--porcelain", "--", *protected):
         blocked_cases(name, selected, "Current protected backend tree differs from the exact baseline.")
         return
-    step(name, ["python3", "-I", "-B", "tools/baseline_backend.py", lane], timeout=1800)
+    step(name, ["python3", "-I", "-B", "tools/baseline_backend.py", lane], env, timeout=1800)
     output = (EVIDENCE / (name + ".log")).read_text(errors="replace")
     outcomes = Counter(re.findall(r"^test_.* \.\.\. (ok|FAIL|ERROR|skipped .*)$", output, flags=re.MULTILINE))
     skipped = sum(n for verdict, n in outcomes.items() if verdict.startswith("skipped"))
     entered = outcomes["ok"] + outcomes["FAIL"] + outcomes["ERROR"]
     counts[name] = dict(selected=selected, entered=entered, passed=outcomes["ok"], failed=entered-outcomes["ok"],
                         skipped=skipped, blocked=max(0, selected-entered-skipped))
-    if entered != selected:
+    if "V061_BROWSER_STARTUP_BLOCKED" in output:
+        counts[name]["entered"] = max(0, entered - 1)
+        counts[name]["failed"] = max(0, counts[name]["failed"] - 1)
+        counts[name]["blocked"] = selected - counts[name]["entered"] - skipped
+        blocked(name, "Chromium failed to start in the Worker journey. Later browser cases were stopped.")
+    elif entered != selected:
         match = re.search(r"PostgreSQL fixture prerequisite \[([^]]+)\]", output)
         diagnostic = "PostgreSQL prerequisite " + match[1] if match else "One or more exact cases did not execute."
         steps[name].update(status="blocked" if match else "failed", diagnostic=diagnostic)
@@ -113,21 +195,27 @@ def static_proposal():
                                      str(worker / "Orchestrix.Worker.dll"), str(PORTAL / "dist")])
 
 
-def test_summary(path):
+def test_summary(path, *, startup_blocked=False):
     cases = etree.parse(path).getroot().findall(".//testcase")
     result = Counter()
     for case in cases:
+        failure = case.find("failure")
+        if failure is None:
+            failure = case.find("error")
         if case.find("skipped") is not None:
-            result["skipped"] += 1
-        elif case.find("failure") is not None or case.find("error") is not None:
-            result["failed"] += 1
+            result["blocked" if startup_blocked else "skipped"] += 1
+        elif failure is not None:
+            details = failure.get("message", "") + "\n" + (failure.text or "")
+            result["blocked" if startup_blocked and BROWSER_STARTUP_ERROR.search(details) else "failed"] += 1
         else:
             result["passed"] += 1
-    return {"selected": len(cases), "entered": len(cases) - result["skipped"], "blocked": 0,
-            **{key: result[key] for key in ("passed", "failed", "skipped")}}
+    return {
+        "selected": len(cases), "entered": result["passed"] + result["failed"],
+        **{key: result[key] for key in ("passed", "failed", "skipped", "blocked")},
+    }
 
 
-def browsers(profile, prerequisite=None, *, label='browser', env=None, probe=True):
+def browsers(profile, unavailable, *, label='browser', env=None):
     firefox_webkit = profile in ("cross-browser", "full", "isolated")
     visual = profile == "visual"
     capture = profile == "capture-visual"
@@ -141,7 +229,7 @@ def browsers(profile, prerequisite=None, *, label='browser', env=None, probe=Tru
     env = dict(os.environ if env is None else env)
     env["FRONTEND_BROWSER_LABEL"] = label
     env["FRONTEND_VISUAL_CANDIDATES"] = "1" if capture else "0"
-    list_args = ["npm", "run", "browser", "--", "--list", *project, *grep]
+    list_args = ["npm", "run", "browser", "--", "--list", "--reporter=list", *project, *grep]
     if not step(label + "-inventory", list_args, env):
         blocked(label, "Playwright test discovery failed.")
         return
@@ -151,21 +239,9 @@ def browsers(profile, prerequisite=None, *, label='browser', env=None, probe=Tru
     if not selected:
         blocked(label, "No Playwright tests selected.")
         return
-    if prerequisite:
-        recorded = EVIDENCE / "browser-prerequisites.json"
-        if prerequisite.resolve() != recorded.resolve():
-            shutil.copyfile(prerequisite, recorded)
-        results = json.loads(recorded.read_text())
-        required = {"chromium", "firefox", "webkit"} if firefox_webkit else {"chromium"}
-        available = {item["browser"] for item in results if item["status"] == "available"}
-        # A previously recorded refusal can defer a lane. Launch is always verified afresh before qualification.
-        ready = required <= available and (not probe or step("browser-prerequisites", ["node", "tools/probe-browsers.mjs", *sorted(required)], env))
-    else:
-        ready = step("browser-prerequisites", ["node", "tools/probe-browsers.mjs", *([] if firefox_webkit else ["chromium"])], env)
-    if not ready:
-        blocked_cases(label, selected, "One or more required browsers could not start. See browser-prerequisites.json.")
-        artifact("browserPrerequisites", "browser-prerequisites.json")
-        return
+    if unavailable:
+        blocked_cases(label, selected, unavailable)
+        return unavailable
     if visual or profile in ("isolated", "full"):
         snapshots = list((PORTAL / "tests/visual-baselines").rglob("*.png"))
         if len(snapshots) < 20:
@@ -176,13 +252,43 @@ def browsers(profile, prerequisite=None, *, label='browser', env=None, probe=Tru
             grep += ["--grep-invert", "@visual"]
     junit = EVIDENCE / (label + ".xml")
     junit.unlink(missing_ok=True)
-    step(label, ["npm", "run", "browser", "--", *project, *grep,
-                "--update-snapshots" if capture else "--update-snapshots=none"], env, timeout=1800)
+    # A startup failure must stop the current lane before Playwright can replace its worker.
+    passed = step(label, ["npm", "run", "browser", "--", "--max-failures=1", *project, *grep,
+                          "--update-snapshots" if capture else "--update-snapshots=none"], env, timeout=1800)
+    startup_blocked = not passed and BROWSER_STARTUP_ERROR.search((EVIDENCE / (label + ".log")).read_text(errors="replace"))
     if junit.is_file():
-        counts[label] = test_summary(junit)
-        counts[label]["blocked"] = max(0, selected - counts[label]["selected"])
+        counts[label] = test_summary(junit, startup_blocked=bool(startup_blocked))
+        counts[label]["blocked"] += max(0, selected - counts[label]["selected"])
         counts[label]["selected"] = selected
         artifact(label + "JUnit", junit.name)
+    if startup_blocked:
+        reason = "A browser startup failure stopped this and all later browser lanes."
+        if not junit.is_file():
+            blocked_cases(label, selected, reason)
+        else:
+            blocked(label, reason)
+        return reason
+    return None
+
+
+def probe_ready(receipt):
+    if not receipt.is_file():
+        return False
+    try:
+        results = json.loads(receipt.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(results, list) or len(results) != 3:
+        return False
+    engines = {"chromium", "firefox", "webkit"}
+    for item in results:
+        if not isinstance(item, dict) or item.get("status") != "available":
+            return False
+        name = item.get("browser")
+        if not isinstance(name, str) or name not in engines:
+            return False
+        engines.remove(name)
+    return not engines
 
 
 def native(env, install_browsers):
@@ -195,30 +301,36 @@ def native(env, install_browsers):
     pinned = step("browser-pins", ["python3", "-I", "-B", str(ROOT / "scripts/browser_tools.py")], browser_env)
     receipt = EVIDENCE / "browser-prerequisites.json"
     receipt.unlink(missing_ok=True)
-    if pinned:
-        step("browser-prerequisites", ["node", "tools/probe-browsers.mjs"], browser_env)
-    if receipt.is_file() and pinned:
-        for profile, label in [("cross-browser","browser"), ("security","security"), ("accessibility","accessibility"),
-                               ("performance","performance"), ("capture-visual","visual-candidates"), ("visual","visual")]:
-            browsers(profile, receipt, label=label, env=browser_env, probe=False)
-    else:
-        blocked("browser", "Pinned browser prerequisites are unavailable.")
+    probed = pinned and step("browser-prerequisites", ["node", "tools/probe-browsers.mjs"], browser_env)
+    ready = probed and probe_ready(receipt)
+    unavailable = None if ready else "Pinned browser prerequisites did not pass. No browser workload was started."
+    if ready and "FRONTEND_FIXTURE_PORT" not in browser_env:
+        try:
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                browser_env["FRONTEND_FIXTURE_PORT"] = str(listener.getsockname()[1])
+        except OSError:
+            unavailable = "A private loopback port for the browser fixture is unavailable."
+    artifact("browserPrerequisites", receipt.name)
+    for profile, label in NATIVE_BROWSER_LANES:
+        reason = browsers(profile, unavailable, label=label, env=browser_env)
+        if reason:
+            unavailable = reason
     postgres_code = (
-        "import json, pathlib, sys; sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve())); "
+        "import json, pathlib, signal, sys; sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve())); "
+        "signal.signal(signal.SIGTERM, signal.default_int_handler); "
         "import postgres_fixture; receipt = postgres_fixture.run_preflight(); "
         "print(json.dumps(receipt)); raise SystemExit(receipt['status'] != 'passed')"
     )
     postgres = step("postgres-prerequisites", ["python3", "-I", "-B", "-c", postgres_code, str(ROOT / "scripts")], browser_env)
     if postgres:
-        if pinned and receipt.is_file() and any(item["browser"] == "chromium" and item["status"] == "available"
-                                               for item in json.loads(receipt.read_text())):
-            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = browser_env["PLAYWRIGHT_BROWSERS_PATH"]
-            disposable_backend("browser")
+        if unavailable:
+            blocked_cases("baseline", 4, unavailable)
         else:
-            blocked_cases("baseline", 3, "Pinned Chromium is unavailable.")
+            disposable_backend("browser", browser_env)
         disposable_backend("headless")
     else:
-        blocked_cases("baseline", 3, "PostgreSQL prerequisite unavailable.")
+        blocked_cases("baseline", 4, "PostgreSQL prerequisite unavailable.")
         blocked_cases("headless", 1, "PostgreSQL prerequisite unavailable.")
     static_proposal()
     blocked("integrated", "Final accepted V06 and an independently reviewed exact integration tree are pending.")
@@ -232,6 +344,7 @@ def report(profile, revision, backend):
     inventory = json.loads(MANIFEST.read_text())
     results = {"schemaVersion": 1, "profile": profile, "frontendRevision": revision,
                "frontendTree": git("rev-parse", "HEAD^{tree}"), "workingTreeDirty": bool(git("status", "--porcelain")),
+               "productCheckpoint": PRODUCT_CHECKPOINT, "productCheckpointMatches": matches_product_checkpoint(revision),
                "backendRevision": backend, "environment": {"os": platform.system(), "release": platform.release(),
                 "architecture": platform.machine(), "node": subprocess.getoutput("node --version")},
                "steps": steps, "tests": counts, "artifacts": artifacts,
@@ -243,6 +356,14 @@ def report(profile, revision, backend):
         results["coverageTarget"] = {"lines": 90, "branches": 85, "met":
                                      coverage_meets(results["sourceCoverage"])}
         results["moduleCoverage"] = {Path(name).relative_to(PORTAL).as_posix(): metrics for name, metrics in coverage.items()}
+        results["criticalCoverage"] = {}
+        for name, boundary in CRITICAL_MODULES.items():
+            metrics = results["moduleCoverage"].get(name)
+            results["criticalCoverage"][name] = {
+                "boundary": boundary, "targetMet": bool(metrics and coverage_meets(metrics)),
+                "lines": metrics["lines"]["pct"] if metrics else None,
+                "branches": metrics["branches"]["pct"] if metrics else None,
+            }
     (EVIDENCE / "acceptance.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["<!doctype html><html lang='en'><meta charset='utf-8'><title>Orchestrix frontend acceptance</title>",
              "<h1>Orchestrix frontend acceptance</h1>", f"<p>{escape(profile)} · {escape(revision)}</p>",
@@ -252,9 +373,13 @@ def report(profile, revision, backend):
         link = f" · <a href='{escape(value['log'])}'>Diagnostic log</a>" if "log" in value else ""
         lines.append(f"<li>{escape(key)} · {escape(value['status'])}{link} {escape(value.get('diagnostic',''))}</li>")
     lines += ["</ul><h2>Test evidence</h2><p><a href='acceptance.json'>Machine-readable results and artifact identities</a></p>",
-              "<p><a href='../playwright-report/browser/index.html'>Playwright details, when generated</a></p>",
+              "<p>Browser reports, when generated, are under playwright-report. Screenshots, traces and videos are under test-results.</p>",
               "<pre>" + escape(json.dumps(counts, indent=2)) + "</pre>",
-              "<h2>Capability disposition</h2><table><thead><tr><th>Capability</th><th>Interface</th><th>Status</th><th>Authored test</th></tr></thead><tbody>"]
+              "<h2>Critical coverage</h2><table><thead><tr><th>Module</th><th>Boundary</th><th>Lines</th><th>Branches</th><th>Target</th></tr></thead><tbody>"]
+    for name, metrics in results.get("criticalCoverage", {}).items():
+        lines.append("<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in (
+            name, metrics["boundary"], metrics["lines"], metrics["branches"], "Met" if metrics["targetMet"] else "Open")) + "</tr>")
+    lines += ["</tbody></table>", "<h2>Capability disposition</h2><table><thead><tr><th>Capability</th><th>Interface</th><th>Status</th><th>Authored test</th></tr></thead><tbody>"]
     for entry in inventory["capabilities"]:
         lines.append("<tr>" + "".join(f"<td>{escape(str(entry[key] or 'Unassigned'))}</td>"
                                       for key in ("id", "interface", "status", "automatedTest")) + "</tr>")
@@ -268,10 +393,12 @@ def main():
     parser.add_argument("--profile", default="fast", choices=PROFILES)
     parser.add_argument("--frontend-revision")
     parser.add_argument("--backend-revision", default=BASE)
-    parser.add_argument("--browser-prerequisite-receipt", type=Path)
+    parser.add_argument("--browser-prerequisite-receipt", type=Path, help="attach an existing prerequisite receipt without running a probe")
     parser.add_argument("--install-browsers", action="store_true", help="install pinned project-local browsers for the native profile")
     args = parser.parse_args()
     profile = args.profile
+    if profile == "native" and os.environ.get(OWNER_NATIVE) != "1":
+        parser.error("use verify-owner-native.sh from a normal native terminal")
     if args.install_browsers and profile != "native":
         parser.error("--install-browsers requires the native profile")
     EVIDENCE.mkdir(exist_ok=True)
@@ -279,9 +406,17 @@ def main():
     if args.frontend_revision and (revision != args.frontend_revision or git("status", "--porcelain")):
         blocked("revision", "Expected an exact clean frontend revision.")
         return report(profile, revision, args.backend_revision)
+    if profile == "native" and (not args.frontend_revision or not matches_product_checkpoint(revision)):
+        blocked("revision", "The owner-native run requires the accepted product checkpoint and an exact clean verification revision.")
+        return report(profile, revision, args.backend_revision)
     if profile != "integrated" and args.backend_revision != BASE:
         blocked("revision", "Only the baseline Worker is authorized in these profiles.")
         return report(profile, revision, args.backend_revision)
+    if args.browser_prerequisite_receipt:
+        recorded = EVIDENCE / "browser-prerequisites-recorded.json"
+        if args.browser_prerequisite_receipt.resolve() != recorded.resolve():
+            shutil.copyfile(args.browser_prerequisite_receipt, recorded)
+        artifact("recordedBrowserPrerequisites", recorded.name)
     for target in ("unit.xml", "browser.xml", "assets.json"):
         (EVIDENCE / target).unlink(missing_ok=True)
     env = dict(os.environ)
@@ -292,6 +427,13 @@ def main():
     step("control-inventory", ["node", "tools/control-inventory.mjs", "--check"], env)
     built = step("production-build", ["npm", "run", "build"], env)
     step("unit", ["npm", "run", "coverage"], env)
+    step("verification-runner", ["python3", "-I", "-B", "tests/test_verify_runner.py"], env)
+    summary = next((line.removeprefix("V061_RUNNER_CASES ") for line in
+                    (EVIDENCE / "verification-runner.log").read_text().splitlines()
+                    if line.startswith("V061_RUNNER_CASES ")), None)
+    if summary:
+        cases = json.loads(summary)
+        counts["verificationRunner"] = dict(cases, entered=cases["selected"] - cases["skipped"], blocked=0)
     if (EVIDENCE / "unit.xml").is_file():
         counts["unit"] = test_summary(EVIDENCE / "unit.xml")
         artifact("unitJUnit", "unit.xml")
@@ -304,12 +446,9 @@ def main():
         step("dependency-audit", ["npm", "audit", "--json"], env)
         step("registry-signatures", ["npm", "audit", "signatures", "--json"], env)
     if built and profile not in ("fast", "baseline", "headless", "integrated", "native"):
-        browsers(profile, args.browser_prerequisite_receipt)
-    if built and profile in ("full", "baseline"):
-        if profile == "full" and steps.get("browser", {}).get("status") == "blocked":
-            blocked_cases("baseline", 3, "Browser prerequisite unavailable; baseline fixture would require the same Chromium.")
-        else:
-            disposable_backend("browser")
+        browsers(profile, NATIVE_ONLY, env=env)
+    if profile in ("full", "baseline"):
+        blocked_cases("baseline", 4, NATIVE_ONLY)
     if built and profile == "headless":
         disposable_backend("headless")
     if built and profile == "native":
@@ -319,5 +458,16 @@ def main():
     return report(profile, revision, args.backend_revision)
 
 
+def interrupt(_signum, _frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        blocked("interrupted", "Verification was interrupted. Check teardown and completed lane logs.")
+        report("interrupted", git("rev-parse", "HEAD"), BASE)
+        raise SystemExit(130) from None

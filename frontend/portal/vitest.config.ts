@@ -1,4 +1,6 @@
 import { defineConfig } from 'vitest/config';
+
+const criticalThreshold = { lines:90, branches:85 };
 export default defineConfig({
   test: {
     environment: 'jsdom', environmentOptions: { jsdom: { url: 'https://console.test/' } },
@@ -7,7 +9,16 @@ export default defineConfig({
     outputFile: { junit: 'evidence/unit.xml' },
     coverage: {
       include: ['src/**/*.{ts,tsx}'], reporter: ['text', 'json-summary', 'html'],
-      thresholds: { 'src/api.ts': { lines: 90, branches: 85 }, 'src/auth.ts': { lines: 90, branches: 85 } }
+      thresholds: {
+        'src/api.ts':criticalThreshold,
+        'src/auth.ts':criticalThreshold,
+        'src/routes.ts':criticalThreshold,
+        'src/session.tsx':criticalThreshold,
+        'src/pages/engineering-review.tsx':criticalThreshold,
+        'src/pages/execution.tsx':criticalThreshold,
+        'src/pages/settings.tsx':criticalThreshold,
+        'src/pages/financial.tsx':criticalThreshold,
+      }
     },
   },
 });

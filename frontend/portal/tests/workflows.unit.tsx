@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createScope, DataScope, useAction } from '../src/session';
@@ -135,4 +135,21 @@ it('aborts a pending effect when authority is discarded even if the network igno
   release?.(response({ receipt:'Late effect UI state' }));
   await waitFor(() => expect(fetch.mock.calls[0]![1]?.signal?.aborted).toBe(true));
   expect(screen.queryByText('Late effect UI state')).toBeNull();
+});
+
+it('discards a pending confirmed mutation if current authority is revoked before the request', async () => {
+  let allow: (() => void) | undefined;
+  const scope = createScope('local-fixture', workspace, vi.fn(), new AbortController().signal);
+  scope.scope.verify = () => new Promise(resolve => { allow = resolve; });
+  const send = vi.fn(async request => request(runPath + '/cancel', record, { method:'POST' }));
+  function Command() {
+    const action = useAction();
+    return <button type="button" onClick={() => void action.run(send)}>Confirm run cancellation</button>;
+  }
+  render(<DataScope scope={scope.scope}><Command/></DataScope>);
+  fireEvent.click(screen.getByRole('button', { name:'Confirm run cancellation' }));
+  await waitFor(() => expect(allow).toBeDefined());
+  scope.dispose();
+  await act(async () => { allow?.(); });
+  expect(send).not.toHaveBeenCalled();
 });

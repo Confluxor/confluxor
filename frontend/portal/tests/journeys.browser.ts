@@ -554,3 +554,18 @@ test('@visual @accessibility individual installation enters User from the same A
   expect(Object.keys((await state(request)).members)).toHaveLength(1);
   expect((await state(request)).calls.filter((item: {verifiedPkce?:boolean}) => item.verifiedPkce)).toHaveLength(1);
 });
+
+test('@critical an unsubmitted Admin funding change is discarded when switching modes', async ({ page, request }) => {
+  await signIn(page, admin + 'finance', request, 'admin');
+  const allowance = page.getByRole('region', { name:'Register a workspace funding allowance', exact:true });
+  await allowance.getByLabel('Limit in USD').fill('19.25');
+  await expect(allowance.getByRole('button', { name:'Register funding allowance' })).toBeEnabled();
+  await page.getByRole('link', { name:'User mode', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'Engineering overview' })).toBeVisible();
+  await expect(allowance).toHaveCount(0);
+  await page.getByRole('link', { name:'Admin mode', exact:true }).click();
+  await page.getByRole('link', { name:'Budgets & usage', exact:true }).click();
+  await expect(allowance.getByLabel('Limit in USD')).toHaveValue('');
+  await expect(allowance.getByRole('button', { name:'Register funding allowance' })).toBeDisabled();
+  expect((await state(request)).funding).toEqual([]);
+});

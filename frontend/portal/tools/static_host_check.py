@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -125,7 +126,15 @@ def run(binary, dist):
         print("Static Worker proposal: 2 scenarios passed, 0 failed, 0 skipped.")
 
 
+def stop(_signum, _frame):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise InterruptedError("Static hosting verification interrupted")
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("worker", type=Path)
     parser.add_argument("assets", type=Path)

@@ -3,7 +3,12 @@ import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 
-const { origin, workspace, task, outsider, journey, spki } = JSON.parse(readFileSync(0, 'utf8'));
+if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
+  console.error('Run the baseline browser journey through verify-owner-native.sh in a normal terminal.');
+  process.exit(2);
+}
+
+const { origin, workspace, task, outsider, journey, spki, recovery } = JSON.parse(readFileSync(0, 'utf8'));
 const root = '/api/v1/workspaces/' + workspace;
 let step = 'Chromium launch';
 let browser;
@@ -217,14 +222,46 @@ async function team() {
   return { fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
 }
 
+async function terminalReceipt() {
+  step = 'resolve the exact held execution receipt in Admin';
+  const { page, errors } = await signIn('owner', 'admin', 'recovery');
+  await heading(page, 'Workspace recovery').waitFor();
+  const row = page.getByRole('row').filter({ hasText:recovery.job });
+  await expect(row).toContainText(recovery.dispatch);
+  await row.getByRole('button', { name:'Inspect receipt', exact:true }).click();
+  const path = root + '/reconciliation/' + recovery.job + '/receipts/' + recovery.dispatch;
+  const response = await assertStatus(page, 'POST', path, 200, () => confirm(page, 'Apply recorded receipt'));
+  const version = Number(new URL(response.url()).searchParams.get('version'));
+  assert.equal(version, recovery.version);
+  const result = await response.json();
+  assert.equal(result.status, 'Applied');
+  await expect(row).toHaveCount(0);
+  assert.deepEqual(errors, []);
+  return { version, state:result.state };
+}
+
+const stop = async () => {
+  await browser?.close().catch(() => undefined);
+  process.exit(130);
+};
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  assert.ok(['workflow','team','publication'].includes(journey));
-  const result = await (journey === 'team' ? team() : workflow());
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt };
+  step = 'journey selection';
+  assert.ok(Object.hasOwn(journeys, journey));
+  const result = await journeys[journey]();
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
-  process.stderr.write('Journey check: ' + step + ' (' + error.name + ')\n');
-  process.exitCode = 1;
+  if (!browser && step === 'Chromium launch') {
+    process.stderr.write('V061_BROWSER_STARTUP_BLOCKED\n');
+    process.exitCode = 75;
+  } else {
+    process.stderr.write('Journey check: ' + step + ' (' + error.name + ')\n');
+    process.exitCode = 1;
+  }
 } finally {
   await browser?.close();
 }

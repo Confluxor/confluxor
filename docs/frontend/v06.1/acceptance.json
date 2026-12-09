@@ -1151,7 +1151,8 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "actualWorkerTest": "BaselineReceipt.test_operator_terminal_receipt"
     },
     {
       "id": "blocked.global-provider",
@@ -1645,7 +1646,8 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "automationFollowUp": "an unsubmitted Admin funding change is discarded when switching modes"
     },
     {
       "id": "admin.setup-guide",
@@ -1808,6 +1810,16 @@
       "status": "authored-unrun",
       "blockedPredicates": [
         "final integrated artifact and exact runtime qualification"
+      ]
+    },
+    {
+      "id": "workspace-terminal-receipt",
+      "lane": "baseline-browser",
+      "entry": "BaselineReceipt.test_operator_terminal_receipt",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "owner-native PostgreSQL and Chromium",
+        "qualification of the final integrated revision"
       ]
     }
   ]
