@@ -526,9 +526,14 @@ internal sealed partial class InstallationManagementApi
                     await Record(decision with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
                     deadline.CancelAfter(TimeSpan.FromSeconds(12));
+                    if (!Recipient())
+                    {
+                        await Record(decision with { Outcome = GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
                     try
                     {
-                        if (!Recipient()) return Results.StatusCode(403);
                         if (modelCatalogue?.Contains(provider!) == true)
                             modelObservation = modelCatalogue.Observe(provider!);
                         else
