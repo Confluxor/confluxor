@@ -44,8 +44,9 @@ try
         queue.ProcessOne(default);
         Check(File.ReadAllBytes(snapshot).AsSpan().SequenceEqual(prior), "exclusive rotation prevents the background completion");
     }
-    var builder = WebApplication.CreateSlimBuilder();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
+    builder.Services.AddRouting();
+    builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
     builder.Logging.ClearProviders();
     await using var app = builder.Build();
     bool gateHeldDuringWrite = false;
@@ -63,7 +64,7 @@ try
         return await api.Deliver(context, result);
     });
     await app.StartAsync();
-    using var client = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
+    using var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
         .Features.Get<IServerAddressesFeature>()!.Addresses.Single()), Timeout = TimeSpan.FromSeconds(5) };
     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reader);
     using var before = await client.GetAsync("/task");

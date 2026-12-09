@@ -31,8 +31,9 @@ foreach (var perTask in new[] { true, false })
         if (queue.Submit(id) != 202) throw new InvalidOperationException("Fixture admission failed.");
         telemetry.Observe(id);
         var route = perTask ? $"/api/v1/tasks/{id:D}/telemetry" : "/api/v1/telemetry/operations";
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
+        builder.Services.AddRouting();
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Logging.ClearProviders();
         await using var app = builder.Build();
         var withdrawing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,7 +51,7 @@ foreach (var perTask in new[] { true, false })
         telemetry.Map(app, api);
         await app.StartAsync();
         var origin = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var client = new HttpClient { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(5) };
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(5) };
         using var denied = await client.GetAsync(route);
         Check(denied.StatusCode == HttpStatusCode.Unauthorized, "anonymous observation denied");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reader);
