@@ -21,13 +21,18 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
 {
     public IWorkspaceResponseDelivery? ResponseDelivery => storage as IWorkspaceResponseDelivery;
 
-    public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
-        Func<bool> currentIdentity, CancellationToken token)
+    public Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
+        Func<bool> currentIdentity, CancellationToken token) =>
+        ListAsync(Guid.NewGuid(), workspace, actor, after, limit, currentIdentity, token);
+
+    public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid decisionId, Guid workspace, Guid actor, Guid after,
+        int limit, Func<bool> currentIdentity, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        if (workspace == Guid.Empty || actor == Guid.Empty || storage is not IReconciliationDecisionStore authority) return null;
-        var request = new ReconciliationDecision(Guid.NewGuid(), workspace, actor, default, default, 0,
+        if (decisionId == Guid.Empty || workspace == Guid.Empty || actor == Guid.Empty ||
+            storage is not IReconciliationDecisionStore authority) return null;
+        var request = new ReconciliationDecision(decisionId, workspace, actor, default, default, 0,
             ReconciliationPhase.CaseDisclosure, after, limit);
         var result = await authority.DecideReconciliationAsync(request, null, currentIdentity, token);
         return currentIdentity() ? result.Cases : null;
@@ -51,7 +56,11 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
 
     public Task<ReceiptResolution> ResolveBillingReceiptAsync(Guid decisionId, Guid workspace, Guid actor, Guid job,
         Guid dispatch, long version, Func<bool> currentIdentity, CancellationToken token) =>
-        decisionId == Guid.Empty ? throw new ArgumentException("A billing decision must be identified.", nameof(decisionId)) :
+        ResolveAsync(decisionId, workspace, actor, job, dispatch, version, currentIdentity, token);
+
+    public Task<ReceiptResolution> ResolveAsync(Guid decisionId, Guid workspace, Guid actor, Guid job,
+        Guid dispatch, long version, Func<bool> currentIdentity, CancellationToken token) =>
+        decisionId == Guid.Empty ? throw new ArgumentException("A reconciliation decision must be identified.", nameof(decisionId)) :
         ResolveAsync(workspace, actor, job, dispatch, version, currentIdentity, true, token, decisionId);
 
     private async Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
