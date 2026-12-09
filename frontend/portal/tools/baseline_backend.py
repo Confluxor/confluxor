@@ -160,11 +160,11 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read"
         deployment = str(uuid.uuid4())
         active = self.root / "directory-grants.json"
         withdrawn = self.root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -174,9 +174,26 @@ class BaselineBrowser(BaselineFixture):
                                       "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.directory_material = {"active": str(active), "withdrawn": str(withdrawn),
                                    "revision": hashlib.sha256(active.read_bytes()).hexdigest()}
+        # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
+        spend, quota, scoped = (str(uuid.uuid4()) for _ in range(3))
+        self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
+            (account_id,scope,scope_id,resource_kind,currency,quota_window,capacity,initial_consumed,consumed,reserved) VALUES
+            ('{spend}',0,NULL,0,'EUR',NULL,987654321098765432.1234,2.001,2.001,0),
+            ('{quota}',0,NULL,3,NULL,'fixture-window',90,1.25,1.25,0),
+            ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
+        self.directory_material["fundingIds"] = sorted([spend, quota])
         report = self.browser_journey("directory", "cognito")
+        durable = self.sql("orchestrix_test", """SELECT account_id,resource_kind,currency,quota_window,capacity::text,consumed::text,reserved::text
+            FROM accounting.capacity_accounts WHERE scope=0 AND scope_id IS NULL AND task_project_id IS NULL
+            AND resource_kind IN (0,1,2,3) ORDER BY account_id""").stdout.splitlines()
+        independent = [line.split("|") for line in durable]
+        self.assertEqual([spend,quota] if spend < quota else [quota,spend],[row[0] for row in independent])
+        resource_names = ["MonetarySpend","PrepaidDebit","UsageCredits","SubscriptionPercent"]
+        self.assertEqual([dict(id=key,resource=resource_names[int(kind)],currency=currency or None,quotaWindow=window or None,
+                               ceiling=ceiling,consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
+                          for key,kind,currency,window,ceiling,consumed,reserved in independent], report["globalAccounts"])
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
-        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers"):
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
             self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
@@ -370,13 +387,34 @@ class BaselineBrowser(BaselineFixture):
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
             if journey == "directory":
-                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers"):
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance"):
                     status, projection = self.api("GET", path, subject="outsider")
                     self.assertEqual(200, status)
                     serialized = json.dumps(projection)
                     self.assertFalse(any(value and value in serialized for value in
                                          (self.password, self.task, self.expected, self.workspace, self.owner)),
                                      "Installation projection disclosed protected fixture material")
+                # A separately authenticated headless client can traverse the same durable global accounts.
+                found = []
+                after = None
+                while True:
+                    args = ["--limit", "1"] + (["--after", after] if after else [])
+                    result = subprocess.run([self.tools["dotnet"], str(self.root/"cli/OrchestrixCli.dll"),
+                        "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
+                        "--token-stdin", "--json", "platform", "finance", *args], input=self.jwt("outsider")+"\n",
+                        text=True, capture_output=True, timeout=15, cwd=self.root, env={"HOME":str(self.root),"PATH":os.defpath})
+                    self.assertEqual(0,result.returncode,"Headless finance request failed")
+                    data = json.loads(result.stdout)["data"]
+                    self.assertEqual(1,len(data["accounts"]))
+                    row = data["accounts"][0]
+                    self.assertNotIn(row["id"],found)
+                    found.append(row["id"])
+                    after = data["nextAfter"]
+                    if after is None:
+                        break
+                    self.assertEqual(row["id"],after)
+                    self.assertLess(len(found),len(self.directory_material["fundingIds"]))
+                self.assertEqual(self.directory_material["fundingIds"],found)
                 # A grant file alone does not grant a token additional scopes.
                 token = self.signed("outsider", overrides={"scope": "identity:read platform:observe"})
                 with closing(installed.http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)) as upstream:

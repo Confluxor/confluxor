@@ -1437,6 +1437,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "4c1ed04d86ee-1",
+      "component": "InstallationFinance",
+      "source": "pages/installation-finance.tsx",
+      "line": 40,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.installation-finance"
+      ],
+      "authoredScenarios": [
+        "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "76f880d9135d-1",
+      "component": "InstallationFinance",
+      "source": "pages/installation-finance.tsx",
+      "line": 48,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0,-1))}>",
+      "capabilityIds": [
+        "platform.installation-finance"
+      ],
+      "authoredScenarios": [
+        "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "f3d6cd05bd18-1",
+      "component": "InstallationFinance",
+      "source": "pages/installation-finance.tsx",
+      "line": 49,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>",
+      "capabilityIds": [
+        "platform.installation-finance"
+      ],
+      "authoredScenarios": [
+        "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "00d4cd647260-1",
       "component": "Members",
       "source": "pages/membership-admin.tsx",

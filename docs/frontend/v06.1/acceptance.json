@@ -1856,6 +1856,32 @@
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.installation-finance",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.finance.read and platform:finance:read",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Read and paginate global capacity accounts",
+      "endpoint": "GET /api/v1/platform/finance",
+      "request": "Exact scoped principal, page size and canonical cursor",
+      "response": "Account IDs, units, currency and quota windows with exact decimal ceiling, consumed and reserved balances",
+      "expectedVisible": "Authoritative global accounts and as-of time; empty and unavailable states remain distinct",
+      "durableState": "Existing accounting rows and reservations",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
     }
   ],
   "previousCandidate": {

@@ -3,9 +3,11 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
+import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
 
+const financeGrant = 'installation.finance.read';
 const planGrant = 'installation.configuration.plan';
 const configurationGrant = 'installation.configuration.read';
 const providerGrant = 'installation.providers.read';
@@ -20,7 +22,7 @@ export function installationGrants(value: unknown, principal: string) {
   const grants = new Set<string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant) grants.add(grant.operation);
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) grants.delete(planGrant);
   return grants;
@@ -131,6 +133,7 @@ function Configuration({ canPlan }: { canPlan:boolean }) {
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
     {access.grants.has(observabilityGrant) && <Health/>}
+    {access.grants.has(financeGrant) && <InstallationFinance/>}
     {access.grants.has(providerGrant) && <Providers/>}
     {access.grants.has(configurationGrant) && <Configuration canPlan={access.grants.has(planGrant)}/>}
   </DataScope>;
