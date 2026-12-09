@@ -73,16 +73,18 @@ internal sealed partial class InstallationManagementApi
                 (action != InstallationControlAction.Activate || source?.Actor == actor && source == state.Latest));
         var requestDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
             $"telemetry-profile/v1\n{input.Operation:D}\n{effect}\n{input.ExpectedVersion}\n{input.ExpectedInventory}\n{input.SourceVersion}\n{input.Generation:D}"))));
+        GenerationReply Refusal(int status) => new(status, Operation: input.Operation) { RefusedCommandDigest = requestDigest };
         using var grantLease = holdGrant();
         IDisposable? epochLease;
         try { epochLease = holdEpoch?.Invoke(); }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
-        { return new(403); }
+        { return Refusal(403); }
         using (epochLease)
         {
-            if (!current()) return new(403);
+            if (!current()) return Refusal(403);
             var result = await store.ChangeTelemetryProfileAsync(deployment, actor, grant, approved, command,
                 requestDigest, () => current() && profiles.Current(), token);
+            if (result is { Status: 403 or 422, Event: null }) return Refusal(result.Status);
             return GenerationReply.Complete(result, input.Operation, saved =>
                 JsonSerializer.SerializeToUtf8Bytes(GenerationResponse(saved)!, GenerationWire.Default.GenerationEvent));
         }

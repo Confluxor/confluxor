@@ -600,7 +600,12 @@ internal sealed partial class InstallationManagementApi
                                 journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
                         (status, lifecyclePayload) = (generation.Status, generation.Payload);
                         if (generation.Operation is { } operationId)
-                            decision = decision with { Request = operationId };
+                            decision = decision with
+                            {
+                                Request = operationId,
+                                ArtifactDigest = generation.RefusedCommandDigest ?? decision.ArtifactDigest,
+                                PolicyDigest = generation.RefusedCommandDigest is null ? decision.PolicyDigest : activeGrant
+                            };
                     }
                     else
                         (status, lifecyclePayload) = operation == ManageFunding

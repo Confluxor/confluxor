@@ -188,13 +188,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
         catch (GenerationAuthorityWithdrawn)
         {
             await RecordGovernanceDecisionAsync(new(rule, GovernanceOutcome.Denied, command.Operation, actor,
-                inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
+                consent?.RequestDigest ?? inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
             return (403, null);
         }
         catch (GenerationSelectionWithdrawn)
         {
             await RecordGovernanceDecisionAsync(new(rule, GovernanceOutcome.Denied, command.Operation, actor,
-                inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
+                consent?.RequestDigest ?? inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
             return (422, null);
         }
     }

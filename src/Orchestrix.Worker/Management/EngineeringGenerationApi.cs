@@ -30,6 +30,8 @@ internal sealed partial class InstallationManagementApi
 
     private sealed record GenerationReply(int Status, byte[]? Payload = null, Guid? Operation = null)
     {
+        internal string? RefusedCommandDigest { get; init; }
+
         internal static GenerationReply Complete((int Status, EngineeringGenerationEvent? Event) result, Guid operation,
             Func<EngineeringGenerationEvent, byte[]> serialize) => result.Event switch
         {
