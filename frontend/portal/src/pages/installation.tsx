@@ -14,17 +14,17 @@ import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
 
-const EngineeringGenerations = lazy(() => import('./administration').then(module => ({default: module.EngineeringGenerations})));
-const ProviderConfiguration = lazy(() => import('./administration').then(module => ({default: module.ProviderConfiguration})));
+const EngineeringGenerations = lazy(() => import('./workflow-panels').then(module => ({default: module.EngineeringGenerations})));
+const ProviderConfiguration = lazy(() => import('./workflow-panels').then(module => ({default: module.ProviderConfiguration})));
 
-const FoundationalRules = lazy(() => import('./administration').then(module => ({default: module.FoundationalRules})));
-const InstallationGovernance = lazy(() => import('./administration').then(module => ({default: module.InstallationGovernance})));
+const FoundationalRules = lazy(() => import('./workflow-panels').then(module => ({default: module.FoundationalRules})));
+const InstallationGovernance = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationGovernance})));
 
-const InstallationQueue = lazy(() => import('./administration').then(module => ({default: module.InstallationQueue})));
+const InstallationQueue = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationQueue})));
 
-const InstallationTrust = lazy(() => import('./administration').then(module => ({default: module.InstallationTrust})));
+const InstallationTrust = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationTrust})));
 
-const TeamWorkspaceCreation = lazy(() => import('./administration').then(module => ({default: module.TeamWorkspaceCreation})));
+const TeamWorkspaceCreation = lazy(() => import('./workflow-panels').then(module => ({default: module.TeamWorkspaceCreation})));
 
 const auditGrant = 'installation.governance.read';
 const financeManage = 'installation.finance.manage';

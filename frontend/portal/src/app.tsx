@@ -12,9 +12,9 @@ import { WorkspaceProviders } from './pages/workspace-providers';
 import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
-const Engineer = lazy(() => import('./pages/engineer'));
-const Workspace = lazy(() => import('./pages/administration'));
-const WorkspaceProviderDelegations = lazy(() => import('./pages/workspace-provider-delegations'));
+const Engineer = lazy(() => import('./pages/workflow-panels').then(module => ({default: module.Engineer})));
+const Workspace = lazy(() => import('./pages/workflow-panels'));
+const WorkspaceProviderDelegations = lazy(() => import('./pages/workflow-panels').then(module => ({default: module.WorkspaceProviderDelegations})));
 const Navigation = createContext<(url: string) => void>(() => undefined);
 export const useNavigate = () => useContext(Navigation);
 export function Link({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
