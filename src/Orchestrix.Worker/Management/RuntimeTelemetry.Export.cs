@@ -13,6 +13,7 @@ internal sealed partial class RuntimeTelemetry
 {
     private sealed record RejectedBatch(Guid Deployment, Guid Workspace, Guid Destination, long Through);
     private sealed class ReceiverRejection : Exception;
+    private sealed class ExportAuthorityUnavailable : InvalidOperationException;
     private long? rejectedThrough;
 
     private void ReadQuarantine()
@@ -162,7 +163,7 @@ internal sealed partial class RuntimeTelemetry
         catch (Exception error)
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await Record(error is ReceiverRejection ? GovernanceOutcome.Denied : GovernanceOutcome.Unconfirmed, budget.Token);
+            await Record(error is ReceiverRejection or ExportAuthorityUnavailable ? GovernanceOutcome.Denied : GovernanceOutcome.Unconfirmed, budget.Token);
             throw;
         }
         using var acknowledgement = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -202,10 +203,20 @@ internal sealed partial class RuntimeTelemetry
         }
     }
 
+    private IDisposable? AcquireExportEpoch()
+    {
+        try { return holdExportEpoch?.Invoke(); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+        { throw new ExportAuthorityUnavailable(); }
+    }
+
     private async Task SendToReceiverAsync(string signal, string rejectionField, byte[] payload, CancellationToken token)
     {
+        // The HTTP stack can transmit authorization headers before invoking HttpContent.
+        // The credential coordinator must wait for even a header-only, interrupted request.
+        using var epoch = AcquireExportEpoch();
         using var body = new ScopedExportContent(payload,currentExport);
-        if (currentExport?.Invoke() == false) throw new InvalidOperationException("Export authority was withdrawn.");
+        if (currentExport?.Invoke() == false) throw new ExportAuthorityUnavailable();
         using var response = await exporter!.PostAsync(new Uri(config.Export!.Endpoint, "v1/" + signal), body, token);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or
             HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)

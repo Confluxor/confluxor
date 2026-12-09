@@ -43,14 +43,21 @@ internal sealed class CredentialEpochFence
 
     internal IDisposable HoldProviderInvocation()
     {
-        if (OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json" || !Selects("provider"))
+        if (!Selects("provider"))
             throw new InvalidOperationException("A provider invocation requires the supported credential epoch coordinator.");
+        return HoldActiveEpoch();
+    }
+
+    internal IDisposable HoldActiveEpoch()
+    {
+        if (OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json")
+            throw new InvalidOperationException("This effect requires the supported credential epoch coordinator.");
         using var parent = PosixPrivateStorage.OpenDirectory(Path.GetDirectoryName(path)!);
         var gate = PosixPrivateStorage.OpenReceipt(parent, "rotation.lock") ?? throw new IOException("Missing credential rotation lease.");
         try
         {
             if (!PosixPrivateStorage.TryLock(gate, shared:true) || !Current())
-                throw new InvalidOperationException("Provider cutover or withdrawal is active.");
+                throw new InvalidOperationException("Credential cutover or withdrawal is active.");
             return gate;
         }
         catch { gate.Dispose(); throw; }

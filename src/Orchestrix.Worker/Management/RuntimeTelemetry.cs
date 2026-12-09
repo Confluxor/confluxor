@@ -65,6 +65,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
     private readonly Meter meter = new("Orchestrix.Operations", "1");
     private readonly HttpClient? exporter;
     private readonly Func<bool>? currentExport;
+    private readonly Func<IDisposable>? holdExportEpoch;
     private readonly long start = Stopwatch.GetTimestamp();
     private long previousTick, authenticationDenials, authorizationDenials;
     private double? previousCpu;
@@ -77,10 +78,11 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
 
     internal RuntimeTelemetry(RuntimeTelemetryConfiguration config, string state, int workers,
         PostgreSqlConnectionSource? database, IOperationalEventDeliveryStore? delivery, Func<ProviderObservation[]> qualifications,
-        HttpMessageHandler? exportTransport = null, Func<bool>? currentExport = null)
+        HttpMessageHandler? exportTransport = null, Func<bool>? currentExport = null, Func<IDisposable>? holdExportEpoch = null)
     {
         this.config = config;
         this.currentExport = currentExport;
+        this.holdExportEpoch = holdExportEpoch;
         historyCache = new(config.Deployment);
         this.state = Path.Combine(state, "operations-v1.json");
         this.database = database;
