@@ -22,6 +22,11 @@ public sealed partial class SchedulingTransaction
     public WorkspaceMembership? FindMembership(Guid workspace, Guid principal) =>
         memberships.GetValueOrDefault((workspace, principal));
 
+    internal ImmutableArray<WorkspaceMembership> ReadWorkspaceDirectory(Guid principal, Guid after, int maximumRows) =>
+        memberships.Values.Where(member => member.Principal == principal && member.Workspace.CompareTo(after) > 0 &&
+                member.Status is MembershipStatus.Active or MembershipStatus.Invited)
+            .OrderBy(member => member.Workspace).Take(maximumRows).ToImmutableArray();
+
     public bool IsActiveMember(Guid workspace, Guid principal) =>
         FindMembership(workspace, principal)?.Status == MembershipStatus.Active;
 

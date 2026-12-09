@@ -8,11 +8,11 @@ return await MainAsync(args);
 
 static async Task<int> MainAsync(string[] args)
 {
-    const string usage = "orchestrix login <public-registration.json> | --origin <https-origin> --workspace <uuid> --token-stdin [--json] <command> | help";
+    const string usage = "orchestrix login <public-registration.json> | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
     if (args is ["help"] or [])
     {
         Console.WriteLine(usage);
-        Console.WriteLine("Commands: workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run graph TASK RUN; observe execution|financial|self-financial|quality|providers FROM UNTIL (UTC dates, up to 31 days); observe run TASK RUN [CURSOR]; observe incidents|policies; observe incident RULE; observe policy RULE AFTER_VERSION; observe ack RULE REVISION; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; recovery list [--after JOB] [--limit N]; recovery resolve JOB DISPATCH VERSION; candidate show|manifest|approve TASK RUN; candidate publish|reconcile TASK RUN DIGEST; report self|self-financial|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
+        Console.WriteLine("Commands: workspace list [--after UUID] [--limit N]; workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run graph TASK RUN; observe execution|financial|self-financial|quality|providers FROM UNTIL (UTC dates, up to 31 days); observe run TASK RUN [CURSOR]; observe incidents|policies; observe incident RULE; observe policy RULE AFTER_VERSION; observe ack RULE REVISION; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; recovery list [--after JOB] [--limit N]; recovery resolve JOB DISPATCH VERSION; candidate show|manifest|approve TASK RUN; candidate publish|reconcile TASK RUN DIGEST; report self|self-financial|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
         return 0;
     }
     try
@@ -43,11 +43,14 @@ static async Task<int> MainAsync(string[] args)
                 if (!client.IsSignedIn) return exitCode;
             }
         }
-        if (args.Length < 6 || args[0] != "--origin" || args[2] != "--workspace" || args[4] != "--token-stdin" ||
+        var scoped = args is ["--origin", _, "--workspace", _, "--token-stdin", ..];
+        var commandIndex = scoped ? 5 : 3;
+        if ((!scoped && args is not ["--origin", _, "--token-stdin", ..]) || args.Length <= commandIndex ||
             !Uri.TryCreate(args[1], UriKind.Absolute, out var origin) || !EngineerClient.ValidOrigin(origin) || !Console.IsInputRedirected)
             return Failure(usage, args.Contains("--json", StringComparer.Ordinal));
-        var json = args[5] == "--json";
-        var commandArgs = args[(json ? 6 : 5)..];
+        var json = args[commandIndex] == "--json";
+        var commandArgs = args[(commandIndex + (json ? 1 : 0))..];
+        if (!scoped && commandArgs is not ["workspace", "list", ..]) return Failure(usage, json);
         if (commandArgs is ["candidate", "approve", ..])
         {
             if (json) Console.WriteLine("{\"version\":1,\"status\":\"interactive-approval-required\",\"httpStatus\":403,\"data\":null}");
@@ -62,7 +65,7 @@ static async Task<int> MainAsync(string[] args)
         var machine = new EngineerClient(http, origin, Console.Out);
         machine.SignIn(token);
         // Workspace membership is validated before any requested command. Its response is not cached.
-        if (!Guid.TryParseExact(args[3], "D", out var workspace) || !await machine.SelectWorkspaceAsync(workspace))
+        if (scoped && (!Guid.TryParseExact(args[3], "D", out var workspace) || !await machine.SelectWorkspaceAsync(workspace)))
         {
             if (json) Console.WriteLine("{\"version\":1,\"status\":\"workspace-denied\",\"httpStatus\":0,\"data\":null}");
             else Console.Error.WriteLine("Workspace selection denied; no command was sent.");

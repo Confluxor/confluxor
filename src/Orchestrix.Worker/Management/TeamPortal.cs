@@ -26,21 +26,25 @@ public static class TeamPortal
         return value;
     }
 
-    public static void Validate(TeamPortalRegistration value)
+    public static void Validate(TeamPortalRegistration value) => Validate(value, "/team/callback");
+
+    private static void Validate(TeamPortalRegistration value, string callbackPath)
     {
         var urls = new[] { value.Issuer, value.Discovery, value.AuthorizationEndpoint, value.TokenEndpoint, value.RedirectUri };
         if (urls.Any(url => !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
                 uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) ||
             new Uri(value.Issuer).GetLeftPart(UriPartial.Authority) != new Uri(value.Discovery).GetLeftPart(UriPartial.Authority) ||
-            new Uri(value.RedirectUri).AbsolutePath != "/team/callback" ||
+            new Uri(value.RedirectUri).AbsolutePath != callbackPath ||
             value.ResourceParameter is not ("resource" or "audience") ||
             new[] { value.ClientId, value.Resource, value.Scope }.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 2048 || s.Any(char.IsControl)))
             throw new InvalidOperationException("Invalid public portal registration.");
     }
 
-    public static string ContentSecurityPolicy(TeamPortalRegistration registration)
+    public static string ContentSecurityPolicy(TeamPortalRegistration registration) => ContentSecurityPolicy(registration, "/team/callback");
+
+    internal static string ContentSecurityPolicy(TeamPortalRegistration registration, string callbackPath)
     {
-        Validate(registration);
+        Validate(registration, callbackPath);
         var origins = string.Join(" ", new[] { registration.Discovery, registration.TokenEndpoint }
             .Select(url => new Uri(url).GetLeftPart(UriPartial.Authority)).Distinct(StringComparer.Ordinal));
         return "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' " + origins +

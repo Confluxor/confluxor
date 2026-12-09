@@ -20,6 +20,24 @@ internal static class WorkspaceApi
         var scheduling = new DurableScheduling(storage);
         const string route = "/api/v1/workspaces/{workspace:guid}";
 
+        app.MapGet("/api/v1/session/workspaces", async (HttpContext context, Guid? after, int? limit) =>
+        {
+            var actor = Actor(context, "workspace:read");
+            if (actor is null) return Results.Unauthorized();
+            var pageSize = limit ?? 50;
+            if (pageSize is < 1 or > 100 || context.Request.Query.Any(parameter =>
+                    parameter.Key is not ("limit" or "after") || parameter.Value.Count != 1))
+                return Results.BadRequest();
+            var asOfUtc = DateTimeOffset.UtcNow;
+            var rows = await memberships.ReadDirectoryAsync(actor.PrincipalId, after ?? Guid.Empty,
+                pageSize + 1, context.RequestAborted);
+            if (Actor(context, "workspace:read") != actor) return Results.Unauthorized();
+            var entries = rows.Take(pageSize).Select(member => new DirectoryWorkspace(member.Workspace,
+                member.Status == MembershipStatus.Active ? "active" : "invited", member.Revision)).ToArray();
+            return Results.Json(new WorkspaceDirectoryPage(entries,
+                rows.Length > pageSize ? entries[^1].Id : null, asOfUtc), LegacyCreditJson.Default.WorkspaceDirectoryPage);
+        });
+
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>
         {
             var actor = Actor(context, "workspace:read");
@@ -181,7 +199,11 @@ internal static class WorkspaceApi
     }
 }
 
+internal sealed record DirectoryWorkspace(Guid Id, string Relation, long MembershipRevision);
+internal sealed record WorkspaceDirectoryPage(DirectoryWorkspace[] Entries, Guid? NextAfter, DateTimeOffset AsOfUtc);
+
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(WorkspaceDirectoryPage))]
 [JsonSerializable(typeof(MemberCreditCommand))]
 [JsonSerializable(typeof(WorkspaceMembership))]
 [JsonSerializable(typeof(ImmutableArray<MembershipEvent>))]

@@ -5,7 +5,7 @@ using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader
+public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader, IWorkspaceDirectoryReader
 {
     public Task<int> ReconcileRecoveredMembershipAsync(ImmutableArray<MembershipEvent> authority,
         DateTimeOffset cutoff, DateTimeOffset observedAt, string membershipDigest, string cutoffDigest, CancellationToken token) =>
@@ -23,6 +23,33 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembe
             await CheckSchedulingFormatAsync(db, false, ct);
             return await CurrentMembershipAsync(db, workspace, principal, ct);
         }, token);
+
+    public Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryAsync(Guid principal, Guid after,
+        int maximumRows, CancellationToken token)
+    {
+        if (principal == Guid.Empty || maximumRows is < 1 or > 101)
+            throw new ArgumentOutOfRangeException(nameof(maximumRows));
+        return ReadAsync(async (db, ct) =>
+        {
+            await CheckSchedulingFormatAsync(db, false, ct);
+            // Select the latest revision before filtering status so withdrawal hides the prior invitation or grant.
+            using var command = db.Command("""
+                SELECT workspace_id, revision, member_role, member_status FROM (
+                    SELECT DISTINCT ON (workspace_id) workspace_id, revision, member_role, member_status
+                    FROM orchestration.workspace_membership_events WHERE principal_id=$1 AND workspace_id>$2
+                    ORDER BY workspace_id, revision DESC
+                ) AS current_memberships
+                WHERE member_status IN ($3,$4) ORDER BY workspace_id LIMIT $5
+                """, Uuid(principal), Uuid(after), Small((short)MembershipStatus.Active),
+                Small((short)MembershipStatus.Invited), Big(maximumRows));
+            var results = ImmutableArray.CreateBuilder<WorkspaceMembership>();
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                results.Add(new(reader.GetGuid(0), principal, reader.GetInt64(1),
+                    (WorkspaceRole)reader.GetInt16(2), (MembershipStatus)reader.GetInt16(3)));
+            return results.ToImmutable();
+        }, token);
+    }
 
     private static async Task<WorkspaceMembership?> CurrentMembershipAsync(Session db, Guid workspace, Guid principal,
         CancellationToken token)

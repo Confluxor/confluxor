@@ -166,6 +166,14 @@ public static class ManagementHost
             if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
                 new Uri($"https://127.0.0.1:{port}/team/callback"))
                 throw new InvalidOperationException("The portal callback must match the configured management listener.");
+            var consoleAssets = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS");
+            var consoleRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION");
+            var consolePublicOrigin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_PUBLIC_ORIGIN");
+            if (portalProfile != "disabled" && (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null) ||
+                consoleRegistration is not null && !workspaceEnabled))
+                throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
+            var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
+                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
             var protocols = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") switch
@@ -311,14 +319,15 @@ public static class ManagementHost
                 runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
             });
 
-            if (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null)
+            if (consolePortal is null && (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null))
             {
                 app.MapGet(portalProfile == "operations" ? "/" : "/operations", () => Results.Content(Dashboard.Page(telemetry is not null, runtimeTelemetry is not null), "text/html; charset=utf-8"));
                 app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
                 app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
             }
-            if (teamPortal is not null)
+            if (consolePortal is null && teamPortal is not null)
                 TeamPortal.Map(app, teamPortal);
+            consolePortal?.Map(app);
             app.MapGet("/health/live", () => Results.Ok());
             using var readiness = new SemaphoreSlim(1);
             app.MapGet("/health/ready", async (CancellationToken token) =>

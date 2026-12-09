@@ -21,6 +21,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 PORTAL = Path(__file__).resolve().parents[1]
 ROOT = PORTAL.parents[1]
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
+sys.path.insert(0, str(PORTAL / "tools"))
+from candidate_identity import matches_integration
+
+INTEGRATION = os.environ.get("ORCHESTRIX_V061_INTEGRATION_REVISION")
 fixture = ROOT / "tests/independent/engineering/test_installed_runtime.py"
 spec = importlib.util.spec_from_file_location("v061_installed", fixture)
 installed = importlib.util.module_from_spec(spec)
@@ -194,6 +198,9 @@ class BaselineBrowser(BaselineFixture):
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("X-Content-Type-Options", "nosniff")
+                if INTEGRATION and self.headers.get("Origin") == application_origin:
+                    self.send_header("Access-Control-Allow-Origin", application_origin)
+                    self.send_header("Vary", "Origin")
                 if location:
                     self.send_header("Location", location)
                 if body is not None:
@@ -212,7 +219,9 @@ class BaselineBrowser(BaselineFixture):
                 if self.headers.get("Host") != origin.removeprefix("https://"):
                     return self.reply(400)
                 issuer = origin + "/issuer"
-                callback = origin + "/console/callback"
+                callback = application_origin + "/console/callback"
+                if INTEGRATION and not path.path.startswith("/issuer/"):
+                    return self.reply(404)
                 if path.path == "/console/registration":
                     return self.json(200, dict(issuer=issuer, discovery=issuer + "/metadata", authorizationEndpoint=issuer + "/authorize",
                                                tokenEndpoint=issuer + "/token", clientId="fixture-cli", redirectUri=callback,
@@ -279,6 +288,7 @@ class BaselineBrowser(BaselineFixture):
             tls.load_cert_chain(str(self.tls_cert), str(self.tls_key))
             bridge.socket = tls.wrap_socket(bridge.socket, server_side=True)
             origin = "https://127.0.0.1:" + str(bridge.server_port)
+            application_origin = ("https://127.0.0.1:" + str(self.web_port)) if INTEGRATION else origin
             issuer = origin + "/issuer"
             identity["Issuers"].append(dict(cli_spec, Issuer=issuer, Provider=adapter))
             identity["Links"].extend(dict(link, Issuer=issuer) for link in cli_links)
@@ -296,6 +306,15 @@ class BaselineBrowser(BaselineFixture):
             reporting.write_text(json.dumps(report_config))
             engineering = {"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
                            "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)}
+            if INTEGRATION:
+                registration = self.root / "console-registration.json"
+                registration.write_text(json.dumps(dict(issuer=issuer, discovery=issuer + "/metadata",
+                    authorizationEndpoint=issuer + "/authorize", tokenEndpoint=issuer + "/token", clientId="fixture-cli",
+                    redirectUri=application_origin + "/console/callback", resourceParameter="resource",
+                    resource=installed.RESOURCE, scope=PID_SCOPE)))
+                engineering.update(ORCHESTRIX_MANAGEMENT_PORTAL="operations",
+                    ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION=str(registration),
+                    ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
             self.start_worker(engineering_env=engineering)
@@ -321,7 +340,7 @@ class BaselineBrowser(BaselineFixture):
             try:
                 public = self.openssl("x509", "-in", str(self.tls_cert), "-pubkey", "-noout")
                 der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
-                data = dict(origin=origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
+                data = dict(origin=application_origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
@@ -480,7 +499,10 @@ if __name__ == "__main__":
         raise SystemExit("Choose browser and/or headless")
     if "browser" in lane and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
-    require_baseline()
+    if INTEGRATION is None:
+        require_baseline()
+    elif not matches_integration(ROOT, INTEGRATION):
+        raise SystemExit("Integrated journeys require the exact clean product with all three source histories.")
     cases = []
     if "browser" in lane:
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))

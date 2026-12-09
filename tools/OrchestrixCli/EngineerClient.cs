@@ -60,7 +60,6 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 if (selection.Code == 200) workspace = selectedId;
                 return Emit(selection.Status, selection.Code, selection.Data, json);
             }
-            if (workspace == Guid.Empty) return Emit("workspace-required", 400, null, json);
             var commandGeneration = Volatile.Read(ref generation);
             var root = $"api/v1/workspaces/{workspace:D}";
             string path;
@@ -79,10 +78,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (paging.Count > 0 && args is not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
+            if (workspace == Guid.Empty && args is not ["workspace", "list"])
+                return Emit("workspace-required", 400, null, json);
+            if (paging.Count > 0 && args is not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
+                case ["workspace", "list"]:
+                    path = "api/v1/session/workspaces"; break;
                 case ["recovery", "list"]:
                     path = root + "/reconciliation"; break;
                 case ["recovery", "resolve", var job, var dispatch, var revision] when Id(job, out _) && Id(dispatch, out _) &&

@@ -12,6 +12,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -20,6 +21,9 @@ import xml.etree.ElementTree as etree
 PORTAL = Path(__file__).resolve().parents[1]
 ROOT = PORTAL.parents[1]
 EVIDENCE = PORTAL / "evidence"
+sys.path.insert(0, str(PORTAL / "tools"))
+from candidate_identity import matches_integration
+
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 PRODUCT_CHECKPOINT = "2e747525b7b4f45e4e1a2d73ad8a4699477485c3"
 PRODUCT_PATHS = [
@@ -44,6 +48,8 @@ CRITICAL_MODULES = {
     "src/app.tsx": "sign-in, workspace and mode authority",
     "src/routes.ts": "route and workspace selection",
     "src/session.tsx": "cancellation, polling and current authority",
+    "src/pages/engineer.tsx": "personal engineering workflows",
+    "src/pages/workspace-directory.tsx": "principal-scoped directory and tenant selection",
     "src/pages/settings.tsx": "privileged configuration presentation",
     "src/pages/engineering-review.tsx": "exact approval, publication and recovery",
     "src/pages/execution.tsx": "scoped execution and chart evidence",
@@ -140,13 +146,18 @@ def blocked_cases(name, selected, reason):
     counts[name] = dict(selected=selected, entered=0, passed=0, failed=0, skipped=0, blocked=selected)
 
 
-def disposable_backend(lane, env=None):
+def disposable_backend(lane, env=None, *, integrated_revision=None):
     name = "baseline" if lane == "browser" else "headless"
     selected = 4 if lane == "browser" else 1
     if not all(shutil.which(program) for program in ("dotnet", "openssl", "initdb", "postgres", "pg_ctl", "psql")):
         blocked_cases(name, selected, "Missing .NET, OpenSSL or PostgreSQL 17 fixture executables.")
         return
-    if git("diff", "--name-only", BASE, "HEAD", "--", *protected) or git("status", "--porcelain", "--", *protected):
+    if integrated_revision is not None:
+        if not matches_integration(ROOT, integrated_revision):
+            blocked_cases(name, selected, "The integrated Worker source changed before the journey.")
+            return
+        env = dict(os.environ if env is None else env, ORCHESTRIX_V061_INTEGRATION_REVISION=integrated_revision)
+    elif git("diff", "--name-only", BASE, "HEAD", "--", *protected) or git("status", "--porcelain", "--", *protected):
         blocked_cases(name, selected, "Current protected backend tree differs from the exact baseline.")
         return
     step(name, ["python3", "-I", "-B", "tools/baseline_backend.py", lane], env, timeout=1800)
@@ -291,7 +302,7 @@ def probe_ready(receipt):
     return not engines
 
 
-def native(env, install_browsers):
+def native(env, install_browsers, integrated_revision=None):
     browser_env = dict(env)
     browser_env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / "diagnostics/browser-tools/browsers"))
     browser_env["PLAYWRIGHT_MODULE"] = str(PORTAL / "node_modules/playwright")
@@ -327,13 +338,29 @@ def native(env, install_browsers):
         if unavailable:
             blocked_cases("baseline", 4, unavailable)
         else:
-            disposable_backend("browser", browser_env)
-        disposable_backend("headless")
+            if integrated_revision:
+                disposable_backend("browser", browser_env, integrated_revision=integrated_revision)
+            else:
+                disposable_backend("browser", browser_env)
+        if integrated_revision:
+            disposable_backend("headless", env, integrated_revision=integrated_revision)
+        else:
+            disposable_backend("headless")
     else:
         blocked_cases("baseline", 4, "PostgreSQL prerequisite unavailable.")
         blocked_cases("headless", 1, "PostgreSQL prerequisite unavailable.")
-    static_proposal()
-    blocked("integrated", "Final accepted V06 and an independently reviewed exact integration tree are pending.")
+    if integrated_revision:
+        with tempfile.TemporaryDirectory(prefix="orchestrix-integrated-worker-") as directory:
+            if matches_integration(ROOT, integrated_revision) and step("integrated-worker-build",
+                    ["dotnet", "publish", "src/Orchestrix.Worker/Orchestrix.Worker.csproj", "-c", "Release",
+                     "--no-self-contained", "--disable-build-servers", "-m:1", "-o", directory], env, cwd=ROOT):
+                step("integrated-static-host", ["python3", "-I", "-B", "tools/static_host_check.py",
+                     str(Path(directory) / "Orchestrix.Worker.dll"), str(PORTAL / "dist")], env)
+            elif "integrated-worker-build" not in steps:
+                blocked("integrated-worker-build", "Source identity changed.")
+    else:
+        static_proposal()
+        blocked("integrated", "Historical frontend qualification uses the delivered baseline.")
 
 
 def coverage_meets(metrics):
@@ -364,6 +391,19 @@ def report(profile, revision, backend):
                 "lines": metrics["lines"]["pct"] if metrics else None,
                 "branches": metrics["branches"]["pct"] if metrics else None,
             }
+    if profile == "integrated":
+        missing = [entry["id"] for entry in inventory["capabilities"]
+                   if entry["status"] in {"backend-blocked", "bound-unmapped"}]
+        if missing:
+            blocked("capability-coverage", "Missing integration acceptance: " + ", ".join(missing))
+        if any(not results.get("criticalCoverage", {}).get(name, {}).get("targetMet") for name in CRITICAL_MODULES):
+            blocked("critical-coverage", "Every critical module requires at least 90% lines and 85% branches.")
+        if not counts.get("verificationRunner", {}).get("passed") or not counts.get("unit", {}).get("passed"):
+            blocked("test-evidence", "Missing deterministic test counts.")
+        for name, result in counts.items():
+            if result["passed"] != result["selected"] or result["entered"] != result["selected"]:
+                if steps.get(name, {}).get("status") != "failed":
+                    blocked(name, "One or more required cases lack a passing result.")
     (EVIDENCE / "acceptance.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["<!doctype html><html lang='en'><meta charset='utf-8'><title>Orchestrix frontend acceptance</title>",
              "<h1>Orchestrix frontend acceptance</h1>", f"<p>{escape(profile)} · {escape(revision)}</p>",
@@ -397,14 +437,18 @@ def main():
     parser.add_argument("--install-browsers", action="store_true", help="install pinned project-local browsers for the native profile")
     args = parser.parse_args()
     profile = args.profile
-    if profile == "native" and os.environ.get(OWNER_NATIVE) != "1":
+    if profile in ("native", "integrated") and os.environ.get(OWNER_NATIVE) != "1":
         parser.error("use verify-owner-native.sh from a normal native terminal")
-    if args.install_browsers and profile != "native":
+    if args.install_browsers and profile not in ("native", "integrated"):
         parser.error("--install-browsers requires the native profile")
     EVIDENCE.mkdir(exist_ok=True)
     revision = git("rev-parse", "HEAD")
     if args.frontend_revision and (revision != args.frontend_revision or git("status", "--porcelain")):
         blocked("revision", "Expected an exact clean frontend revision.")
+        return report(profile, revision, args.backend_revision)
+    if profile == "integrated" and (args.backend_revision != revision or
+                                    not matches_integration(ROOT, args.frontend_revision or "")):
+        blocked("revision", "Both exact revision arguments must match the clean, integrated checkout.")
         return report(profile, revision, args.backend_revision)
     if profile == "native" and (not args.frontend_revision or not matches_product_checkpoint(revision)):
         blocked("revision", "The owner-native run requires the accepted product checkpoint and an exact clean verification revision.")
@@ -453,7 +497,11 @@ def main():
         disposable_backend("headless")
     if built and profile == "native":
         native(env, args.install_browsers)
-    if profile in ("full", "integrated"):
+    if built and profile == "integrated":
+        native(env, args.install_browsers, revision)
+        if not matches_integration(ROOT, revision):
+            blocked("revision-end", "Candidate identity changed during the integrated run.")
+    if profile == "full":
         blocked("integrated", "Environment C requires the final accepted V06 revision, reviewed integration and the complete functional suite.")
     return report(profile, revision, args.backend_revision)
 

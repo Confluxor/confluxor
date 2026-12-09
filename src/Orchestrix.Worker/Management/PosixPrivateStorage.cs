@@ -54,6 +54,21 @@ internal static class PosixPrivateStorage
         return result;
     }
 
+    internal static FileStream OpenPortalAsset(string path)
+    {
+        using var directory = OpenDirectory(Path.GetDirectoryName(path)!, requirePrivate: false);
+        var handle = OpenAt(Fd(directory), Path.GetFileName(path), Flags);
+        try
+        {
+            var entry = Read(handle);
+            if ((entry.Mode & 0xF000) != 0x8000 || entry.Links != 1 ||
+                entry.Owner != 0 && entry.Owner != User || (entry.Mode & 0x12) != 0)
+                throw Refused();
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
     internal static string VerifyTool(string path)
     {
         if (!Path.IsPathFullyQualified(path)) throw Refused();

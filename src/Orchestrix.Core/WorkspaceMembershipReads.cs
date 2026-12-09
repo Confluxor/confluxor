@@ -9,6 +9,12 @@ public interface IWorkspaceMembershipReader
     Task<ImmutableArray<MembershipEvent>?> ReadMembershipHistoryAsync(Guid workspace, Guid actor, CancellationToken token);
 }
 
+public interface IWorkspaceDirectoryReader
+{
+    Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryAsync(Guid principal, Guid after,
+        int maximumRows, CancellationToken token);
+}
+
 public sealed class WorkspaceMembershipReads(IAtomicSchedulingStorage storage)
 {
     public async Task<WorkspaceMembership?> ReadMembershipAsync(Guid workspace, Guid principal, CancellationToken token)
@@ -23,6 +29,16 @@ public sealed class WorkspaceMembershipReads(IAtomicSchedulingStorage storage)
         if (storage is IWorkspaceMembershipReader scoped)
             return await scoped.ReadMembershipHistoryAsync(workspace, actor, token).ConfigureAwait(false);
         return (await Current(token)).ReadMembershipHistory(workspace, actor);
+    }
+
+    public async Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryAsync(Guid principal, Guid after,
+        int maximumRows, CancellationToken token)
+    {
+        if (principal == Guid.Empty || maximumRows is < 1 or > 101)
+            throw new ArgumentOutOfRangeException(nameof(maximumRows));
+        if (storage is IWorkspaceDirectoryReader scoped)
+            return await scoped.ReadDirectoryAsync(principal, after, maximumRows, token).ConfigureAwait(false);
+        return (await Current(token)).ReadWorkspaceDirectory(principal, after, maximumRows);
     }
 
     // Membership has revision semantics and does not expire against a wall clock.
