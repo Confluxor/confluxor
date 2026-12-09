@@ -18,6 +18,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     TimeProvider clock)
 {
     internal Func<bool>? CredentialEpoch { get; init; }
+    internal Func<IDisposable>? HoldCredentialEpoch { get; init; }
     internal bool RequireInvocationAuthority { get; init; }
     private readonly Dictionary<WorkSourceKey, WorkSourceAdapter> sources =
         adapters.ToDictionary(adapter => adapter.Registration.Key);
@@ -88,13 +89,14 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                 return new(SchedulingStatus.Denied);
             }
             WorkSourcePage page;
+            WorkSourceInvocation? invocation = null;
             try
             {
                 if (handoff == null)
                     page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
                 else
                 {
-                    var invocation = new WorkSourceInvocation(handoff, decision, checkpoint, Authorized);
+                    invocation = new WorkSourceInvocation(handoff, decision, checkpoint, Authorized, HoldCredentialEpoch);
                     page = adapter.Source is HttpIssueSource source
                         ? await source.ReadPageAsync(checkpoint.Cursor, since, invocation, token)
                         : await invocation.StartAsync(ct => adapter.Source.ReadPageAsync(checkpoint.Cursor, since, ct), token);
@@ -103,7 +105,8 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             catch (WorkSourceInvocationDenied)
             {
                 using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied, recording.Token);
+                await RecordAsync(invocation?.HasStarted == true ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied,
+                    SchedulingStatus.Denied, recording.Token);
                 return new(SchedulingStatus.Denied);
             }
             catch (Exception)
@@ -113,6 +116,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                 throw;
             }
             using var import = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            if (invocation?.HasStarted == true && !Authorized())
+            {
+                await RecordAsync(GovernanceOutcome.Unconfirmed, SchedulingStatus.Denied, import.Token);
+                return new(SchedulingStatus.Denied);
+            }
             SchedulingStatus status;
             if (durable != null)
                 status = await durable.DecideWorkSourceAsync(decision, page, Authorized, import.Token);
@@ -126,6 +134,8 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     _ => GovernanceOutcome.Conflict
                 }, status, import.Token);
             }
+            if (status != SchedulingStatus.Applied && invocation?.HasStarted == true)
+                await RecordAsync(GovernanceOutcome.Unconfirmed, status, import.Token);
             if (!Authorized()) return new(SchedulingStatus.Denied);
             if (status != SchedulingStatus.Applied) return new(status);
             var committed = await ReadCheckpoint();

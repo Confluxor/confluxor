@@ -198,7 +198,11 @@ public static class ManagementHost
             if (workSources is not null && (scheduling is not IWorkSourceDecisionStore || scheduling is not IWorkSourceInvocationStorage))
                 throw new InvalidOperationException("Management work sources require durable invocation authority.");
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
-            { CredentialEpoch = epoch is null ? null : epoch.Current, RequireInvocationAuthority = true };
+            {
+                CredentialEpoch = epoch is null ? null : epoch.Current,
+                HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
+                RequireInvocationAuthority = true
+            };
             if (database!=null && scheduling is not IClarificationDecisionStore)
                 throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled,

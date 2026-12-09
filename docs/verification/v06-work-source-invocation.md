@@ -9,10 +9,15 @@ socket write guard. Each subsequent TLS record is sent by one synchronous
 nonblocking socket call while a bounded scheduler transaction holds current
 source/administrator authority. The transaction checks the acknowledged request,
 source binding, exact checkpoint, freshness, administrator membership and
-request credential epoch. DNS, TLS negotiation and response reads run outside
-this fence. Redirect, proxy, session resumption and connection reuse are
+request credential epoch. A configured epoch must provide the existing
+interprocess shared rotation lease, including TLS-only epochs. The Worker holds
+it through each socket call. A busy or unsupported coordinator withholds the
+write. Deployments without a configured epoch still use the same identity and
+scheduler fence. DNS, TLS negotiation and response reads run outside this fence. Redirect, proxy, session resumption and connection reuse are
 disabled. Partial, withheld and would-block sends close the connection and
-retain uncertainty if a record may already have been sent. There is no replay.
+retain uncertainty if a record may already have been sent. The durable outcome
+also retains uncertainty when an earlier GitHub request started and a later
+request or import lacked authority. There is no replay.
 A successful socket write acknowledges acceptance by the local transport.
 Connector results can commit only through the existing current-authority import
 path. [Plaintext filter](https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.plaintextstreamfilter)
@@ -31,7 +36,10 @@ Eleven deterministic cases pass with synthetic HTTP and socket callbacks. These
 cover source withdrawal during deferred connection preparation, each GitHub
 request, a changed checkpoint, partial writes, and a scheduler writer racing
 an admitted physical send. Both disposable PostgreSQL lineages are enumerated
-for the same cases and await native execution.
+for the same cases and await native execution. A separate POSIX fixture passed
+against the real shared rotation lease on Apple Silicon. It excluded an
+exclusive writer during socket invocation and withheld writes while the
+coordinator was busy or unavailable.
 
 The independent Python/OpenSSL loopback peer passed both stock .NET HTTP/TLS
 checks on Apple Silicon. It received the authorized Jira GET and observed zero

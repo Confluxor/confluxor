@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Worker.WorkSources;
@@ -6,9 +7,12 @@ internal sealed class WorkSourceInvocationDenied : Exception;
 internal sealed class WorkSourceInvocationUnconfirmed(Exception cause) : Exception("Source transport handoff was not confirmed.", cause);
 
 internal sealed class WorkSourceInvocation(IWorkSourceInvocationStorage storage, WorkSourceDecision decision,
-    WorkSourceCheckpoint checkpoint, Func<bool> current)
+    WorkSourceCheckpoint checkpoint, Func<bool> current, Func<IDisposable>? holdEpoch)
 {
     private int sends;
+    private int startedEffect;
+
+    internal bool HasStarted => Volatile.Read(ref startedEffect) != 0;
 
     internal void PrepareRequest()
     {
@@ -18,12 +22,16 @@ internal sealed class WorkSourceInvocation(IWorkSourceInvocationStorage storage,
 
     internal async Task WriteAsync(Action write, CancellationToken token)
     {
+        var custodyStart = Stopwatch.GetTimestamp();
         try
         {
             if (!await storage.WriteWorkSourceInvocationAsync(decision, checkpoint, current, ct =>
             {
+                using var lease = HoldEpoch();
                 ct.ThrowIfCancellationRequested();
-                if (!current()) throw new WorkSourceInvocationDenied();
+                if (!current() || Stopwatch.GetElapsedTime(custodyStart) >= WorkSourceDecision.InvocationWindow)
+                    throw new WorkSourceInvocationDenied();
+                Volatile.Write(ref startedEffect, 1);
                 write();
             }, token))
                 throw new WorkSourceInvocationDenied();
@@ -60,9 +68,11 @@ internal sealed class WorkSourceInvocation(IWorkSourceInvocationStorage storage,
         Task<T> Launch(CancellationToken launch)
         {
             using var cutoff = launch.UnsafeRegister(static state => _ = ((CancellationTokenSource)state!).CancelAsync(), operation);
+            using var lease = HoldEpoch();
             launch.ThrowIfCancellationRequested();
             operation.Token.ThrowIfCancellationRequested();
             if (!current() || Interlocked.Exchange(ref used, 1) != 0) throw new WorkSourceInvocationDenied();
+            Volatile.Write(ref startedEffect, 1);
             var pending = send(operation.Token);
             Volatile.Write(ref started, pending);
             if (Volatile.Read(ref abandoned) != 0) Discard();
@@ -73,6 +83,15 @@ internal sealed class WorkSourceInvocation(IWorkSourceInvocationStorage storage,
         {
             var pending = Interlocked.Exchange(ref started, null);
             if (pending != null) _ = ReleaseAsync(pending);
+        }
+    }
+
+    private IDisposable? HoldEpoch()
+    {
+        try { return holdEpoch?.Invoke(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new WorkSourceInvocationDenied();
         }
     }
 
