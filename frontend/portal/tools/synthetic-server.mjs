@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, managedLifecycle:false, policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -188,12 +188,29 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read'].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
     const current = {owner:'deployment',revision:'c'.repeat(64),admissionEnabled:true,dispatchEnabled:false,
       publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true};
+    const events = state.policyEvents, latest = events.at(-1) ?? null;
+    const selected = events.findLast(event => event.action !== 'stage') ?? null;
+    if (pathname === '/api/v1/platform/configuration/lifecycle' && method === 'GET')
+      return json(response,{owner:state.managedLifecycle ? 'managed' : 'deployment',version:events.length,baseRevision:current.revision,
+        runningRevision:current.revision,loadedVersion:0,latest,selected,rollbackVersions:selected ? [0] : []});
+    const lifecycleAction = pathname.replace('/api/v1/platform/configuration/','');
+    if (['stage','activate','rollback'].includes(lifecycleAction) && method === 'POST') {
+      if (!state.managedLifecycle) return fail(response,403);
+      const input = JSON.parse(await read(request));
+      if (input.expectedVersion !== events.length || input.expectedBase !== current.revision) return fail(response,409);
+      const value = lifecycleAction === 'stage' ? {...input.proposed,revision:'d'.repeat(64)} :
+        lifecycleAction === 'activate' ? events[input.sourceVersion-1]?.value : current;
+      if (!value) return fail(response,409);
+      const event = {version:events.length+1,operation:input.operation,actor:principal,action:lifecycleAction,sourceVersion:input.sourceVersion,baseRevision:current.revision,value};
+      events.push(event);
+      return json(response,event,201);
+    }
     if (pathname === '/api/v1/platform/configuration/plan' && method === 'POST') {
       const input = JSON.parse(await read(request));
       if (input.expectedRevision !== current.revision) return fail(response,409);

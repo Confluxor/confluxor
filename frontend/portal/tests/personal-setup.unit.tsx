@@ -106,4 +106,4 @@ it('requires exact claimed pointers, revisions and owner when decoding status an
   for (const invalid of [{...complete,state:'unclaimed'},{...complete,revision:0},{...complete,owner:workspace},{...complete,workspace:'bad'},{...complete,receipt:null}])
     expect(() => setupResult(invalid,owner)).toThrow();
 });
-it.each(['','  ','a'.repeat(129),'a\nb','\u200Dz'])('rejects invalid workspace display name %#', raw => expect(setupName(raw)).toBeNull());
+it.each(['','  ','a'.repeat(129),'a\nb','\u200Dz','a\u2028b','a\u2029b'])('rejects invalid workspace display name %#', raw => expect(setupName(raw)).toBeNull());

@@ -22,7 +22,7 @@ export function setupResult(value: unknown, principal: string): Status {
 }
 export function setupName(raw: string): string | null {
   const name = raw.normalize('NFC').trim();
-  return name.length > 0 && name.length <= 128 && !/[\p{Cc}\p{Cf}]/u.test(raw) ? name : null;
+  return name.length > 0 && name.length <= 128 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw) ? name : null;
 }
 
 type Intent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };

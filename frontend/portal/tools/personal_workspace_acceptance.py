@@ -57,7 +57,9 @@ def prepare(cls):
         cls.web_port = listener.getsockname()[1]
 
 
-def exercise(app, installed, startup_unavailable):
+def exercise(app, installed, startup_unavailable, managed=False):
+    if managed:
+        app.portal_scopes += " platform:configuration:read platform:configuration:stage platform:configuration:activate platform:configuration:rollback"
     database = "orchestrix_test"
     tables = "SELECT (SELECT count(*) FROM orchestration.personal_workspace), (SELECT count(*) FROM orchestration.workspace_membership_events)"
     app.assertEqual("0|0", app.sql(database, tables).stdout.strip())
@@ -176,24 +178,52 @@ def exercise(app, installed, startup_unavailable):
                         CONSOLE_ASSETS=str(PORTAL/"dist"),
                         CONSOLE_REGISTRATION=private_json(app.root/"registration.json", dict(registration, clientId="fixture-cli", resource=installed.RESOURCE, scope=app.portal_scopes)),
                         CONSOLE_OWNER_REGISTRATION=private_json(app.root/"owner.json", dict(registration, clientId=OWNER_CLIENT, resource=OWNER_RESOURCE, scope=OWNER_SCOPE)))
+        if managed:
+            deployment = str(uuid.uuid4())
+            grants = private_json(app.root/"installation-grants.json",dict(version=1,deployment=deployment,grants=[
+                dict(principal=app.owner,operation="installation.configuration."+action) for action in ("read","stage","activate","rollback")]))
+            settings.update(STOP_POLICY_OWNER="managed",GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=grants)
         env = {"HOME":str(app.root), "PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1",
                **{"ORCHESTRIX_MANAGEMENT_"+key:value for key,value in settings.items()}}
-        app.worker_log = (app.root/"worker.log").open("ab")
-        app.addCleanup(app.worker_log.close)
-        app.worker = subprocess.Popen([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"manage"],
-                                      cwd=app.root,env=env,stdin=subprocess.DEVNULL,stdout=app.worker_log,stderr=subprocess.STDOUT)
-        app.owned_workers.append(app.worker)
-        app.addCleanup(app.stop)
-        for _ in range(160):
-            app.assertIsNone(app.worker.poll(), "The fresh Worker exited before readiness")
+        activation = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),
+                                     "owner-revocations","activate",settings["IDENTITY_FILE"],"uninitialized",
+                                     hashlib.sha256(Path(manifest["RevocationFile"]).read_bytes()).hexdigest()],
+                                    cwd=app.root,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=15)
+        app.assertEqual(0,activation.returncode,"Fresh owner revocations were not activated")
+        if managed:
+            pin = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+                                  "activate",grants,deployment,"uninitialized",hashlib.sha256(Path(grants).read_bytes()).hexdigest()],
+                                  cwd=app.root,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=15)
+            app.assertEqual(0,pin.returncode,"Synthetic installation grant activation failed")
+            uuid.UUID(pin.stdout.decode().strip())
+
+        def start_worker():
+            app.worker_log = (app.root/"worker.log").open("ab")
+            app.addCleanup(app.worker_log.close)
+            app.worker = subprocess.Popen([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"manage"],
+                                          cwd=app.root,env=env,stdin=subprocess.DEVNULL,stdout=app.worker_log,stderr=subprocess.STDOUT)
+            app.owned_workers.append(app.worker)
+            app.addCleanup(app.stop)
+            for _ in range(160):
+                app.assertIsNone(app.worker.poll(), "The fresh Worker exited before readiness")
+                try:
+                    if api("GET","/health/ready")[0] == 200:
+                        break
+                except (OSError,installed.http.client.HTTPException):
+                    pass
+                time.sleep(.1)
+            else:
+                app.fail("Fresh Worker did not become ready")
+        start_worker()
+        if managed:
+            thread = threading.Thread(target=bridge.serve_forever,daemon=True)
+            thread.start()
             try:
-                if api("GET","/health/ready")[0] == 200:
-                    break
-            except (OSError,installed.http.client.HTTPException):
-                pass
-            time.sleep(.1)
-        else:
-            app.fail("Fresh Worker did not become ready")
+                managed_lifecycle(app,issuer,app_origin,deployment,api,cli,start_worker,startup_unavailable)
+            finally:
+                bridge.shutdown()
+                thread.join(timeout=10)
+            return
         status = "/api/v1/bootstrap/status"
         claim = "/api/v1/bootstrap/personal-workspace"
         ordinary = app.signed("owner",issuer=issuer)
@@ -245,3 +275,52 @@ def exercise(app, installed, startup_unavailable):
         app.assertEqual(("active",1),(entries[0]["relation"],entries[0]["membershipRevision"]))
         app.assertEqual([],cli(app.signed("outsider",issuer=issuer),"workspace","list")["entries"])
         app.assertEqual("1|1",app.sql(database,tables).stdout.strip())
+
+def managed_lifecycle(app, issuer, origin, deployment, api, cli, start_worker, startup_unavailable):
+    endpoint = "/api/v1/platform/configuration/"
+    database = "orchestrix_test"
+    token = lambda: app.signed("owner",issuer=issuer)
+    key = app.openssl("x509","-in",str(app.tls_cert),"-pubkey","-noout")
+    der = app.openssl("pkey","-pubin","-outform","DER",data=key)
+    spki = base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+    def browser(journey):
+        result = subprocess.run(["node",str(PORTAL/"tools/baseline-journey.mjs")],input=json.dumps(
+            dict(origin=origin,spki=spki,journey=journey)),text=True,capture_output=True,timeout=150)
+        if result.returncode == 75 and "V061_BROWSER_STARTUP_BLOCKED" in result.stderr:
+            raise startup_unavailable("Chromium startup unavailable")
+        app.assertEqual(0,result.returncode,"Managed lifecycle browser journey failed")
+        return json.loads(result.stdout)
+
+    initial = cli(token(),"platform","lifecycle")
+    base = initial["baseRevision"]
+    app.assertEqual(("managed",0,0,base,None,None),tuple(initial[k] for k in ("owner","version","loadedVersion","runningRevision","selected","latest")))
+    outsider = app.signed("outsider",issuer=issuer)
+    app.assertIn(api("GET",endpoint+"lifecycle",outsider)[0],(403,404))
+    staged = browser("managed-stage")
+    app.assertEqual((app.owner,1,0,"stage",False),(staged["actor"],staged["version"],staged["sourceVersion"],staged["action"],staged["value"]["admissionEnabled"]))
+    app.assertEqual(staged,cli(token(),"platform","lifecycle")["latest"])
+    operation = str(uuid.uuid4())
+    args = ["platform","activate",operation,"1",base,"1"]
+    activated = cli(token(),*args)
+    app.assertEqual((2,app.owner,1,staged["value"]),(activated["version"],activated["actor"],activated["sourceVersion"],activated["value"]))
+    app.assertEqual(activated,cli(token(),*args))
+    stale = dict(version=1,operation=str(uuid.uuid4()),expectedVersion=1,expectedBase=base,sourceVersion=1,proposed=None)
+    app.assertIn(api("POST",endpoint+"activate",outsider,stale)[0],(403,404))
+    app.assertEqual(409,api("POST",endpoint+"activate",token(),stale)[0])
+    prior = cli(token(),"platform","lifecycle")
+    app.assertEqual((0,base,activated),(prior["loadedVersion"],prior["runningRevision"],prior["selected"]))
+    app.stop()
+    start_worker()
+    loaded = browser("managed-loaded")
+    app.assertEqual((2,staged["value"]["revision"],activated),(loaded["loadedVersion"],loaded["runningRevision"],loaded["selected"]))
+    pending = cli(token(),"platform","rollback",str(uuid.uuid4()),"2",base,"0")
+    app.assertEqual(("rollback",0,3,base),(pending["action"],pending["sourceVersion"],pending["version"],pending["value"]["revision"]))
+    app.assertEqual(2,cli(token(),"platform","lifecycle")["loadedVersion"])
+    app.stop()
+    start_worker()
+    restored = cli(token(),"platform","lifecycle")
+    app.assertEqual((3,base,pending),(restored["loadedVersion"],restored["runningRevision"],restored["selected"]))
+    rows = app.sql(database,f"SELECT version,operation_id,actor_id,source_version,admission_enabled FROM orchestration.installation_stop_policy WHERE deployment_id='{deployment}' ORDER BY version").stdout.strip().splitlines()
+    app.assertEqual([f"{v['version']}|{v['operation']}|{app.owner}|{v['sourceVersion']}|{flag}"
+                     for v,flag in ((staged,'f'),(activated,'f'),(pending,'t'))],rows)
