@@ -441,8 +441,10 @@ public static class ManagementHost
                 var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
                     Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null
                     ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
-                InstallationManagementApi.MapWithCredentialReferences(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references);
+                var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
+                    ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) : null;
+                InstallationManagementApi.MapIntegrated(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
@@ -458,8 +460,7 @@ public static class ManagementHost
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
                             "workspace:read",ApiIdentityKind.User,Transport(context)));
-                    if (scheduling is IOrchestrationPersistence executionReceipts)
-                        ReconciliationApi.Map(app, new(scheduling, executionReceipts.GetExecutionAsync, clock), identity, Transport);
+                    if (reconciliation != null) ReconciliationApi.Map(app, reconciliation, identity, Transport);
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
                 }
                 if (workflow is not null)

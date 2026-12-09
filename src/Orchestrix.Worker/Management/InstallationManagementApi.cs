@@ -24,7 +24,7 @@ internal sealed partial class InstallationManagementApi
         [EngineeringActivate] = "platform:engineering:activate", [EngineeringRollback] = "platform:engineering:rollback",
         [Stage] = "platform:configuration:stage", [Activate] = "platform:configuration:activate", [Rollback] = "platform:configuration:rollback",
         [Audit] = "platform:governance:read",
-        [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
+        [ReconcileBilling] = "platform:finance:reconcile", [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
         [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
@@ -95,7 +95,13 @@ internal sealed partial class InstallationManagementApi
 
     internal static void MapWithCredentialReferences(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
-        ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials)
+        ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials) =>
+        MapIntegrated(app, identity, journal, config, telemetry, ready, transport, providers, model, generations, credentials, null);
+
+    internal static void MapIntegrated(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
+        WorkspaceReconciliation? billing)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -171,7 +177,7 @@ internal sealed partial class InstallationManagementApi
                     Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
-                    (op != ManageFunding || CanReadFunding()) && (op != DiscoverModels || CanReadProviders()) &&
+                    (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
                     (op is not (ReadCredentials or ValidateCredentials) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
                 var target = namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
@@ -369,6 +375,8 @@ internal sealed partial class InstallationManagementApi
             }
         }
 
+        if (path != null && billing?.ResponseDelivery is {} billingDelivery && journal != null && config.Deployment is {} billingDeployment)
+            MapBilling(app, identity, transport, journal, path, billingDeployment, billing, billingDelivery);
         app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));

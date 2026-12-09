@@ -2,6 +2,8 @@
 
 Reconcile these proposed contracts with accepted V06 before applying shared changes. The baseline client uses the checked-in route inventory. [Baseline route inventory](baseline-routes.json) · [Static hosting proposal](integration-proposal.md)
 
+The integrated billing command accepts `version`, `operation`, `workspace`, `job`, `receipt`, `expectedVersion` and the reason `terminal-receipt`. The persisted dispatch UUID identifies both the operation and its sole settlement receipt. The Worker reads the terminal outcome from execution persistence. Unknown usage retains the unresolved exposure. A replay returns the recorded scheduler state. This implementation has no external invoice connector. [Integrated management](integrated-management.md)
+
 ## Identity and onboarding
 
 | Operation | Proposed request and response | Authority, validation and evidence |

@@ -49,12 +49,17 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
         Func<bool> hasCurrentIdentity, CancellationToken token) =>
         ResolveAsync(workspace, actor, job, dispatch, version, hasCurrentIdentity, true, token);
 
+    public Task<ReceiptResolution> ResolveBillingReceiptAsync(Guid decisionId, Guid workspace, Guid actor, Guid job,
+        Guid dispatch, long version, Func<bool> currentIdentity, CancellationToken token) =>
+        decisionId == Guid.Empty ? throw new ArgumentException("A billing decision must be identified.", nameof(decisionId)) :
+        ResolveAsync(workspace, actor, job, dispatch, version, currentIdentity, true, token, decisionId);
+
     private async Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
-        Func<bool> hasCurrentIdentity, bool requireDurableDecision, CancellationToken token)
+        Func<bool> hasCurrentIdentity, bool requireDurableDecision, CancellationToken token, Guid? decisionId = null)
     {
         if (workspace == Guid.Empty || actor == Guid.Empty || job == Guid.Empty || dispatch == Guid.Empty || version < 1 ||
             requireDurableDecision && storage is not IReconciliationDecisionStore) return new(SchedulingStatus.Denied);
-        var decision = new ReconciliationDecision(Guid.NewGuid(), workspace, actor, job, dispatch, version,
+        var decision = new ReconciliationDecision(decisionId ?? Guid.NewGuid(), workspace, actor, job, dispatch, version,
             ReconciliationPhase.ReceiptAdmission);
         var admission = await DecideAsync(decision, null);
         var result = admission.Resolution;

@@ -78,7 +78,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
                 return Emit("workspace-required", 400, null, json);
             if (paging.Count > 0 && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
@@ -115,6 +115,28 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     body = StopPolicyPlan.EngineeringGeneration(args[2], op, expectedVersion, inventory, target);
                     method = HttpMethod.Post;
                     path = "api/v1/platform/engineering/" + args[2]; break;
+                case ["platform", "billing-reconcile", var tenant, var billedJob, var receipt, var expected]
+                    when Id(tenant,out var tenantId) && Id(billedJob,out var jobId) && Id(receipt,out var dispatchId) &&
+                        long.TryParse(expected,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var caseVersion) && caseVersion > 0:
+                    using (var payload = new MemoryStream())
+                    {
+                        using (var writer = new Utf8JsonWriter(payload))
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteNumber("version", 1);
+                            writer.WriteString("operation", dispatchId);
+                            writer.WriteString("workspace", tenantId);
+                            writer.WriteString("job", jobId);
+                            writer.WriteString("receipt", dispatchId);
+                            writer.WriteNumber("expectedVersion", caseVersion);
+                            writer.WriteString("reason", "terminal-receipt");
+                            writer.WriteEndObject();
+                        }
+                        body = payload.ToArray();
+                    }
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/billing/reconciliation";
+                    break;
                 case ["platform", "ceiling", var op, var account, var expectedVersion, var amount]:
                     body = FundingCeiling.Encode(op, account, expectedVersion, amount);
                     method = HttpMethod.Post;

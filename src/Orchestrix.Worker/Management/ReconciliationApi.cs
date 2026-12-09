@@ -42,19 +42,25 @@ public static class ReconciliationApi
                 ctx.Request.ContentLength is > 0 || ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
             if (delivery is null) return Results.StatusCode(503);
-            var resolution = await service.ResolveAsync(workspace, actor.PrincipalId, job, dispatch, version,
-                () => Actor(ctx) == actor, ctx.RequestAborted);
-            if (Actor(ctx) != actor) return Results.Unauthorized();
-            if (resolution.Status == SchedulingStatus.Conflict) return Results.Conflict();
-            if (resolution.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return Results.NotFound();
-            if (resolution.State is not { } state) return Results.StatusCode(503);
-            return await WorkspaceResponse.Write(ctx, delivery, actor.PrincipalId,
-                new WorkspaceProjection.ReconciliationReceipt(workspace, job, dispatch, version, state),
-                () => Actor(ctx) == actor, new ResolutionResponse(resolution.Status.ToString(), state.ToString()),
-                ResolutionJson.Default.ResolutionResponse);
+            bool Current() => Actor(ctx) == actor;
+            var resolution = await service.ResolveAsync(workspace, actor.PrincipalId, job, dispatch, version, Current, ctx.RequestAborted);
+            return await Disclose(ctx, resolution, delivery, actor.PrincipalId, workspace, job, dispatch, version, Current);
         });
         ApiActor? Actor(HttpContext ctx) =>
             identity.Authorize(ctx.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(ctx));
+    }
+
+    internal static async Task<IResult> Disclose(HttpContext ctx, ReceiptResolution resolution,
+        IWorkspaceResponseDelivery delivery, Guid actor, Guid workspace, Guid job, Guid dispatch, long version, Func<bool> current)
+    {
+        if (!current()) return Results.Unauthorized();
+        if (resolution.Status == SchedulingStatus.Conflict) return Results.Conflict();
+        if (resolution.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return Results.NotFound();
+        if (resolution.State is not { } state) return Results.StatusCode(503);
+        return await WorkspaceResponse.Write(ctx, delivery, actor,
+            new WorkspaceProjection.ReconciliationReceipt(workspace, job, dispatch, version, state),
+            current, new ResolutionResponse(resolution.Status.ToString(), state.ToString()),
+            ResolutionJson.Default.ResolutionResponse);
     }
 }
 
