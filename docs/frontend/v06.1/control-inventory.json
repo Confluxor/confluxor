@@ -590,12 +590,27 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "65f13ee4ea7c-1",
+      "id": "4aabe5b55916-1",
       "component": "CredentialDetail",
       "source": "pages/credential-references.tsx",
-      "line": 58,
+      "line": 62,
       "element": "button",
-      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={()=>check(current)}>",
+      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={()=>check(current,'selection')}>",
+      "capabilityIds": [
+        "platform.credential-references"
+      ],
+      "authoredScenarios": [
+        "credential-references.unit.tsx, journeys.browser.ts and test_integrated_credential_reference_custody"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c92a26f1bfaf-1",
+      "component": "CredentialDetail",
+      "source": "pages/credential-references.tsx",
+      "line": 63,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={()=>check(current,'custody')}>",
       "capabilityIds": [
         "platform.credential-references"
       ],
@@ -608,7 +623,7 @@
       "id": "48b6b608d151-1",
       "component": "CredentialReferences",
       "source": "pages/credential-references.tsx",
-      "line": 67,
+      "line": 74,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={()=>{select('');void list.refetch();}}>",
       "capabilityIds": [
@@ -623,7 +638,7 @@
       "id": "2685c4731cbb-1",
       "component": "CredentialReferences",
       "source": "pages/credential-references.tsx",
-      "line": 70,
+      "line": 77,
       "element": "select",
       "labelHint": "<select value={active?.ref??''} onChange={e=>select(e.target.value)}>",
       "capabilityIds": [
@@ -2600,10 +2615,25 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "9dd0df0edaf0-1",
+      "component": "ProviderModelQualification",
+      "source": "pages/provider-model-qualification.tsx",
+      "line": 28,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={check}>",
+      "capabilityIds": [
+        "platform.model-qualification"
+      ],
+      "authoredScenarios": [
+        "provider-evidence.unit.tsx and provider-qualification-read"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "e48f6cbcb8eb-1",
       "component": "ProviderModels",
       "source": "pages/provider-models.tsx",
-      "line": 27,
+      "line": 49,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={action.busy} onClick={discover}>",
       "capabilityIds": [

@@ -3166,7 +3166,9 @@
       "caseRefs": {
         "unit": [
           "tests/provider-models.unit.tsx :: allows an explicit metadata-only operation and discards a previous page before any retry",
-          "tests/provider-models.unit.tsx :: rejects replaced grant revisions before discovery even if both operation names still match"
+          "tests/provider-models.unit.tsx :: rejects replaced grant revisions before discovery even if both operation names still match",
+          "tests/provider-evidence.unit.tsx :: makes one bodyless scoped receipt request and rejects a response with mismatched page bytes",
+          "tests/provider-evidence.unit.tsx :: labels the typed adapter observation without claiming an upstream expiry"
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
@@ -3246,7 +3248,9 @@
       "environmentC": "pending-final-candidate",
       "caseRefs": {
         "unit": [
-          "tests/credential-references.unit.tsx :: loads public metadata explicitly and only validates after separate consent, then clears on authority loss"
+          "tests/credential-references.unit.tsx :: loads public metadata explicitly and only validates after separate consent, then clears on authority loss",
+          "tests/provider-evidence.unit.tsx :: requires exact provider and credential read grants for private custody at one activation",
+          "tests/provider-evidence.unit.tsx :: invokes only the exact separately granted local custody operation and clears success on refusal"
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
@@ -3471,6 +3475,39 @@
           "tests/workspace-delegated-policies.unit.tsx :: submits exact model and funding restrictions with the bounded fallback setting",
           "tests/workspace-delegated-policies.unit.tsx :: confirms a delegation only for the exact current rule, principal and activation",
           "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response"
+        ]
+      }
+    },
+    {
+      "id": "platform.model-qualification",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Current provider read scope and grant",
+      "identityScope": "Current installation operator and selected provider",
+      "interaction": "Request the current qualification status of the displayed model",
+      "endpoint": "GET /api/v1/platform/providers/model-qualification",
+      "request": "Exact enrolled provider",
+      "response": "Redacted model, revision, qualification requirement, status and observation time",
+      "expectedVisible": "Current status only for the selected model and authorized viewer",
+      "durableState": "Retains the separate installed qualification and disclosure evidence",
+      "financialConsequences": "No inference or dispatch",
+      "governanceEvidence": "Current operator grant and signed or independent qualification evidence at handoff",
+      "acceptance": {
+        "positive": "Inspect the current enrolled model",
+        "negative": "Reject model substitution and revoked authority",
+        "failureRecovery": "Clear obsolete evidence on refusal"
+      },
+      "automatedTest": "provider-evidence.unit.tsx and provider-qualification-read",
+      "status": "implemented",
+      "testClassification": "Focused Worker, CLI and component verification",
+      "environmentA": "focused",
+      "environmentB": "pending-final-candidate",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/provider-evidence.unit.tsx :: requests qualification separately for the exact running model and removes prior success on refusal",
+          "tests/provider-evidence.unit.tsx :: withholds a late qualification response after installation access ends",
+          "tests/provider-evidence.unit.tsx :: refuses to compose a path from an invalid provider or unknown model"
         ]
       }
     }

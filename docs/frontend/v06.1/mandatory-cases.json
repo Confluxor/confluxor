@@ -785,7 +785,14 @@
     "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 9": 1,
     "tests/workspace-delegated-policies.unit.tsx :: submits exact model and funding restrictions with the bounded fallback setting": 1,
     "tests/workspace-delegated-policies.unit.tsx :: confirms a delegation only for the exact current rule, principal and activation": 1,
-    "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response": 1
+    "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response": 1,
+    "tests/provider-evidence.unit.tsx :: requires exact provider and credential read grants for private custody at one activation": 1,
+    "tests/provider-evidence.unit.tsx :: invokes only the exact separately granted local custody operation and clears success on refusal": 1,
+    "tests/provider-evidence.unit.tsx :: makes one bodyless scoped receipt request and rejects a response with mismatched page bytes": 1,
+    "tests/provider-evidence.unit.tsx :: labels the typed adapter observation without claiming an upstream expiry": 1,
+    "tests/provider-evidence.unit.tsx :: requests qualification separately for the exact running model and removes prior success on refusal": 1,
+    "tests/provider-evidence.unit.tsx :: withholds a late qualification response after installation access ends": 1,
+    "tests/provider-evidence.unit.tsx :: refuses to compose a path from an invalid provider or unknown model": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,
