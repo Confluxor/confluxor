@@ -123,8 +123,24 @@ internal static class SchedulingEventProjection
                     c.Inputs.Definition?.Mode == Orchestrix.Core.Workflows.WorkflowMode.Build) &&
                     row.Evidence.TerminalConfirmed && row.Evidence.EvidenceReference.Split(':') is [var prefix, var digest] &&
                     prefix is "t04-candidate" or "v02-verification-failed" && digest.Length == 64 && digest.All(char.IsAsciiHexDigit))
-                    yield return Event("verification", row.Evidence.JobId, row.Evidence.Id,
-                        state: prefix == "t04-candidate" ? 1 : 0, observed: row.RecordedAt);
+                {
+                    var succeeded = prefix == "t04-candidate";
+                    var verification = Event("verification", row.Evidence.JobId, row.Evidence.Id,
+                        state: succeeded ? 1 : 0, observed: row.RecordedAt);
+                    var registered = TeamRegistration(inputs[row.Evidence.JobId], row.Evidence.JobId);
+                    if (!succeeded && verification.Workspace is { } incidentWorkspace && verification.TaskId is not null &&
+                        verification.Run is not null && registered?.Inputs is
+                            { Definition.Mode: Orchestrix.Core.Workflows.WorkflowMode.Build, EngineeringPolicyDigest: { } policy })
+                    {
+                        verification = verification with
+                        {
+                            Governance = new(GovernanceRule.OperationalMonitoring, GovernanceOutcome.Changed, row.Evidence.Id,
+                                ArtifactDigest: digest, PolicyDigest: policy)
+                            { Workspace = incidentWorkspace, Recipient = registered.Inputs.Authority.Requester }
+                        };
+                    }
+                    yield return verification;
+                }
             }
 
         if (after.MembershipEvents.Length > before.MembershipEvents.Length)

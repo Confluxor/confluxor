@@ -72,6 +72,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                             allowed = evidence.SequenceEqual(input.ExpectedProviderEvidence!);
                         }
                     }
+                    if (allowed && input.View == "self-incidents")
+                    {
+                        allowed = await HoldProviderEvidenceWindowAsync(db, input.Workspace, ct);
+                        if (allowed)
+                        {
+                            var observed = await ReadCurrentPersonalIncidentsAsync(db, input.Workspace, input.Actor, input.Runs.Single(), ct);
+                            allowed = observed.Truncated == input.IncidentsTruncated &&
+                                observed.Rows.SequenceEqual(input.ExpectedIncidents!);
+                        }
+                    }
                     var clock = TimeProvider.System;
                     var started = clock.GetTimestamp();
                     var now = await DirectoryClockAsync(db,ct);

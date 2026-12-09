@@ -1,0 +1,14 @@
+sealed class Relay(HttpClient http) : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        using var forwarded = new HttpRequestMessage(request.Method, new Uri(http.BaseAddress!, request.RequestUri!.PathAndQuery));
+        forwarded.Headers.Authorization = request.Headers.Authorization;
+        if (request.Content != null)
+        {
+            forwarded.Content = new ByteArrayContent(await request.Content.ReadAsByteArrayAsync(token));
+            forwarded.Content.Headers.ContentType = request.Content.Headers.ContentType;
+        }
+        return await http.SendAsync(forwarded, token);
+    }
+}

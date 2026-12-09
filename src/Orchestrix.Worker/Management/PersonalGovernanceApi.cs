@@ -17,15 +17,18 @@ internal static partial class PersonalGovernanceApi
         string? ProviderOutcome, DateTimeOffset ObservedAtUtc);
     private sealed record ProviderEvidencePage(Guid Workspace, Guid Task, Guid Run, ProviderEvidence[] Rows,
         string Coverage, string Suppression, DateTimeOffset Watermark, Guid? NextAfter);
-    private enum View { Governance, Unresolved, ProviderEvidence }
+    private sealed record IncidentPage(Guid Workspace, Guid Task, Guid Run, PersonalIncident[] Rows,
+        string Coverage, string Suppression, DateTimeOffset Watermark, bool Truncated);
+    private enum View { Governance, Unresolved, ProviderEvidence, Incidents }
     private sealed record Prepared(OperationalDisclosure Scope,byte[] Bytes);
     [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(Page))]
     [JsonSerializable(typeof(CasePage))]
     [JsonSerializable(typeof(ProviderEvidencePage))]
+    [JsonSerializable(typeof(IncidentPage))]
     private sealed partial class PersonalGovernanceWire:JsonSerializerContext;
 
-    internal static void Map(WebApplication app, IPersonalGovernanceReader store, Func<HttpContext,ApiActor?> identify)
+    internal static void Map(WebApplication app, IPersonalGovernanceReader store, Func<HttpContext,ApiActor?> identify, Func<IDisposable>? holdEpoch = null)
     {
         var slots = new SemaphoreSlim(4);
         const string prefix="/api/v1/workspaces/{workspace:guid}/self/";
@@ -35,6 +38,9 @@ internal static partial class PersonalGovernanceApi
 
         if (store is IPersonalProviderEvidenceReader)
             app.MapGet(prefix+"provider-evidence",(HttpContext context,Guid workspace)=>Read(context,workspace,View.ProviderEvidence));
+
+        if (store is IPersonalIncidentReader)
+            app.MapGet(prefix+"incidents", (HttpContext context, Guid workspace) => Read(context, workspace, View.Incidents));
 
         async Task<IResult> Read(HttpContext context,Guid workspace,View view)
         {
@@ -61,6 +67,7 @@ internal static partial class PersonalGovernanceApi
             {
                 var prepared = view switch
                 {
+                    View.Incidents => await PrepareIncidents((IPersonalIncidentReader)store, workspace, actor.PrincipalId, task, run, deadline.Token),
                     View.Unresolved => await PrepareCases((IPersonalRunCaseReader)store,workspace,actor.PrincipalId,task,run,deadline.Token),
                     View.ProviderEvidence => await PrepareProviderEvidence((IPersonalProviderEvidenceReader)store,workspace,actor.PrincipalId,task,run,deadline.Token),
                     _ => await PrepareGovernance(store,workspace,actor.PrincipalId,task,run,after,limit,deadline.Token)
@@ -72,6 +79,11 @@ internal static partial class PersonalGovernanceApi
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.NotFound();
                 }
+                IDisposable? epochLease;
+                try { epochLease = view == View.Incidents ? holdEpoch?.Invoke() : null; }
+                catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+                { return Results.StatusCode(503); }
+                using var retainedEpoch = epochLease;
                 var sent=await store.DeliverWithCurrentAuthorityAsync(prepared.Scope,prepared.Bytes,CurrentIdentity,(current,authority)=>{
                     began=true;
                     return BoundedResponseHandoff.WriteAsync(context,prepared.Bytes,current,authority);
@@ -80,7 +92,7 @@ internal static partial class PersonalGovernanceApi
                 return sent ? Results.Empty : Results.NotFound();
             }
             catch (OperationalQueryCapacityException) { return Results.StatusCode(429); }
-            catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException)
+            catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException or UnauthorizedAccessException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException)
             {
                 if (began) {context.Abort();return Results.Empty;}
                 return Results.StatusCode(503);
@@ -127,4 +139,18 @@ internal static partial class PersonalGovernanceApi
             { ExpectedProviderEvidence = page.Rows };
         return new(scope, JsonSerializer.SerializeToUtf8Bytes(response, PersonalGovernanceWire.Default.ProviderEvidencePage));
     }
+
+    private static async Task<Prepared?> PrepareIncidents(IPersonalIncidentReader store, Guid workspace, Guid actor,
+        Guid task, Guid run, CancellationToken token)
+    {
+        var page = await store.ReadPersonalIncidentsAsync(workspace, actor, task, run, token);
+        if (page is null || page.Target.Task != task || page.Target.Run != run) return null;
+        var response = new IncidentPage(workspace, task, run, [..page.Rows], "retained-attributed-build-verification",
+            "other-events-and-unattributed-incidents-excluded", page.Watermark, page.Truncated);
+        var scope = new OperationalDisclosure(workspace, actor, "self-incidents",
+            FormattableString.Invariant($"task={task:D}&run={run:D}"), [page.Target])
+            { ExpectedIncidents = page.Rows, IncidentsTruncated = page.Truncated };
+        return new(scope, JsonSerializer.SerializeToUtf8Bytes(response, PersonalGovernanceWire.Default.IncidentPage));
+    }
+
 }

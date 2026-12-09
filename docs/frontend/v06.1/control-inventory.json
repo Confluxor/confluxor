@@ -872,7 +872,7 @@
       "id": "5ce1be3da884-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 36,
+      "line": 37,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -891,7 +891,7 @@
       "id": "772fd99035ce-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 38,
+      "line": 39,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task.id)}>",
       "capabilityIds": [
@@ -910,7 +910,7 @@
       "id": "d94e7410f3af-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 40,
+      "line": 41,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs')}>",
       "capabilityIds": [
@@ -929,7 +929,7 @@
       "id": "f430c971a5ab-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 42,
+      "line": 43,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',run.task,run.id)}>",
       "capabilityIds": [
@@ -948,7 +948,7 @@
       "id": "da339782c2ff-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 45,
+      "line": 46,
       "element": "Link",
       "labelHint": "<Link key={page} className=\"tile-link\" to={link(workspace, page!)}>",
       "capabilityIds": [
@@ -967,7 +967,7 @@
       "id": "503fca7c9ff9-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 57,
+      "line": 58,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -982,7 +982,7 @@
       "id": "672d5a9dadd7-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 62,
+      "line": 63,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -997,7 +997,7 @@
       "id": "da0dc2f33019-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 89,
+      "line": 90,
       "element": "select",
       "labelHint": "<select value={mode} onChange={event => setMode(event.target.value)} disabled={!!intent}>",
       "capabilityIds": [
@@ -1016,7 +1016,7 @@
       "id": "87afaaae058e-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 92,
+      "line": 93,
       "element": "Confirm",
       "labelHint": "<Confirm label={'Start ' + mode} disabled={!!intent || action.busy} action={start}>",
       "capabilityIds": [
@@ -1035,7 +1035,7 @@
       "id": "ebc74d200288-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 94,
+      "line": 95,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',task,intent)}>",
       "capabilityIds": [
@@ -1054,7 +1054,7 @@
       "id": "dc3cc5781bb6-1",
       "component": "RunList",
       "source": "pages/engineer.tsx",
-      "line": 101,
+      "line": 102,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',id(row.task ?? task),row.id)}>",
       "capabilityIds": [
@@ -1069,7 +1069,7 @@
       "id": "85b674d3bd0c-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 116,
+      "line": 117,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',row.task,row.run)}>",
       "capabilityIds": [
@@ -1084,7 +1084,7 @@
       "id": "39533db8ed7a-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 118,
+      "line": 119,
       "element": "button",
       "labelHint": "<button disabled={!uuid(result.data.nextAfter)} type=\"button\" onClick={() => setAfter(text(result.data?.nextAfter))}>",
       "capabilityIds": [
@@ -1099,16 +1099,18 @@
       "id": "127efb18936a-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 133,
+      "line": 134,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task)}>",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1120,16 +1122,18 @@
       "id": "e5cfc2d79c95-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 136,
+      "line": 137,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void status.refetch()}>",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1141,16 +1145,18 @@
       "id": "987f9d542398-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 139,
+      "line": 140,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Continue run\" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1162,16 +1168,18 @@
       "id": "ff5780bb096d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 142,
+      "line": 143,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Cancel run\" disabled={mutation.busy || /^(completed|cancelled)$/i.test(text(binding.state))} action={() => { void mutation.run(request",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1183,16 +1191,18 @@
       "id": "c377a2d22cc7-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 145,
+      "line": 146,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'clarifications')}>",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1204,16 +1214,18 @@
       "id": "c19c1fdac50d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 150,
+      "line": 151,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
       "capabilityIds": [
+        "engineer.personal-incidents",
         "engineer.run-actions",
         "engineer.stage-evidence",
         "engineer.review",
         "engineer.runs"
       ],
       "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
@@ -1225,7 +1237,7 @@
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 167,
+      "line": 169,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1240,7 +1252,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 187,
+      "line": 189,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1255,7 +1267,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 188,
+      "line": 190,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1270,7 +1282,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 189,
+      "line": 191,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1285,7 +1297,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 189,
+      "line": 191,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1300,7 +1312,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 211,
+      "line": 213,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
