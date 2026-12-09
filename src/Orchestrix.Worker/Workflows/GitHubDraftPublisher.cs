@@ -106,7 +106,9 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
             if (hasClaim && remote is null || !hasClaim && advance is not null && remote is not null)
                 return new(DraftPublishState.Retry);
             if (!hasClaim && !await claimCreate(token)) return new(DraftPublishState.Retry);
-            if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
+            // A claim can outlive its actor's permission. Refuse a known withdrawal before starting another outbound read.
+            if (!await stillApproved(token) || configured.Current?.Invoke() == false || !await CurrentTarget())
+                return new(DraftPublishState.Conflict);
             remote = await Ref(branch);
             if (!hasClaim && advance is not null && remote is not null)
                 return new(DraftPublishState.Retry);
