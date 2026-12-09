@@ -25,7 +25,7 @@ class NativeFundingCeilings(DisposablePostgreSqlFixture, unittest.TestCase):
                                  "--", "native", lineage, str(self.port)],
                                 input=self.password + "\n", env=self.env, text=True, capture_output=True, timeout=900)
         self.assertEqual(0, result.returncode, f"{lineage} driver failed after {result.stdout.count('PASS ')} checks")
-        self.assertIn("Native funding driver checks: 9 passed, 0 failed, 0 skipped.", result.stdout)
+        self.assertIn("Native funding driver checks: 16 passed, 0 failed, 0 skipped.", result.stdout)
 
     def test_legacy_funding(self):
         self.run_lineage("legacy")

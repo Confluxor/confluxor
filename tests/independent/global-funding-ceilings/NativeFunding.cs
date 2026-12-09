@@ -77,5 +77,6 @@ internal static class NativeFunding
             cut.Result.Status == 422 && reserve.Result.Status == SchedulingStatus.Applied &&
             final.Reserved == 22 && final.EffectiveLimit == 100;
         check(serialized, "concurrent reservation and administrative cut have one consistent serial outcome");
+        await NativeWorkspaceFunding.Run(store, connection, check);
     }
 }

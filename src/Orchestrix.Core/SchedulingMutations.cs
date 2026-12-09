@@ -89,6 +89,7 @@ public abstract record SchedulingMutation
     public sealed record ConfigureWorkspaceFunding(Guid Workspace, Guid Actor, CapacityDefinition Definition) : SchedulingMutation
     {
         internal Func<bool>? HasCurrentIdentity { get; init; }
+        public bool IdentityIsCurrent() => HasCurrentIdentity?.Invoke() != false;
     }
     public sealed record CancelEngineering(Guid Workspace, Guid Task, Guid Principal, Guid Run) : SchedulingMutation
     {
@@ -117,7 +118,7 @@ public abstract record SchedulingMutation
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
         Cancel c => tx.Cancel(c.Job),
-        ConfigureWorkspaceFunding c => c.HasCurrentIdentity?.Invoke() != false && tx.FindMembership(c.Workspace, c.Actor) is
+        ConfigureWorkspaceFunding c => c.IdentityIsCurrent() && tx.FindMembership(c.Workspace, c.Actor) is
             { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator } &&
             c.Definition.WorkspaceFundingOwner == c.Workspace
                 ? tx.Configure(c.Definition) : new(SchedulingStatus.NotFound),
