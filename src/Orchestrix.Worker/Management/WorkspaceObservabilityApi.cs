@@ -226,10 +226,10 @@ public static class WorkspaceObservabilityApi
                 var began = false;
                 try
                 {
-                    var allowed = await database.DeliverOperationalResponseAsync(decision, payload, Current, () =>
+                    var allowed = await database.DeliverOperationalResponseAsync(decision, payload, Current, authority =>
                     {
                         began = true;
-                        return BeginWrite();
+                        return BeginWrite(authority);
                     }, context.RequestAborted);
                     return allowed ? Results.Empty : Results.NotFound();
                 }
@@ -251,14 +251,14 @@ public static class WorkspaceObservabilityApi
                 if (Current() && member is { Status: MembershipStatus.Active } &&
                     (!decision.RequiresAdministrator || member.Role == WorkspaceRole.Administrator) &&
                     targets.All(target => current.ResolveBacklogAuthority(workspace, target.Task, actor.PrincipalId)?.Scope.Revision == target.Revision))
-                    delivery = BeginWrite();
+                    delivery = BeginWrite(context.RequestAborted);
                 return delivery != null;
             }, context.RequestAborted);
             if (delivery == null) return Results.NotFound();
             await delivery;
             return Results.Empty;
 
-            Task BeginWrite() => BoundedResponseHandoff.WriteAsync(context, payload);
+            Task BeginWrite(CancellationToken authority) => BoundedResponseHandoff.WriteAsync(context, payload, authority);
         }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>

@@ -14,5 +14,5 @@ public abstract record WorkspaceProjection
 public interface IWorkspaceResponseDelivery
 {
     Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
-        Func<bool> currentIdentity, Func<Task> beginWrite, CancellationToken token);
+        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token);
 }

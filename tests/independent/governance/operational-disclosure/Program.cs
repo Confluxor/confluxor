@@ -41,15 +41,15 @@ var underGrant = false;
 var deny = false;
 var handoffs = 0;
 var completed = 0;
-async Task<bool> Mediate(GovernanceOutcome stage, Func<Task>? handoff)
+async Task<bool> Mediate(GovernanceOutcome stage, Func<CancellationToken,Task>? handoff)
 {
     phaseLog.Add(stage);
     if (stage == GovernanceOutcome.Allowed && deny) return false;
     underGrant = true;
-    try { if (handoff != null) await handoff(); } finally { underGrant = false; }
+    try { if (handoff != null) await handoff(default); } finally { underGrant = false; }
     return true;
 }
-Task Write()
+Task Write(CancellationToken token)
 {
     if (!underGrant || !phaseLog.SequenceEqual([GovernanceOutcome.Unconfirmed,GovernanceOutcome.Allowed]))
         throw new InvalidOperationException("Missing current grant or committed intent.");
@@ -67,7 +67,7 @@ Check(!await OperationalResponseDelivery.RunAsync(Mediate,Write,Complete) && han
 phaseLog.Clear(); deny=false;
 try
 {
-    await OperationalResponseDelivery.RunAsync(Mediate,()=>Task.FromException(new IOException("fixture transport interrupted")),Complete);
+    await OperationalResponseDelivery.RunAsync(Mediate,_=>Task.FromException(new IOException("fixture transport interrupted")),Complete);
     throw new InvalidOperationException("Transport failure was accepted.");
 }
 catch(IOException) { Check(completed==1,"Uncertain partial transport cannot become successful disclosure"); }

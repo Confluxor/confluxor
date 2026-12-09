@@ -24,10 +24,10 @@ internal static class WorkspaceResponse
             if (began) { context.Abort(); return Results.Empty; }
             return Results.StatusCode(503);
         }
-        Task BeginWrite()
+        Task BeginWrite(CancellationToken authority)
         {
             began = true;
-            return BoundedResponseHandoff.WriteAsync(context, bytes);
+            return BoundedResponseHandoff.WriteAsync(context, bytes, authority);
         }
     }
 }

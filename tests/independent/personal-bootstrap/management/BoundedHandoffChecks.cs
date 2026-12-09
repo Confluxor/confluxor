@@ -47,6 +47,45 @@ internal static class BoundedHandoffChecks
         blocked.Resume.SetResult();
         if(blocked.Stream.Length!=0) throw new InvalidOperationException("Canceled handoff disclosed late payload.");
         Console.WriteLine("PASS delayed acknowledgment keeps authority until bounded cancellation and hands over zero late bytes");
+        var flushing=new BlockedFlush();
+        var second=new DefaultHttpContext();
+        second.Features.Set<IHttpResponseBodyFeature>(flushing);
+        using var databaseCancellation=new CancellationTokenSource();
+        var writing=BoundedResponseHandoff.WriteAsync(second,bytes,databaseCancellation.Token);
+        await flushing.FlushPending.Task.WaitAsync(deadline.Token);
+        if(flushing.Advanced!=bytes.Length || writing.IsCompleted) throw new InvalidOperationException("Flush did not retain the handoff.");
+        databaseCancellation.Cancel();
+        try {await writing;throw new InvalidOperationException("Canceled grant reported delivery.");}
+        catch(OperationCanceledException){}
+        if(!flushing.Canceled) throw new InvalidOperationException("Storage cancellation failed to cancel the actual flush.");
+        Console.WriteLine("PASS database cancellation reaches blocked transport flush after exact pipe advance");
+
+    }
+
+    private sealed class BlockedFlush : PipeWriter,IHttpResponseBodyFeature
+    {
+        private readonly byte[] storage=new byte[1024];
+        public int Advanced {get;private set;}
+        public bool Canceled {get;private set;}
+        public TaskCompletionSource FlushPending {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override void Advance(int bytes)=>Advanced+=bytes;
+        public override Memory<byte> GetMemory(int sizeHint=0)=>storage.AsMemory(Advanced);
+        public override Span<byte> GetSpan(int sizeHint=0)=>storage.AsSpan(Advanced);
+        public override async ValueTask<FlushResult> FlushAsync(CancellationToken token=default)
+        {
+            using var stopped=token.Register(()=>Canceled=true);
+            FlushPending.TrySetResult();
+            try {await Task.Delay(Timeout.InfiniteTimeSpan,token); return new(false,false);}
+            catch(OperationCanceledException){Canceled=true;throw;}
+        }
+        public override void CancelPendingFlush(){}
+        public override void Complete(Exception? e=null){}
+        public Stream Stream=>Stream.Null;
+        public PipeWriter Writer=>this;
+        public void DisableBuffering(){}
+        public Task CompleteAsync()=>Task.CompletedTask;
+        public Task SendFileAsync(string path,long offset,long? count,CancellationToken token=default)=>throw new NotSupportedException();
+        public Task StartAsync(CancellationToken token=default)=>Task.CompletedTask;
     }
 
     private sealed class DelayedBody : IHttpResponseBodyFeature

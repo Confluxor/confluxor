@@ -230,12 +230,12 @@ abstract class ReceiptSink : IWorkspaceResponseDelivery
     public string? LastSeal {get;private set;}
     public WorkspaceProjection? LastProjection {get;private set;}
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> bytes,
-        Func<bool> current, Func<Task> write, CancellationToken token)
+        Func<bool> current, Func<CancellationToken,Task> write, CancellationToken token)
     {
         if (actor==Guid.Empty || !current() || Withdraw) return SchedulingStatus.Denied;
         LastProjection=projection;
         LastSeal=Convert.ToHexStringLower(SHA256.HashData(bytes.Span));
-        await write();
+        await write(token);
         return SchedulingStatus.Applied;
     }
 }

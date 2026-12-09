@@ -9,7 +9,7 @@ namespace Orchestrix.Persistence.PostgreSql;
 public sealed partial class PostgreSqlOrchestrationPersistence
 {
     public async Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure input, ReadOnlyMemory<byte> payload,
-        Func<bool> currentIdentity, Func<Task> beginWrite, CancellationToken token)
+        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
     {
         if (!input.Valid || payload.IsEmpty) throw new ArgumentException("Invalid operational disclosure scope.", nameof(input));
         var request = Guid.NewGuid();
@@ -19,7 +19,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         return await OperationalResponseDelivery.RunAsync(Mediate, beginWrite, () => RecordGovernanceDecisionAsync(
             accepted! with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token));
 
-        async Task<bool> Mediate(GovernanceOutcome phase, Func<Task>? handoff)
+        async Task<bool> Mediate(GovernanceOutcome phase, Func<CancellationToken,Task>? handoff)
         {
             try
             {
@@ -56,7 +56,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     {
                         ct.ThrowIfCancellationRequested();
                         // Worker aborts the transport if the local handoff misses its deadline.
-                        await handoff().WaitAsync(TimeSpan.FromSeconds(1), ct);
+                        await handoff(ct);
                         accepted = decision;
                     }
                     committing();

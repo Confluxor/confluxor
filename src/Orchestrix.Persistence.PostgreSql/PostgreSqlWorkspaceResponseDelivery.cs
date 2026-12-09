@@ -8,7 +8,7 @@ namespace Orchestrix.Persistence.PostgreSql;
 public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceResponseDelivery
 {
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
-        Func<bool> currentIdentity, Func<Task> beginWrite, CancellationToken token)
+        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
     {
         if (actor == Guid.Empty || payload.Length is 0 or > 1024 * 1024) throw new ArgumentException("Invalid workspace response.");
         var request = Guid.NewGuid();
@@ -44,7 +44,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 {
                     if (!currentIdentity()) throw new WorkspaceDeliveryWithdrawn();
                     ct.ThrowIfCancellationRequested();
-                    await beginWrite().WaitAsync(TimeSpan.FromSeconds(1), ct);
+                    await beginWrite(ct);
                     sent = true;
                 }
                 committing();
