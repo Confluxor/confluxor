@@ -31,9 +31,12 @@ internal static class WorkspaceApi
             var asOfUtc = DateTimeOffset.UtcNow;
             var rows = await memberships.ReadDirectoryAsync(actor.PrincipalId, after ?? Guid.Empty,
                 pageSize + 1, context.RequestAborted);
+            var name = storage is Orchestrix.Persistence.PostgreSql.PostgreSqlOrchestrationPersistence database
+                ? await database.ReadPersonalWorkspaceNameAsync(actor.PrincipalId, rows.Take(pageSize).Select(m => m.Workspace).ToArray(), context.RequestAborted) : null;
             if (Actor(context, "workspace:read") != actor) return Results.Unauthorized();
             var entries = rows.Take(pageSize).Select(member => new DirectoryWorkspace(member.Workspace,
-                member.Status == MembershipStatus.Active ? "active" : "invited", member.Revision)).ToArray();
+                member.Status == MembershipStatus.Active ? "active" : "invited", member.Revision,
+                name?.Workspace == member.Workspace ? name.Value.Name : null)).ToArray();
             return Results.Json(new WorkspaceDirectoryPage(entries,
                 rows.Length > pageSize ? entries[^1].Id : null, asOfUtc), LegacyCreditJson.Default.WorkspaceDirectoryPage);
         });
@@ -199,7 +202,8 @@ internal static class WorkspaceApi
     }
 }
 
-internal sealed record DirectoryWorkspace(Guid Id, string Relation, long MembershipRevision);
+internal sealed record DirectoryWorkspace(Guid Id, string Relation, long MembershipRevision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null);
 internal sealed record WorkspaceDirectoryPage(DirectoryWorkspace[] Entries, Guid? NextAfter, DateTimeOffset AsOfUtc);
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]

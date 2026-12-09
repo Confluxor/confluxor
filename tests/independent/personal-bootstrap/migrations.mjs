@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {readFile, readdir} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const {PGlite} = await import(pathToFileURL(process.argv[2]));
+const migrations = new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/', import.meta.url);
+const sql = new URL('Sql/', migrations);
+const history = await readFile(new URL('MigrationHistorySql.cs', migrations),'utf8');
+const boundary = await readFile(new URL('PortableBoundarySql.cs', migrations),'utf8');
+function literal(source, marker) {const pos=source.indexOf(marker); assert(pos>=0); return source.slice(pos).match(/"""\s*([\s\S]*?)\s*"""/)[1];}
+const metadata = 'orchestrix:portable-v1:migration-metadata', table = 'orchestrix:portable-v1:schema-migrations';
+const bootstrap = literal(history,'const string BootstrapSchema')+metadata+literal(history,'const string BootstrapTable')+table+"';";
+const checkSchema=literal(boundary,'static string Schema').replaceAll('{{MigrationHistorySql.PortableMarker}}',metadata).replaceAll('{{MigrationHistorySql.PortableTableMarker}}',table);
+async function scalar(db, statement, params=[]) {return (await db.query(statement, params, {rowMode:'array'})).rows[0][0];}
+for (const portable of [false,true]) {
+    const fixture = portable ? 'portable' : 'legacy';
+    const owner = portable ? 'fixture_owner' : 'orchestrator_test_owner';
+    const runtime = portable ? 'fixture_runtime' : 'orchestrator_test';
+    const database = portable ? 'template1' : 'engineering_orchestrator_test';
+    let db = new PGlite();
+    let verified=0;
+    const check=(actual,expected)=>{assert.deepEqual(actual,expected);verified++;};
+    try {
+        await db.exec(`CREATE ROLE ${owner} NOLOGIN NOINHERIT; CREATE ROLE ${runtime} LOGIN NOINHERIT CONNECTION LIMIT 10;`);
+        if(!portable) {
+            await db.exec(`CREATE DATABASE ${database} OWNER ${owner}`);
+            const seed=await db.dumpDataDir(); await db.close(); db=new PGlite({loadDataDir:seed,database});
+        } else {
+            await db.exec(`CREATE ROLE fixture_migrator LOGIN NOINHERIT CONNECTION LIMIT 3;
+                GRANT ${owner} TO fixture_migrator WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+                ALTER DATABASE template1 IS_TEMPLATE false; ALTER DATABASE template1 OWNER TO ${owner};`);
+        }
+        await db.exec(`SET ROLE ${owner}; REVOKE ALL ON DATABASE ${database} FROM PUBLIC; GRANT CONNECT ON DATABASE ${database} TO ${runtime};
+            REVOKE ALL ON SCHEMA public FROM PUBLIC; SET search_path=pg_catalog,pg_temp;`);
+        if(portable){await db.exec('GRANT CONNECT ON DATABASE template1 TO fixture_migrator');await db.exec(bootstrap);}
+        const names=(await readdir(sql)).filter(n=>portable===n.startsWith('portable.')).sort((a,b)=>parseInt(a.replace('portable.',''))-parseInt(b.replace('portable.','')));
+        for(const name of names) await db.transaction(async tx=>{await tx.query("SELECT set_config('orchestrix.runtime_role',$1,true)",[runtime]);await tx.exec(await readFile(new URL(name,sql),'utf8'));});
+        check(names.length,20);
+        if (portable) {
+            // PGlite reserves catalog inspection to the fixture login. The query evaluates
+            // the separately bound runtime role's ownership and effective permissions.
+            await db.exec('RESET ROLE');
+            const release = [owner,runtime,...Array(20).fill(true)];
+            check(await scalar(db,checkSchema,release),true);
+            for (const change of [
+                'ALTER TABLE orchestration.personal_workspace DROP CONSTRAINT personal_workspace_singleton_check',
+                'ALTER TABLE orchestration.personal_workspace ADD COLUMN unwanted text',
+                'GRANT UPDATE ON orchestration.personal_workspace TO fixture_runtime',
+                'CREATE TABLE orchestration.unregistered_table(id uuid)'
+            ]) {
+                await db.exec('BEGIN');
+                try {
+                    await db.exec(change);
+                    check(await scalar(db,checkSchema,release),false);
+                } finally {await db.exec('ROLLBACK');}
+            }
+        }
+        check(await scalar(db,"SELECT has_table_privilege($1,'orchestration.personal_workspace','SELECT') AND has_table_privilege($1,'orchestration.personal_workspace','INSERT') AND NOT has_table_privilege($1,'orchestration.personal_workspace','UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')",[runtime]),true);
+        const ws=randomUUID(),actor=randomUUID(),operation=randomUUID(),receipt=randomUUID();
+        const insert="INSERT INTO orchestration.personal_workspace VALUES(true,$1,$2,1,$3,$4,'Personal workspace')";
+        const args=[ws,actor,operation,receipt];
+        await db.exec(`RESET ROLE; SET ROLE ${runtime}`);
+        await assert.rejects(db.query(insert,args),e=>e.code==='23503');verified++;
+        const member="INSERT INTO orchestration.workspace_membership_events VALUES($1,$2,1,1,1,NULL,clock_timestamp())";
+        await assert.rejects(db.transaction(async tx=>{await tx.query(member,[ws,actor]);await tx.query(insert,args);throw Error('interrupted');}),/interrupted/);verified++;
+        check(await scalar(db,'SELECT count(*)::int FROM orchestration.workspace_membership_events'),0);
+        await db.transaction(async tx=>{await tx.query(member,[ws,actor]);await tx.query(insert,args);});
+        await assert.rejects(db.query(insert,[ws,actor,randomUUID(),randomUUID()]),e=>e.code==='23505');verified++;
+        await assert.rejects(db.exec('DELETE FROM orchestration.personal_workspace'),e=>e.code==='42501');verified++;
+        const verifyRows='SELECT workspace_id,owner_id,operation_id,receipt_id,display_name FROM orchestration.personal_workspace';
+        const original=(await db.query(verifyRows,[],{rowMode:'array'})).rows;
+        check(original,[[...args,'Personal workspace']]);
+        const snapshot=await db.dumpDataDir(); await db.close(); db=new PGlite({loadDataDir:snapshot,database});
+        check((await db.query(verifyRows,[],{rowMode:'array'})).rows,original);
+        console.log(`${fixture} personal workspace SQL and physical snapshot: ${verified} checks passed.`);
+    } finally {await db.close();}
+}

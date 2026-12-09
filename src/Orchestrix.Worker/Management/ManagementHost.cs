@@ -398,6 +398,8 @@ public static class ManagementHost
                 {
                     if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
                         WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
+                    if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
+                        PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
                     if (scheduling is IOrchestrationPersistence executionReceipts)
@@ -430,7 +432,9 @@ public static class ManagementHost
                     !identity!.IsVerifiedUser(administrator))
                     throw new InvalidOperationException("Workspace bootstrap requires operator configuration and a linked user.");
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                var status = await scheduling!.TransactAsync(tx => tx.BootstrapWorkspace(workspace, administrator), deadline.Token);
+                var status = scheduling is PostgreSqlOrchestrationPersistence declared
+                    ? await declared.BootstrapDeclaredWorkspaceAsync(workspace, administrator, deadline.Token)
+                    : await scheduling!.TransactAsync(tx => tx.BootstrapWorkspace(workspace, administrator), deadline.Token);
                 if (status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
                     throw new InvalidOperationException("Workspace bootstrap was denied.");
             }

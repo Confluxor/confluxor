@@ -52,12 +52,15 @@ public sealed partial class ManagementIdentity
 
     internal OwnerReauthentication? Owner { get; private init; }
 
-    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport)
+    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport) =>
+        ReauthenticatedOwner(header, transport, "governance:exception");
+
+    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport, string scope)
     {
         if (Owner is not { } owner || header is null || header.Length > 8192 ||
             !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         var issuer = issuers.Single(a => a.Issuer == owner.Issuer);
-        return boundary.Authorize(issuer, header[7..], owner.Resource, "governance:exception",
+        return boundary.Authorize(issuer, header[7..], owner.Resource, scope,
             ApiIdentityKind.User, transport, owner);
     }
 
