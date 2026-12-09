@@ -161,7 +161,24 @@ public static class WorkspaceClientApi
         {
             if (Actor(context,"workflow:run") is not { } actor) return Results.Unauthorized();
             if (storage is not IWorkspaceRunPresentationReader reader) return Results.StatusCode(503);
-            var observed=await reader.ReadWorkspaceRunPresentationAsync(workspace,task,actor.PrincipalId,run,history,context.RequestAborted);
+            WorkspaceRunPresentation? observed;
+            try
+            {
+                var query=context.Request.Query;
+                if (history && query.Count>0)
+                {
+                    var after=0L;
+                    var limit=50;
+                    if (query.Any(p=>p.Key is not ("afterVersion" or "limit") || p.Value.Count!=1) ||
+                        query.TryGetValue("afterVersion",out var a) && !long.TryParse(a,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out after) ||
+                        query.TryGetValue("limit",out var n) && !int.TryParse(n,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out limit) ||
+                        limit is <1 or >100) return Results.BadRequest();
+                    if (reader is not IWorkspaceRunHistoryPageReader pages) return Results.StatusCode(503);
+                    observed=await pages.ReadWorkspaceRunPageAsync(workspace,task,actor.PrincipalId,run,new(after,limit),context.RequestAborted);
+                }
+                else observed=await reader.ReadWorkspaceRunPresentationAsync(workspace,task,actor.PrincipalId,run,history,context.RequestAborted);
+            }
+            catch (OperationalQueryCapacityException) { return Results.StatusCode(429); }
             if (observed==null) return Results.NotFound();
             var scope=new WorkspaceProjection.RegisteredRun(observed.Grant);
             bool Current()=>CurrentActor(context,"workflow:run")==actor;

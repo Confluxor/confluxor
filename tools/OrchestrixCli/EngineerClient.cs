@@ -69,18 +69,23 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (args.Length > 2 && args[^2] == "--poll" && int.TryParse(args[^1], out var count) && count is >= 1 and <= 20)
             { poll = count; args = args[..^2]; }
             var paging = new List<string>();
-            while (args.Length >= 4 && args[^2] is "--after" or "--limit")
+            while (args.Length >= 4 && args[^2] is "--after" or "--limit" or "--after-version")
             {
                 var name = args[^2]; var value = args[^1];
-                if (name == "--after" && !Id(value, out _) || name == "--limit" &&
+                var field = name=="--after-version" ? "afterVersion" : name[2..];
+                if (name=="--after-version" && !long.TryParse(value,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out _) ||
+                    name == "--after" && !Id(value, out _) || name == "--limit" &&
                     (!int.TryParse(value, out var pageSize) || pageSize is < 1 or > 100 || args is ["observe", "run-governance", ..] && pageSize > 25) ||
-                    paging.Any(item => item.StartsWith(name[2..] + "=", StringComparison.Ordinal)))
+                    paging.Any(item => item.StartsWith(field + "=", StringComparison.Ordinal)))
                     return Emit("invalid-pagination", 400, null, json);
-                paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
+                paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
             if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
                 return Emit("workspace-required", 400, null, json);
-            if (paging.Count > 0 && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
+            var runEvents=args is ["run","history",_,_];
+            if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
+                item.StartsWith("after=",StringComparison.Ordinal) && runEvents)) return Emit("invalid-pagination",400,null,json);
+            if (paging.Count > 0 && !runEvents && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {

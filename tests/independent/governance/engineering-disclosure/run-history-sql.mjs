@@ -24,9 +24,9 @@ try {
   };
   const recent=await add(run,5,actor),first=await add(run,1,null),foreign=await add(other,10,actor);
   await db.exec('ANALYZE');
-  const result=await db.query(history,[run],{rowMode:'array'});
+  const result=await db.query(history,[run,0,4097,174762],{rowMode:'array'});
   assert.deepEqual(result.rows.map(row=>[row[0],row[1],row[4],row[5]]),[[first,1,null,'rev-1'],[recent,5,actor,'rev-5']]);
-  assert.ok(result.rows.every(row=>row.length===6));
+  assert.ok(result.rows.every(row=>row.length===7));
   assert.ok(!JSON.stringify(result.rows).includes(foreign) && !JSON.stringify(result.rows).includes('private-not-disclosed'));
   console.log('PASS scoped run history returns six ordered metadata fields and retains null historical actor');
   const plan=await db.query('EXPLAIN (ANALYZE,FORMAT JSON) '+head,[run]);
@@ -38,4 +38,25 @@ try {
   await add(run,6,actor);
   assert.equal((await db.query(head,[run])).rows[0].job_version,6);
   console.log('PASS same-run append changes the exact history checkpoint used at handoff');
+  const longRun=randomUUID();
+  await db.query(`INSERT INTO orchestration.clarification_events
+    SELECT md5('run-history-'||n)::uuid,$1,n,1,jsonb_build_object('RecordedAt','2026-12-09T00:00:00Z',
+    'Inputs',jsonb_build_object('Authority',jsonb_build_object('Scope',jsonb_build_object('Revision','rev'))))
+    FROM generate_series(1,12000) n`,[longRun]);
+  await db.exec('ANALYZE');
+  const sentinel=await db.query(history,[longRun,0,4097,174762],{rowMode:'array'});
+  assert.equal(sentinel.rows.length,4097);
+  assert.equal(sentinel.rows.at(-1)[1],4097);
+  const page=await db.query(history,[longRun,11900,100,174762],{rowMode:'array'});
+  assert.deepEqual(page.rows.map(row=>row[1]),Array.from({length:100},(_,i)=>11901+i));
+  const latePlan=await db.query('EXPLAIN (ANALYZE,FORMAT JSON) '+history,[longRun,11900,100,174762]);
+  assert.ok(JSON.stringify(latePlan.rows).includes('clarification_events_job_id_job_version_key'));
+  console.log('PASS a 12000-event run stops at one unpaged overflow sentinel and seeks its final hundred rows without scanning preceding history');
+  const huge=randomUUID();
+  await db.query(`INSERT INTO orchestration.clarification_events VALUES($1,$2,1,0,
+    jsonb_build_object('RecordedAt','2026-12-09T00:00:00Z','Inputs',jsonb_build_object('Authority',
+    jsonb_build_object('Scope',jsonb_build_object('Revision',repeat('x',800000))))))`,[randomUUID(),huge]);
+  const refused=await db.query(history,[huge,0,101,174762],{rowMode:'array'});
+  assert.equal(refused.rows[0][5],null);assert.equal(refused.rows[0][6],800000);
+  console.log('PASS oversized revision returns only its refusal marker and byte count before entering application memory');
 } finally {await db.close();}
