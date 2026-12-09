@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid } from '../api';
 import { createScope } from '../session';
-import { engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
   infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
-  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, planGrant,
+  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -28,6 +28,7 @@ function grantState(value: unknown, principal: string) {
   if(!grants.has(observabilityGrant) || revisions.get(observabilityGrant)!==revisions.get(runtimeGrant))grants.delete(runtimeGrant);
   if(!grants.has(financeGrant) || revisions.get(financeGrant)!==revisions.get(billingGrant))grants.delete(billingGrant);
   if (!grants.has(financeGrant)) grants.delete(financeManage);
+  if (!grants.has(routingRead) || revisions.get(routingRead) !== revisions.get(routingManage)) grants.delete(routingManage);
   if (!grants.has(providerRegistrationRead) || revisions.get(providerRegistrationRead) !== revisions.get(providerRegistrationManage))
     grants.delete(providerRegistrationManage);
   if(!grants.has(providerGrant) || revisions.get(providerGrant)!==revisions.get(credentialRead))grants.delete(credentialRead);

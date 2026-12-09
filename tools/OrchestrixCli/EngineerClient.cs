@@ -82,7 +82,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -116,6 +116,17 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post;
                     path = "api/v1/platform/configuration/plan";
                     break;
+                case ["platform", "routing"]:
+                    path = "api/v1/configuration/installation/routing/engineering"; break;
+                case ["platform", "routing", "declare", var change, var ledger, var approval, var baseline, var destination]:
+                    body = EngineeringRoutingCommand.Encode(change, ledger, approval, baseline, destination);
+                    method = HttpMethod.Post;
+                    path = "api/v1/configuration/installation/routing/engineering/declare"; break;
+                case ["platform", "routing", "activate", var change, var ledger, var approval, var baseline, var destination,
+                    var declaration, var sourceVersion]:
+                    body = EngineeringRoutingCommand.Encode(change, ledger, approval, baseline, destination, declaration, sourceVersion);
+                    method = HttpMethod.Post;
+                    path = "api/v1/configuration/installation/routing/engineering/activate"; break;
                 case ["platform", "provider-registration"]:
                     path = "api/v1/platform/provider-registrations"; break;
                 case ["platform", "provider-registration", "declare", var change, var ledger, var approval, var baseline,

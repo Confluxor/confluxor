@@ -152,6 +152,29 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         return Convert.ToHexStringLower(seal.GetHashAndReset());
     }
 
+    internal EngineeringRoutePreference? RoutingPreference => settings.Gateways?.Routing;
+    internal IReadOnlyList<EngineeringRunGrant> RoutingGrants => settings.Gateways?.Runs ?? [];
+    internal bool HasQualifiedRouting => gateways != null;
+
+    internal string RoutingScope()
+    {
+        // Named roles may be rebound within their exact run grant. Default-role eligibility,
+        // predecessor/funding authority and all non-routing evidence remain unchanged.
+        var bounded = settings.Gateways is { } configured ? configured with
+        {
+            Routing = null,
+            Runs = configured.Runs.Select(grant => grant.Role == null ? grant : grant with { Role = "named-role" }).ToArray()
+        } : null;
+        using var seal = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        seal.AppendData(JsonSerializer.SerializeToUtf8Bytes(settings with { Gateways = bounded }, StockEngineeringJson.Default.StockEngineeringSettings));
+        foreach (var evidence in gateways?.RouteEvidenceSeals() ?? [])
+            seal.AppendData(Convert.FromHexString(evidence));
+        return Convert.ToHexStringLower(seal.GetHashAndReset());
+    }
+
+    internal bool SameRouting(StockEngineeringCatalog other) => RoutingPreference == other.RoutingPreference &&
+        RoutingGrants.Select(grant => grant.Role).SequenceEqual(other.RoutingGrants.Select(grant => grant.Role));
+
     internal Management.EngineeringGenerations.View GenerationView(EngineeringGeneration item, ProviderRegistry registry) =>
         new(item.Id, item.Revision, settings.Profile, settings.Gateways?.Routing?.Priority.ToString() ?? "deployment-default",
             BuildMechanism + (ParallelAuthorEnabled ? "-parallel-author" : ""),
@@ -332,6 +355,11 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal)
             ? new("offline-v1", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(500), 0, true) : null;
 
+    internal GrantedEngineeringGateway? ResolveRoutingChoice(StepInputAuthority authority, WorkflowMode mode,
+        Guid run, Guid? parent, DateTimeOffset now, string? role = null, int mandatoryBytes = 0,
+        IReadOnlySet<string>? available = null, RouteComparison? reviewed = null) =>
+        gateways?.Resolve(authority, mode, run, parent, now, role, mandatoryBytes, available, Controls, reviewed);
+
     public Task<EngineeringSubmissionPlan?> PrepareAsync(StepInputAuthority requester, WorkflowMode mode,
         Guid run, CancellationToken token) => PrepareAsync(requester, mode, run, null, token);
 
@@ -376,7 +404,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             reviewedAuthors = await ReadAuthorComparisonAsync(requester, cohort, token);
             if (reviewedAuthors is null) return null;
         }
-        var granted = gateways?.Resolve(requester, mode, run, parent, clock.GetUtcNow(), role, mandatoryBytes, available, Controls, role == "author" ? reviewedAuthors : null);
+        var granted = ResolveRoutingChoice(requester, mode, run, parent, clock.GetUtcNow(), role, mandatoryBytes, available, role == "author" ? reviewedAuthors : null);
         if (!IsOfflineRehearsal && granted is null) return null;
         var provider = granted?.Service.Route.ProviderId ?? ProviderId;
         var funding = granted?.Service.Funding ?? ExecutionFunding.Local;

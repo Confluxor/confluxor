@@ -1,7 +1,7 @@
 import { ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
@@ -20,6 +20,7 @@ import { InstallationQueue } from './installation-queue';
 import { InstallationTrust } from './installation-trust';
 import { TeamWorkspaceCreation } from './team-workspace-creation';
 import { InstallationIncidents } from './installation-incidents';
+import { EngineeringRouting } from './engineering-routing';
 import { ProviderRegistration } from './provider-registration';
 
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -106,6 +107,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
+    {access.grants.has(routingRead) && <EngineeringRouting manage={access.grants.has(routingManage)} actor={access.session.principal!}/>}
     {access.grants.has(providerRegistrationRead) && <ProviderRegistration
       manage={access.grants.has(providerRegistrationManage)} actor={access.session.principal!}/>}
     {access.grants.has(providerConfigurationGrant) && <ProviderConfiguration grants={access.grants} actor={access.session.principal!}/>}

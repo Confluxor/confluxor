@@ -213,6 +213,9 @@ internal sealed class EngineeringGatewayRoutes
         }
     }
 
+    internal IEnumerable<string> RouteEvidenceSeals() => services.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        .Select(pair => pair.Value.EvidenceDigest);
+
     internal bool RanksAlternatives => preferences is not null;
     internal bool HasStageGrants(Guid run) => grants.TryGetValue(run, out var choices) && choices.Any(c => c.Grant.Role != null);
 
