@@ -80,6 +80,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
+            UNION ALL SELECT 'accounting','global_funding_ceilings' WHERE to_regclass('accounting.global_funding_ceilings') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -299,6 +300,20 @@ internal static class PortableBoundarySql
                  AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
                  AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
            ))
+           AND (to_regclass('accounting.global_funding_ceilings') IS NULL OR (
+               (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.global_funding_ceilings') AND a.attnum>0 AND NOT a.attisdropped
+                    AND a.attnotnull AND a.attgenerated='' AND a.attidentity='' AND NOT a.atthasdef)
+               = ARRAY['account_id:uuid','version:bigint','deployment_id:uuid','actor_id:uuid','operation_id:uuid','ceiling:numeric']
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.global_funding_ceilings') AND a.attnum>0 AND NOT a.attisdropped)=6
+               AND NOT EXISTS (
+                   SELECT definition FROM (VALUES ('PRIMARY KEY (account_id, version)'),('UNIQUE (operation_id)'),('CHECK (version > 0)'),
+                       ('FOREIGN KEY (account_id) REFERENCES accounting.capacity_accounts(account_id)'),
+                       ('CHECK (ceiling >= 0::numeric AND ceiling < ''Infinity''::numeric AND scale(ceiling) <= 6)')
+                   ) required(definition)
+                   EXCEPT SELECT pg_get_constraintdef(c.oid,true) FROM pg_constraint c
+                       WHERE c.conrelid=to_regclass('accounting.global_funding_ceilings') AND c.convalidated AND NOT c.condeferrable)
+           ))
            AND (to_regclass('orchestration.bootstrap_owner_fence') IS NULL OR (
                (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text || ':' || a.attnotnull::text ORDER BY a.attnum)
                 FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.bootstrap_owner_fence') AND a.attnum>0
@@ -359,6 +374,7 @@ internal static class PortableBoundarySql
                      AND pg_get_expr(idx.indpred,idx.indrelid)='(action = ANY (ARRAY[2, 3]))'))
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('accounting.global_funding_ceilings') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END

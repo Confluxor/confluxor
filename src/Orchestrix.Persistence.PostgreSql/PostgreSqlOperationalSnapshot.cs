@@ -9,7 +9,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSna
     // across workspaces. Admit the existing coherent snapshot only under a fixed resource budget.
     // Each entry mirrors a relation hydrated by LoadSchedulingAsync. Include joined task metadata.
     private static readonly string[] OperationalRelations = [
-        "accounting.capacity_accounts", "orchestration.scheduled_jobs", "accounting.resource_reservations",
+        "accounting.capacity_accounts", "accounting.global_funding_ceilings", "orchestration.scheduled_jobs", "accounting.resource_reservations",
         "accounting.settlement_events", "orchestration.clarification_events", "orchestration.workspace_membership_events",
         "orchestration.work_sources", "accounting.member_credit_events", "orchestration.draft_publication_events",
         "orchestration.draft_publication_intents", "orchestration.tasks"
