@@ -226,7 +226,7 @@ public static class ManagementHost
             };
             var engineeringFault = 0;
             var stateDirectory = AbsolutePath("STATE_DIR");
-            using var queue = new QueueState(stateDirectory, capacity);
+            using var queue = new QueueState(stateDirectory, capacity, epoch);
             var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
             {
                 null or "enabled" => true,
@@ -249,7 +249,8 @@ public static class ManagementHost
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,
-                PolicyDigest = operationConfiguration.PolicyDigest()
+                PolicyDigest = operationConfiguration.PolicyDigest(),
+                Epoch = epoch
             };
             var telemetry = CreateTelemetry(queue, access);
 
@@ -392,20 +393,16 @@ public static class ManagementHost
                     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 return api.Health();
             });
-            app.MapGet("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
+            app.MapGet("/api/v1/tasks/{id:guid}", async (HttpRequest request, Guid id) =>
             {
                 var result = api.Status(request.Headers.Authorization, id);
-                if (result is IStatusCodeHttpResult { StatusCode: 200 or null })
-                    telemetry?.Observe(id);
-                return result;
+                return await api.Deliver(request.HttpContext, result, () => telemetry?.Observe(id));
             });
-            app.MapPut("/api/v1/tasks/{id:guid}", (HttpRequest request, Guid id) =>
+            app.MapPut("/api/v1/tasks/{id:guid}", async (HttpRequest request, Guid id) =>
             {
                 var result = api.Submit(request.Headers.Authorization, id, request.ContentLength,
                     request.Headers.ContainsKey("Transfer-Encoding"));
-                if (result is IStatusCodeHttpResult { StatusCode: 200 or 202 })
-                    telemetry?.Observe(id);
-                return result;
+                return await api.Deliver(request.HttpContext, result, () => telemetry?.Observe(id));
             });
             if (runtimeTelemetry is not null)
             {

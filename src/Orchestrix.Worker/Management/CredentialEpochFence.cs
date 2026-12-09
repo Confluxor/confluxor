@@ -79,6 +79,10 @@ internal sealed class CredentialEpochFence
         }
     }
 
+    // Direct managed listeners use the same interprocess gate as the rotation command.
+    // Earlier marker-only profiles still recheck the approved marker at each boundary.
+    internal IDisposable? HoldDiagnosticOperation() => listener is null ? null : HoldActiveEpoch();
+
     internal IDisposable HoldProviderInvocation()
     {
         if (!Selects("provider"))

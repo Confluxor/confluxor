@@ -20,8 +20,13 @@ public sealed class QueueState : IDisposable
     private bool ready;
     private bool failed;
 
-    public QueueState(string directory, int capacity)
+    private readonly CredentialEpochFence? epoch;
+
+    public QueueState(string directory, int capacity) : this(directory, capacity, null) { }
+
+    internal QueueState(string directory, int capacity, CredentialEpochFence? epoch)
     {
+        this.epoch = epoch;
         if (capacity is < 1 or > 4096 || !Path.IsPathFullyQualified(directory))
             throw new InvalidOperationException("Invalid management state configuration.");
         var root = new DirectoryInfo(Path.GetFullPath(directory));
@@ -82,12 +87,12 @@ public sealed class QueueState : IDisposable
     {
         lock (gate)
         {
-            if (!ready || failed) return 503;
+            if (!ready || failed || epoch?.Current() == false) return 503;
             if (id == Guid.Empty) return 400;
             if (tasks.ContainsKey(id)) return 200;
             if (tasks.Count >= capacity) return 429;
-            Save(new(tasks) { [id] = new(false, actor, deployment, policy, DateTimeOffset.UtcNow, null) });
-            return 202;
+            return TrySave(new(tasks) { [id] = new(false, actor, deployment, policy, DateTimeOffset.UtcNow, null) })
+                ? 202 : 503;
         }
     }
 
@@ -105,7 +110,7 @@ public sealed class QueueState : IDisposable
             var next = tasks.FirstOrDefault(task => !task.Value.Complete);
             // The only operation is an idempotent queue check. No external dispatch.
             if (next.Key != Guid.Empty)
-                Save(new(tasks) { [next.Key] = next.Value with { Complete = true, CompletedAt = DateTimeOffset.UtcNow } });
+                TrySave(new(tasks) { [next.Key] = next.Value with { Complete = true, CompletedAt = DateTimeOffset.UtcNow } });
         }
     }
 
@@ -136,8 +141,21 @@ public sealed class QueueState : IDisposable
         return entries;
     }
 
-    private void Save(Dictionary<Guid, QueueEntry> next)
+    private bool TrySave(Dictionary<Guid, QueueEntry> next)
     {
+        IDisposable? lease;
+        try { lease = epoch?.HoldDiagnosticOperation(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // The coordinator may be fencing or holding the exclusive gate.
+            return false;
+        }
+        using (lease) return Publish(next);
+    }
+
+    private bool Publish(Dictionary<Guid, QueueEntry> next)
+    {
+        if (epoch?.Current() == false) return false;
         var temporary = snapshot + "." + Guid.NewGuid().ToString("N");
         try
         {
@@ -154,8 +172,14 @@ public sealed class QueueState : IDisposable
                 JsonSerializer.Serialize(output, new QueueSnapshot(2, next), QueueSnapshotJsonContext.Default.QueueSnapshot);
                 output.Flush(flushToDisk: true);
             }
+            if (epoch?.Current() == false)
+            {
+                File.Delete(temporary);
+                return false;
+            }
             File.Move(temporary, snapshot, overwrite: true);
             tasks = next;
+            return true;
         }
         catch
         {

@@ -8,6 +8,33 @@ public sealed class ManagementApi(QueueState queue, ManagementAccess access, boo
     internal Guid? Deployment { get; init; }
     internal string? PolicyDigest { get; init; }
 
+    internal CredentialEpochFence? Epoch { get; init; }
+
+    // Submit permission includes status read. Reauthorize this separate disclosure at
+    // the server handoff even if an earlier admission or telemetry observation succeeded.
+    internal async Task<IResult> Deliver(HttpContext context, IResult result, Action? observed = null)
+    {
+        if (result is not IValueHttpResult { Value: TaskReceipt receipt }) return result;
+        bool Recipient() => Epoch?.Current() != false &&
+            access.Authorize(context.Request.Headers.Authorization, submit: false) == 200;
+        try
+        {
+            using var lease = Epoch?.HoldDiagnosticOperation();
+            if (!Recipient()) return Results.StatusCode(503);
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(receipt, DiagnosticReceiptJson.Default.TaskReceipt);
+            context.Response.StatusCode = (result as IStatusCodeHttpResult)?.StatusCode ?? 200;
+            await BoundedResponseHandoff.WriteAsync(context, bytes, Recipient);
+            observed?.Invoke();
+            return Results.Empty;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+        {
+            if (!context.Response.HasStarted) return Results.StatusCode(503);
+            context.Abort();
+            return Results.Empty;
+        }
+    }
+
     public IResult Health() => Results.StatusCode(queue.Ready ? 200 : 503);
 
     public IResult Status(string? authorization, Guid id)
@@ -41,3 +68,7 @@ public sealed class ManagementApi(QueueState queue, ManagementAccess access, boo
             : Results.StatusCode(code);
     }
 }
+
+[System.Text.Json.Serialization.JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
+[System.Text.Json.Serialization.JsonSerializable(typeof(TaskReceipt))]
+internal partial class DiagnosticReceiptJson : System.Text.Json.Serialization.JsonSerializerContext;

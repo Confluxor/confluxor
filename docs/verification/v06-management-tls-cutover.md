@@ -31,3 +31,11 @@ or database connection was required. The implementation adds an optional
 POSIX operator adapter and leaves provider registration and configurable
 subscription-first routing independent.
 [Deployment procedure](../deployment/management-tls-cutover.md)
+
+The diagnostic queue shares the enrolled listener’s rotation gate when it
+publishes an admission, completes a check or hands a receipt to Kestrel.
+The focused diagnostic fixture exercises the real gate and an HTTP response
+on loopback. It compares persisted bytes before and after withdrawal.
+Run `dotnet run -c Release --project tests/independent/governance/diagnostic-queue-epoch/DiagnosticQueueEpoch.csproj`
+on POSIX. Marker-only profiles reread the active digest at publication and
+handoff. The native Worker and Windows coverage remain separate.
