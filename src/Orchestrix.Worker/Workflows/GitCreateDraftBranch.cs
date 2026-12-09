@@ -16,7 +16,9 @@ public interface ICreateDraftBranch
 public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBranch
 {
     internal static bool Supports(LocalGitReviewTarget target) =>
-        target.Transport == GitBranchTransport.Https && !target.RequireHybridTransport &&
+        target.Transport == GitBranchTransport.Ssh && target.RequireHybridTransport && target.HttpsPublicKeyPin is null &&
+        !OperatingSystem.IsWindows() && target.SshProfile is { } ssh && GitOpenSshTransport.Available(ssh) ||
+        target.Transport == GitBranchTransport.Https && !target.RequireHybridTransport && target.SshProfile is null &&
         (target.HttpsPublicKeyPin is null || ValidPublicKeyPin(target.HttpsPublicKeyPin));
 
     private static bool ValidPublicKeyPin(string value)
@@ -54,7 +56,8 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             !branch.StartsWith(prefix, StringComparison.Ordinal) || branch.Length != prefix.Length + 64 ||
             !branch[prefix.Length..].All(char.IsAsciiHexDigit) || branch == target.TargetBranch)
             throw new InvalidOperationException("Invalid publication target.");
-        var url = $"https://github.com/{target.Repository}.git";
+        var url = target.Transport == GitBranchTransport.Ssh
+            ? $"ssh://git@github.com/{target.Repository}.git" : $"https://github.com/{target.Repository}.git";
         var reference = "refs/heads/" + branch;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -62,6 +65,14 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true",
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",
             "--force-with-lease=" + reference + ":", "--", url, candidate + ":" + reference);
+        if (!OperatingSystem.IsWindows() && target.SshProfile is { } ssh)
+        {
+            var log = GitOpenSshTransport.Configure(start, ssh);
+            // The scratch owner retires this private file together with the invocation, including on recovery.
+            if (await repository.RunStartAsync(start, default, timeout.Token) is null || !GitOpenSshTransport.Confirm(log))
+                throw new IOException("Git SSH branch creation was not acknowledged with its negotiated transport evidence.");
+            return;
+        }
         start.Environment["GIT_ALLOW_PROTOCOL"] = "https";
         start.Environment["GIT_CONFIG_COUNT"] = target.HttpsPublicKeyPin is null ? "1" : "2";
         start.Environment["GIT_CONFIG_KEY_0"] = $"http.{url}.extraHeader";

@@ -13,6 +13,7 @@ public sealed record LocalGitReviewTarget(Guid Workspace, string RepositoryKey, 
     public string? ScratchDirectory { get; init; }
     public GitBranchTransport Transport { get; init; } = GitBranchTransport.Https;
     public bool RequireHybridTransport { get; init; }
+    public GitOpenSshProfile? SshProfile { get; init; }
     public string? HttpsPublicKeyPin { get; init; }
 }
 
