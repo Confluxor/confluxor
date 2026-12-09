@@ -18,7 +18,8 @@ public static class ReconciliationApi
             var actor = Actor(ctx);
             if (actor is null) return Results.Unauthorized();
             if (limit is < 1 or > 100) return Results.BadRequest();
-            var cases = await service.ListAsync(workspace, actor.PrincipalId, after ?? Guid.Empty, limit ?? 100, ctx.RequestAborted);
+            var cases = await service.ListAsync(workspace, actor.PrincipalId, after ?? Guid.Empty, limit ?? 100, () => Actor(ctx) == actor, ctx.RequestAborted);
+            if (Actor(ctx) != actor) return Results.Unauthorized();
             return cases.HasValue ? Results.Json(cases.Value, ResolutionJson.Default.ImmutableArrayReconciliationCase) : Results.NotFound();
         });
         app.MapPost(route + "/{job:guid}/receipts/{dispatch:guid}", async (HttpContext ctx, Guid workspace, Guid job, Guid dispatch, long version) =>
@@ -30,6 +31,7 @@ public static class ReconciliationApi
                 return Results.BadRequest();
             var resolution = await service.ResolveAsync(workspace, actor.PrincipalId, job, dispatch, version,
                 () => Actor(ctx) == actor, ctx.RequestAborted);
+            if (Actor(ctx) != actor) return Results.Unauthorized();
             return resolution.Status switch
             {
                 SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied =>
@@ -38,8 +40,11 @@ public static class ReconciliationApi
                 _ => Results.NotFound()
             };
         });
-        ApiActor? Actor(HttpContext ctx) =>
-            identity.Authorize(ctx.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(ctx));
+        ApiActor? Actor(HttpContext ctx)
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            return identity.Authorize(ctx.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(ctx));
+        }
     }
 }
 
