@@ -8,8 +8,12 @@ namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceResponseDelivery
 {
-    public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
-        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
+    public Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token) =>
+        DeliverCheckedResponseAsync(actor,projection,payload,currentIdentity,(_,ct)=>beginWrite(ct),token);
+
+    public async Task<SchedulingStatus> DeliverCheckedResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<Func<bool>,CancellationToken,Task> beginWrite, CancellationToken token)
     {
         const int megabyte = 1024 * 1024;
         var maximumBytes = projection switch
@@ -95,14 +99,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                     var outcome = status switch { SchedulingStatus.Applied => GovernanceOutcome.Allowed,
                         SchedulingStatus.Conflict => GovernanceOutcome.Conflict, _ => GovernanceOutcome.Denied };
                     var classification = status == SchedulingStatus.Applied ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied;
+                    var clockStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     var now = await DirectoryClockAsync(db, ct);
                     await AppendOperationalEventsAsync(db, [SecurityEvent(classification, null, null, null, null, null, now) with
                         { Governance = attribution with { Outcome = outcome, Workspace = status == SchedulingStatus.Applied ? workspace : null } }], ct);
                     if (status == SchedulingStatus.Applied)
                     {
-                        if (!currentIdentity()) throw new WorkspaceDeliveryWithdrawn();
+                        // The database clock owns source and prerequisite expiry. Starting the monotonic
+                        // timer before the query conservatively includes clock and journal latency.
+                        bool Current() => currentIdentity() && projection.WithinValidity(now,System.Diagnostics.Stopwatch.GetElapsedTime(clockStart));
+                        if (!Current()) throw new WorkspaceDeliveryWithdrawn();
                         ct.ThrowIfCancellationRequested();
-                        await beginWrite(ct);
+                        await beginWrite(Current,ct);
                         sent = true;
                     }
                     committing();

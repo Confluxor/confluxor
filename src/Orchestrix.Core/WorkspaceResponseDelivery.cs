@@ -7,7 +7,13 @@ namespace Orchestrix.Core.Scheduling;
 public abstract record WorkspaceProjection
 {
     private WorkspaceProjection() { }
-    public sealed record EngineeringRead(Orchestrix.Core.Workflows.EngineeringPresentationBinding Binding) : WorkspaceProjection;
+    public virtual DateTimeOffset? ExpiresAt => null;
+    public bool WithinValidity(DateTimeOffset observed,TimeSpan elapsed) => elapsed>=TimeSpan.Zero &&
+        (ExpiresAt is not { } cutoff || elapsed<cutoff-observed);
+    public sealed record EngineeringRead(Orchestrix.Core.Workflows.EngineeringPresentationBinding Binding) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => Binding.ExpiresAt;
+    }
     public sealed record EngineeringOutput(Guid Workspace, Guid TaskId, Guid Run, Guid Dispatch,
         Orchestrix.Core.Workflows.WorkflowMode Mode, bool Continuation) : WorkspaceProjection;
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
@@ -29,6 +35,11 @@ public interface IWorkspaceMembersPageReader
 
 public interface IWorkspaceResponseDelivery
 {
+    Task<SchedulingStatus> DeliverCheckedResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<Func<bool>,CancellationToken,Task> beginWrite, CancellationToken token) =>
+        DeliverWorkspaceResponseAsync(actor,projection,payload,currentIdentity,
+            ct=>beginWrite(()=>currentIdentity() && projection.WithinValidity(DateTimeOffset.UtcNow,TimeSpan.Zero),ct),token);
+
     Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token);
 }

@@ -9,9 +9,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         EngineeringPresentationKind kind, CancellationToken token) =>
         ReadEngineeringAsync<EngineeringPresentationRows?>(async (db,ct) =>
         {
-            var authority = await ReadBacklogAuthorityAsync(db,workspace,task,actor,ct);
-            if (authority?.Requester!=actor) return null;
-            var binding = await ReadPresentationBindingAsync(db,workspace,task,actor,run,kind,authority,ct);
+            if (await ReadBacklogWindowAsync(db,workspace,task,actor,ct) is not { } window || window.Authority.Requester!=actor) return null;
+            var authority=window.Authority;
+            var binding = await ReadPresentationBindingAsync(db,workspace,task,actor,run,kind,authority,window.Until,ct);
             if (binding == null) return null;
             var ids = new List<Guid> {run};
             if (kind == EngineeringPresentationKind.Graph)
@@ -34,7 +34,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         },token);
 
     private static async Task<EngineeringPresentationBinding?> ReadPresentationBindingAsync(Session db,Guid workspace,
-        Guid task,Guid actor,Guid run,EngineeringPresentationKind kind,StepInputAuthority authority,CancellationToken ct)
+        Guid task,Guid actor,Guid run,EngineeringPresentationKind kind,StepInputAuthority authority,DateTimeOffset until,CancellationToken ct)
     {
         var job=await ReadAuthorityJobAsync(db,run,ct);
         var checkpoint=await ReadCheckpointEventAsync(db,run,false,ct);
@@ -54,16 +54,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         var member = kind==EngineeringPresentationKind.Graph ? null : await CurrentMembershipAsync(db,workspace,actor,ct);
         var observationVersion = kind==EngineeringPresentationKind.Graph ? await SchedulingRevisionAsync(db,ct) : 0;
         return EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,observationVersion,
-            authority,job,checkpoint,member,reference,await DirectoryClockAsync(db,ct));
+            authority,job,checkpoint,member,reference,await DirectoryClockAsync(db,ct),until);
     }
 
     private static async Task<SchedulingStatus> ValidateEngineeringPresentationAsync(Session db,Guid actor,
         EngineeringPresentationBinding expected,CancellationToken ct)
     {
         if (expected.Actor!=actor) return SchedulingStatus.Denied;
-        var authority=await ReadBacklogAuthorityAsync(db,expected.Workspace,expected.TaskId,actor,ct);
-        if (authority==null) return SchedulingStatus.Denied;
-        var actual=await ReadPresentationBindingAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,expected.Kind,authority,ct);
+        if (await ReadBacklogWindowAsync(db,expected.Workspace,expected.TaskId,actor,ct) is not { } window) return SchedulingStatus.Denied;
+        var actual=await ReadPresentationBindingAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,expected.Kind,window.Authority,window.Until,ct);
         return actual==null ? SchedulingStatus.Denied : actual==expected ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
     }
 }
