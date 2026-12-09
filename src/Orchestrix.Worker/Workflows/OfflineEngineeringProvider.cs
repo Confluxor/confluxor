@@ -9,14 +9,14 @@ using Orchestrix.Core.Workflows;
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Explicit offline rehearsal recipient. No client, file, process or external runtime access.</summary>
-internal sealed class OfflineEngineeringProvider : IProviderCapabilitySource, IExecutionProvider, IProviderHealthCheck
+internal sealed class OfflineEngineeringProvider : IProviderCapabilitySource, IExecutionProvider, IProviderHealthCheck, IModelCatalogue
 {
     internal const string Model = "deterministic-rehearsal-v1";
     private const CapabilitySupport Yes = CapabilitySupport.Supported;
     private const CapabilitySupport No = CapabilitySupport.Unsupported;
     public ProviderCapabilities Capabilities { get; } = new(StockEngineeringCatalog.RehearsalProvider,
         ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty.Add(ExecutionMode.PureInference, Yes)
-            .Add(ExecutionMode.AgentExecution, No), No, No, Yes, No, No,
+            .Add(ExecutionMode.AgentExecution, No), Yes, No, Yes, No, No,
         ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
         ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty.Add(ToolIsolationGuarantee.BlocksAllToolExecution, Yes)
             .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, Yes).Add(ToolIsolationGuarantee.BlocksExternalSideEffects, Yes))
@@ -30,6 +30,19 @@ internal sealed class OfflineEngineeringProvider : IProviderCapabilitySource, IE
             token.ThrowIfCancellationRequested();
             return Task.FromResult<IProviderCapabilitySource>(provider);
         });
+        registry.RegisterModelDiscovery(provider.Capabilities.ProviderId, (_, current, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (!current()) throw new UnauthorizedAccessException("Catalogue authority changed.");
+            return Task.FromResult(new PublicModelPage([new(Model, Model)], false));
+        });
+    }
+
+    public Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(bool includeHidden = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IReadOnlyList<ModelDescriptor>>([new(Model, Model, "Deterministic rehearsal",
+            "Local synthetic verification", new ReasoningEffort("none"), [], [], ["text"], false)]);
     }
 
     public Task<ProviderHealth> CheckHealthAsync(CancellationToken token)

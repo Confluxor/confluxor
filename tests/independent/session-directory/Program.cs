@@ -45,6 +45,12 @@ Check(await cli.ExecuteAsync(["workspace", "list", "--limit", "101"], true, true
 foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration"), ("providers", "platform/providers"), ("lifecycle","platform/configuration/lifecycle") })
     Check(await cli.ExecuteAsync(["platform", command], true, true) == 0 && httpHandler.Paths[^1] == "/api/v1/" + route,
         "installation reads use the workspace-independent authority endpoint");
+using var catalogueHttp = new HttpClient(new CatalogueHandler());
+var catalogue = new EngineerClient(catalogueHttp,new Uri("https://management.invalid"),output);
+catalogue.SignIn("synthetic-fixture");
+Check(await catalogue.ExecuteAsync(["platform","models","fixture"],true,true) == 0, "Headless catalogue discovery issues a bodyless scoped request before workspace selection");
+Check(await catalogue.ExecuteAsync(["platform","models","fixture?raw=1"],true,true) != 0, "Invalid catalogue resource stays local");
+Check(await catalogue.ExecuteAsync(["platform","models","fixture","--poll","2"],true,true) != 0, "CLI never polls a catalogue operation");
 using var planner = new PlanHandler();
 using var previewHttp = new HttpClient(planner);
 var previewCli = new EngineerClient(previewHttp, new Uri("https://management.invalid"), output);
@@ -210,5 +216,18 @@ sealed class FundingHandler(Guid operation,Guid account) : HttpMessageHandler
             body.GetProperty("version").GetInt32() != 1 || body.GetProperty("expectedVersion").GetInt64() != 5 ||
             body.GetProperty("ceiling").GetString() != "9007199254740993.000001") throw new InvalidDataException("Ceiling request.");
         return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}", Encoding.UTF8,"application/json") };
+    }
+}
+
+
+sealed class CatalogueHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.Method != HttpMethod.Post || request.Content != null || request.RequestUri!.PathAndQuery != "/api/v1/platform/providers/fixture/models" ||
+            request.Headers.Authorization?.Parameter != "synthetic-fixture")
+            throw new InvalidOperationException("Unexpected model discovery request");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent("""{"provider":"fixture","models":[],"hasMore":false}""",Encoding.UTF8,"application/json") });
     }
 }

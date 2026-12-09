@@ -221,6 +221,11 @@ internal sealed partial class InstallationManagementApi
                         await Record(decision with { Outcome = GovernanceOutcome.Resolved }, true);
                         lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(visible, Wire.Default.DiscoveredModels);
                     }
+                    catch (ModelDiscoveryBusyException)
+                    {
+                        await Record(decision with { Outcome = GovernanceOutcome.Conflict }, false);
+                        return Results.StatusCode(409);
+                    }
                     catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
                     {
                         return Results.StatusCode(503);

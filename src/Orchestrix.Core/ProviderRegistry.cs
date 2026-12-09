@@ -77,13 +77,17 @@ public sealed class ProviderRegistry : IAsyncDisposable
         lock (gate)
         {
             ThrowIfDisposing();
-            var discover = GetEntry(providerId).Discover ?? throw new InvalidOperationException("Model discovery is unavailable.");
+            var entry = GetEntry(providerId);
+            var discover = entry.Discover ?? throw new InvalidOperationException("Model discovery is unavailable.");
             return RunBorrowedAsync(async () =>
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
                 budget.Token.ThrowIfCancellationRequested();
                 if (!current()) throw new UnauthorizedAccessException("Model discovery authority changed.");
-                return await discover(limit, current, budget.Token).ConfigureAwait(false);
+                if (Interlocked.CompareExchange(ref entry.Discovering, 1, 0) != 0)
+                    throw new ModelDiscoveryBusyException();
+                try { return await discover(limit, current, budget.Token).ConfigureAwait(false); }
+                finally { Volatile.Write(ref entry.Discovering, 0); }
             }, token);
         }
     }
@@ -289,6 +293,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
     private sealed class Entry(ProviderRegistration registration,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory)
     {
+        internal int Discovering;
         internal Func<int, Func<bool>, CancellationToken, Task<PublicModelPage>>? Discover { get; set; }
         internal ProviderRegistration Registration { get; } = registration;
         internal Func<CancellationToken, Task<IProviderCapabilitySource>> Factory { get; } = factory;

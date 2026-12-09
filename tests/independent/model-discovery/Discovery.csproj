@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
+    <ProjectReference Include="../../Orchestrix.Providers.Codex.Tests/Orchestrix.Providers.Codex.Tests.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
