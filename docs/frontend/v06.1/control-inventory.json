@@ -1290,6 +1290,96 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "68326a789d36-1",
+      "component": "GenerationSelection",
+      "source": "pages/engineering-generations.tsx",
+      "line": 71,
+      "element": "select",
+      "labelHint": "<select value={choice} onChange={e=>setChoice(e.target.value)}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "67a9db55519f-1",
+      "component": "GenerationSelection",
+      "source": "pages/engineering-generations.tsx",
+      "line": 76,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Stage engineering generation\" disabled={tx.busy} action={()=>send('stage',0,catalog.generation)}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "75dd88d39f32-1",
+      "component": "GenerationSelection",
+      "source": "pages/engineering-generations.tsx",
+      "line": 79,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Activate engineering generation\" disabled={tx.busy} action={()=>send('activate',stage.version,null)}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e23c0c84b62f-1",
+      "component": "GenerationSelection",
+      "source": "pages/engineering-generations.tsx",
+      "line": 82,
+      "element": "select",
+      "labelHint": "<select value={rollback} onChange={e=>setRollback(e.target.value)}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "31772ff652e2-1",
+      "component": "GenerationSelection",
+      "source": "pages/engineering-generations.tsx",
+      "line": 84,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Roll back engineering generation\" disabled={tx.busy || !rollback} action={()=>send('rollback',Number(rollback),null)}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "84776d5338ea-1",
+      "component": "EngineeringGenerations",
+      "source": "pages/engineering-generations.tsx",
+      "line": 99,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
+      "capabilityIds": [
+        "platform.engineering-generations"
+      ],
+      "authoredScenarios": [
+        "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "7295dcfe0208-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",

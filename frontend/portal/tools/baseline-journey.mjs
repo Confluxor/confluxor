@@ -9,7 +9,7 @@ if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
   process.exit(2);
 }
 
-const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial, generationMaterial } = JSON.parse(readFileSync(0, 'utf8'));
 const root = '/api/v1/workspaces/' + workspace;
 let step = 'Chromium launch';
 let browser;
@@ -419,6 +419,33 @@ async function managedLifecycle() {
   return event;
 }
 
+async function engineeringGeneration() {
+  step = 'sign in and inspect the actual registered engineering generation';
+  const {page,errors} = await signIn('owner','admin');
+  const panel = page.getByRole('region',{name:'Engineering generations'});
+  await panel.getByLabel('Approved engineering generation').waitFor();
+  const snapshot = await (await assertStatus(page,'GET','/api/v1/platform/engineering/generations',200,
+    () => button(panel,'Refresh engineering generations').click())).json();
+  assert.equal(snapshot.inventory,generationMaterial.inventory);
+  assert.deepEqual(snapshot.generations.map(item=>item.generation).sort(),[generationMaterial.primary,generationMaterial.alternate].sort());
+  for (const selection of snapshot.generations) {
+    const permitted=['generation','revision','profile','routing','execution','roles','providers'].sort();
+    assert.deepEqual(Object.keys(selection).sort(),permitted);
+    for (const row of selection.providers)
+      assert.deepEqual(Object.keys(row).sort(),['id','model','enabled','funding','location'].sort());
+  }
+  if (journey !== 'engineering-stage') {
+    await expect(panel.getByText('Selected engineering generation is loaded.')).toBeVisible();
+    assert.deepEqual(errors,[]);return snapshot;
+  }
+  await panel.getByLabel('Approved engineering generation').selectOption(generationMaterial.alternate);
+  await expect(panel.getByRole('table',{name:'Generation providers'})).toBeVisible();
+  const staged = await (await assertStatus(page,'POST','/api/v1/platform/engineering/stage',201,
+    ()=>confirm(page,'Stage engineering generation'))).json();
+  await button(panel,'Activate engineering generation').waitFor();
+  assert.deepEqual(errors,[]);return staged;
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
@@ -446,7 +473,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle };
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

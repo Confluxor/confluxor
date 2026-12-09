@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, managedLifecycle:false, policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, managedLifecycle:false, engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -188,12 +188,30 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : [])].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
     const current = {owner:'deployment',revision:'c'.repeat(64),admissionEnabled:true,dispatchEnabled:false,
       publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true};
+    if (pathname.startsWith('/api/v1/platform/engineering/')) {
+      if (!state.engineeringGenerations) return fail(response,403);
+      const action=pathname.split('/').at(-1), events=state.engineeringEvents;
+      const inventory='e'.repeat(64), selections=[W,B].map((generation,i)=>({generation,revision:(i?'b':'a').repeat(64),
+        profile:i?'subscription-first':'offline-rehearsal',routing:'deployment-default',execution:'declarative',roles:['author'],
+        providers:[{id:'fixture-local',model:null,enabled:!i,funding:'Local',location:'InsideDeployment'}]}));
+      const selected=events.findLast(e=>e.action!=='stage')??null;
+      if(action==='generations' && method==='GET')return json(response,{owner:'managed',inventory,version:events.length,loadedVersion:0,
+        selected,latest:events.at(-1)??null,defaultGeneration:W,runningGeneration:W,rollbackVersions:selected?[0]:[],generations:selections});
+      if(!['stage','activate','rollback'].includes(action) || method!=='POST')return fail(response,404);
+      const input=JSON.parse(await read(request));
+      if(input.expectedVersion!==events.length || input.expectedInventory!==inventory)return fail(response,409);
+      const generation=action==='stage'?input.generation:action==='activate'?events[input.sourceVersion-1]?.generation:W;
+      const choice=selections.find(g=>g.generation===generation);
+      if(!choice)return fail(response,422);
+      const event={action,operation:input.operation,actor:principal,version:events.length+1,sourceVersion:input.sourceVersion,inventory,generation,revision:choice.revision};
+      events.push(event);return json(response,event,201);
+    }
     const events = state.policyEvents, latest = events.at(-1) ?? null;
     const selected = events.findLast(event => event.action !== 'stage') ?? null;
     if (pathname === '/api/v1/platform/configuration/lifecycle' && method === 'GET')

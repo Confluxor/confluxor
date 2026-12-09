@@ -619,3 +619,15 @@ test('@critical @responsive managed settings require distinct stage, activation 
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('heading',{name:'Configuration lifecycle'})).toHaveCount(0);
 });
+
+test('@critical @responsive engineering selections retain their deployment revision until activation and restart',async({page,request})=>{
+  await fixture(request,{installationGrant:true,engineeringGenerations:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const panel=page.getByRole('region',{name:'Engineering generations'});
+  await panel.getByLabel('Approved engineering generation').selectOption({index:2});
+  await expect(panel.getByRole('table',{name:'Generation providers'})).toContainText('fixture-local');
+  await confirm(page,'Stage engineering generation');await confirm(page,'Activate engineering generation');
+  await expect(panel).toContainText('Selected engineering generation awaits Worker restart.');
+  await panel.getByLabel('Engineering rollback version').selectOption('0');await confirm(page,'Roll back engineering generation');
+  await expect(panel.getByText('rollback',{exact:true})).toBeVisible();await a11y(page);
+});

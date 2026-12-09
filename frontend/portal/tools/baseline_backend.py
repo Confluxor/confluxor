@@ -388,7 +388,8 @@ class BaselineBrowser(BaselineFixture):
             telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=1, historySamples=30,
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
                                                   deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "directory" else str(uuid.uuid4())), export=None,
+                                                              if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey.startswith("engineering-") else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
@@ -409,6 +410,8 @@ class BaselineBrowser(BaselineFixture):
                     ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
                 engineering.update(self.directory_environment)
+            if journey.startswith("engineering-"):
+                engineering.update(self.generation_environment)
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
             self.start_worker(engineering_env=engineering)
@@ -455,6 +458,8 @@ class BaselineBrowser(BaselineFixture):
                     reply = upstream.getresponse()
                     self.assertEqual(401, reply.status)
                     reply.read()
+            if journey.startswith("engineering-"):
+                engineering.update(self.generation_environment)
             if recovery is not None:
                 run = recovery["job"]
                 path = f"{base}/backlog/{self.task}/runs/{run}"
@@ -478,6 +483,7 @@ class BaselineBrowser(BaselineFixture):
                 data = dict(origin=application_origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
                             directoryMaterial=self.directory_material if journey == "directory" else None,
+                            generationMaterial=self.generation_material if journey.startswith("engineering-") else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
                                         input=json.dumps(data), text=True, capture_output=True, timeout=220)
@@ -635,6 +641,14 @@ class BaselineReceipt(BaselineBrowser):
         self.assertIn("dispatches=1", self.state(job))
 
 
+class BaselineEngineeringGenerations(BaselineBrowser):
+    log_directory = "v06-1/engineering-generations"
+
+    def test_integrated_engineering_generation_restart_and_rollback(self):
+        from engineering_generation_acceptance import exercise
+        exercise(self)
+
+
 class BaselineHeadless(BaselineFixture):
     def test_headless_with_cli(self):
         self.start_worker()
@@ -652,9 +666,9 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap, managed or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering"} for name in lane):
+        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering or headless")
+    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
@@ -665,7 +679,7 @@ if __name__ == "__main__":
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
@@ -673,6 +687,8 @@ if __name__ == "__main__":
         cases.append(BaselineBootstrap("test_integrated_personal_workspace_bootstrap"))
     if INTEGRATION and ("browser" in lane or "managed" in lane):
         cases.append(BaselinePolicyLifecycle("test_integrated_managed_policy_restart_and_rollback"))
+    if INTEGRATION and ("browser" in lane or "engineering" in lane):
+        cases.append(BaselineEngineeringGenerations("test_integrated_engineering_generation_restart_and_rollback"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
     result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))
