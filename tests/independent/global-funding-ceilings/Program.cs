@@ -114,6 +114,7 @@ try
     Grant(true); store.Offline = true;
     Check((await Post("", Body(Guid.NewGuid(), 2, "12"))).Code == 503 && store.Events.Count == 2, "unavailable mandatory journal preserves financial state");
     SchedulerFunding.Run(Check);
+    await WorkspaceFundingWaiters.Run(Check);
     await app.StopAsync();
     Console.WriteLine($"Global funding checks: {count} passed, 0 failed, 0 skipped.");
 }

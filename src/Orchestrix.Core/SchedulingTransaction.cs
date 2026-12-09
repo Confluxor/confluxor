@@ -71,6 +71,7 @@ public sealed partial class SchedulingTransaction
         if (definition.Resource == MemberAllowanceUsd) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (accounts.TryGetValue(definition.Id, out var existing))
             return new(existing.Definition == definition ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict);
+        IEnumerable<ScheduledJob> affected = jobs.Values;
         if (definition.WorkspaceFundingOwner is { } workspace)
         {
             if (!workspaces.Contains(workspace)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
@@ -79,6 +80,7 @@ public sealed partial class SchedulingTransaction
             // Never install a fresh balance over an unresolved legacy liability.
             var history = jobs.Values.Where(j => ProviderCostKind(j.Work.Funding) == definition.Resource.Kind &&
                 RegisteredWorkspace(j) == workspace).ToDictionary(j => j.Work.Id);
+            affected = history.Values;
             if (history.Values.Any(j => j.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
                 return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch);
             // Global/provider/project rows are views of the same effect. Count each settled attempt once.
@@ -93,7 +95,7 @@ public sealed partial class SchedulingTransaction
             }
         }
         accounts.Add(definition.Id, new(definition, definition.InitialConsumed, 0));
-        WakeCapacityWaiters();
+        WakeCapacityWaiters(affected);
         return new(SchedulingStatus.Applied);
     }
 
@@ -431,9 +433,9 @@ public sealed partial class SchedulingTransaction
                 jobs[id] = job with { EligibleAt = now, Version = checked(job.Version + 1) };
     }
 
-    private void WakeCapacityWaiters()
+    private void WakeCapacityWaiters(IEnumerable<ScheduledJob>? affected = null)
     {
-        foreach (var job in jobs.Values.Where(j => j.State == ScheduledState.Deferred && j.Reason == SchedulingReason.CapacityExhausted).ToArray())
+        foreach (var job in (affected ?? jobs.Values).Where(j => j.State == ScheduledState.Deferred && j.Reason == SchedulingReason.CapacityExhausted).ToArray())
             jobs[job.Work.Id] = job with { EligibleAt = now, Version = job.Version + 1 };
     }
 
