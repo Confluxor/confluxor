@@ -234,8 +234,14 @@ def exercise(app, installed, startup_unavailable):
         app.assertEqual((200,expected_status),api("GET",status,owner_token("owner")))
         app.assertEqual(expected_status, cli(owner_token("owner"),"bootstrap","status"))
         app.assertEqual(expected, cli(owner_token("owner"),"bootstrap","personal-workspace",row[0],app.owner,command["displayName"]))
-        entries = cli(ordinary,"workspace","list")["entries"]
+        directory = cli(ordinary,"workspace","list")
+        app.assertEqual(workspace,directory["defaultPersonalWorkspace"])
+        entries = directory["entries"]
         app.assertEqual([workspace],[entry["id"] for entry in entries])
+        app.assertEqual(command["displayName"],entries[0]["displayName"])
+        app.assertEqual((200,dict(workspace=workspace,revision=1,ownership="bootstrap",displayName=command["displayName"])),
+                        api("GET","/api/v1/workspaces/"+workspace+"/settings",ordinary))
+        app.assertEqual(404,api("GET","/api/v1/workspaces/"+workspace+"/settings",app.signed("outsider",issuer=issuer))[0])
         app.assertEqual(("active",1),(entries[0]["relation"],entries[0]["membershipRevision"]))
         app.assertEqual([],cli(app.signed("outsider",issuer=issuer),"workspace","list")["entries"])
         app.assertEqual("1|1",app.sql(database,tables).stdout.strip())

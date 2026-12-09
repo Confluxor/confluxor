@@ -49,7 +49,7 @@ export function callbackCode(event: MessageEvent, origin: string, popup: Window,
 const bootstrapScope = 'installation:bootstrap';
 function ownerContext(config: ReturnType<typeof record>) {
   const context = text(config.authenticationContext);
-  if (config.scope !== bootstrapScope || !context || context.length > 256 || /[\s\p{Cc}\p{Cf}]/u.test(context))
+  if (config.scope !== bootstrapScope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
     throw new Error('Invalid owner registration');
   return context;
 }
