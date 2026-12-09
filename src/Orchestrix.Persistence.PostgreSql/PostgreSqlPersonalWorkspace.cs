@@ -7,14 +7,14 @@ namespace Orchestrix.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalWorkspaceStore
 {
-    public Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Func<bool> currentOwner, CancellationToken token) =>
+    public Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Guid authorityReceipt, Func<bool> currentOwner, CancellationToken token) =>
         UseAsync<PersonalWorkspaceStatus?>(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
             PersonalWorkspaceStatus? result = null;
-            if (currentOwner())
+            if (currentOwner() && await OwnerFenceCurrentAsync(db, actor, authorityReceipt, ct))
             {
                 var facts = await ReadPersonalFactsAsync(db, actor, ct);
                 if (currentOwner()) result = PersonalWorkspaceAuthority.Describe(facts.Prior, facts.Existing, actor, facts.Member);
@@ -26,7 +26,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalWorksp
             return currentOwner() ? result : null;
         }, token);
 
-    public async Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, PersonalWorkspaceCommand command,
+    public async Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, Guid authorityReceipt, PersonalWorkspaceCommand command,
         Func<bool> currentOwner, CancellationToken token)
     {
         if (!command.Valid || actor == Guid.Empty) return new(SchedulingStatus.Denied);
@@ -39,7 +39,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalWorksp
                 var db = new Session(connection, transaction);
                 await CheckSchedulingFormatAsync(db, true, ct);
                 var decision = new PersonalWorkspaceDecision(SchedulingStatus.Denied);
-                if (currentOwner())
+                if (currentOwner() && await OwnerFenceCurrentAsync(db, actor, authorityReceipt, ct))
                 {
                     var facts = await ReadPersonalFactsAsync(db, actor, ct);
                     if (currentOwner()) decision = PersonalWorkspaceAuthority.Admit(facts.Prior, facts.Existing, actor, facts.Member, command);
@@ -76,7 +76,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IPersonalWorksp
             if (!currentOwner()) return new(SchedulingStatus.Denied);
             if (result.Claim is { } committed)
             {
-                var visible = await ReadPersonalWorkspaceAsync(actor, currentOwner, token);
+                var visible = await ReadPersonalWorkspaceAsync(actor, authorityReceipt, currentOwner, token);
                 if (visible?.PersonalWorkspace != committed.Workspace || visible.ReadinessReceipt != committed.Receipt)
                     return new(SchedulingStatus.Denied);
             }

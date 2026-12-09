@@ -34,6 +34,7 @@ try
             new { Issuer = issuer, Subject = "admin", PrincipalId = Guid.NewGuid(), Kind = "User" },
             new { Issuer = issuer, Subject = "agent", PrincipalId = Guid.NewGuid(), Kind = "Service" } }
     });
+    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(revoked,UnixFileMode.UserRead|UnixFileMode.UserWrite);
     var identity = ManagementIdentity.Load(new MemoryStream(config));
     var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     string Token(string subject = "owner", string client = "owner-client", string audience = resource,
@@ -51,6 +52,18 @@ try
     builder.WebHost.UseKestrel();
     await using var app = builder.Build();
     var store = new Store();
+    var approved = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(revoked)));
+    store.RejectAdvance = true;
+    try { await OwnerRevocationActivation.Activate(identity,"uninitialized",approved,store,default); throw new Exception("Missing database fence acknowledgment."); }
+    catch(InvalidDataException) { Check("filesystem-only activation cannot report success",store.Receipt==null); }
+    store.RejectAdvance = false;
+    var fence = await OwnerRevocationActivation.Activate(identity,"uninitialized",approved,store,default);
+    Check("identical retry reconciles first owner fence",fence!=Guid.Empty && store.Receipt==fence);
+    using(var hold=OwnerRevocationActivation.HoldCurrent(identity))
+    {
+        try { await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),approved,store,default); throw new Exception("Withdrawal crossed an active handoff."); }
+        catch(IOException){Check("active owner claim lease serializes activation",true);}
+    }
     PersonalWorkspaceApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
     async Task<(int Code,JsonElement? Data)> Request(string method, string token, string? json = null, string? path = null)
@@ -159,6 +172,9 @@ try
     Check("denied directory conceals default pointer and content",(await Directory(directoryRoute,ordinary)).Code==401);
     Check("denied settings conceal private name",(await Directory(settingsRoute,ordinary,claimed.Workspace)).Code==404);
     Revoke([owner]);
+    var withdrawn=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(revoked)));
+    var withdrawalReceipt=await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),withdrawn,store,default);
+    Check("acknowledged withdrawal has a distinct matching DB receipt",withdrawalReceipt!=fence && store.Receipt==withdrawalReceipt);
     Check("issuer withdrawal conceals installation", (await Request("GET",good)).Code==404);
 }
 finally { folder.Delete(true); }
@@ -176,8 +192,16 @@ sealed class RouteHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> rou
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => route(request);
 }
 
-sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJournal
+sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJournal,IOwnerBootstrapFenceStore
 {
+    public Guid? Receipt {get;private set;}
+    public bool RejectAdvance;
+    public Task<Guid?> CurrentOwnerFenceAsync(Guid owner,CancellationToken ct)=>Task.FromResult(Receipt);
+    public Task<bool> AdvanceOwnerFenceAsync(OwnerBootstrapFence fence,CancellationToken ct)
+    {
+        if(RejectAdvance || Receipt!=fence.Previous && Receipt!=fence.Receipt) return Task.FromResult(false);
+        Receipt=fence.Receipt;return Task.FromResult(true);
+    }
     public int Denials {get;private set;}
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision,SecurityDecision classification,CancellationToken ct)
     {
@@ -191,15 +215,15 @@ sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJour
     public bool Active {get;set;}=true;
     private WorkspaceMembership? Member => Prior is { } claim ? new(claim.Workspace,claim.Owner,1,WorkspaceRole.Administrator,
         Active ? MembershipStatus.Active : MembershipStatus.Disabled) : null;
-    public Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Func<bool> current, CancellationToken ct)
+    public Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Guid receipt, Func<bool> current, CancellationToken ct)
     {
-        lock(gate) return Task.FromResult(current()?PersonalWorkspaceAuthority.Describe(Prior,Existing,actor,Member):null);
+        lock(gate) return Task.FromResult(current() && receipt==Receipt ? PersonalWorkspaceAuthority.Describe(Prior,Existing,actor,Member):null);
     }
-    public Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, PersonalWorkspaceCommand command, Func<bool> current, CancellationToken ct)
+    public Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, Guid receipt, PersonalWorkspaceCommand command, Func<bool> current, CancellationToken ct)
     {
         lock(gate)
         {
-            var decision = current() ? PersonalWorkspaceAuthority.Admit(Prior,Existing,actor,Member,command) : new(SchedulingStatus.Denied);
+            var decision = current() && receipt==Receipt ? PersonalWorkspaceAuthority.Admit(Prior,Existing,actor,Member,command) : new(SchedulingStatus.Denied);
             if (decision.Status==SchedulingStatus.Applied) Prior=decision.Claim;
             return Task.FromResult(decision);
         }

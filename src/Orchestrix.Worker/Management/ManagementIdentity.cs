@@ -50,6 +50,7 @@ public sealed partial class ManagementIdentity
         return actor;
     }
 
+    internal string? OwnerRevocationFile { get; private init; }
     internal OwnerReauthentication? Owner { get; private init; }
 
     internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport) =>
@@ -153,7 +154,7 @@ public sealed partial class ManagementIdentity
             !config.Issuers.Any(issuer => issuer.Issuer == owner.Issuer &&
                 issuer.Clients?.Contains(owner.Client, StringComparer.Ordinal) == true)))
             throw new InvalidOperationException("Invalid privileged owner authentication policy.");
-        return new(boundary, adapters, config.Resource) { Owner = config.Owner };
+        return new(boundary, adapters, config.Resource) { Owner = config.Owner, OwnerRevocationFile = config.Owner == null ? null : config.RevocationFile };
     }
 
     private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, byte[]? expectedDigest = null)
@@ -171,6 +172,15 @@ public sealed partial class ManagementIdentity
             throw new InvalidOperationException("Revocation data changed during read.");
         if (expectedDigest is not null && !CryptographicOperations.FixedTimeEquals(expectedDigest, SHA256.HashData(bytes)))
             throw new InvalidOperationException("Recovery revocation snapshot digest mismatch.");
+        return ParseRevocations(bytes, context);
+    }
+
+    internal static void CheckRevocationDeclaration(byte[] bytes) =>
+        ParseRevocations(bytes, new ConfigurationJsonContext(new JsonSerializerOptions {
+            AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }));
+
+    private static Revocations ParseRevocations(byte[] bytes, ConfigurationJsonContext context)
+    {
         var value = JsonSerializer.Deserialize(bytes, context.Revocations);
         if (value is not { Version: 1, Issuers: not null, Keys: not null, Principals: not null } ||
             value.Issuers.Any(string.IsNullOrWhiteSpace) || value.Principals.Contains(Guid.Empty) ||

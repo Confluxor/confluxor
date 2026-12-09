@@ -602,7 +602,7 @@ public static class ManagementHost
             questions.Map(app, context => Transport(context), identity);
     }
 
-    private static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch)
+    internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch)
     {
         var host = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_HOST");
         if (rehearsal && host is not (null or "127.0.0.1"))

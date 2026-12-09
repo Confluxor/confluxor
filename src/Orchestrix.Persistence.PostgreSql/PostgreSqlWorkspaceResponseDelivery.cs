@@ -83,10 +83,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                     : new(s.View.Workspace,0,"declarative",null);
                 return expected == s.View ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.BootstrapStatus s:
+                if (!await OwnerFenceCurrentAsync(db,actor,s.AuthorityReceipt,ct)) return SchedulingStatus.Denied;
                 var facts = await ReadPersonalFactsAsync(db, actor, ct);
                 return PersonalWorkspaceAuthority.Describe(facts.Prior,facts.Existing,actor,facts.Member) == s.Status
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.BootstrapClaim c:
+                if (!await OwnerFenceCurrentAsync(db,actor,c.AuthorityReceipt,ct)) return SchedulingStatus.Denied;
                 var current = await ReadPersonalFactsAsync(db, actor, ct);
                 return c.Claim.Owner == actor && c.Claim == current.Prior &&
                     current.Member is { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }

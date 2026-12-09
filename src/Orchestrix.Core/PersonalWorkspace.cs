@@ -34,6 +34,14 @@ public static class PersonalWorkspaceAuthority
 
 public interface IPersonalWorkspaceStore
 {
-    Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Func<bool> currentOwner, CancellationToken token);
-    Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, PersonalWorkspaceCommand command, Func<bool> currentOwner, CancellationToken token);
+    Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Guid authorityReceipt, Func<bool> currentOwner, CancellationToken token);
+    Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, Guid authorityReceipt, PersonalWorkspaceCommand command, Func<bool> currentOwner, CancellationToken token);
+}
+
+
+public sealed record OwnerBootstrapFence(Guid Owner, Guid Receipt, Guid? Previous, string Revision, string OperatorDigest);
+public interface IOwnerBootstrapFenceStore
+{
+    Task<Guid?> CurrentOwnerFenceAsync(Guid owner, CancellationToken token);
+    Task<bool> AdvanceOwnerFenceAsync(OwnerBootstrapFence fence, CancellationToken token);
 }
