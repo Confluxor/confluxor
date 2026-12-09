@@ -44,6 +44,7 @@ internal sealed record RuntimeHistory(int Version, Guid Deployment, RuntimeObser
 /// <summary>Optional telemetry service. Its listener only consumes the engine's closed attribute vocabulary.</summary>
 internal sealed partial class RuntimeTelemetry : BackgroundService
 {
+    internal Guid Deployment => config.Deployment;
     private readonly RuntimeTelemetryConfiguration config;
     private readonly string state;
     private readonly RuntimeHistoryCache historyCache;

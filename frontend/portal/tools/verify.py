@@ -314,6 +314,19 @@ def probe_ready(receipt):
 
 
 def native(env, install_browsers, integrated_revision=None):
+    if sys.platform != "darwin":
+        return run_native(env, install_browsers, integrated_revision)
+    # Firefox on macOS needs a canonical profile path and isolated application data.
+    # The same private paths must reach discovery, engine probes and functional tests.
+    with tempfile.TemporaryDirectory(prefix="orchestrix-portal-browsers-") as directory:
+        root = Path(directory).resolve(strict=True)
+        for name in ("app", "cache"):
+            (root / name).mkdir(mode=0o700)
+        return run_native(dict(env, TMPDIR=str(root), MOZ_APP_DATA=str(root / "app"),
+                               MOZ_LOCAL_APP_DATA=str(root / "cache")), install_browsers, integrated_revision)
+
+
+def run_native(env, install_browsers, integrated_revision=None):
     browser_env = dict(env)
     browser_env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / "diagnostics/browser-tools/browsers"))
     browser_env["PLAYWRIGHT_MODULE"] = str(PORTAL / "node_modules/playwright")

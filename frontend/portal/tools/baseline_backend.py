@@ -342,7 +342,8 @@ class BaselineBrowser(BaselineFixture):
             telemetry = self.root / "observability.json"
             telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=1, historySamples=30,
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
-                                                  deployment=str(uuid.uuid4()), export=None,
+                                                  deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey == "directory" else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())

@@ -330,9 +330,11 @@ public static class ManagementHost
             consolePortal?.Map(app);
             app.MapGet("/health/live", () => Results.Ok());
             using var readiness = new SemaphoreSlim(1);
+            async Task<bool> Ready(CancellationToken token) => queue.Ready &&
+                (database == null || await DatabaseReadyAsync(database, readiness, token));
             app.MapGet("/health/ready", async (CancellationToken token) =>
             {
-                if (!queue.Ready || database is not null && !await DatabaseReadyAsync(database, readiness, token))
+                if (!await Ready(token))
                     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 return api.Health();
             });
@@ -390,6 +392,8 @@ public static class ManagementHost
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
+                InstallationManagementApi.Map(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

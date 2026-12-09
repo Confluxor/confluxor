@@ -1,0 +1,137 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Orchestrix.Core.Observability;
+
+namespace Orchestrix.Worker.Management;
+
+internal sealed partial class InstallationManagementApi
+{
+    internal const string Observe = "installation.observability.read";
+    internal const string Configuration = "installation.configuration.read";
+    private static readonly string[] Operations = [Observe, Configuration];
+    internal sealed record Entry(Guid Principal, string Operation);
+    internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
+    internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants);
+    internal sealed record Grant(string Operation, string Scope, string Revision);
+    internal sealed record Capabilities(Guid Principal, string IdentityKind, int AuthorizationVersion, Grant[] InstallationGrants, Guid? Workspace);
+    internal sealed record StopPolicy(string Owner, string Revision, bool AdmissionEnabled, bool DispatchEnabled, bool PublicationEnabled,
+        IReadOnlyList<string> DisabledProviders, bool RestartRequired);
+    internal sealed record Measurement(DateTimeOffset ObservedAt, long? ResidentBytes, double? ProcessCpuCores, int ReadyWorkers, int BusyWorkers, string DatabaseHealth);
+    internal sealed record Telemetry(DateTimeOffset ObservedAtUtc, bool Ready, Measurement? Measurement);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
+    [JsonSerializable(typeof(Manifest))]
+    [JsonSerializable(typeof(Capabilities))]
+    [JsonSerializable(typeof(StopPolicy))]
+    [JsonSerializable(typeof(Telemetry))]
+    internal sealed partial class Wire : JsonSerializerContext;
+
+    internal static Current Parse(byte[] bytes, Guid deployment)
+    {
+        var manifest = JsonSerializer.Deserialize(bytes, Wire.Default.Manifest);
+        if (manifest is not { Version: 1, Grants.Length: <= 512 } || deployment == Guid.Empty ||
+            manifest.Deployment != deployment || manifest.Grants.Any(entry => entry is null ||
+                entry.Principal == Guid.Empty || !Operations.Contains(entry.Operation, StringComparer.Ordinal)) ||
+            manifest.Grants.Distinct().Count() != manifest.Grants.Length)
+            throw new InvalidDataException("Installation grants are invalid for this deployment.");
+        return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
+    }
+
+    private static Current Read(string path, Guid deployment)
+    {
+        if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("An absolute installation grant path is required.");
+        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : PosixPrivateStorage.OpenDeploymentFile(path);
+        if (input.Length is < 1 or > 128 * 1024) throw new InvalidDataException("Invalid installation grant file size.");
+        var bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1) throw new InvalidDataException("Installation grants changed during admission.");
+        return Parse(bytes, deployment);
+    }
+
+    internal static void Map(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport)
+    {
+        var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
+        if (path != null)
+        {
+            if (config.Deployment == null || journal == null || !identity.SupportsWorkspaceClients ||
+                telemetry != null && telemetry.Deployment != config.Deployment)
+                throw new InvalidOperationException("Installation grants require a deployment identity, client-bound tokens and governance evidence.");
+            Read(path, config.Deployment.Value);
+        }
+
+        async Task<IResult> Handle(HttpContext context, string? operation)
+        {
+            var scope = operation switch { Observe => "platform:observe", Configuration => "platform:configuration:read", _ => "identity:read" };
+            ApiActor? Authorize(string permission) => identity.Authorize(context.Request.Headers.Authorization,
+                permission, ApiIdentityKind.User, transport(context));
+            var actor = Authorize(scope);
+            if (actor == null) return Results.Unauthorized();
+            if (context.Request.Query.Count != 0) return Results.BadRequest();
+            var deployment = config.Deployment.GetValueOrDefault();
+            if (path == null || deployment == Guid.Empty || journal == null)
+                return operation == null ? Results.Json(new Capabilities(actor.PrincipalId, "user", 1, [], null),
+                    Wire.Default.Capabilities) : Results.StatusCode(403);
+            try { return await Disclose(); }
+            catch (Exception error) when (!context.Response.HasStarted && error is (IOException or UnauthorizedAccessException or JsonException or
+                InvalidOperationException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException))
+            {
+                return Results.StatusCode(503);
+            }
+
+            async Task<IResult> Disclose()
+            {
+                var current = Read(path, deployment);
+                var permits = operation == null || current.Grants.Contains(new(actor.PrincipalId, operation));
+                var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(operation ?? "session.capabilities")));
+                var decision = new GovernanceAttribution(operation == Observe ? GovernanceRule.OperationalMonitoring : GovernanceRule.DeploymentControls,
+                    permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
+                    current.Revision, Deployment: deployment);
+                Task Record(GovernanceAttribution entry, bool allowed) => journal.RecordGovernanceDecisionAsync(entry,
+                    allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, context.RequestAborted);
+                await Record(decision, permits);
+                if (!permits)
+                {
+                    ManagementGovernanceHttp.AlreadyRecorded(context);
+                    return Results.StatusCode(403);
+                }
+                var payload = operation switch
+                {
+                    Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
+                        ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
+                        : null), Wire.Default.Telemetry),
+                    Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
+                        config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
+                    _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Operations.Where(op =>
+                        current.Grants.Contains(new(actor.PrincipalId, op)) && Authorize(op == Observe ? "platform:observe" :
+                            "platform:configuration:read") == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
+                        Wire.Default.Capabilities)
+                };
+                var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
+                await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
+                if (Authorize(scope) != actor || Read(path, deployment).Revision != current.Revision)
+                {
+                    await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
+                    ManagementGovernanceHttp.AlreadyRecorded(context);
+                    return Results.StatusCode(403);
+                }
+                context.Response.ContentType = "application/json; charset=utf-8";
+                context.Response.ContentLength = payload.Length;
+                await context.Response.Body.WriteAsync(payload, context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+                // This records a server-side write. Remote consumption cannot be inferred from HTTP.
+                await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
+                return Results.Empty;
+            }
+        }
+
+        app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
+        app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
+        app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));
+    }
+}

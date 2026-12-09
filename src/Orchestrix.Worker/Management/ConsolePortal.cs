@@ -111,7 +111,7 @@ internal sealed partial class ConsolePortal
         RefuseLinks(file);
         using var stream = OperatingSystem.IsWindows()
             ? WindowsManagementStorage.OpenPrivateFile(file.FullName)
-            : PosixPrivateStorage.OpenPortalAsset(file.FullName);
+            : PosixPrivateStorage.OpenDeploymentFile(file.FullName);
         var length = stream.Length;
         if (length < 1 || length > limit)
             throw new InvalidOperationException("The console asset exceeded its size bound.");

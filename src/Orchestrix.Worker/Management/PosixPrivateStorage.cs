@@ -54,7 +54,7 @@ internal static class PosixPrivateStorage
         return result;
     }
 
-    internal static FileStream OpenPortalAsset(string path)
+    internal static FileStream OpenDeploymentFile(string path)
     {
         using var directory = OpenDirectory(Path.GetDirectoryName(path)!, requirePrivate: false);
         var handle = OpenAt(Fd(directory), Path.GetFileName(path), Flags);
