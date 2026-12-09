@@ -7,6 +7,9 @@ if (args is [var operation, var directory, var provider, var model] && operation
 if (args.Length > 0 && args[0] == "owner-revocations")
     return await OwnerRevocationActivation.Run(args[1..]);
 
+if (args.Length > 0 && args[0] == "workspace-names")
+    return WorkspaceNameConfiguration.Run(args[1..]);
+
 if (args.Length > 0 && args[0] == "installation-grants")
     return InstallationGrantActivation.Run(args[1..]);
 

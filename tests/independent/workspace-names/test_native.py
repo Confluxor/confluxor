@@ -25,7 +25,7 @@ class NativeWorkspaceNames(DisposablePostgreSqlFixture, unittest.TestCase):
                                  "--", "native", lineage, str(self.port)],
                                 input=self.password + "\n", env=self.env, text=True, capture_output=True, timeout=900)
         self.assertEqual(0, result.returncode, f"{lineage} driver failed after {result.stdout.count('PASS ')} checks")
-        self.assertIn("Native workspace name driver checks: 20 passed, 0 failed, 0 skipped.", result.stdout)
+        self.assertIn("Native workspace name driver checks: 24 passed, 0 failed, 0 skipped.", result.stdout)
 
     def test_legacy_workspace_names(self):
         self.run_lineage("legacy")

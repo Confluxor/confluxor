@@ -43,6 +43,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         {
             var result = await UseAsync(async (connection, committing, ct) =>
             {
+                var scopedNames = projection is WorkspaceProjection.Directory or WorkspaceProjection.Settings or WorkspaceProjection.NameChange
+                    ? workspaceNames : null;
+                using var naming = scopedNames?.Hold();
+                if (scopedNames != null && naming == null) return SchedulingStatus.Deferred;
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
                     var checkpoint = projection is WorkspaceProjection.History history

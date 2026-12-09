@@ -37,10 +37,11 @@ public sealed class WorkspaceNamePolicy
     public string Digest { get; }
     private bool PersonalManaged { get; }
     public Func<bool> Current { get; }
+    public Func<IDisposable?> Hold { get; }
 
     public static bool IsDigest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 
-    public WorkspaceNamePolicy(Guid deployment, string digest, bool personalManaged, IEnumerable<WorkspaceNameEnrollment> workspaces, Func<bool> current)
+    public WorkspaceNamePolicy(Guid deployment, string digest, bool personalManaged, IEnumerable<WorkspaceNameEnrollment> workspaces, Func<bool> current, Func<IDisposable?> hold)
     {
         if (deployment == Guid.Empty || !WorkspaceNamePolicy.IsDigest(digest))
             throw new InvalidDataException("Workspace name policy requires deployment and approved digest.");
@@ -49,7 +50,7 @@ public sealed class WorkspaceNamePolicy
             e.DisplayName != null && !PersonalWorkspaceCommand.ValidName(e.DisplayName)) || selected.DistinctBy(e => e.Workspace).Count() != selected.Length)
             throw new InvalidDataException("Invalid workspace name ownership.");
         entries = selected.ToDictionary(e => e.Workspace);
-        (Deployment, Digest, PersonalManaged, Current) = (deployment, digest, personalManaged, current);
+        (Deployment, Digest, PersonalManaged, Current, Hold) = (deployment, digest, personalManaged, current, hold);
     }
 
     public WorkspaceNameEnrollment? Find(Guid workspace, bool personal) => entries.GetValueOrDefault(workspace) ??

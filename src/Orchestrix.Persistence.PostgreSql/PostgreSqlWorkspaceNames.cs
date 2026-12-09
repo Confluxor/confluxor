@@ -20,7 +20,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceNameA
             { PolicyRevision = entry == null ? null : workspaceNames!.Digest };
         });
         if (workspaceNames == null) return views;
-        if (!workspaceNames.Current()) throw new InvalidDataException("Workspace naming policy was withdrawn.");
+        if (!workspaceNames.Current()) throw new InvalidOperationException("Workspace naming policy was withdrawn.");
         var managed = views.Values.Where(e => e.Ownership == "managed").Select(e => e.Workspace).ToArray();
         if (managed.Length == 0) return views;
         using var query = db.Command("""
@@ -34,7 +34,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceNameA
         while (await reader.ReadAsync(ct))
         {
             var id = reader.GetGuid(0); var name = reader.GetString(2);
-            if (reader.GetGuid(3) != workspaceNames.Deployment || !PersonalWorkspaceCommand.ValidName(name)) throw new InvalidDataException("Invalid stored workspace name.");
+            if (reader.GetGuid(3) != workspaceNames.Deployment || !PersonalWorkspaceCommand.ValidName(name)) throw new InvalidOperationException("Invalid stored workspace name.");
             views[id] = views[id] with { Revision = reader.GetInt64(1), DisplayName = name };
         }
         return views;
@@ -54,10 +54,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceNameA
             return Task.FromResult(new WorkspaceNameOutcome(400));
         return UseAsync(async (connection, committing, ct) =>
         {
+            using var naming = workspaceNames?.Hold();
             await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, tx);
-            await CheckSchedulingFormatAsync(db, true, ct);
             var now = await DirectoryClockAsync(db, ct);
+            if (workspaceNames != null && naming == null)
+            {
+                await AppendOperationalEventsAsync(db, [SecurityEvent(SecurityDecision.AuthorizationDenied,null,null,null,null,null,now) with
+                {
+                    Governance = new(GovernanceRule.MembershipAuthority, GovernanceOutcome.Unavailable, command.Operation, actor,
+                        HashPersonal($"workspace-name/unavailable/{workspace:N}"), command.ExpectedPolicy)
+                }], ct);
+                committing();
+                await tx.CommitAsync(ct);
+                return new WorkspaceNameOutcome(503);
+            }
+            await CheckSchedulingFormatAsync(db, true, ct);
             var member = currentIdentity() ? await CurrentMembershipAsync(db, workspace, actor, ct) : null;
             var admin = member is { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active };
             var status = 404; WorkspaceNameReceipt? receipt = null;

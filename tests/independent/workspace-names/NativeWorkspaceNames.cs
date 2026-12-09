@@ -27,7 +27,15 @@ internal static class NativeWorkspaceNames
         await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
         var deployment = Guid.NewGuid(); var admin = Guid.NewGuid(); var member = Guid.NewGuid(); var outsider = Guid.NewGuid();
         var team = Guid.NewGuid(); var external = Guid.NewGuid(); var pin = new string('a', 64);
-        var policy = new WorkspaceNamePolicy(deployment, pin, true, [new(team, "managed", "Team"), new(external, "declarative", "External")], () => true);
+        int held=0;
+        bool unavailable=false;
+        IDisposable? Hold()
+        {
+            if(unavailable) return null;
+            Interlocked.Increment(ref held);
+            return new CallbackLease(()=>Interlocked.Decrement(ref held));
+        }
+        var policy = new WorkspaceNamePolicy(deployment, pin, true, [new(team, "managed", "Team"), new(external, "declarative", "External")], () => true, Hold);
         var store = new PostgreSqlOrchestrationPersistence(connection, policy);
         var fence = Guid.NewGuid();
         check(await store.AdvanceOwnerFenceAsync(new(admin, fence, null, pin, new string('b',64)), default), "synthetic initial operator authority");
@@ -73,7 +81,29 @@ internal static class NativeWorkspaceNames
         var handoff = await store.DeliverWorkspaceResponseAsync(member, new WorkspaceProjection.Directory(Guid.Empty, 51, directory),
             new byte[] { 1 }, () => true, _ => { started = true; return Task.CompletedTask; }, default);
         check(handoff != SchedulingStatus.Applied && !started, "disabled member cannot receive previously gathered names");
+        var duringMutation=false;
+        var rename=await Rename(team,admin,Guid.NewGuid(),2,"Current lease",()=>{
+            duringMutation=Volatile.Read(ref held)>0;
+            return duringMutation;
+        });
+        check(rename.Status==201 && duringMutation && Volatile.Read(ref held)==0,"effect-time naming authority holds across the store operation");
+        var disclosed=false;
+        var status=await store.DeliverWorkspaceResponseAsync(admin,new WorkspaceProjection.NameChange(rename.Receipt!,pin),
+            new byte[]{42},()=>true,_=>{disclosed=Volatile.Read(ref held)>0;return Task.CompletedTask;},default);
+        check(status==SchedulingStatus.Applied && disclosed && held==0,"separate receipt transfer holds naming authority across actual handoff");
+        unavailable=true;
+        check((await Rename(team,admin,Guid.NewGuid(),3,"Unadmitted")).Status==503,"a contended policy lease refuses admission");
+        var leaked=false;
+        status=await store.DeliverWorkspaceResponseAsync(admin,new WorkspaceProjection.NameChange(rename.Receipt!,pin),
+            new byte[]{42},()=>true,_=>{leaked=true;return Task.CompletedTask;},default);
+        check(status==SchedulingStatus.Deferred && !leaked,"a contended authority suppresses delivery before any bytes");
+        unavailable=false;
+        accepted=await Read(admin,team);
         var fresh = new PostgreSqlOrchestrationPersistence(connection, policy);
         check(await fresh.DiscloseSettingsAsync(admin, team, () => true, default) == accepted, "fresh store retains accepted name and policy");
+    }
+    private sealed class CallbackLease(Action release) : IDisposable
+    {
+        public void Dispose() => release();
     }
 }
