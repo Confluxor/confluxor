@@ -24,6 +24,7 @@ export default defineConfig({
         'src/pages/funding-ceiling.tsx':criticalThreshold,
         'src/pages/provider-models.tsx':criticalThreshold,
         'src/pages/workspace-name.tsx':criticalThreshold,
+        'src/pages/personal-cases.tsx':criticalThreshold,
         'src/pages/personal-governance.tsx':criticalThreshold,
         'src/pages/installation-governance.tsx':criticalThreshold,
         'src/pages/installation.tsx':criticalThreshold,

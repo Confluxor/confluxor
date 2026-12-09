@@ -57,9 +57,9 @@ it('legacy platform entry shares sign-in and cannot materialize instance authori
   fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
   await screen.findByRole('heading',{name:'Choose a workspace'});
   expect(screen.queryByRole('link',{name:'System settings'})).toBeNull();
-  expect(new Set(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/')))).toEqual(new Set([
+  await waitFor(()=>expect(new Set(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/')))).toEqual(new Set([
     origin+'/api/v1/identity', origin+'/api/v1/session/workspaces?limit=50', origin+'/api/v1/session/capabilities',
-  ]));
+  ])));
 });
 it('switches modes with one identity and revalidates authority before remounting Admin', async () => {
   history.replaceState(null,'','/console/admin/'+first+'/setup');

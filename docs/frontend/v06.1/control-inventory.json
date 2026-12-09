@@ -827,7 +827,7 @@
       "id": "5ce1be3da884-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 33,
+      "line": 34,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -846,7 +846,7 @@
       "id": "772fd99035ce-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 35,
+      "line": 36,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task.id)}>",
       "capabilityIds": [
@@ -865,7 +865,7 @@
       "id": "d94e7410f3af-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 37,
+      "line": 38,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs')}>",
       "capabilityIds": [
@@ -884,7 +884,7 @@
       "id": "f430c971a5ab-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 39,
+      "line": 40,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',run.task,run.id)}>",
       "capabilityIds": [
@@ -903,7 +903,7 @@
       "id": "da339782c2ff-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 42,
+      "line": 43,
       "element": "Link",
       "labelHint": "<Link key={page} className=\"tile-link\" to={link(workspace, page!)}>",
       "capabilityIds": [
@@ -922,7 +922,7 @@
       "id": "503fca7c9ff9-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 54,
+      "line": 55,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -937,7 +937,7 @@
       "id": "672d5a9dadd7-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 59,
+      "line": 60,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -952,7 +952,7 @@
       "id": "da0dc2f33019-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 86,
+      "line": 87,
       "element": "select",
       "labelHint": "<select value={mode} onChange={event => setMode(event.target.value)} disabled={!!intent}>",
       "capabilityIds": [
@@ -971,7 +971,7 @@
       "id": "87afaaae058e-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 89,
+      "line": 90,
       "element": "Confirm",
       "labelHint": "<Confirm label={'Start ' + mode} disabled={!!intent || action.busy} action={start}>",
       "capabilityIds": [
@@ -990,7 +990,7 @@
       "id": "ebc74d200288-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 91,
+      "line": 92,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',task,intent)}>",
       "capabilityIds": [
@@ -1009,7 +1009,7 @@
       "id": "dc3cc5781bb6-1",
       "component": "RunList",
       "source": "pages/engineer.tsx",
-      "line": 98,
+      "line": 99,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',id(row.task ?? task),row.id)}>",
       "capabilityIds": [
@@ -1024,7 +1024,7 @@
       "id": "85b674d3bd0c-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 113,
+      "line": 114,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',row.task,row.run)}>",
       "capabilityIds": [
@@ -1039,7 +1039,7 @@
       "id": "39533db8ed7a-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 115,
+      "line": 116,
       "element": "button",
       "labelHint": "<button disabled={!uuid(result.data.nextAfter)} type=\"button\" onClick={() => setAfter(text(result.data?.nextAfter))}>",
       "capabilityIds": [
@@ -1054,7 +1054,7 @@
       "id": "127efb18936a-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 131,
+      "line": 132,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task)}>",
       "capabilityIds": [
@@ -1075,7 +1075,7 @@
       "id": "e5cfc2d79c95-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 134,
+      "line": 135,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void status.refetch()}>",
       "capabilityIds": [
@@ -1096,7 +1096,7 @@
       "id": "987f9d542398-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 137,
+      "line": 138,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Continue run\" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding",
       "capabilityIds": [
@@ -1117,7 +1117,7 @@
       "id": "ff5780bb096d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 140,
+      "line": 141,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Cancel run\" disabled={mutation.busy || /^(completed|cancelled)$/i.test(text(binding.state))} action={() => { void mutation.run(request",
       "capabilityIds": [
@@ -1138,7 +1138,7 @@
       "id": "c377a2d22cc7-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 143,
+      "line": 144,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'clarifications')}>",
       "capabilityIds": [
@@ -1159,7 +1159,7 @@
       "id": "c19c1fdac50d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 148,
+      "line": 149,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
       "capabilityIds": [
@@ -1180,7 +1180,7 @@
       "id": "f54ca19445eb-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 153,
+      "line": 155,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1201,7 +1201,7 @@
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 163,
+      "line": 165,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1216,7 +1216,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 183,
+      "line": 185,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1231,7 +1231,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 184,
+      "line": 186,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1246,7 +1246,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 185,
+      "line": 187,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1261,7 +1261,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 185,
+      "line": 187,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1276,7 +1276,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 207,
+      "line": 209,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
@@ -1931,6 +1931,21 @@
       ],
       "authoredScenarios": [
         "workspace credit edit shows before and after"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "21d90ba75134-1",
+      "component": "PersonalCases",
+      "source": "pages/personal-cases.tsx",
+      "line": 27,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
+      "capabilityIds": [
+        "engineer.personal-unresolved"
+      ],
+      "authoredScenarios": [
+        "personal-cases.unit.tsx, journeys.browser.ts and test_operator_terminal_receipt"
       ],
       "verification": "control-level execution pending"
     },

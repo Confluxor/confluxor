@@ -11,14 +11,23 @@ internal static partial class PersonalGovernanceApi
 {
     private sealed record Decision(Guid Request,string Rule,string Outcome,DateTimeOffset ObservedAtUtc);
     private sealed record Page(Guid Workspace,Guid Task,Guid Run,Decision[] Rows,string Coverage,string Suppression,DateTimeOffset Watermark,Guid? NextAfter);
+    private sealed record RunCase(Guid Job,Guid Dispatch,long Version,string Reason,DateTimeOffset OpenedAtUtc);
+    private sealed record CasePage(Guid Workspace,Guid Task,Guid Run,RunCase[] Rows,string Coverage,string Suppression,DateTimeOffset Watermark,Guid? NextAfter);
+    private sealed record Prepared(OperationalDisclosure Scope,byte[] Bytes);
     [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(Page))]
+    [JsonSerializable(typeof(CasePage))]
     private sealed partial class PersonalGovernanceWire:JsonSerializerContext;
 
     internal static void Map(WebApplication app, IPersonalGovernanceReader store, Func<HttpContext,ApiActor?> identify)
     {
         var slots = new SemaphoreSlim(4);
-        app.MapGet("/api/v1/workspaces/{workspace:guid}/self/governance",async (HttpContext context,Guid workspace) =>
+        const string prefix="/api/v1/workspaces/{workspace:guid}/self/";
+        app.MapGet(prefix+"governance",(HttpContext context,Guid workspace)=>Read(context,workspace,false));
+        if(store is IPersonalRunCaseReader)
+            app.MapGet(prefix+"unresolved",(HttpContext context,Guid workspace)=>Read(context,workspace,true));
+
+        async Task<IResult> Read(HttpContext context,Guid workspace,bool unresolved)
         {
             context.Response.Headers.CacheControl="no-store";
             var actor=identify(context);
@@ -30,6 +39,7 @@ internal static partial class PersonalGovernanceApi
                 context.Request.ContentLength is >0 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
             var after=Guid.Empty;
             var limit=25;
+            if (unresolved && (q.ContainsKey("after") || q.ContainsKey("limit"))) return Results.BadRequest();
             if (q.ContainsKey("after") && (!Guid.TryParseExact(q["after"],"D",out after) || after==Guid.Empty) ||
                 q.ContainsKey("limit") && (!int.TryParse(q["limit"],NumberStyles.None,CultureInfo.InvariantCulture,out limit) || limit is <1 or >25))
                 return Results.BadRequest();
@@ -40,22 +50,19 @@ internal static partial class PersonalGovernanceApi
             var began=false;
             try
             {
-                var page=await store.ReadPersonalGovernanceAsync(workspace,actor.PrincipalId,task,run,after,limit,deadline.Token);
-                if (page==null || !CurrentIdentity() || page.Target.Task!=task || page.Target.Run!=run)
+                var prepared=unresolved
+                    ? await PrepareCases((IPersonalRunCaseReader)store,workspace,actor.PrincipalId,task,run,deadline.Token)
+                    : await PrepareGovernance(store,workspace,actor.PrincipalId,task,run,after,limit,deadline.Token);
+                if (prepared==null || !CurrentIdentity())
                 {
                     await store.RecordGovernanceDecisionAsync(new(GovernanceRule.EngineeringDisclosure,GovernanceOutcome.Denied,
                         Guid.NewGuid(),actor.PrincipalId),SecurityDecision.AuthorizationDenied,app.Lifetime.ApplicationStopping);
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.NotFound();
                 }
-                var result=new Page(workspace,task,run,[..page.Rows.Select(row=>new Decision(row.Request,row.Rule.ToString(),row.Outcome.ToString(),row.ObservedAtUtc))],
-                    "operational-window-personal-run-decisions","unattributed-and-other-recipients-excluded",page.Watermark,page.NextAfter);
-                var bytes=JsonSerializer.SerializeToUtf8Bytes(result,PersonalGovernanceWire.Default.Page);
-                var scope=new OperationalDisclosure(workspace,actor.PrincipalId,"self-governance",
-                    FormattableString.Invariant($"task={task:D}&run={run:D}&after={after:D}&limit={limit}"),[page.Target]);
-                var sent=await store.DeliverOperationalResponseAsync(scope,bytes,CurrentIdentity,authority=>{
+                var sent=await store.DeliverOperationalResponseAsync(prepared.Scope,prepared.Bytes,CurrentIdentity,authority=>{
                     began=true;
-                    return BoundedResponseHandoff.WriteAsync(context,bytes,CurrentIdentity,authority);
+                    return BoundedResponseHandoff.WriteAsync(context,prepared.Bytes,CurrentIdentity,authority);
                 },deadline.Token);
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 return sent ? Results.Empty : Results.NotFound();
@@ -67,6 +74,30 @@ internal static partial class PersonalGovernanceApi
                 return Results.StatusCode(503);
             }
             finally {slots.Release();}
-        });
+        }
+    }
+
+    private static async Task<Prepared?> PrepareGovernance(IPersonalGovernanceReader store,Guid workspace,Guid actor,
+        Guid task,Guid run,Guid after,int limit,CancellationToken token)
+    {
+        var page=await store.ReadPersonalGovernanceAsync(workspace,actor,task,run,after,limit,token);
+        if(page==null || page.Target.Task!=task || page.Target.Run!=run) return null;
+        var response=new Page(workspace,task,run,[..page.Rows.Select(row=>new Decision(row.Request,row.Rule.ToString(),row.Outcome.ToString(),row.ObservedAtUtc))],
+            "operational-window-personal-run-decisions","unattributed-and-other-recipients-excluded",page.Watermark,page.NextAfter);
+        var scope=new OperationalDisclosure(workspace,actor,"self-governance",
+            FormattableString.Invariant($"task={task:D}&run={run:D}&after={after:D}&limit={limit}"),[page.Target]);
+        return new(scope,JsonSerializer.SerializeToUtf8Bytes(response,PersonalGovernanceWire.Default.Page));
+    }
+
+    private static async Task<Prepared?> PrepareCases(IPersonalRunCaseReader store,Guid workspace,Guid actor,
+        Guid task,Guid run,CancellationToken token)
+    {
+        var page=await store.ReadPersonalRunCasesAsync(workspace,actor,task,run,token);
+        if(page==null || page.Target.Task!=task || page.Target.Run!=run)return null;
+        var response=new CasePage(workspace,task,run,[..page.Rows.Select(row=>new RunCase(row.Job,row.Dispatch,row.Version,row.Reason.ToString(),row.OpenedAtUtc))],
+            "current-personal-run-dispatches","unattributed-and-other-recipients-excluded",page.Watermark,null);
+        var scope=new OperationalDisclosure(workspace,actor,"self-unresolved",FormattableString.Invariant($"task={task:D}&run={run:D}"),[page.Target])
+            {ExpectedRunCases=page.Rows};
+        return new(scope,JsonSerializer.SerializeToUtf8Bytes(response,PersonalGovernanceWire.Default.CasePage));
     }
 }

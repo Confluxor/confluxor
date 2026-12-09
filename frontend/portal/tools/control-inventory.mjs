@@ -14,6 +14,7 @@ const bindings = {
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   ProviderModels:['platform.model-discovery'],
   WorkspaceName:['workspace.name-managed'],
+  PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],
   InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],

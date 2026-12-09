@@ -45,6 +45,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                             break;
                         }
                     }
+                    if (allowed && input.View=="self-unresolved")
+                    {
+                        var (cases,_) = await ReadCurrentRunCasesAsync(db,input.Workspace,input.Actor,input.Runs.Single(),ct);
+                        allowed = cases.SequenceEqual(input.ExpectedRunCases!);
+                    }
                     allowed = allowed && currentIdentity();
                     var decision = Evidence(allowed ? phase : GovernanceOutcome.Denied, member?.Revision);
                     var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
