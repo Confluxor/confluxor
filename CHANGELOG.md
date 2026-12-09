@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.
+
 - Add a granted lifecycle for selecting already qualified provider and model configurations across Admin, the CLI and Worker. [Provider configuration](docs/frontend/v06.1/provider-configuration.md)
 - Add an independently granted installation trust observation in Admin, the CLI and the Worker API. [Trust access](docs/frontend/v06.1/installation-trust.md)
 - Add a granted installation diagnostic queue observation in Admin, the CLI and the Worker API. [Queue access](docs/frontend/v06.1/installation-queue.md)

@@ -1,5 +1,7 @@
 # V06 trusted enforcement map
 
+Clarification and backlog GETs use the workspace disclosure journal, same-snapshot scheduler revision, source expiry and current recipient at the bounded handoff. Source mapping and assignment recheck actor, target and credential epoch immediately before commit. [Focused and native evidence](../verification/v06-clarification-backlog-delivery.md)
+
 This map traces the rules in the operating instructions, ADR 0016, ADR 0020, V05 dispositions and V1 qualification contracts to principals and implementation boundaries. The rule identifiers below refer to the owning requirement. “Version” identifies the server's policy input or schema revision. A mapped source symbol establishes a review location. Demonstrated behavior requires separate execution evidence.
 
 | Rule and duty | Enforcing principal and trusted boundary | Required inputs and version | Denial and evidence | Verification owner |

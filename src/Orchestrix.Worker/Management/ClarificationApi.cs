@@ -14,7 +14,8 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, bool requireMembership = false)
+public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, bool requireMembership = false,
+    Func<bool>? currentEpoch = null, bool requireDurableAuthority = false)
 {
     public void Map(WebApplication app, Func<HttpContext, CryptoEvidence> transport, ManagementIdentity identity)
     {
@@ -23,11 +24,17 @@ public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, b
         {
             var actor = Actor(context, "question:read");
             if (actor is null) return Results.Unauthorized();
-            var snapshot = await storage.ReadAsync(context.RequestAborted);
-            var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
-            if (!Member(tx, workspace, actor.PrincipalId)) return Results.NotFound();
-            var question = tx.ReadQuestion(id, new(workspace, task, revision), actor.PrincipalId);
-            return question is null ? Results.NotFound() : Results.Json(new { question.Id, question.Version, question.Gaps });
+            var scope = new StepInputScope(workspace, task, revision);
+            return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurableAuthority, TimeProvider.System,
+                () => Actor(context, "question:read") == actor, tx =>
+                {
+                    if (!Member(tx, workspace, actor.PrincipalId) || tx.ReadQuestion(id, scope, actor.PrincipalId) is not { } question)
+                        return null;
+                    var until = Guid.TryParse(workspace, out var tenant) && Guid.TryParse(task, out var taskId)
+                        ? tx.BacklogSourceFreshUntil(tenant, taskId) : null;
+                    return new WorkspaceResourceValue<QuestionView>(new(question.Id, question.Version, question.Gaps), until);
+                }, (version, until) => new WorkspaceProjection.SchedulerResource.Clarification(id, scope, requireMembership, version, until),
+                ClarificationWire.Default.QuestionView);
         });
         app.MapPost(route + "/answer", (HttpContext context, Guid id) =>
             Mutate(context,id,"question:answer",ClarificationWire.Default.Answer,command=>new ClarificationChange.Answer(command.Values)));
@@ -40,7 +47,8 @@ public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, b
             !requireMembership || Guid.TryParse(workspace, out var id) && tx.IsActiveMember(id, principal);
 
         ApiActor? Actor(HttpContext context, string scope) =>
-            identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
+            currentEpoch?.Invoke() != false
+                ? identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context)) : null;
 
         async Task<IResult> Mutate<T>(HttpContext context, Guid id, string scope,
             JsonTypeInfo<T> wire,Func<T,ClarificationChange> change) where T : QuestionCommand
@@ -74,6 +82,8 @@ public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, b
             SchedulingResult result;
             if (storage is IClarificationDecisionStore durable)
                 result=await durable.DecideClarificationAsync(decision,Current,identity.IsVerifiedUser,context.RequestAborted);
+            else if (requireDurableAuthority)
+                return Results.StatusCode(503);
             else
             {
                 try
@@ -103,7 +113,10 @@ public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, b
 
     private sealed class ClarificationGrantWithdrawn : Exception;
 
+    private sealed record QuestionView(Guid Id, long Version, ImmutableArray<StepInputGap> Gaps);
+
     [JsonSourceGenerationOptions(JsonSerializerDefaults.Web,AllowDuplicateProperties=false)]
+    [JsonSerializable(typeof(QuestionView))]
     [JsonSerializable(typeof(Answer))]
     [JsonSerializable(typeof(Assignment))]
     [JsonSerializable(typeof(Supersession))]

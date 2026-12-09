@@ -449,7 +449,11 @@
           "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
         ]
-      }
+      },
+      "focusedEvidence": [
+        "tests/independent/governance/clarification-backlog-delivery/WorkspaceReads.csproj",
+        "tests/independent/governance/clarification-backlog-delivery/test_native.py"
+      ]
     },
     {
       "id": "engineer.task-detail",
@@ -995,7 +999,11 @@
         "browser": [
           "chromium :: journeys.browser.ts :: workspace UTC filters and team assignment preserve exact source revision"
         ]
-      }
+      },
+      "focusedEvidence": [
+        "tests/independent/governance/clarification-backlog-delivery/WorkspaceReads.csproj",
+        "tests/independent/governance/clarification-backlog-delivery/test_native.py"
+      ]
     },
     {
       "id": "workspace.assignment",
@@ -1283,7 +1291,11 @@
         "browser": [
           "chromium :: journeys.browser.ts :: membership roles and source account mapping persist in the fixture backend"
         ]
-      }
+      },
+      "focusedEvidence": [
+        "tests/independent/governance/clarification-backlog-delivery/WorkspaceReads.csproj",
+        "tests/independent/governance/clarification-backlog-delivery/test_native.py"
+      ]
     },
     {
       "id": "workspace.mapping",
@@ -1990,7 +2002,11 @@
       "status": "api-only",
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "focusedEvidence": [
+        "tests/independent/governance/clarification-backlog-delivery/WorkspaceReads.csproj",
+        "tests/independent/governance/clarification-backlog-delivery/test_native.py"
+      ]
     },
     {
       "id": "auth.mode-switch",
