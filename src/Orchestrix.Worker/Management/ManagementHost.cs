@@ -29,6 +29,7 @@ public static class ManagementHost
     {
         IDisposable? publisherLifetime = null;
         ProviderRegistry? engineeringProviders = null;
+        string? startupStage = "runtime-configuration";
         using var shutdownBudget = new CancellationTokenSource();
         try
         {
@@ -50,6 +51,7 @@ public static class ManagementHost
             var windowsService = OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService();
             if (windowsService && backend != "windows-file")
                 throw new InvalidOperationException("The Windows service requires a private management grant file.");
+            startupStage = "identity";
             var access = await Task.Run(() => LoadManagementAccess(backend)).WaitAsync(TimeSpan.FromSeconds(5));
             var identityPath = EpochArtifactMount.Identity(epoch);
             var recoveryRevocations = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
@@ -62,6 +64,7 @@ public static class ManagementHost
                 identity = ManagementIdentity.LoadEpoch(identityPath, epoch, recoveryRevocations);
             }
             else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
+            startupStage = "database";
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalDatabase = databaseProfile == "portable-test-loopback";
             var databaseEnabled = databaseProfile switch
@@ -123,6 +126,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Workspace hosting requires authoritative membership and member-page reads and durable response delivery.");
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
+            startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE");
             if (rehearsalDatabase && engineeringFile is null)
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
@@ -225,6 +229,7 @@ public static class ManagementHost
             if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
                 new Uri($"https://127.0.0.1:{port}/team/callback"))
                 throw new InvalidOperationException("The portal callback must match the configured management listener.");
+            startupStage = "console";
             var consoleAssets = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS");
             var consoleRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION");
             var ownerRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION");
@@ -273,6 +278,7 @@ public static class ManagementHost
             };
             var telemetry = CreateTelemetry(queue, access);
 
+            startupStage = "observability";
             var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
             var telemetryInventory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TELEMETRY_PROFILES_FILE");
             var telemetryPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TELEMETRY_PROFILES_SHA256");
@@ -452,6 +458,7 @@ public static class ManagementHost
             if (catalogueEvidence != null && (identity == null ||
                 Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null))
                 throw new InvalidOperationException("Model catalogue disclosures require installation identity and grants.");
+            startupStage = "management-routes";
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
@@ -558,7 +565,9 @@ public static class ManagementHost
                     operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length,
                     operationConfiguration.PolicyDigest(), operationConfiguration.Deployment, deadline.Token);
             }
+            startupStage = "listener";
             await app.StartAsync();
+            startupStage = null;
             await app.WaitForShutdownAsync();
             if (Volatile.Read(ref engineeringFault) == 0) return 0;
             Console.Error.WriteLine("Management service stopped after an engineering polling failure.");
@@ -579,6 +588,8 @@ public static class ManagementHost
                 _ => "unexpected"
             };
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
+            if (startupStage is not null)
+                Console.Error.WriteLine($"Management startup stage [{startupStage}].");
             return 1;
         }
         finally
