@@ -63,8 +63,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     }
                     if (allowed && input.View == "self-provider-evidence")
                     {
-                        var (evidence, _) = await ReadCurrentProviderEvidenceAsync(db, input.Workspace, input.Actor, input.Runs.Single(), ct);
-                        allowed = evidence.SequenceEqual(input.ExpectedProviderEvidence!);
+                        // Preserve lock order: scheduler, retention, workspace stream. A pruning commit or
+                        // replacement attributed event cannot invalidate this exact hot-window selection during handoff.
+                        allowed = await HoldProviderEvidenceWindowAsync(db, input.Workspace, ct);
+                        if (allowed)
+                        {
+                            var (evidence, _) = await ReadCurrentProviderEvidenceAsync(db, input.Workspace, input.Actor, input.Runs.Single(), ct);
+                            allowed = evidence.SequenceEqual(input.ExpectedProviderEvidence!);
+                        }
                     }
                     var clock = TimeProvider.System;
                     var started = clock.GetTimestamp();

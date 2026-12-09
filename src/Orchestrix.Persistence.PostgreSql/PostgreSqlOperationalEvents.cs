@@ -209,6 +209,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
         }, token);
     }
 
+    // This dedicated two-integer advisory key orders only retention with exact hot-window handoffs.
+    // Pruning takes it before reading candidate rows and never takes a scheduler or stream lock.
+    private const int HotRetentionLockClass = 0x4f525852;
+    private const int HotRetentionLockKey = 1;
+
+    private static Task<int> HoldRetentionAsync(Session db, bool prune, CancellationToken token) =>
+        db.ExecuteAsync(prune ? "SELECT pg_catalog.pg_advisory_xact_lock($1,$2)" :
+            "SELECT pg_catalog.pg_advisory_xact_lock_shared($1,$2)", token, Int(HotRetentionLockClass), Int(HotRetentionLockKey));
+
+    internal static async Task<bool> HoldProviderEvidenceWindowAsync(Session db, Guid workspace, CancellationToken token)
+    {
+        await HoldRetentionAsync(db, prune: false, token);
+        return await db.ScalarAsync("""
+            SELECT last_sequence FROM observability.operational_streams WHERE workspace_id=$1 FOR NO KEY UPDATE
+            """, token, Uuid(workspace)) is long;
+    }
+
     public Task<int> PruneEventsAsync(DateTimeOffset cutoff, int limit, CancellationToken token)
     {
         if (limit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -216,6 +233,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalEvi
         {
             await using var tx = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, tx);
+            await HoldRetentionAsync(db, prune: true, ct);
             // Count expiry against each registered destination's current acknowledgement in the same transaction.
             // Maintenance cannot remove a task's authoritative settlement, membership, input or review receipts.
             var count = (long)(await db.ScalarAsync("""
