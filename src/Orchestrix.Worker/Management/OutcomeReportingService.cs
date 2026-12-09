@@ -367,7 +367,7 @@ public sealed partial class OutcomeReportingService
     private bool Retained(SchedulingTransaction tx, ReportingWorkspace p, Guid task) =>
         tx.Snapshot.Clarifications.Where(e=>e.Kind==ClarificationEventKind.Registered && e.Inputs.Authority.Scope.Workspace==p.Workspace.ToString("D") &&
             e.Inputs.Authority.Scope.Task==task.ToString("D")).OrderBy(e=>e.RecordedAt).FirstOrDefault() is {} first &&
-        first.RecordedAt>=clock.GetUtcNow().AddDays(-p.RetentionDays);
+        first.RecordedAt.AddDays(p.RetentionDays) > tx.TransactionTime;
     private async Task<bool> Redacted(Guid workspace, IEnumerable<Guid> tasks, CancellationToken token)
     {
         var ids=tasks.ToHashSet();

@@ -93,6 +93,13 @@ using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { B
 var root = $"/api/v1/workspaces/{workspace:D}/reports/tasks/";
 var count = 0;
 
+var expiredOperation = Guid.NewGuid();
+store.ExpiringRegistration = seeded[0].Run;
+var expiredResponse = await Post(root + seeded[0].Task.Id.ToString("D") + "/outcomes", Outcome(expiredOperation, seeded[0].Run));
+Check(expiredResponse == (404, "") && store.Entries.All(row => row.EventId != expiredOperation),
+    "database retention cutoff suppresses the write while the Worker clock would still allow it");
+store.ExpiringRegistration = null;
+
 var reviewOperation = Guid.NewGuid();
 var reviewPath = root + seeded[0].Task.Id.ToString("D") + "/outcomes";
 var review = Outcome(reviewOperation, seeded[0].Run);
@@ -235,10 +242,21 @@ sealed class ReceiptStore : IAtomicSchedulingStorage, IReportingEvidenceStore, I
         Task.FromResult(Entries.Where(row => row.Workspace == workspace).ToImmutableArray());
     public Task<int> PruneReportingAsync(Guid workspace, DateTimeOffset beforeUtc, CancellationToken token) => Task.FromResult(0);
 
+    internal Guid? ExpiringRegistration;
+
     public Task<ReportingWriteStatus> AppendReportingAsync(ReportingEntry entry, long expected, Func<SchedulingTransaction, bool> authorize,
         CancellationToken token)
     {
-        if (!authorize(new SchedulingTransaction(snapshot, Now))) return Task.FromResult(ReportingWriteStatus.Denied);
+        var current = snapshot;
+        var dbTime = Now;
+        if (ExpiringRegistration is { } run)
+        {
+            current = snapshot with { Clarifications = snapshot.Clarifications.Select(row =>
+                row.JobId == run && row.Kind == ClarificationEventKind.Registered
+                    ? row with { RecordedAt = Now.AddDays(-90).AddSeconds(1) } : row).ToImmutableArray() };
+            dbTime = Now.AddSeconds(2);
+        }
+        if (!authorize(new SchedulingTransaction(current, dbTime))) return Task.FromResult(ReportingWriteStatus.Denied);
         if (entry.Kind == ReportingEntryKind.Signal && Entries.Any(row => row.Kind == ReportingEntryKind.Redaction &&
             row.Workspace == entry.Workspace && row.LogicalId.ToString("D") == JsonDocument.Parse(entry.PayloadJson)
                 .RootElement.GetProperty("signal").GetProperty("task").GetString()))

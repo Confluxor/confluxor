@@ -9,7 +9,7 @@ also verify task revision, retained registration and correction rights where
 applicable. Confirmation requires the registered requester or current task owner.
 
 PostgreSQL checks the active member and observed scheduler revision under the
-scheduler lock. Before committing a new reporting event, it re-evaluates write authority against the locked scheduler rows using a fresh database clock. Source authority that expires while SQL is pending rolls back the prepared row. Exact replays also check current authority. The receipt must match the workspace, operation, kind, task,
+scheduler lock. Before committing a new reporting event, it re-evaluates write authority against the locked scheduler rows using a fresh database clock. Retention and source authority that expire while SQL is pending rolls back the prepared row. Exact replays also check current authority. The receipt must match the workspace, operation, kind, task,
 logical stream, revision, server timestamp, original actor and committed JSONB.
 An intervening redaction prevents a signal receipt. The existing governance
 journal records the recipient, operation, policy and scope digest and exact
@@ -30,9 +30,9 @@ provider, platform or deployment-default changes.
 ## Verification
 
 - The additive managed fixture uses real loopback Kestrel and a deterministic
-  store implementing the observation and response delivery contracts. Its 12
+  store implementing the observation and response delivery contracts. Its 13
   checks include success and exact replay across all three mutations, a lost
-  effect acknowledgement, empty conflict, declaration and membership withdrawal,
+  effect acknowledgement, a Worker clock behind the database retention cutoff, empty conflict, declaration and membership withdrawal,
   actorless historical markers and transport cutoff at response start with zero
   body bytes.
 - PostgreSQL 17.5 in WebAssembly ran 14 cases per lineage against the exact
