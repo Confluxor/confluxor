@@ -34,13 +34,17 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         return await command.ExecuteScalarAsync(token) is true;
     }
 
-    internal Task<bool> VerifyMigrationSchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        bool metadataExists, long lastMigration, CancellationToken token) =>
-        VerifySchemaAsync(connection, transaction, metadataExists,
+    internal async Task<bool> VerifyMigrationSchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool metadataExists, long lastMigration, CancellationToken token)
+    {
+        using var personal = new NpgsqlCommand("SELECT to_regclass('orchestration.personal_workspace') IS NOT NULL", connection, transaction);
+        if (await personal.ExecuteScalarAsync(token) is not bool present || present != (lastMigration >= 1020)) return false;
+        return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
             lastMigration >= 1009, lastMigration >= 1010, lastMigration >= 1011, lastMigration >= 1012,
             lastMigration >= 1013, lastMigration >= 1014, lastMigration >= 1015, lastMigration >= 1016, lastMigration >= 1017, lastMigration >= 1018, lastMigration >= 1019, token);
+    }
 
     internal async Task<bool> VerifySchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         bool metadataExists, bool schemasExist, bool tablesExist, bool schedulingExists, bool clarificationExists,

@@ -79,6 +79,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'accounting', 'member_credit_events' WHERE $10
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
+            UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
                 WHERE COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL)
             UNION ALL SELECT 'observability', 'reporting_events' WHERE $13
@@ -289,7 +290,28 @@ internal static class PortableBoundarySql
                  AND t.tgnargs=0 AND t.tgqual IS NULL
            ) ELSE to_regclass('observability.governance_archive') IS NULL
                  AND to_regprocedure('observability.archive_governance_event()') IS NULL END
+           AND (to_regclass('orchestration.personal_workspace') IS NULL OR (
+               (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.personal_workspace') AND a.attnum>0
+                      AND NOT a.attisdropped AND a.attnotnull AND a.attgenerated='' AND a.attidentity='' AND NOT a.atthasdef)
+               = ARRAY['singleton:boolean','workspace_id:uuid','owner_id:uuid','owner_membership_revision:bigint',
+                       'operation_id:uuid','receipt_id:uuid','display_name:text']
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.personal_workspace')
+                       AND a.attnum>0 AND NOT a.attisdropped)=7
+               AND NOT EXISTS (
+                   SELECT definition FROM (VALUES ('PRIMARY KEY (singleton)'), ('CHECK (singleton)'),
+                       ('UNIQUE (workspace_id)'), ('UNIQUE (operation_id)'), ('UNIQUE (receipt_id)'),
+                       ('CHECK (owner_membership_revision = 1)'),
+                       ('CHECK (operation_id <> ''00000000-0000-0000-0000-000000000000''::uuid)'),
+                       ('CHECK (receipt_id <> ''00000000-0000-0000-0000-000000000000''::uuid)'),
+                       ('CHECK (length(display_name) >= 1 AND length(display_name) <= 128 AND btrim(display_name) = display_name)'),
+                       ('FOREIGN KEY (workspace_id, owner_id, owner_membership_revision) REFERENCES orchestration.workspace_membership_events(workspace_id, principal_id, revision) ON DELETE RESTRICT')
+                   ) required(definition)
+                   EXCEPT SELECT pg_get_constraintdef(c.oid,true) FROM pg_constraint c
+                       WHERE c.conrelid=to_regclass('orchestration.personal_workspace') AND c.convalidated AND NOT c.condeferrable)
+           ))
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
                = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
