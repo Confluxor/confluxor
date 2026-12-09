@@ -235,3 +235,145 @@ it('binds a reviewed correction to the prior same-run outcome and resets confirm
   await screen.findByText('Recorded');
   expect(sent).toEqual([{operation:expect.stringMatching(/^[a-f0-9-]{36}$/),expectedRevision:9,run,candidateDigest:digest,reportDigest:digest,disposition:'Rejected',supersedes:principal,materialRework:false}]);
 });
+
+it('binds run actions and each evidence tab to the selected task and revision until cancellation is terminal', async () => {
+  let state = 'Paused';
+  const writes: string[] = [];
+  open(<Engineer principal={principal} route={{mode:'user',workspace,page:'runs',args:[task,run]}}/>, (url,init) => {
+    if (init?.method === 'POST') {
+      writes.push(url.pathname);
+      state = url.pathname.endsWith('/continue') ? 'Running' : 'Cancelled';
+      return response({effect:'Recorded '+state});
+    }
+    if (url.pathname === runPath) return response({id:run,task,revision:'exact-7',mode:'Build',state,stale:false});
+    if (url.pathname === runPath+'/graph') return response({stages:[{role:'author',state:'Completed',funding:'Local'}]});
+    if (url.pathname === runPath+'/history') return response([{kind:'Admitted',recordedAt:'2026-12-08T06:00:00Z'}]);
+    if (url.pathname === runPath+'/output') return response({summary:'Exact retained output'});
+    return response({version:1,workspace,task,run,stages:[],events:[],timings:[]});
+  });
+  await screen.findByRole('heading',{name:'Build run'});
+  confirm('Continue run');
+  await screen.findByText('Recorded Running');
+  fireEvent.click(screen.getByRole('button',{name:'Stage graph'}));
+  expect((await screen.findByRole('table',{name:'Stage execution and funding'})).textContent).toContain('author');
+  fireEvent.click(screen.getByRole('button',{name:'Engineering output'}));
+  await screen.findByText('Exact retained output');
+  fireEvent.click(screen.getByRole('button',{name:'Run history'}));
+  await screen.findByText('Admitted · 2026-12-08T06:00:00Z');
+  fireEvent.click(screen.getByRole('button',{name:'Candidate & publication'}));
+  expect(screen.getByRole('button',{name:'Load candidate and manifest'})).toBeTruthy();
+  confirm('Cancel run');
+  await screen.findByText('Recorded Cancelled');
+  await waitFor(() => expect((screen.getByRole('button',{name:'Continue run'}) as HTMLButtonElement).disabled).toBe(true));
+  expect((screen.getByRole('button',{name:'Cancel run'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(writes).toEqual([runPath+'/continue',runPath+'/cancel']);
+});
+
+it.each([{id:task,task,revision:'ok'},{id:run,task:other,revision:'ok'},{id:run,task,revision:''}])(
+  'refuses to render action controls for mismatched run evidence %#', async wrong => {
+    open(<Engineer principal={principal} route={{mode:'user',workspace,page:'runs',args:[task,run]}}/>, () => response(wrong));
+    expect((await screen.findByRole('alert')).textContent).toContain('Run identity or revision');
+    expect(screen.queryByRole('button',{name:'Continue run'})).toBeNull();
+  });
+
+it('keeps search cursors scoped to the selected date window and follows the matching run only', async () => {
+  const reads: URL[] = [];
+  open(<Engineer principal={principal} route={{mode:'user',workspace,page:'runs',args:[]}}/>, url => {
+    reads.push(url);
+    if (url.pathname.endsWith('/observability/runs')) return response(url.searchParams.has('after') ? {runs:[],nextAfter:null} :
+      {runs:[{task,run,mode:'Assist',state:'Completed'},{task:'invalid',run:other,mode:'Private'},{task,run:'invalid'}],nextAfter:other});
+    return response([{id:run,task,state:'Completed',mode:'Assist',revision:'r7'}]);
+  });
+  expect((await screen.findByRole('link',{name:/Inspect run/})).getAttribute('href')).toBe('/console/user/'+workspace+'/runs/'+task+'/'+run);
+  expect(reads.some(url => url.pathname.includes('observability'))).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Apply range'}));
+  await screen.findByRole('link',{name:/Assist ·/});
+  expect(screen.queryByRole('link',{name:/Private/})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Next matching runs'}));
+  await screen.findByText('No authorized runs in this interval.');
+  expect(reads.filter(url => url.pathname.endsWith('/observability/runs')).map(url => url.searchParams.get('after'))).toEqual([null,other]);
+});
+
+it('submits clarification only for the verified scope, version and exact named answers', async () => {
+  const scope = {workspace,task,revision:'source-6'};
+  const sent: unknown[] = [];
+  open(<Engineer principal={principal} route={{mode:'user',workspace,page:'clarifications',args:[]}}/>, (url,init) => {
+    if (init?.method === 'POST') { sent.push([url.pathname,JSON.parse(String(init.body))]); return response(null,204); }
+    return response([{task,run,version:8,scope,gaps:[{key:'format',question:'Expected format?'}]}]);
+  });
+  fireEvent.click(await screen.findByRole('button',{name:'Review questions'}));
+  fireEvent.change(screen.getByLabelText('Expected format?'),{target:{value:'Keep markdown'}});
+  fireEvent.click(screen.getByRole('button',{name:'Submit scoped answers'}));
+  await screen.findByText(/Clarification response recorded/);
+  expect(sent).toEqual([['/api/v1/runs/'+run+'/clarification/answer',{version:8,scope,values:{format:'Keep markdown'}}]]);
+  expect((screen.getByRole('button',{name:'Submit scoped answers'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('region',{name:'Answer scoped clarification'})).toBeNull();
+});
+
+it.each([
+  {task,run:0,version:1,scope:{workspace,task,revision:'r'}},
+  {task,run,version:-1,scope:{workspace,task,revision:'r'}},
+  {task,run,version:1,scope:null},
+  {task,run,version:1,scope:{workspace:other,task,revision:'r'}},
+  {task,run,version:1,scope:{workspace,task:other,revision:'r'}},
+  {task,run,version:1,scope:{workspace,task,revision:''}},
+])('rejects an out-of-scope or malformed clarification %# before presenting the answer form', async invalid => {
+  const {fetch} = open(<Engineer principal={principal} route={{mode:'user',workspace,page:'clarifications',args:[]}}/>, () =>
+    response([{...invalid,gaps:[{key:'sensitive',question:'Out of scope prompt'}]}]));
+  fireEvent.click(await screen.findByRole('button',{name:'Review questions'}));
+  await screen.findByText('Clarification scope is invalid. Refresh the run.');
+  expect(screen.queryByText('Out of scope prompt')).toBeNull();
+  expect(fetch.mock.calls.some(([,init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('paginates authorized backlog records, resets the status filter and never carries a prior page into a failed request', async () => {
+  const item = (index:number) => ({id:'00000000-0000-0000-0000-'+String(index+1).padStart(12,'0'),
+    revision:'src-'+index,issue:{key:'ENG-'+index,title:'Assigned '+index,status:index%2 ? 'Open':'Closed'}});
+  let fail = false;
+  const reads: URL[] = [];
+  open(<Engineer principal={principal} route={{mode:'user',workspace,page:'tasks',args:[]}}/>, url => {
+    reads.push(url);
+    if (fail) return response({},403);
+    if (url.searchParams.has('after')) return response([{...item(50),issue:undefined,title:'Imported issue',availability:'Active'}]);
+    return response(Array.from({length:50},(_,i) => item(i)));
+  });
+  await screen.findByRole('link',{name:'Open ENG-0'});
+  fireEvent.change(screen.getByLabelText('Status',{exact:true}),{target:{value:'Open'}});
+  fireEvent.change(screen.getByLabelText('Search this page'),{target:{value:'Assigned 3'}});
+  expect(screen.queryByRole('link',{name:'Open ENG-0'})).toBeNull();
+  expect(screen.getByRole('link',{name:'Open ENG-3'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search this page'),{target:{value:''}});
+  fireEvent.click(screen.getByRole('button',{name:'Next page'}));
+  await screen.findByText('Imported issue');
+  expect(reads.at(-1)?.searchParams.get('after')).toBe(item(49).id);
+  fireEvent.click(screen.getByRole('button',{name:'Previous page'}));
+  await screen.findByRole('link',{name:'Open ENG-0'});
+  fail = true;
+  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('link',{name:'Open ENG-0'})).toBeNull();
+});
+
+it.each([false,true])('summarizes only the authenticated user projections and clears unavailable measurements (denied %s)', async denied => {
+  const {fetch} = open(<Engineer principal={principal} route={{mode:'user',workspace,page:'overview',args:[]}}/>, url => {
+    if (denied) return response({},403);
+    if (url.pathname.endsWith('/backlog')) return response([{id:task,issue:{key:'ENG-7',title:'My retained task'}},{id:null}]);
+    if (url.pathname.endsWith('/runs')) return response([{id:run,task,mode:'Analyze',state:'Running'},{id:run,task:'invalid'},{id:'invalid'}]);
+    if (url.pathname.endsWith('/balance')) return response({balance:{availableUsd:3.25}});
+    return response([]);
+  });
+  if (denied) {
+    await screen.findAllByRole('alert');
+    expect(screen.queryByText('My retained task')).toBeNull();
+    expect(screen.queryByText('3.25')).toBeNull();
+  } else {
+    const mine = await screen.findByRole('link',{name:/ENG-7 · My retained task/});
+    expect(mine.getAttribute('href')).toBe('/console/user/'+workspace+'/tasks/'+task);
+    const recent = await screen.findByRole('link',{name:/Analyze ·/});
+    expect(recent.getAttribute('href')).toBe('/console/user/'+workspace+'/runs/'+task+'/'+run);
+    await screen.findByText('3.25');
+  }
+  expect(new Set(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname))).toEqual(new Set(
+    ['backlog','runs','balance','questions'].map(suffix => base+'/'+suffix)));
+});
