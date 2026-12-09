@@ -62,7 +62,7 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, candidate.Length, timeout.Token, operation, target.ScratchDirectory);
-        var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true",
+        var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true", "-c", "http.sslVersion=tlsv1.2",
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",
             "--force-with-lease=" + reference + ":", "--", url, candidate + ":" + reference);
         if (!OperatingSystem.IsWindows() && target.SshProfile is { } ssh)

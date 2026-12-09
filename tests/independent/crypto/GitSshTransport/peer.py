@@ -86,7 +86,7 @@ async def main(harness, helper, private_parent):
         identity = asyncssh.generate_private_key("ssh-ed25519")
         key = root / "identity"
         key.write_bytes(identity.export_private_key())
-        for case in ("hybrid", "classical-only", "wrong-host", "exposed-identity", "missing-identity"):
+        for case in ("hybrid", "classical-only", "wrong-host", "exposed-identity", "missing-identity", "closed-peer"):
             remote = root / (case + ".git")
             local("init", "-q", "--bare", "--template=", str(remote))
             events = []
@@ -95,6 +95,10 @@ async def main(harness, helper, private_parent):
             peer = await asyncssh.create_server(lambda: Peer(identity, events), "127.0.0.1", 0,
                         server_host_keys=[host], kex_algs=[group], rekey_bytes=96 * 1024, encoding=None,
                         process_factory=lambda ch: serve_git(ch, remote, receive, events))
+            port = peer.get_port()
+            if case == "closed-peer":
+                peer.close()
+                await peer.wait_closed()
             try:
                 # Deployment pins this fixture executable. Only its TCP destination changes. Git,
                 # authentication, host pinning, negotiated-group checks and remote command are real.
@@ -102,7 +106,7 @@ async def main(harness, helper, private_parent):
                 kex = root / (case + ".kex")
                 client.write_text("#!/bin/sh\n" +
                     'if [ -n "${GIT_CONFIG_COUNT+x}" ] || [ -n "${GIT_CONFIG_VALUE_0+x}" ]; then exit 40; fi\n' +
-                    f'{shlex.quote(str(ssh))} -o HostName=127.0.0.1 -o RekeyLimit=64K -p {peer.get_port()} "$@"\n' +
+                    f'{shlex.quote(str(ssh))} -o HostName=127.0.0.1 -o RekeyLimit=64K -p {port} "$@"\n' +
                     'status=$?\nwhile [ "$#" -gt 1 ]; do\n' +
                     '  if [ "$1" = "-E" ]; then\n' +
                     "    /usr/bin/grep -c '^debug1: kex: algorithm: mlkem768x25519-sha256' \"$2\" > " +

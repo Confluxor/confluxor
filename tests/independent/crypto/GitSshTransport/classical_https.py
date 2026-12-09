@@ -62,7 +62,8 @@ def main():
                         ("wrong-root", "localhost", "wrong", pin)):
                     events.clear()
                     url = f"https://{host}:{server.server_port}/fixture.git"
-                    args = [git, "-c", "protocol.version=0", "-c", "http.sslVerify=true", "-c",
+                    args = [git, "-c", "protocol.version=0", "-c", "http.sslVerify=true",
+                            "-c", "http.sslVersion=tlsv1.2", "-c",
                             "http.followRedirects=false", "-c", f"http.sslCAInfo={root / (trust + '.crt')}",
                             "-c", f"http.{url}.pinnedPubkey={wanted}", "ls-remote", "--", url]
                     result = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=6)
