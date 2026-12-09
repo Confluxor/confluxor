@@ -36,8 +36,10 @@ def prepare(cls):
     for name, project in (("worker", "src/Orchestrix.Worker/Orchestrix.Worker.csproj"),
                           ("cli", "tools/OrchestrixCli/OrchestrixCli.csproj"),
                           ("db", "tools/OrchestrixHost/DatabaseOperations.cs")):
+        # The .NET file-based publisher rejects the MSBuild-only worker-count switch.
+        workers = [] if project.endswith(".cs") else ["-m:1"]
         cls.command("dotnet", "publish", str(ROOT / project), "-c", "Release", "--no-self-contained", "--disable-build-servers",
-                    "-m:1", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-o", str(cls.root / name))
+                    *workers, "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-o", str(cls.root / name))
     config = json.loads((ROOT / "docs/deployment/examples/portable-postgresql-test.json").read_bytes())
     for connection in config["database"]["connections"]:
         connection["port"] = cls.port
