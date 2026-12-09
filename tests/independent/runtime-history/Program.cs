@@ -58,7 +58,9 @@ try
     var span=new RuntimeSpan("private-operation","private-trace","private-span",null,Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
         Guid.NewGuid(),time,0.5);
     var statePath=Path.Combine(root.FullName,"operations-v1.json");
-    File.WriteAllBytes(statePath,JsonSerializer.SerializeToUtf8Bytes(new RuntimeHistory(1,deployment,past,[span]),RuntimeTelemetryConfiguration.Json));
+    File.WriteAllBytes(statePath,JsonSerializer.SerializeToUtf8Bytes(new RuntimeHistory(1,deployment,past,
+        [span,span with { Operation="1" },span with { Operation="Recovery",Milliseconds=0 },
+         ..Enumerable.Range(1,20).Select(n=>span with { Operation="Verification", Milliseconds=n })]),RuntimeTelemetryConfiguration.Json));
     using var restored=new RuntimeTelemetry(profile,root.FullName,1,null,null,()=>[]);
     using var other=new RuntimeTelemetry(profile with {Deployment=Guid.NewGuid()},root.FullName,1,null,null,()=>[]);
     Check(InstallationManagementApi.ProjectRuntime(other).State=="awaiting-sample","foreign deployment history excluded");
@@ -90,6 +92,17 @@ try
         s.GetProperty("reconciliation").GetInt64()==i+6 && s.GetProperty("cpuCores").GetDouble()==(i+5)/10d).All(b=>b),"public values match exact aggregate source");
     Check(samples.All(s=>s.EnumerateObject().Count()==6) && !response.Data.Contains("private-") && !response.Data.Contains(deployment.ToString()),
         "no provider, trace, deployment, tenant or job identifiers in projection");
+    var groups=page.GetProperty("timings").EnumerateArray().ToArray();
+    Check(groups.Length==2 && groups[0].GetProperty("operation").GetString()=="Recovery" &&
+        groups[0].GetProperty("smallSample").GetBoolean() && groups[0].GetProperty("p95Ms").GetDouble()==0,
+        "zero-duration observation is reported with its actual small cohort");
+    var verification=groups[1];
+    Check(verification.GetProperty("operation").GetString()=="Verification" && verification.GetProperty("samples").GetInt32()==20 &&
+        verification.GetProperty("p50Ms").GetDouble()==10 && verification.GetProperty("p95Ms").GetDouble()==19 &&
+        verification.GetProperty("p99Ms").GetDouble()==20 && !verification.GetProperty("smallSample").GetBoolean() &&
+        verification.GetProperty("coverage").GetString()=="Retained completed spans","nearest-rank latencies match the retained samples");
+    try { OperationTiming.From("Recovery",[1,double.NaN]);throw new Exception("Invalid evidence accepted"); }
+    catch(InvalidDataException){Check(true,"invalid durations cannot bias a reported percentile");}
     Check(journal.Entries[^1] is {Rule:GovernanceRule.OperationalMonitoring,Outcome:GovernanceOutcome.Resolved} last &&
         last.Actor==actor && last.Deployment==deployment,"journal binds recipient, deployment and completed handoff");
     Check(await Fetch("unscoped")== (401,""),"missing token scope denies read");

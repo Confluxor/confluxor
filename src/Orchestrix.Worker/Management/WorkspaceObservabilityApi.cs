@@ -278,14 +278,8 @@ public static class WorkspaceObservabilityApi
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
     }
 
-    internal static object Timing(string operation, IEnumerable<double> milliseconds)
-    {
-        var sorted = milliseconds.Order().ToArray();
-        double Rank(double fraction) => sorted[(int)Math.Ceiling(sorted.Length * fraction) - 1];
-        return new { Operation = operation, Samples = sorted.Length, MinMs = sorted[0], MaxMs = sorted[^1],
-            SumMs = sorted.Sum(), P50Ms = Rank(.50), P95Ms = Rank(.95), P99Ms = Rank(.99),
-            Coverage = "Retained completed spans", SmallSample = sorted.Length < 20 };
-    }
+    internal static object Timing(string operation, IEnumerable<double> milliseconds) =>
+        OperationTiming.From(operation, milliseconds);
 
     private static bool IsAdministrator(SchedulingSnapshot snapshot, Guid workspace, Guid actor) =>
         SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System).FindMembership(workspace, actor) is
