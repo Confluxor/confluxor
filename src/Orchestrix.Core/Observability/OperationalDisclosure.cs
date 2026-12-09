@@ -8,9 +8,11 @@ public sealed record OperationalRunTarget(Guid Task, Guid Run, string Revision);
 public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string View, string Query,
     IReadOnlyList<OperationalRunTarget> Runs)
 {
-    public bool RequiresAdministrator => View is "execution" or "financial" or "providers" or "quality";
+    private bool IncidentAdministration => View is "incident-notifications" or "incident-policies" or
+        "incident-policy-versions" or "incidents" or "incident-history";
+    public bool RequiresAdministrator => IncidentAdministration || View is "execution" or "financial" or "providers" or "quality";
     public bool Valid => Workspace != Guid.Empty && Actor != Guid.Empty &&
-        View is "runs" or "run" or "self-financial" or "execution" or "financial" or "providers" or "quality" &&
+        (IncidentAdministration || View is "runs" or "run" or "self-financial" or "execution" or "financial" or "providers" or "quality") &&
         Runs.Count <= 25 && (View switch { "run" => Runs.Count == 1, "runs" => true, _ => Runs.Count == 0 }) &&
         Runs.All(r => r.Run != Guid.Empty && r.Task != Guid.Empty && !string.IsNullOrEmpty(r.Revision));
 

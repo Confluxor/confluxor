@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
@@ -33,24 +35,44 @@ internal static class OperationalIncidentApi
                     currentAdmin(context) != actor) return Results.NotFound();
                 context.Items[typeof(OperationalIncidentApi)] = actor;
                 var result = await next(invocation);
+                if (context.Response.HasStarted) return Results.Empty;
                 return currentAdmin(context) == actor &&
                     await store.HasOperationalGrantAsync(workspace, actor, true, deadline.Token) &&
                     currentAdmin(context) == actor ? result : Results.NotFound();
             }
+            catch when (context.Response.HasStarted) { context.Abort(); return Results.Empty; }
             catch (OperationalQueryCapacityException) { return Results.StatusCode(429); }
             catch (Exception e) when (e is PostgreSqlPersistenceException or OperationCanceledException) { return Results.StatusCode(503); }
             finally { context.RequestAborted = initial; slots.Release(); }
         });
         routes.MapGet("/notifications", async (HttpContext context, Guid workspace) =>
-            Results.Json(await store.ReadNotificationInboxAsync(workspace, context.RequestAborted)));
+            await Disclose(context, workspace, "incident-notifications", "",
+                await store.ReadNotificationInboxAsync(workspace, context.RequestAborted), OperationalPolicyWire.Default.ImmutableArrayIncidentDelivery));
         routes.MapGet("/policies", async (HttpContext context, Guid workspace) =>
-            Results.Json((await store.IncidentPoliciesAsync(workspace, context.RequestAborted)).Select(p => p.Policy)));
+            await Disclose(context, workspace, "incident-policies", "",
+                (await store.IncidentPoliciesAsync(workspace, context.RequestAborted)).Select(p => p.Policy).ToImmutableArray(),
+                OperationalPolicyWire.Default.ImmutableArrayOperationalRule));
         routes.MapGet("/policies/{rule:guid}/versions", async (HttpContext context, Guid workspace, Guid rule, int? after) =>
-            after is < 0 or > 1024 ? Results.BadRequest() : Results.Json(await store.IncidentVersionsAsync(workspace, rule, after ?? 0, context.RequestAborted)));
+            after is < 0 or > 1024 ? Results.BadRequest() : await Disclose(context, workspace, "incident-policy-versions",
+                FormattableString.Invariant($"{rule:D}/{after ?? 0}"),
+                await store.IncidentVersionsAsync(workspace, rule, after ?? 0, context.RequestAborted),
+                OperationalPolicyWire.Default.ImmutableArrayOperationalPolicyVersion));
         routes.MapGet("/incidents", async (HttpContext context, Guid workspace) =>
-            Results.Json(await store.ReadIncidentsAsync(workspace, context.RequestAborted)));
+            await Disclose(context, workspace, "incidents", "",
+                await store.ReadIncidentsAsync(workspace, context.RequestAborted), OperationalPolicyWire.Default.ImmutableArrayOperationalIncident));
         routes.MapGet("/incidents/{rule:guid}/history", async (HttpContext context, Guid workspace, Guid rule) =>
-            Results.Json(await store.IncidentHistoryAsync(workspace, rule, context.RequestAborted)));
+            await Disclose(context, workspace, "incident-history", rule.ToString("D"),
+                await store.IncidentHistoryAsync(workspace, rule, context.RequestAborted), OperationalPolicyWire.Default.ImmutableArrayIncidentHistory));
+
+        async Task<IResult> Disclose<T>(HttpContext context, Guid workspace, string view, string resource, T value, JsonTypeInfo<T> serializer)
+        {
+            var actor = Actor(context);
+            var decision = new OperationalDisclosure(workspace, actor, view, resource, []);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value, serializer);
+            var sent = await store.DeliverOperationalResponseAsync(decision, bytes, () => currentAdmin(context) == actor,
+                ct => BoundedResponseHandoff.WriteAsync(context, bytes, ct), context.RequestAborted);
+            return sent ? Results.Empty : Results.NotFound();
+        }
         routes.MapPost("/incidents/{rule:guid}/ack", async (HttpContext context, Guid workspace, Guid rule, long revision) =>
         {
             if (revision <= 0 || context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
@@ -167,6 +189,11 @@ internal sealed partial class RuntimeTelemetry
     internal int IncidentRetentionDays => config.RetentionDays;
 }
 
+[JsonSerializable(typeof(ImmutableArray<IncidentDelivery>))]
+[JsonSerializable(typeof(ImmutableArray<OperationalRule>))]
+[JsonSerializable(typeof(ImmutableArray<OperationalPolicyVersion>))]
+[JsonSerializable(typeof(ImmutableArray<OperationalIncident>))]
+[JsonSerializable(typeof(ImmutableArray<IncidentHistory>))]
 [JsonSerializable(typeof(OperationalRule))]
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true, MaxDepth = 6)]
