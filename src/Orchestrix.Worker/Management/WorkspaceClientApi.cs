@@ -32,7 +32,7 @@ public static class WorkspaceClientApi
                 if (page is null) return Results.NotFound();
                 return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                     new WorkspaceProjection.Members(workspace, cursor, pageSize, page.Value),
-                    () => Actor(context, "workspace:admin") == actor, page.Value, ClientApiJson.Default.ImmutableArrayWorkspaceMembership);
+                    () => CurrentActor(context, "workspace:admin") == actor, page.Value, ClientApiJson.Default.ImmutableArrayWorkspaceMembership);
             }
             var events = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
             return events is { } history
@@ -167,8 +167,10 @@ public static class WorkspaceClientApi
         ApiActor? Actor(HttpContext context, string scope)
         {
             context.Response.Headers.CacheControl = "no-store";
-            return identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
+            return CurrentActor(context,scope);
         }
+        ApiActor? CurrentActor(HttpContext context, string scope) =>
+            identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
         async Task<SchedulingTransaction> Read(HttpContext context) =>
             SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(context.RequestAborted), TimeProvider.System);
         async Task<IResult> Runs(HttpContext context, Guid workspace, Guid? task, Guid? after, int? limit)
