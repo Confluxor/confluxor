@@ -14,6 +14,10 @@ public abstract record WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => Binding.ExpiresAt;
     }
+    public sealed record RegisteredRun(WorkspaceRunObservation View) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => View.Until;
+    }
     public sealed record EngineeringOutput(Guid Workspace, Guid TaskId, Guid Run, Guid Dispatch,
         Orchestrix.Core.Workflows.WorkflowMode Mode, bool Continuation) : WorkspaceProjection;
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;

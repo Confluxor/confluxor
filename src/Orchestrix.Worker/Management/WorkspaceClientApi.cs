@@ -82,25 +82,9 @@ public static class WorkspaceClientApi
             (HttpContext context, Guid workspace, Guid task, Guid? after, int? limit) =>
                 Runs(context, workspace, task, after, limit));
         app.MapGet(root + "/backlog/{task:guid}/runs/{run:guid}",
-            async (HttpContext context, Guid workspace, Guid task, Guid run) =>
-            {
-                if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
-                var row = storage is IWorkspaceRunReader reader
-                    ? Project(await reader.ReadRunStatusAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted))
-                    : VisibleRuns(await Read(context), workspace, actor.PrincipalId, task, run).FirstOrDefault();
-                return row is null ? Results.NotFound() : Results.Json(row, ClientApiJson.Default.ClientRun);
-            });
+            (HttpContext context,Guid workspace,Guid task,Guid run) => RegisteredRun(context,workspace,task,run,false));
         app.MapGet(root + "/backlog/{task:guid}/runs/{run:guid}/history",
-            async (HttpContext context, Guid workspace, Guid task, Guid run) =>
-            {
-                if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
-                var tx = await Read(context);
-                if (!VisibleRuns(tx, workspace, actor.PrincipalId, task, run).Any(r => !r.Stale)) return Results.NotFound();
-                return Results.Json(tx.Snapshot.Clarifications.Where(e => e.JobId == run)
-                    .Select(e => new ClientRunEvent(e.Id, e.Version, e.Kind.ToString(), e.RecordedAt,
-                        e.Actor, e.Inputs.Authority.Scope.Revision)).ToImmutableArray(),
-                    ClientApiJson.Default.ImmutableArrayClientRunEvent);
-            });
+            (HttpContext context,Guid workspace,Guid task,Guid run) => RegisteredRun(context,workspace,task,run,true));
         app.MapGet(root + "/questions", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
             if (Actor(context, "question:read") is not { } actor) return Results.Unauthorized();
@@ -173,6 +157,22 @@ public static class WorkspaceClientApi
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
         async Task<SchedulingTransaction> Read(HttpContext context) =>
             SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(context.RequestAborted), TimeProvider.System);
+        async Task<IResult> RegisteredRun(HttpContext context,Guid workspace,Guid task,Guid run,bool history)
+        {
+            if (Actor(context,"workflow:run") is not { } actor) return Results.Unauthorized();
+            if (storage is not IWorkspaceRunPresentationReader reader) return Results.StatusCode(503);
+            var observed=await reader.ReadWorkspaceRunPresentationAsync(workspace,task,actor.PrincipalId,run,history,context.RequestAborted);
+            if (observed==null) return Results.NotFound();
+            var scope=new WorkspaceProjection.RegisteredRun(observed.Grant);
+            bool Current()=>CurrentActor(context,"workflow:run")==actor;
+            if (!history)
+                return Project(observed.Status) is { } row
+                    ? await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,row,ClientApiJson.Default.ClientRun)
+                    : Results.NotFound();
+            var events=observed.Events.Select(e=>new ClientRunEvent(e.Id,e.Version,e.Kind.ToString(),e.RecordedAt,e.Actor,e.Revision)).ToImmutableArray();
+            return await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,events,ClientApiJson.Default.ImmutableArrayClientRunEvent);
+        }
+
         async Task<IResult> Runs(HttpContext context, Guid workspace, Guid? task, Guid? after, int? limit)
         {
             if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();

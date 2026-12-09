@@ -20,7 +20,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunRe
         var source = await ReadAuthoritySourceAsync(db, task, ct);
         if (source is null || source.Registration.Key.Workspace != workspace) return null;
         var members = await ReadSourceMembersAsync(db, workspace, source, actor, ct);
-        var item = SchedulingTransaction.ReadScopedBacklogItem(workspace, task, actor, source, members, DateTimeOffset.UtcNow);
+        var item = SchedulingTransaction.ReadScopedBacklogItem(workspace, task, actor, source, members, await DirectoryClockAsync(db,ct));
         if (item?.Issue is null) return null;
         using var command = db.Command("""
             SELECT c.event_id, c.job_version, c.event_kind, c.payload::text,
@@ -40,7 +40,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunRe
         new JobCheckpoint(job, first, null, []).Validate();
         if (first.Inputs.Definition is null || !Guid.TryParse(first.Inputs.Authority.Scope.Workspace, out var scope) ||
             scope != workspace) return null;
-        return new(job, first.Inputs, item, rows.GetBoolean(4), rows.GetBoolean(5));
+        return new WorkspaceRunEvidence(job,first.Inputs,item,rows.GetBoolean(4),rows.GetBoolean(5)) {FreshUntil=source.Checkpoint.FreshUntil};
     }
 
     public Task<ImmutableArray<ClarificationEvent>?> ReadQuestionsAsync(Guid workspace, Guid actor, Guid after,

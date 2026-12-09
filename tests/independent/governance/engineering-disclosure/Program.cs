@@ -5,6 +5,7 @@ using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Management;
 
+if (args is ["--run-views"]) { await PresentationChecks.RunClientViewsAsync(); return; }
 if (args is ["--presentations"]) { await PresentationChecks.RunAsync(); return; }
 
 var workspace=Guid.NewGuid();var task=Guid.NewGuid();var run=Guid.NewGuid();var actor=Guid.NewGuid();var dispatch=Guid.NewGuid();
