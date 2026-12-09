@@ -352,3 +352,8 @@ dependencies or prevent operation in compatible classical environments
 unless explicitly required by deployment security policy.
 
 See [architectural decision](docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md).
+
+
+## Post-V1 backlog
+
+Reconsider these items when intended users demonstrate a need: broader configuration editing across installations, additional provider-account or billing integrations, browser management of telemetry destinations and sampling, and finer per-workspace retention, alerts or delegated policy customization. Any future provider integration must retain signed enrollment, credential custody, spending controls and current effect-time authority. V1 uses typed configuration, deployment-owned defaults and its agreed provider and platform routes. [V1 inclusion policy](docs/operating-rules.md#v1-feature-scope-and-engineering-cost)
