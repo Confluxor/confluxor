@@ -468,7 +468,7 @@ public static class ManagementHost
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
                     holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility,
-                    telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue);
+                    telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue, qualifiedRoute: id => catalog?.CredentialRoute(id));
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

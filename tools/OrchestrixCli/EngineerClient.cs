@@ -83,7 +83,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "models-receipt" or "provider-config" or "provider-registration" or "routing" or "execution" or "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"])
+            if (workspace == Guid.Empty && args is not ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "models-receipt" or "model-qualification" or "provider-config" or "provider-registration" or "routing" or "execution" or "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -266,6 +266,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                         method = HttpMethod.Post;
                     }
                     break;
+                case ["platform", "model-qualification", var provider] when provider.Length is > 0 and <= 128 &&
+                    char.IsAsciiLetterOrDigit(provider[0]) && provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '/'):
+                    path = "api/v1/platform/providers/model-qualification?provider=" + Uri.EscapeDataString(provider); break;
                 case ["platform", "capabilities"]:
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "governance-decisions" or "governance-exceptions"]:

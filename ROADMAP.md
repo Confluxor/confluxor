@@ -4,7 +4,7 @@ Guarded hybrid HTTPS for typed work sources has disposable Jira and GitHub wire 
 
 The optional POSIX provider withdrawal has synthetic stock gateway and upstream denial evidence. External service administration and composed ingress rollover still require target qualification. [Provider withdrawal](docs/verification/v06-provider-credential-withdrawal.md)
 
-Installed providers can use separately approved model qualifications, versioned disclosure of approved metadata and an independently granted local custody proof. Target provider and native management qualification remain open. [Provider model verification](docs/verification/v06-provider-model-lifecycle.md)
+Admin and the CLI expose current qualification for installed providers, versioned discovery of approved metadata and an independently granted local custody proof. Target provider and native management qualification remain open. [Provider model verification](docs/verification/v06-provider-model-lifecycle.md)
 
 The private integration candidate includes purpose-scoped model discovery, workspace naming, assigned-run governance, and the Worker and CLI contract for delegated workspace provider eligibility, including serialized adapter handoff. Merge review still depends on exact protected authority, native verification, target-platform qualification, controlled performance and final website selection. [Integrated management](docs/frontend/v06.1/integrated-management.md)
 

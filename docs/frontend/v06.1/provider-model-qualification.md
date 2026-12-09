@@ -42,3 +42,14 @@ different model, the installation still needs the selected signed gateway route,
 recipient, funding and containment evidence for that model. Dynamic enrolment with unknown
 provider endpoints, subscription logins, API-key issuance and upstream revocation remain outside
 this qualification contract. [Gateway authority decision](../../adr/0036-engineering-recipients-and-funding.md)
+
+## Reading the installed qualification
+
+In Admin, use **Check model qualification** beside the installed gateway. The engineer CLI
+uses `platform model-qualification PROVIDER`. Both call
+`GET /api/v1/platform/providers/model-qualification?provider=PROVIDER` with
+`installation.providers.read` and `platform:providers:read`. The versioned result reports the
+exact configured model and revision, required qualification, status when checked and signed route
+status expiry. An unavailable independent review is reported as such on a fresh read. A changed
+qualification during a response suppresses that response. This read reveals no proof file,
+private route URL or credential, and has no effect on invocation or spending.

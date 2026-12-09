@@ -29,25 +29,29 @@ export function referenceList(raw:unknown){
   if(items.length>16 || new Set(items.map(i=>i.ref)).size!==items.length || new Set(items.map(i=>i.provider)).size!==items.length)throw invalid();
   return items;
 }
-export function validationReceipt(raw:unknown,operation:string,selected:Selection){
+export function validationReceipt(raw:unknown,operation:string,selected:Selection,check:'selection'|'custody'='selection'){
   const r=record(raw);
   if(!sameId(r.operation,operation) || r.ref!==selected.ref || !sameId(r.version,selected.version) || r.receipt!==selected.receipt ||
-    r.state!=='selection-validated')throw invalid();
+    (check==='custody' ? r.state!=='custody-verified' || r.upstreamValidity!=='unknown' : r.state!=='selection-validated'))throw invalid();
   return true;
 }
-function CredentialDetail({selected,validate}:{selected:Selection;validate:boolean}){
+function CredentialDetail({selected,validate,verifyCustody}:{selected:Selection;validate:boolean;verifyCustody?:boolean}){
   const view=useRead(route+'/'+selected.ref,raw=>{
     const detail=credentialSelection(raw);
     if(detail.ref!==selected.ref || detail.version!==selected.version || detail.receipt!==selected.receipt || detail.provider!==selected.provider)
       throw invalid();
     return detail;
   });
-  const action=useAction<boolean>(false);
+  const action=useAction<'selection'|'custody'>(false);
   const current=view.error?undefined:view.data;
-  function check(s:Selection){
+  function check(s:Selection,type:'selection'|'custody'){
     const operation=crypto.randomUUID();
-    void action.run(request=>request(route+'/'+s.ref+'/operations',v=>validationReceipt(v,operation,s),
-      {method:'POST',body:{operation,action:'validate-selection',expectedVersion:s.version,expectedReceipt:s.receipt}}));
+    const custody=type==='custody';
+    void action.run(async request=>{
+      await request(route+'/'+s.ref+(custody?'/custody-verification':'/operations'),v=>validationReceipt(v,operation,s,type),
+        {method:'POST',body:{operation,action:custody?'validate-custody':'validate-selection',expectedVersion:s.version,expectedReceipt:s.receipt}});
+      return type;
+    });
   }
   return <section aria-label={'Selected credential reference for '+selected.provider}>
     <Feedback error={view.error} pending={view.isPending}/>
@@ -55,12 +59,15 @@ function CredentialDetail({selected,validate}:{selected:Selection;validate:boole
       <Facts data={{reference:current.ref,version:current.version,mechanism:current.mechanism,recipient:current.recipient,
         purposes:current.purposes.join(', '),receipt:current.receipt,routeQualifiedAtUtc:current.routeQualifiedAtUtc,routeExpiresAtUtc:current.routeExpiresAtUtc}}/>
       <p>Deployment-owned enrollment. Upstream credential validity, qualification and expiry are unknown.</p>
-      {validate && <><button type="button" disabled={action.busy} onClick={()=>check(current)}>Validate selected credential metadata</button>
-        <Feedback error={action.error} pending={action.busy}/>{action.result && <p role="status">Selected public version and receipt verified.</p>}</>}
+      {validate && <button type="button" disabled={action.busy} onClick={()=>check(current,'selection')}>Validate selected credential metadata</button>}
+      {verifyCustody && <button type="button" disabled={action.busy} onClick={()=>check(current,'custody')}>Verify local credential custody</button>}
+      <Feedback error={action.error} pending={action.busy}/>
+      {validate && action.result==='selection' && <p role="status">Selected public version and receipt verified.</p>}
+      {verifyCustody && action.result==='custody' && <p role="status">Local custody verified for this version.</p>}
     </>}
   </section>;
 }
-export function CredentialReferences({validate}:{validate:boolean}){
+export function CredentialReferences({validate,verifyCustody}:{validate:boolean;verifyCustody?:boolean}){
   const [selected,select]=useState('');
   const list=useRead(route,referenceList,{poll:60_000});
   const active=list.data?.find(item=>item.ref===selected);
@@ -70,7 +77,7 @@ export function CredentialReferences({validate}:{validate:boolean}){
       {list.data.length?<label>Enrolled provider<select value={active?.ref??''} onChange={e=>select(e.target.value)}>
         <option value="">Select a provider</option>{list.data.map(item=><option key={item.ref} value={item.ref}>{item.provider}</option>)}</select></label>:
         <p>No public provider credential references are enrolled.</p>}
-      {active && <CredentialDetail key={active.ref+active.receipt+active.version} selected={active} validate={validate}/>}
+      {active && <CredentialDetail key={active.ref+active.receipt+active.version} selected={active} validate={validate} verifyCustody={verifyCustody}/>}
     </>}
   </Panel>;
 }

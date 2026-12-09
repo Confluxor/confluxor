@@ -8,6 +8,7 @@ using Orchestrix.Core;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Observability;
+using Orchestrix.Worker.Inference;
 
 namespace Orchestrix.Worker.Management;
 
@@ -50,7 +51,12 @@ internal sealed partial class InstallationManagementApi
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate",
         [VerifyCredentialCustody] = "platform:credentials:verify-custody"
     };
-    internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
+    internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding,
+        string Location, bool DiscoveryEnabled,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DiscoveryReceiptVersion = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ModelQualificationAvailable = null);
+    internal sealed record ProviderModelQualification(int Version, string Provider, string Model, string? ModelRevision,
+        string Requirement, string Status, DateTimeOffset ObservedAtUtc, DateTimeOffset RouteStatusExpiresAtUtc);
     internal sealed record DiscoveredModels(string Provider, PublicModelIdentifier[] Models, bool HasMore);
     internal sealed record VersionedDiscovery(int Version, string Provider, PublicModelIdentifier[] Models, bool HasMore,
         string Source, DateTimeOffset ObservedAtUtc, DateTimeOffset? ExpiresAtUtc, Guid? SourceRevision, string PageSha256, string Receipt);
@@ -79,6 +85,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(FundingPage))]
     [JsonSerializable(typeof(DiscoveredModels))]
     [JsonSerializable(typeof(VersionedDiscovery))]
+    [JsonSerializable(typeof(ProviderModelQualification))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
@@ -142,7 +149,8 @@ internal sealed partial class InstallationManagementApi
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
         Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null,
         Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null,
-        TelemetryProfiles? telemetryProfiles = null, InstalledModelCatalogue? modelCatalogue = null)
+        TelemetryProfiles? telemetryProfiles = null, InstalledModelCatalogue? modelCatalogue = null,
+        Func<string, QualifiedGateway?>? qualifiedRoute = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -197,7 +205,7 @@ internal sealed partial class InstallationManagementApi
             _ => true
         };
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null, bool discoveryReceipt = false)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null, bool discoveryReceipt = false, bool readModelQualification = false)
         {
             context.Response.Headers.CacheControl = "no-store";
             var verifiesCustody = operation == VerifyCredentialCustody;
@@ -234,9 +242,19 @@ internal sealed partial class InstallationManagementApi
             if (namesCredential && provider != null && !InstalledCredentialReferences.IsDigest(provider) ||
                 operation == ReadCredentials && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
+            if (readModelQualification)
+            {
+                var query = context.Request.Query;
+                if (query.Count != 1 || !query.TryGetValue("provider", out var values) || values.Count != 1 ||
+                    !QualifiedGateway.Identifier(values[0]) ||
+                    context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+                    return Results.BadRequest();
+                provider = values[0];
+            }
             var after = Guid.Empty;
             var limit = 50;
-            if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) : context.Request.Query.Count != 0)
+            if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) :
+                !readModelQualification && context.Request.Query.Count != 0)
                 return Results.BadRequest();
             var deployment = config.Deployment.GetValueOrDefault();
             try
@@ -301,7 +319,7 @@ internal sealed partial class InstallationManagementApi
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
                     (op is not (ReadCredentials or ValidateCredentials or VerifyCredentialCustody) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
-                var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}{(discoveryReceipt ? "/receipt" : null)}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var target = readModelQualification ? $"{Providers}/model-qualification/{provider}" : foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}{(discoveryReceipt ? "/receipt" : null)}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (operation == ProviderConfigurationRead && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
@@ -405,6 +423,25 @@ internal sealed partial class InstallationManagementApi
                 CredentialCheck? check = null;
                 InstalledCredentialReferences.View? verifiedCustody = null;
                 ModelDiscoveryEnrollment.Observation? modelObservation = null;
+                QualifiedGateway? qualificationRoute = null;
+                bool selectedQualificationCurrent = false;
+                if (readModelQualification)
+                {
+                    qualificationRoute = qualifiedRoute?.Invoke(provider!);
+                    if (qualificationRoute is null || qualificationRoute.Route.ProviderId != provider)
+                    {
+                        await Record(decision with { Outcome = GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.NotFound();
+                    }
+                    var at = qualificationRoute.Clock.GetUtcNow();
+                    selectedQualificationCurrent = qualificationRoute.ModelQualificationCurrent;
+                    var qualification = new ProviderModelQualification(1, qualificationRoute.Route.ProviderId,
+                        qualificationRoute.Route.Model, qualificationRoute.Evidence.ModelRevision,
+                        qualificationRoute.RequiresIndependentReview ? "independent-review" : "signed-route",
+                        selectedQualificationCurrent ? "current" : "unavailable", at, qualificationRoute.StatusExpiresAt);
+                    lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(qualification, Wire.Default.ProviderModelQualification);
+                }
                 if (operation is ValidateCredentials or VerifyCredentialCustody)
                 {
                     check = await ReadCredentialCheck(context, verifiesCustody ? "validate-custody" : "validate-selection");
@@ -600,7 +637,9 @@ internal sealed partial class InstallationManagementApi
                     Providers => JsonSerializer.SerializeToUtf8Bytes(new ProviderList((providers?.ListRegistered() ?? [])
                         .Select(r => new Provider(r.Capabilities.ProviderId, r.Enabled && !config.DisabledProviders.Contains(r.Capabilities.ProviderId),
                             model(r.Capabilities.ProviderId), r.Capabilities.ModelDiscovery.ToString(), r.Capabilities.Funding.ToString(),
-                            r.Capabilities.InferenceLocation.ToString(), CanDiscover(r.Capabilities.ProviderId))).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
+                            r.Capabilities.InferenceLocation.ToString(), CanDiscover(r.Capabilities.ProviderId),
+                            CanDiscover(r.Capabilities.ProviderId) ? 1 : null,
+                            qualifiedRoute?.Invoke(r.Capabilities.ProviderId) is null ? null : true)).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
                     PlanConfiguration => JsonSerializer.SerializeToUtf8Bytes(plan!, Wire.Default.PlanResponse),
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
@@ -626,6 +665,8 @@ internal sealed partial class InstallationManagementApi
                         (operation != InfrastructureRead || infrastructure!.Current()) &&
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders() && CanDiscover(provider!) && modelObservation?.Current() == true) &&
+                        (!readModelQualification || ReferenceEquals(qualificationRoute, qualifiedRoute?.Invoke(provider!)) &&
+                            qualificationRoute!.ModelQualificationCurrent == selectedQualificationCurrent) &&
                         (operation != ProviderConfigurationRead || CanManageProviderConfiguration() && generations?.CurrentFiles() != false) &&
                         (!providerRegistration || CanReadRegistrations() && generations?.CurrentFiles() == true) &&
                         (!engineeringRouting || CanReadRouting() && generations?.CurrentFiles() == true) &&
@@ -705,6 +746,8 @@ internal sealed partial class InstallationManagementApi
         app.MapPost(referenceRoute+"/{reference}/custody-verification",(Func<HttpContext,string,Task<IResult>>)
             ((c,reference)=>Handle(c,VerifyCredentialCustody,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapGet("/api/v1/platform/providers/model-qualification", (Func<HttpContext, Task<IResult>>)
+            (c => Handle(c, Providers, readModelQualification: true)));
         app.MapGet(TelemetryProfilePath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, TelemetryProfileRead)));
         foreach (var effect in new[] { "stage", "activate", "rollback" })
             app.MapPost(TelemetryProfilePath + "/" + effect, (Func<HttpContext, Task<IResult>>)
