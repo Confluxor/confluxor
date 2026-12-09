@@ -5,8 +5,9 @@ namespace Orchestrix.Core.Scheduling;
 
 public sealed record PersonalWorkspaceCommand(Guid Operation, long ExpectedRevision, string DisplayName)
 {
-    public bool Valid => Operation != Guid.Empty && ExpectedRevision >= 0 && DisplayName is { Length: > 0 and <= 128 } &&
-        DisplayName.Trim() == DisplayName && DisplayName.IsNormalized() && DisplayName.EnumerateRunes().All(r =>
+    public bool Valid => Operation != Guid.Empty && ExpectedRevision >= 0 && ValidName(DisplayName);
+    public static bool ValidName(string? name) => name is { Length: > 0 and <= 128 } &&
+        name.Trim() == name && name.IsNormalized() && name.EnumerateRunes().All(r =>
             Rune.GetUnicodeCategory(r) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
 }
 public sealed record PersonalWorkspaceClaim(Guid Workspace, Guid Owner, Guid Operation, Guid Receipt, string DisplayName);

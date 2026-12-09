@@ -133,6 +133,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "configuration" or "observability" or "providers" or "finance" or "governance"]:
                     path = $"api/v1/platform/{args[1]}"; break;
+                case ["workspace","rename",var op,var expected,var policy,var name]:
+                    body=WorkspaceDisplayName.Encode(op,expected,policy,name);
+                    method=HttpMethod.Post; path=root+"/settings/display-name"; break;
                 case ["workspace", "settings"]:
                     path = root + "/settings"; break;
                 case ["workspace", "list"]:

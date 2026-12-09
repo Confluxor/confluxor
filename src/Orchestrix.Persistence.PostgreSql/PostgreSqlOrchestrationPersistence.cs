@@ -16,12 +16,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
     private readonly PostgreSqlConnectionSource source;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    public PostgreSqlOrchestrationPersistence(PostgreSqlConnectionSource source)
+    private readonly Orchestrix.Core.Scheduling.WorkspaceNamePolicy? workspaceNames;
+
+    public PostgreSqlOrchestrationPersistence(PostgreSqlConnectionSource source) : this(source,null) { }
+
+    public PostgreSqlOrchestrationPersistence(PostgreSqlConnectionSource source, Orchestrix.Core.Scheduling.WorkspaceNamePolicy? workspaceNames)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (source.Purpose is not (PostgreSqlConnectionPurpose.TestRuntime or PostgreSqlConnectionPurpose.ProductionRuntime))
             throw new ArgumentException("A runtime connection source is required.", nameof(source));
         this.source = source;
+        this.workspaceNames = workspaceNames;
     }
 
     public async Task<PersistenceWriteResult> RegisterProjectAsync(ProjectMetadata project, CancellationToken cancellationToken)

@@ -19,6 +19,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
+            WorkspaceProjection.NameChange n => $"workspace:admin/name/{n.Receipt.Workspace:N}/{n.Receipt.Operation:N}",
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
@@ -29,6 +30,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.History h => h.Workspace,
             WorkspaceProjection.Membership m => m.View.Workspace,
             WorkspaceProjection.Members m => m.Workspace,
+            WorkspaceProjection.NameChange n => n.Receipt.Workspace,
             WorkspaceProjection.Settings s => s.View.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
@@ -41,6 +43,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         {
             var result = await UseAsync(async (connection, committing, ct) =>
             {
+                var scopedNames = projection is WorkspaceProjection.Directory or WorkspaceProjection.Settings or WorkspaceProjection.NameChange
+                    ? workspaceNames : null;
+                using var naming = scopedNames?.Hold();
+                if (scopedNames != null && naming == null) return SchedulingStatus.Deferred;
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
                     var checkpoint = projection is WorkspaceProjection.History history
@@ -107,7 +113,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         return new(reader.GetInt64(0), reader.GetInt64(1));
     }
 
-    private static async Task<SchedulingStatus> ValidateAsync(Session db, Guid actor, WorkspaceProjection scope,
+    private async Task<SchedulingStatus> ValidateAsync(Session db, Guid actor, WorkspaceProjection scope,
         HistoryCheckpoint? checkpoint, CancellationToken ct)
     {
         switch (scope)
@@ -117,7 +123,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (!rows.SequenceEqual(d.Page.Entries.Select(e => e.Membership))) return SchedulingStatus.Conflict;
                 var label = await ReadVisiblePersonalAsync(db, actor, rows.Select(r => r.Workspace).ToArray(), ct);
                 if (d.Page.PersonalDefault != (label?.Owner == actor ? label.Value.Workspace : (Guid?)null)) return SchedulingStatus.Conflict;
-                return d.Page.Entries.All(e => e.DisplayName == (e.Membership.Workspace == label?.Workspace ? label.Value.Name : null))
+                return d.Page.Entries.SequenceEqual(await IncludeNamesAsync(db,rows,label,ct))
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.History h when checkpoint != null:
                 if (await CurrentMembershipAsync(db, h.Workspace, actor, ct) is not
@@ -134,12 +140,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 var page = await CurrentMembersPageAsync(db, m.Workspace, actor, m.After, m.Limit, ct);
                 if (page is null) return SchedulingStatus.Denied;
                 return page.Value.SequenceEqual(m.Rows) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.NameChange n:
+                if (workspaceNames == null || !workspaceNames.Current() || workspaceNames.Digest != n.Policy ||
+                    await CurrentMembershipAsync(db,n.Receipt.Workspace,actor,ct) is not {Role:WorkspaceRole.Administrator,Status:MembershipStatus.Active})
+                    return SchedulingStatus.Denied;
+                return await db.ScalarAsync("""
+                    SELECT EXISTS(SELECT FROM orchestration.workspace_name_events
+                        WHERE workspace_id=$1 AND operation_id=$2 AND actor_id=$3 AND revision=$4 AND deployment_id=$5 AND policy_digest=$6)
+                    """,ct,Uuid(n.Receipt.Workspace),Uuid(n.Receipt.Operation),Uuid(actor),Big(n.Receipt.Revision),Uuid(workspaceNames.Deployment),Text(n.Policy)) is true
+                    ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.Settings s:
                 if (await CurrentMembershipAsync(db, s.View.Workspace, actor, ct) is not { Status: MembershipStatus.Active })
                     return SchedulingStatus.Denied;
                 var personal = await ReadVisiblePersonalAsync(db, actor, [s.View.Workspace], ct);
-                var expected = personal?.Workspace == s.View.Workspace ? new WorkspaceSettingsView(s.View.Workspace,1,"bootstrap",personal.Value.Name)
-                    : new(s.View.Workspace,0,"declarative",null);
+                var expected = (await ReadNameViewsAsync(db,[s.View.Workspace],personal,ct))[s.View.Workspace];
                 return expected == s.View ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.BootstrapStatus s:
                 if (!await OwnerFenceCurrentAsync(db,actor,s.AuthorityReceipt,ct)) return SchedulingStatus.Denied;

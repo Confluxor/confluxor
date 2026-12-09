@@ -83,6 +83,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'engineering_generation' WHERE to_regclass('orchestration.engineering_generation') IS NOT NULL
             UNION ALL SELECT 'accounting','global_funding_ceilings' WHERE to_regclass('accounting.global_funding_ceilings') IS NOT NULL
             UNION ALL SELECT 'accounting','funding_wake_progress' WHERE to_regclass('accounting.funding_wake_progress') IS NOT NULL
+            UNION ALL SELECT 'orchestration','workspace_name_events' WHERE to_regclass('orchestration.workspace_name_events') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -302,6 +303,17 @@ internal static class PortableBoundarySql
                  AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
                  AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
            ))
+           AND (to_regclass('orchestration.workspace_name_events') IS NULL OR (
+               (SELECT count(*)=7 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                   ARRAY['workspace_id:uuid','revision:bigint','deployment_id:uuid','actor_id:uuid','operation_id:uuid','policy_digest:text','display_name:text']
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.workspace_name_events') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=5 AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                   'PRIMARY KEY (workspace_id, revision)','UNIQUE (workspace_id, operation_id)','CHECK (revision > 0)',
+                   'CHECK (policy_digest ~ ''^[a-f0-9]{64}$''::text)',
+                   'CHECK (length(display_name) >= 1 AND length(display_name) <= 128 AND btrim(display_name) = display_name)']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.workspace_name_events'))
+           ))
            AND (to_regclass('accounting.funding_wake_progress') IS NULL OR (
                (SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -418,6 +430,7 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.engineering_generation') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.global_funding_ceilings') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.funding_wake_progress') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.workspace_name_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
