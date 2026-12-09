@@ -10,6 +10,7 @@ namespace Orchestrix.Worker.Workflows;
 public sealed record LocalGitReviewTarget(Guid Workspace, string RepositoryKey, string RepositoryId,
     string Repository, string TargetBranch, string Directory, ImmutableHashSet<Guid> Reviewers)
 {
+    internal string? ReviewedObjectDirectory { get; init; }
     public string? ScratchDirectory { get; init; }
     public GitBranchTransport Transport { get; init; } = GitBranchTransport.Https;
     public bool RequireHybridTransport { get; init; }

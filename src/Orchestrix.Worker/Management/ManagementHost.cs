@@ -119,6 +119,11 @@ public static class ManagementHost
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            var publicationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_FILE");
+            var publicationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
+            if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
+                (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
+                throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
@@ -138,7 +143,8 @@ public static class ManagementHost
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
-                var publisher = rehearsalPublisher?.Invoke();
+                var publisher = publicationFile is null ? rehearsalPublisher?.Invoke() :
+                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current);
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,

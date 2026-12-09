@@ -12,6 +12,8 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
     private readonly FileEngineeringCandidateStore store;
     private readonly string objects;
 
+    internal string ObjectDirectory => objects;
+
     internal StockDraftArtifacts(StockEngineeringCatalog catalog, FileEngineeringCandidateStore store)
     {
         this.catalog = catalog;
