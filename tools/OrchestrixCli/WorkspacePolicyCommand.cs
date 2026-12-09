@@ -28,11 +28,23 @@ internal static class WorkspacePolicyCommand
             row.TryGetProperty("routingLimit", out var routing) && routing.ValueKind == JsonValueKind.Object &&
             Integer(routing, "maximumFallbacks", maximumFallbacks) && StringArray(routing, "modelRevisionRefs", modelRefs) &&
             StringArray(routing, "fundingClasses", funding);
-        return JsonSerializer.SerializeToUtf8Bytes(new
+        using var body = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(body))
         {
-            version = 2, operation = id, expectedRevision = expected, expectedInstallationRevision = installation,
-            allowedProviderRefs = providers, routingLimit = new { maximumFallbacks, modelRevisionRefs = modelRefs, fundingClasses = funding }
-        });
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 2);
+            writer.WriteString("operation", id);
+            writer.WriteNumber("expectedRevision", expected);
+            writer.WriteString("expectedInstallationRevision", installation);
+            WriteStrings(writer, "allowedProviderRefs", providers);
+            writer.WriteStartObject("routingLimit");
+            writer.WriteNumber("maximumFallbacks", maximumFallbacks);
+            WriteStrings(writer, "modelRevisionRefs", modelRefs);
+            WriteStrings(writer, "fundingClasses", funding);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return body.ToArray();
     }
 
     internal static byte[] Governance(Guid workspace, Guid principal, Guid rule, string operation, string revision, string grant,
@@ -56,11 +68,29 @@ internal static class WorkspacePolicyCommand
             row.TryGetProperty("expiresAtUtc", out var expiryValue) && (expiresAt is null
                 ? expiryValue.ValueKind == JsonValueKind.Null : expiryValue.ValueKind == JsonValueKind.String &&
                     expiryValue.TryGetDateTimeOffset(out var expiryTime) && expiryTime == expiresAt);
-        return JsonSerializer.SerializeToUtf8Bytes(new
+        using var body = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(body))
         {
-            version = 1, operation = id, expectedRevision = expected, expectedGrantRevision = grant,
-            policyVersion = selected, policyDigest, state, expiresAtUtc = expiresAt
-        });
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteString("operation", id);
+            writer.WriteNumber("expectedRevision", expected);
+            writer.WriteString("expectedGrantRevision", grant);
+            writer.WriteNumber("policyVersion", selected);
+            writer.WriteString("policyDigest", policyDigest);
+            writer.WriteString("state", state);
+            if (expiresAt is { } expiryTime) writer.WriteString("expiresAtUtc", expiryTime);
+            else writer.WriteNull("expiresAtUtc");
+            writer.WriteEndObject();
+        }
+        return body.ToArray();
+    }
+
+    private static void WriteStrings(Utf8JsonWriter writer, string key, string[] values)
+    {
+        writer.WriteStartArray(key);
+        foreach (var value in values) writer.WriteStringValue(value);
+        writer.WriteEndArray();
     }
 
     internal static bool PolicyVersion(string value, out int version) =>

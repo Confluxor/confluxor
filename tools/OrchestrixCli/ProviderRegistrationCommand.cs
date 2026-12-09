@@ -27,8 +27,24 @@ internal static class ProviderRegistrationCommand
             declarationId = id;
             source = version;
         }
-        return JsonSerializer.SerializeToUtf8Bytes(new { version = 1, operation = op, expectedVersion = expected,
-            expectedInventory = inventory, expectedBase, provider, action, target = generation, declaration = declarationId,
-            sourceVersion = source });
+        using var body = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteString("operation", op);
+            writer.WriteNumber("expectedVersion", expected);
+            writer.WriteString("expectedInventory", inventory);
+            writer.WriteString("expectedBase", expectedBase);
+            writer.WriteString("provider", provider);
+            writer.WriteString("action", action);
+            writer.WriteString("target", generation);
+            if (declarationId is { } id) writer.WriteString("declaration", id);
+            else writer.WriteNull("declaration");
+            if (source is { } version) writer.WriteNumber("sourceVersion", version);
+            else writer.WriteNull("sourceVersion");
+            writer.WriteEndObject();
+        }
+        return body.ToArray();
     }
 }
