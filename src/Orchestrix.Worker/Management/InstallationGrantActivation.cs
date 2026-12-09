@@ -89,7 +89,7 @@ internal static partial class InstallationGrantActivation
     {
         var receipt = Active(path, deployment);
         var declaration = InstallationManagementApi.ReadDeclaration(path, deployment);
-        return receipt?.Revision == declaration.Revision ? declaration :
+        return receipt?.Revision == declaration.Revision ? declaration with { Activation = receipt.Id } :
             throw new InvalidDataException("The grant declaration has no matching activation.");
     }
 
@@ -102,9 +102,9 @@ internal static partial class InstallationGrantActivation
         file.Flush(true);
     }
 
-    internal static void Activate(string path, Guid deployment, string expected, string approved)
+    internal static Guid Activate(string path, Guid deployment, string expected, string approved)
     {
-        if (deployment == Guid.Empty || expected != First && !Digest(expected) || !Digest(approved))
+        if (deployment == Guid.Empty || expected != First && (!Guid.TryParseExact(expected, "D", out var expectedId) || expectedId == Guid.Empty || expectedId.ToString("D") != expected) || !Digest(approved))
             throw new InvalidDataException("An exact deployment, prior revision and approved digest are required.");
         var parent = Parent(path);
         using var directory = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(parent) :
@@ -112,14 +112,18 @@ internal static partial class InstallationGrantActivation
         using var gate = Hold(path, writer:true);
         var declaration = InstallationManagementApi.ReadDeclaration(path, deployment);
         var prior = Active(path, deployment);
-        if ((prior?.Revision ?? First) != expected || declaration.Revision != approved)
-            throw new InvalidDataException("Stale installation activation or declaration digest.");
-        if (approved == prior?.Revision) return;
+        if (declaration.Revision != approved)
+            throw new InvalidDataException("Staged declaration differs from approval.");
+        var priorId = prior?.Id.ToString("D") ?? First;
+        if (prior != null && approved == prior.Revision &&
+            (expected == priorId || expected == (prior.Previous?.ToString("D") ?? First))) return prior.Id;
+        if (priorId != expected)
+            throw new InvalidDataException("Stale installation activation receipt.");
         using var windowsActor = OperatingSystem.IsWindows() ? System.Security.Principal.WindowsIdentity.GetCurrent() : null;
         var actor = OperatingSystem.IsWindows() ? windowsActor?.User?.Value :
             "uid/" + PosixPrivateStorage.User.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (actor == null) throw new InvalidDataException("Missing local operator identity.");
-        var receipt = new Receipt(1, Guid.NewGuid(), deployment, prior?.Id, expected, approved, actor, DateTimeOffset.UtcNow);
+        var receipt = new Receipt(1, Guid.NewGuid(), deployment, prior?.Id, prior?.Revision ?? First, approved, actor, DateTimeOffset.UtcNow);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(receipt, GrantReceiptJson.Default.Receipt);
         var record = path + "." + receipt.Id.ToString("N") + ".receipt";
         var temporary = record + ".pending";
@@ -136,16 +140,23 @@ internal static partial class InstallationGrantActivation
             }
         }
         finally { File.Delete(temporary); }
+        return receipt.Id;
     }
 
     internal static int Run(string[] args)
     {
         try
         {
+            if (args is ["status", var file, var owner] && Guid.TryParseExact(owner, "D", out var installation) && installation != Guid.Empty)
+            {
+                using var gate = Hold(file, writer:false);
+                var current = Active(file, installation) ?? throw new InvalidDataException("Missing activation.");
+                Console.WriteLine(current.Id.ToString("D"));
+                return 0;
+            }
             if (args is not ["activate", var path, var id, var expected, var approved] || !Guid.TryParseExact(id, "D", out var deployment))
                 throw new InvalidDataException();
-            Activate(path, deployment, expected, approved);
-            Console.WriteLine("Installation grant activation confirmed.");
+            Console.WriteLine(Activate(path, deployment, expected, approved).ToString("D"));
             return 0;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)

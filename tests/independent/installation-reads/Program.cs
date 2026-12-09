@@ -16,7 +16,9 @@ var root = Directory.CreateTempSubdirectory("installation-reads-");
 var grantPath = Path.Combine(root.FullName, "grants.json");
 var journal = new Journal();
 var count = 0;
-var activeRevision = "uninitialized";
+var activeRevision = "";
+var activeReceipt = "uninitialized";
+var lastOperatorOutput = "";
 int Operator(string expected, string approved)
 {
     var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute=false, RedirectStandardOutput=true, RedirectStandardError=true };
@@ -24,6 +26,7 @@ int Operator(string expected, string approved)
         deployment.ToString("D"), expected, approved }) start.ArgumentList.Add(arg);
     using var child = System.Diagnostics.Process.Start(start) ?? throw new IOException("Missing operator.");
     if (!child.WaitForExit(10000)) throw new TimeoutException("Operator deadline.");
+    lastOperatorOutput = child.StandardOutput.ReadToEnd().Trim();
     return child.ExitCode;
 }
 try
@@ -119,12 +122,20 @@ try
         evidence.EnumerateObject().Count() != 6 || audit.RootElement.GetProperty("source").GetString() != "retained-operational-events" ||
         journal.DeploymentRead != deployment) throw new InvalidDataException("Unscoped or misrepresented audit evidence.");
     WriteGrants();
+    var firstReceipt = activeReceipt;
+    WriteGrants(false);
+    var nextReceipt = activeReceipt;
+    WriteGrants();
+    if (firstReceipt == activeReceipt || Operator(firstReceipt, activeRevision) == 0 ||
+        Operator(nextReceipt, activeRevision) != 0 || lastOperatorOutput != activeReceipt)
+        throw new InvalidDataException("Reactivated contents accepted stale authority or lost replay identity.");
+    count += 3;
     var handoff = new HeldStream();
     var writing = Read("platform/observability", "admin", 200, destination:handoff);
     await handoff.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
     try
     {
-        if (Operator(activeRevision, activeRevision) == 0 || journal.Decisions[^1].Outcome != GovernanceOutcome.Unconfirmed)
+        if (Operator(activeReceipt, activeRevision) == 0 || journal.Decisions[^1].Outcome != GovernanceOutcome.Unconfirmed)
             throw new InvalidDataException("A concurrent operator acknowledged activation during actual response delivery.");
         count++;
     }
@@ -136,12 +147,12 @@ try
     var hold = leaseType.GetMethod("Hold", BindingFlags.Static | BindingFlags.NonPublic)!;
     using ((IDisposable)hold.Invoke(null, [grantPath, false])!)
     {
-        if (Operator(activeRevision, activeRevision) == 0) throw new InvalidDataException("Another process acknowledged an activation during a delivery lease.");
+        if (Operator(activeReceipt, activeRevision) == 0) throw new InvalidDataException("Another process acknowledged an activation during a delivery lease.");
         using var second = (IDisposable)hold.Invoke(null, [grantPath, false])!;
         count += 2;
     }
-    if (Operator("uninitialized", activeRevision) == 0 || Operator(activeRevision, new string('0',64)) == 0 ||
-        Operator(activeRevision, activeRevision) != 0) throw new InvalidDataException("Activation CAS failed.");
+    if (Operator("uninitialized", activeRevision) == 0 || Operator(activeReceipt, new string('0',64)) == 0 ||
+        Operator(activeReceipt, activeRevision) != 0) throw new InvalidDataException("Activation CAS failed.");
     count += 3;
     var original = File.ReadAllBytes(grantPath);
     File.WriteAllText(grantPath, JsonSerializer.Serialize(new { version=1, deployment, grants=Array.Empty<object>() }));
@@ -167,7 +178,8 @@ string WriteGrants(bool enabled = true, string operation = "installation.observa
     File.WriteAllBytes(temp, bytes);
     File.Move(temp, grantPath, true);
     var next = Convert.ToHexStringLower(SHA256.HashData(bytes));
-    if (Operator(activeRevision, next) != 0) throw new InvalidDataException("Trusted operator activation failed.");
+    if (Operator(activeReceipt, next) != 0 || !Guid.TryParseExact(lastOperatorOutput, "D", out _)) throw new InvalidDataException("Trusted operator activation failed.");
+    activeReceipt = lastOperatorOutput;
     return activeRevision = next;
 }
 sealed class Links(Guid admin, Guid other) : IApiIdentityLinks

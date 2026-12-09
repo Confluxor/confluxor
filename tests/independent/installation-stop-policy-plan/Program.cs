@@ -21,8 +21,7 @@ void Grant(bool allow = true, bool read = true)
     File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(new { version = 1, deployment, grants = entries }));
     File.Move(temp, file, true);
     var next = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
-    InstallationGrantActivation.Activate(file, deployment, activeRevision, next);
-    activeRevision = next;
+    activeRevision = InstallationGrantActivation.Activate(file, deployment, activeRevision, next).ToString("D");
 }
 try
 {

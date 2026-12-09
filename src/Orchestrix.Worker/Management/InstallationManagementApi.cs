@@ -27,7 +27,7 @@ internal sealed partial class InstallationManagementApi
     internal sealed record ProviderList(Provider[] Providers);
     internal sealed record Entry(Guid Principal, string Operation);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
-    internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants);
+    internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants, Guid Activation = default);
     internal sealed record Decision(Guid Request, string Rule, string Outcome, DateTimeOffset ObservedAtUtc, string? PolicyDigest, string? ArtifactDigest);
     internal sealed record RecentDecisions(Decision[] Decisions, bool HasMore, string Source);
     internal sealed record Grant(string Operation, string Scope, string Revision);
@@ -177,7 +177,7 @@ internal sealed partial class InstallationManagementApi
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
                     if (Authorize(scope) != actor || operation == PlanConfiguration && !CanReadPlanInputs() ||
-                        InstallationGrantActivation.Read(path, deployment).Revision != current.Revision)
+                        InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
                         ManagementGovernanceHttp.AlreadyRecorded(context);
