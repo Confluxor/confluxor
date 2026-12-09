@@ -124,6 +124,12 @@ public static class ManagementHost
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            var generationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_GENERATIONS_FILE");
+            var generationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_GENERATIONS_SHA256");
+            if ((generationFile is null) != (generationPin is null) || generationFile != null &&
+                (engineeringFile == null || operationConfiguration.Deployment == null || scheduling is not IEngineeringGenerationStore))
+                throw new InvalidOperationException("Engineering generation selection requires deployment-owned inventory, pin and durable storage.");
+            EngineeringGenerations? generations = null;
             var publicationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_FILE");
             var publicationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
@@ -143,7 +149,15 @@ public static class ManagementHost
                 throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
             if (engineeringFile is not null)
             {
-                catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                if (generationFile != null)
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    generations = await EngineeringGenerations.Load(generationFile,generationPin!,operationConfiguration.Deployment!.Value,engineeringFile,
+                        scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
+                        Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
+                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null);
+                }
+                catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: epoch is null ? null : epoch.Current);
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
@@ -417,7 +431,7 @@ public static class ManagementHost
             {
                 MapIdentity(app, identity, questions);
                 InstallationManagementApi.Map(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id));
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
