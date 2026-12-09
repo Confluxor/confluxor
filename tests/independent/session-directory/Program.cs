@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Orchestrix.Cli;
 using Orchestrix.Core.Scheduling;
 
@@ -44,6 +45,17 @@ Check(await cli.ExecuteAsync(["workspace", "list", "--limit", "101"], true, true
 foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration"), ("providers", "platform/providers") })
     Check(await cli.ExecuteAsync(["platform", command], true, true) == 0 && httpHandler.Paths[^1] == "/api/v1/" + route,
         "installation reads use the workspace-independent authority endpoint");
+using var planner = new PlanHandler();
+using var previewHttp = new HttpClient(planner);
+var previewCli = new EngineerClient(previewHttp, new Uri("https://management.invalid"), output);
+previewCli.SignIn("synthetic-fixture");
+var digest = new string('a', 64);
+Check(await previewCli.ExecuteAsync(["platform","plan",digest,"enabled","disabled","enabled","model-a"],true,true) == 0 &&
+    planner.Requests == 1, "workspace-less CLI plans a typed deployment configuration");
+Check(await previewCli.ExecuteAsync(["platform","plan",digest,"enabled","never","enabled"],true,true) != 0 &&
+    planner.Requests == 1, "invalid local switches produce no request");
+Check(await previewCli.ExecuteAsync(["platform","plan",digest,"enabled","disabled","enabled","duplicate","duplicate"],true,true) != 0 &&
+    planner.Requests == 1, "duplicate provider identifiers produce no request");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
 
 void Check(bool condition, string label)
@@ -81,5 +93,25 @@ sealed class DirectoryHandler : HttpMessageHandler
         {
             Content = new StringContent("""{"entries":[],"nextAfter":null,"asOfUtc":"2026-01-01T00:00:00Z"}""", Encoding.UTF8, "application/json")
         });
+    }
+}
+
+sealed class PlanHandler : HttpMessageHandler
+{
+    public int Requests { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Requests++;
+        if (request.Method != HttpMethod.Post || request.RequestUri!.PathAndQuery != "/api/v1/platform/configuration/plan" ||
+            request.Headers.Authorization?.Parameter != "synthetic-fixture")
+            throw new InvalidOperationException("Unexpected preview route.");
+        using var doc = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
+        var plan = doc.RootElement;
+        var controls = plan.GetProperty("proposed");
+        if (plan.GetProperty("version").GetInt32() != 1 || plan.GetProperty("expectedRevision").GetString() != new string('a',64) ||
+            !controls.GetProperty("admissionEnabled").GetBoolean() || controls.GetProperty("dispatchEnabled").GetBoolean() ||
+            !controls.GetProperty("publicationEnabled").GetBoolean() || controls.GetProperty("disabledProviders")[0].GetString() != "model-a")
+            throw new InvalidOperationException("CLI plan changed the caller's reviewed fields.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
     }
 }

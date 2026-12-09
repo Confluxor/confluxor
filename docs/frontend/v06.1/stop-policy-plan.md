@@ -40,3 +40,5 @@ around a successful delivery. The preview ends with the response. Deployment
 configuration, running controls and workspace resources retain their existing
 owners. Applying a change still requires the deployment's supported external
 declaration and restart workflow.
+
+The headless equivalent is `platform plan REVISION ADMISSION DISPATCH PUBLICATION [DISABLED_PROVIDER ...]`. Supply `enabled` or `disabled` for each switch. The CLI sends a typed preview and cannot activate the proposed state.
