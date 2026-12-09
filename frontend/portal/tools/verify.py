@@ -56,6 +56,7 @@ CRITICAL_MODULES = {
     "src/pages/configuration-lifecycle.tsx": "managed startup versioning, activation and rollback",
     "src/pages/configuration-plan.tsx": "versioned deployment configuration previews",
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
+    "src/pages/personal-governance.tsx": "exact principal and run personal decision evidence",
     "src/pages/installation-governance.tsx": "scope-bound retained installation decisions",
     "src/pages/funding-ceiling.tsx": "exact USD ceilings with current installation authority",
     "src/pages/installation-finance.tsx": "exact global resource amounts",

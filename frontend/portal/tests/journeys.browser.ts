@@ -646,3 +646,13 @@ test('@critical @responsive global USD ceilings respect account bounds and a sep
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await expect(panel).toHaveCount(0);
 });
+
+test('@critical @responsive personal governance shows only the selected assigned run',async ({page,request}) => {
+  await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
+  await page.getByRole('button',{name:'Governance evidence',exact:true}).click();
+  const decisions=page.getByRole('table',{name:'Personal decisions for this run'});
+  await expect(decisions).toContainText('DispatchAuthority');
+  await expect(decisions).toContainText('Unconfirmed');
+  await expect(page.getByRole('button',{name:'Next decisions'})).toBeDisabled();
+  await a11y(page);
+});

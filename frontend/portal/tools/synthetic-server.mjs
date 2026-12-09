@@ -397,6 +397,12 @@ async function serve(request, response) {
     }
     return fail(response,409);
   }
+  if (resource === 'self' && a === 'governance') {
+    if (workspace !== W || principal !== USER || searchParams.get('task') !== T || searchParams.get('run') !== R) return fail(response,404);
+    return json(response,{workspace:W,task:T,run:R,coverage:'retained-personal-run-decisions',
+      suppression:'unattributed-and-other-recipients-excluded',watermark:stamp,nextAfter:null,
+      rows:[{request:DISPATCH,rule:'DispatchAuthority',outcome:'Unconfirmed',observedAtUtc:stamp}]});
+  }
   if (resource === 'observability') {
     if (a === 'incidents') {
       if (!b) return json(response,[{rule:RULE,revision:state.incidentRevision,policyVersion:1,state:state.incident,severity:2,evaluatedAt:stamp}]);

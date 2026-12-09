@@ -2400,6 +2400,46 @@
           "test_integrated_directory_onboarding_and_withdrawal"
         ]
       }
+    },
+    {
+      "id": "engineer.personal-governance",
+      "interface": "engineer",
+      "route": "/console/user/{workspace}/runs/{task}/{run}",
+      "requiredPermission": "workspace:read with current active membership and exact current task assignment, source revision and run registration",
+      "identityScope": "Current interactive principal and the selected engineering run",
+      "interaction": "Read or page latest retained personal governance decisions",
+      "endpoint": "GET /api/v1/workspaces/{workspace}/self/governance",
+      "request": "Exact task and run with optional bounded limit and exclusive request UUID cursor",
+      "response": "Latest retained attributed decision per request with coverage, suppression, watermark and continuation",
+      "expectedVisible": "Request, rule, outcome and UTC observation only",
+      "durableState": "Sealed disclosure intent, allowed handoff and completion in the governance journal",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current resource authority, exact response digest and separate disclosure decision",
+      "acceptance": {
+        "positive": "Read matching exact task and run",
+        "negative": "Conceal another actor, tenant, recipient or run",
+        "failureRecovery": "Hide stale rows after denial or refresh failure"
+      },
+      "automatedTest": "personal-governance.unit.tsx, journeys.browser.ts and test_individual_workflow",
+      "testClassification": "component, synthetic browser, Worker and CLI with SQL evidence",
+      "status": "bound",
+      "environmentA": "component-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/personal-governance.unit.tsx :: pages exact personal decisions and removes prior evidence after withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "firefox :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "mobile :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "webkit :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run"
+        ],
+        "baseline": [
+          "test_individual_workflow"
+        ]
+      }
     }
   ],
   "previousCandidate": {

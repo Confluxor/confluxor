@@ -96,6 +96,22 @@ class BaselineBrowser(BaselineFixture):
         outcome = self.api("GET", base + "/reports/tasks/" + self.task)[1]
         self.assertTrue(any(row["run"] == report["runs"]["Analyze"] and row["disposition"] == "Accepted"
                             for row in outcome["outcomes"]))
+        if INTEGRATION:
+            run = report["runs"]["Analyze"]
+            governed = report["governance"]
+            cli = self.cli("observe", "run-governance", self.task, run, "--limit", "25")
+            self.assertEqual(governed["rows"], cli["rows"])
+            self.assertEqual(governed["suppression"], cli["suppression"])
+            path = f"{base}/self/governance?task={self.task}&run={run}"
+            self.assertEqual(404, self.api("GET", path, subject="outsider")[0])
+            self.assertEqual(404, self.api("GET", path.replace(run, str(uuid.uuid4())))[0])
+            for row in governed["rows"]:
+                self.assertEqual({"request","rule","outcome","observedAtUtc"},set(row))
+                request = str(uuid.UUID(row["request"]))
+                retained = self.sql("orchestrix_test", f"""SELECT governance->>'actor'
+                    FROM observability.operational_events WHERE workspace_id='{self.workspace}' AND task_id='{self.task}'
+                     AND run_id='{run}' AND governance->>'request'='{request}' ORDER BY sequence DESC LIMIT 1""")
+                self.assertEqual(self.owner,retained.stdout.strip())
         for mode, run in report["runs"].items():
             self.assertEqual(str(uuid.UUID(run)), run)
             run_path = f"{base}/backlog/{self.task}/runs/{run}"
@@ -504,7 +520,7 @@ class BaselineBrowser(BaselineFixture):
                 der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
                 data = dict(origin=application_origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
-                            directoryMaterial=self.directory_material if journey == "directory" else None,
+                            integrated=bool(INTEGRATION), directoryMaterial=self.directory_material if journey == "directory" else None,
                             generationMaterial=self.generation_material if journey.startswith("engineering-") else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],

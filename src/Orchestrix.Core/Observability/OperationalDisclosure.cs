@@ -10,8 +10,8 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
 {
     public bool RequiresAdministrator => View is "execution" or "financial" or "providers" or "quality";
     public bool Valid => Workspace != Guid.Empty && Actor != Guid.Empty &&
-        View is "runs" or "run" or "self-financial" or "execution" or "financial" or "providers" or "quality" &&
-        Runs.Count <= 25 && (View switch { "run" => Runs.Count == 1, "runs" => true, _ => Runs.Count == 0 }) &&
+        View is "runs" or "run" or "self-governance" or "self-financial" or "execution" or "financial" or "providers" or "quality" &&
+        Runs.Count <= 25 && (View switch { "run" or "self-governance" => Runs.Count == 1, "runs" => true, _ => Runs.Count == 0 }) &&
         Runs.All(r => r.Run != Guid.Empty && r.Task != Guid.Empty && !string.IsNullOrEmpty(r.Revision));
 
     public string ResourceDigest()
