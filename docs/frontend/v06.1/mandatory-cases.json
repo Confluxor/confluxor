@@ -1,5 +1,7 @@
 {
   "unit": {
+    "tests/engineering-execution.unit.tsx :: validates execution mechanism, partition and listener readiness without exposing source paths": 1,
+    "tests/engineering-execution.unit.tsx :: uses the exact execution declaration for portal activation and reports pending Worker restart": 1,
     "tests/engineering-routing.unit.tsx :: rejects malformed or duplicate approved variants and withholds private input": 1,
     "tests/engineering-routing.unit.tsx :: binds portal routing activation to the exact declaration and preserves the running view until restart": 1,
     "tests/provider-registration.unit.tsx :: keeps provider registration authority separate from existing provider configuration": 1,

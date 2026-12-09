@@ -42,17 +42,17 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(RoutingReceipt))]
     private sealed partial class RoutingWire : JsonSerializerContext;
 
-    private static Guid RoutingOperation(Guid operation)
+    private static Guid VariantOperation(string family, Guid operation)
     {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"engineering-routing/v1\n{operation:D}"));
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"engineering-{family}/v1\n{operation:D}"));
         bytes[6] = (byte)((bytes[6] & 0x0f) | 0x80);
         bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
         return new Guid(bytes.AsSpan(0, 16), bigEndian: true);
     }
 
-    private static string RoutingSeal(RoutingRequest request, bool declaring) =>
+    private static string VariantSeal(string family, RoutingRequest request, bool declaring) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"engineering-routing-consent/v1\n{declaring}\n{request.Operation:D}\n{request.ExpectedVersion}\n{request.ExpectedInventory}\n{request.ExpectedBase:D}\n{request.Target:D}\n{request.Declaration:D}\n{request.SourceVersion}"))));
+            $"engineering-{family}-consent/v1\n{declaring}\n{request.Operation:D}\n{request.ExpectedVersion}\n{request.ExpectedInventory}\n{request.ExpectedBase:D}\n{request.Target:D}\n{request.Declaration:D}\n{request.SourceVersion}"))));
 
     internal static bool IsRoutingVariant(EngineeringGenerations enrollment, EngineeringGeneration baseline, EngineeringGeneration target)
     {
@@ -103,6 +103,21 @@ internal sealed partial class InstallationManagementApi
             return (200, JsonSerializer.SerializeToUtf8Bytes(page, RoutingWire.Default.RoutingPage));
         }
 
+        return await ApplyEngineeringVariant(context, effect, "routing", actor, enrolled, IsRoutingVariant, current, hold,
+            holdEpoch, (inventory, command, consent, check, token) =>
+                store.ChangeEngineeringRoutingAsync(deployment, actor, grant, inventory, command, consent, check, token));
+    }
+
+    private delegate Task<(int Status, EngineeringGenerationEvent? Event)> ApplyVariant(
+        EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, EngineeringRoutingConsent consent,
+        Func<bool> current, CancellationToken token);
+
+    private static async Task<(int Status, byte[]? Payload)> ApplyEngineeringVariant(HttpContext context, string effect,
+        string family, Guid actor, EngineeringGenerations enrolled,
+        Func<EngineeringGenerations, EngineeringGeneration, EngineeringGeneration, bool> isVariant,
+        Func<bool> current, Func<IDisposable> hold, Func<IDisposable>? holdEpoch, ApplyVariant apply)
+    {
+        var ct = context.RequestAborted;
         var request = await ReadProviderChange(context, RoutingWire.Default.RoutingRequest);
         var declaring = effect == "declare";
         if (request is not { Version: 1, ExpectedVersion: >= 0 } || request.Operation == Guid.Empty ||
@@ -112,12 +127,12 @@ internal sealed partial class InstallationManagementApi
                 request.SourceVersion is not > 0 || request.Declaration == null || request.Declaration == Guid.Empty ||
                 request.Declaration == request.Operation))
             return (400, null);
-        var operation = RoutingOperation(request.Operation);
+        var operation = VariantOperation(family, request.Operation);
         var command = new EngineeringGenerationCommand(operation, request.ExpectedVersion, request.ExpectedInventory,
             declaring ? InstallationControlAction.Stage : InstallationControlAction.Activate,
             request.SourceVersion ?? 0, declaring ? request.Target : null);
-        var exactDeclaration = declaring ? Guid.Empty : RoutingOperation(request.Declaration!.Value);
-        var declarationSeal = declaring ? null : RoutingSeal(request with
+        var exactDeclaration = declaring ? Guid.Empty : VariantOperation(family, request.Declaration!.Value);
+        var declarationSeal = declaring ? null : VariantSeal(family, request with
         {
             Operation = request.Declaration!.Value, ExpectedVersion = request.SourceVersion!.Value - 1,
             Declaration = null, SourceVersion = null
@@ -126,7 +141,7 @@ internal sealed partial class InstallationManagementApi
             .WithTransitionCheck((state, declaration, target) =>
             {
                 var baseline = state.Selected?.Generation ?? enrolled.Approved.Default;
-                return baseline.Id == request.ExpectedBase && target.Id == request.Target && IsRoutingVariant(enrolled, baseline, target) &&
+                return baseline.Id == request.ExpectedBase && target.Id == request.Target && isVariant(enrolled, baseline, target) &&
                     (declaring || declaration?.Operation == exactDeclaration && declaration.Actor == actor);
             });
         using var grantLease = hold();
@@ -138,8 +153,8 @@ internal sealed partial class InstallationManagementApi
         { return (403, null); }
         using (epochLease)
         {
-            var result = await store.ChangeEngineeringRoutingAsync(deployment, actor, grant, allowed, command,
-                new(RoutingSeal(request, declaring), declarationSeal), () => current() && enrolled.CurrentFiles(), ct);
+            var result = await apply(allowed, command,
+                new(VariantSeal(family, request, declaring), declarationSeal), () => current() && enrolled.CurrentFiles(), ct);
             return result.Event is not { } saved ? (result.Status, null) :
                 (result.Status, JsonSerializer.SerializeToUtf8Bytes(new RoutingReceipt(1, request.Operation, actor, effect,
                     saved.Version, saved.Generation.Id, saved.Generation.Revision, saved.Inventory, request.ExpectedBase,

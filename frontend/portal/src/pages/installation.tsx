@@ -1,7 +1,7 @@
 import { ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
@@ -91,14 +91,14 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
     </>}
   </Panel>;
 }
+const installationPanels = [
+  [infrastructureGrant, InstallationInfrastructure], [runtimeGrant, RuntimeHistory],
+  [queueGrant, InstallationQueue], [incidentGrant, InstallationIncidents], [trustGrant, InstallationTrust],
+] as const;
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
     {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
-    {access.grants.has(infrastructureGrant) && <InstallationInfrastructure/>}
-    {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
-    {access.grants.has(queueGrant) && <InstallationQueue/>}
-    {access.grants.has(incidentGrant) && <InstallationIncidents/>}
-    {access.grants.has(trustGrant) && <InstallationTrust/>}
+    {installationPanels.map(([grant, View]) => access.grants.has(grant) && <View key={grant}/>)}
     {access.grants.has(teamWorkspaceGrant) && <TeamWorkspaceCreation
       grantRevision={access.revisions.get(teamWorkspaceGrant)!} principal={access.session.principal!}
       lifetime={access.session.life.signal}/>}
@@ -107,7 +107,9 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
-    {access.grants.has(routingRead) && <EngineeringRouting manage={access.grants.has(routingManage)} actor={access.session.principal!}/>}
+    {([ [executionRead, executionManage], [routingRead, routingManage] ] as const).map(([read, manage]) =>
+      access.grants.has(read) && <EngineeringRouting key={read} execution={read === executionRead}
+        manage={access.grants.has(manage)} actor={access.session.principal!}/>)}
     {access.grants.has(providerRegistrationRead) && <ProviderRegistration
       manage={access.grants.has(providerRegistrationManage)} actor={access.session.principal!}/>}
     {access.grants.has(providerConfigurationGrant) && <ProviderConfiguration grants={access.grants} actor={access.session.principal!}/>}

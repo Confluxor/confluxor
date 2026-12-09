@@ -33,6 +33,15 @@ public interface IEngineeringRoutingChangeStore : IEngineeringGenerationStore
         EngineeringRoutingConsent consent, Func<bool> current, CancellationToken token);
 }
 
+public sealed record EngineeringExecutionConsent(string RequestDigest, string? DeclarationDigest);
+
+public interface IEngineeringExecutionChangeStore : IEngineeringGenerationStore
+{
+    Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringExecutionAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        EngineeringExecutionConsent consent, Func<bool> current, CancellationToken token);
+}
+
 public sealed class EngineeringGenerationInventory
 {
     private readonly IReadOnlyDictionary<Guid, EngineeringGeneration> generations;

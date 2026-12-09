@@ -30,3 +30,5 @@ export const providerGrant = 'installation.providers.read';
 export const observabilityGrant = 'installation.observability.read';
 export const routingRead = 'installation.routing.read';
 export const routingManage = 'installation.routing.manage';
+export const executionRead = 'installation.execution.read';
+export const executionManage = 'installation.execution.manage';

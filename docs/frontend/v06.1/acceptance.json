@@ -1562,6 +1562,41 @@
       ]
     },
     {
+      "id": "platform.engineering-execution",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.execution.read and platform:execution:read with separate execution management authority for change",
+      "identityScope": "Current linked human and installation grant activation",
+      "interaction": "Read the running and selected execution profile, declare and activate an exact approved variant",
+      "endpoint": "GET /api/v1/configuration/installation/execution/engineering and exact POST declare or activate",
+      "request": "Exact inventory, expected version and selected base, approved target and operation UUID; declaration receipt at activation",
+      "response": "Current stock mechanism and partition count, Worker profile and readiness scope, approved variants and exact receipt",
+      "expectedVisible": "Worker execution mechanism, configured topology, listener readiness and pending restart",
+      "durableState": "Canonical engineering generation ledger and separate execution consent",
+      "financialConsequences": "None during management",
+      "governanceEvidence": "Current actor and grant, exact signed inventory, unchanged routing, funding, verifier and containment",
+      "acceptance": {
+        "positive": "Stock Build uses the approved coauthor partition after restart.",
+        "negative": "Reject read-only authority, other config changes, stale version and substituted consent.",
+        "failureRecovery": "Replay the operation or declare the prior approved variant and restart after activation."
+      },
+      "automatedTest": "engineering-execution.unit.tsx and independent engineering-execution Worker/CLI/stock Build fixture",
+      "testClassification": "Component and focused Worker HTTP, CLI and stock Build admission",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-stock-build-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/engineering-execution.unit.tsx :: validates execution mechanism, partition and listener readiness without exposing source paths",
+          "tests/engineering-execution.unit.tsx :: uses the exact execution declaration for portal activation and reports pending Worker restart"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/engineering-execution/Execution.csproj"
+      ]
+    },
+    {
       "id": "platform.provider-registration",
       "interface": "admin",
       "route": "/console/admin",

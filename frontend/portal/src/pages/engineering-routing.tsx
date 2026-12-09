@@ -1,16 +1,22 @@
 import { useState } from 'react';
-import { ApiError, digest, record, rows, sameId, uuid, version } from '../api';
+import { ApiError, digest, record, rows, sameId, uuid, version, type Row } from '../api';
 import { useAction, useRead } from '../session';
 import { Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
-const route = '/api/v1/configuration/installation/routing/engineering';
-const invalid = () => new ApiError(0, 'Routing configuration could not be verified.');
+const prefix = '/api/v1/configuration/installation/';
+const invalid = () => new ApiError(0, 'Engineering configuration could not be verified.');
 const identifier = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
 
-function option(raw: unknown) {
+function option(raw: unknown, execution: boolean) {
   const item = record(raw);
-  if (!uuid(item.generation) || !digest(item.revision)) throw invalid();
+  const { generation, revision, mechanism, partitionSize } = item;
+  if (!uuid(generation) || !digest(revision)) throw invalid();
+  if (execution) {
+    if (typeof mechanism !== 'string' || !version(partitionSize) || partitionSize > 32 ||
+        !['declarative', 'windows-isolated'].some(name => mechanism === name + (partitionSize ? '-parallel-author' : ''))) throw invalid();
+    return { generation, revision, bindings: [], order: { priority: mechanism, preferredProvider: null } };
+  }
   const bindings = rows(item.roleBindings).map(row => {
     if (!identifier(row.role) || !identifier(row.provider) || !(row.model === null || identifier(row.model))) throw invalid();
     return { role: row.role, provider: row.provider, model: row.model };
@@ -18,27 +24,35 @@ function option(raw: unknown) {
   const order = item.routeOrder === null ? null : record(item.routeOrder);
   if (bindings.length > 128 || order && (!identifier(order.priority) ||
     !(order.preferredProvider === null || identifier(order.preferredProvider)))) throw invalid();
-  return { generation: item.generation, revision: item.revision, bindings, order };
+  return { generation, revision, bindings, order };
 }
 
-export function routingView(raw: unknown) {
+export function routingView(raw: unknown, execution = false) {
   const page = record(raw);
   const { expectedVersion, loadedVersion, inventory, selectedGeneration, runningGeneration } = page;
   if (page.version !== 1 || page.profile !== 'engineering' || !version(expectedVersion) || !version(loadedVersion) ||
       loadedVersion > expectedVersion || !digest(inventory) || !uuid(selectedGeneration) || !uuid(runningGeneration)) throw invalid();
-  const running = option({ generation: runningGeneration, revision: page.runningRevision,
-    roleBindings: page.roleBindings, routeOrder: page.routeOrder });
-  const choices = rows(page.choices).map(option);
-  if (choices.length > 15 ||
+  const running = option(execution ? page.running : { generation: runningGeneration, revision: page.runningRevision,
+    roleBindings: page.roleBindings, routeOrder: page.routeOrder }, execution);
+  const choices = rows(page.choices).map(item => option(item, execution));
+  if (!sameId(running.generation, runningGeneration) || choices.length > 15 ||
       new Set(choices.map(item => item.generation.toLowerCase())).size !== choices.length ||
       choices.some(item => sameId(item.generation, selectedGeneration))) throw invalid();
   return { expectedVersion, loadedVersion, inventory, selectedGeneration, running, choices };
 }
 
+export function executionView(raw: unknown) {
+  const source = record(raw);
+  const { operatingSystem, architecture, topology, managementReady, readinessScope } = source;
+  if (!identifier(operatingSystem) || !identifier(architecture) ||
+      !identifier(topology) || readinessScope !== 'management-listener' || typeof managementReady !== 'boolean') throw invalid();
+  return { ...routingView(source, true), host: { operatingSystem, architecture, topology, readinessScope, managementReady } };
+}
+
 type Routing = ReturnType<typeof routingView>;
 type Choice = Routing['choices'][number];
 
-function RoutingActions({ state, actor }: { state: Routing; actor: string }) {
+function RoutingActions({ state, actor, family, route }: { state: Routing; actor: string; family: string; route: string }) {
   const [target, setTarget] = useState('');
   const choice = state.choices.find(item => item.generation === target);
   const effect = useAction<{ operation: string; version: number; effect: 'declare' | 'activate'; target: string; base: string }>();
@@ -62,36 +76,39 @@ function RoutingActions({ state, actor }: { state: Routing; actor: string }) {
   }
 
   return <>
-    <label>Approved routing variant<select value={target} onChange={event => setTarget(event.target.value)} disabled={effect.busy}>
-      <option value="">Select a routing variant</option>
+    <label>Approved {family} variant<select value={target} onChange={event => setTarget(event.target.value)} disabled={effect.busy}>
+      <option value="">Select a {family} variant</option>
       {state.choices.map(item => <option key={item.generation} value={item.generation}>{String(item.order?.priority ?? 'Explicit routes')} · {item.generation}</option>)}
     </select></label>
     {choice && <>
-      <Table caption="Proposed role bindings" data={choice.bindings} columns={[{key:'role'},{key:'provider'},{key:'model'}]}/>
-      <Confirm label="Declare routing variant" action={() => submit('declare', choice)} disabled={effect.busy}>
-        <p>Record consent for this exact routing variant.</p>
+      {family === 'routing' && <Table caption="Proposed role bindings" data={choice.bindings} columns={[{key:'role'},{key:'provider'},{key:'model'}]}/>}
+      <Confirm label={'Declare ' + family + ' variant'} action={() => submit('declare', choice)} disabled={effect.busy}>
+        <p>Record consent for this exact {family} variant.</p>
       </Confirm>
-      {declaration && <Confirm label="Activate routing variant" action={() => submit('activate', choice)} disabled={effect.busy}>
+      {declaration && <Confirm label={'Activate ' + family + ' variant'} action={() => submit('activate', choice)} disabled={effect.busy}>
         <p>Apply the declared variant when the Worker restarts.</p>
       </Confirm>}
     </>}
-    {effect.result && <p role="status">Routing version {effect.result.version} recorded.</p>}
+    {effect.result && <p role="status">Recorded {family} version {effect.result.version}.</p>}
     <Feedback pending={effect.busy} error={effect.error}/>
   </>;
 }
 
-export function EngineeringRouting({ manage, actor }: { manage: boolean; actor: string }) {
-  const view = useRead(route, routingView);
+export function EngineeringRouting({ manage, actor, execution = false }: { manage: boolean; actor: string; execution?: boolean }) {
+  const family = execution ? 'execution' : 'routing';
+  const route = prefix + family + '/engineering';
+  const view = useRead<Routing & { host?: Row }>(route, execution ? executionView : routingView);
   const state = view.error ? undefined : view.data;
-  return <Panel title="Engineering routing" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh routing</button>}>
+  return <Panel title={execution ? 'Engineering execution' : 'Engineering routing'} actions={<button type="button"
+    disabled={view.isFetching} onClick={() => void view.refetch()}>Refresh {family}</button>}>
     <Feedback pending={view.isPending} error={view.error}/>
     {state && <>
-      <Facts data={{ priority: String(state.running.order?.priority ?? 'Explicit routes'),
+      <Facts data={state.host ? { mechanism: String(state.running.order?.priority), ...state.host,
+        loadedVersion: state.loadedVersion } : { priority: String(state.running.order?.priority ?? 'Explicit routes'),
         preferredProvider: state.running.order?.preferredProvider ?? null, loadedVersion: state.loadedVersion }}/>
-      <Table caption="Running role bindings" data={state.running.bindings} columns={[{key:'role'},{key:'provider'},{key:'model'}]}/>
-      {state.running.generation !== state.selectedGeneration && <p>The selected routing variant awaits Worker restart.</p>}
-      {manage && <RoutingActions state={state} actor={actor}/>}
+      {!execution && <Table caption="Running role bindings" data={state.running.bindings} columns={[{key:'role'},{key:'provider'},{key:'model'}]}/>}
+      {state.running.generation !== state.selectedGeneration && <p>The selected {family} variant awaits Worker restart.</p>}
+      {manage && <RoutingActions state={state} actor={actor} family={family} route={route}/>}
     </>}
   </Panel>;
 }

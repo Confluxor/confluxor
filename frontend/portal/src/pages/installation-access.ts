@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid } from '../api';
 import { createScope } from '../session';
-import { routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
   infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
-  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, planGrant,
+  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, executionRead, executionManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -25,14 +25,13 @@ function grantState(value: unknown, principal: string) {
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
-  if(!grants.has(observabilityGrant) || revisions.get(observabilityGrant)!==revisions.get(runtimeGrant))grants.delete(runtimeGrant);
-  if(!grants.has(financeGrant) || revisions.get(financeGrant)!==revisions.get(billingGrant))grants.delete(billingGrant);
+  for (const [read, dependent] of [
+    [observabilityGrant,runtimeGrant], [financeGrant,billingGrant], [routingRead,routingManage],
+    [executionRead,executionManage], [providerRegistrationRead,providerRegistrationManage],
+    [providerGrant,credentialRead], [credentialRead,credentialValidate],
+  ] as const)
+    if (!grants.has(read) || revisions.get(read) !== revisions.get(dependent)) grants.delete(dependent);
   if (!grants.has(financeGrant)) grants.delete(financeManage);
-  if (!grants.has(routingRead) || revisions.get(routingRead) !== revisions.get(routingManage)) grants.delete(routingManage);
-  if (!grants.has(providerRegistrationRead) || revisions.get(providerRegistrationRead) !== revisions.get(providerRegistrationManage))
-    grants.delete(providerRegistrationManage);
-  if(!grants.has(providerGrant) || revisions.get(providerGrant)!==revisions.get(credentialRead))grants.delete(credentialRead);
-  if(!grants.has(credentialRead) || revisions.get(credentialRead)!==revisions.get(credentialValidate))grants.delete(credentialValidate);
   if(!grants.has(providerGrant))grants.delete(discoveryGrant);
   if (![providerGrant, engineeringRead].every(dependency => grants.has(dependency) &&
       revisions.get(dependency) === revisions.get(providerConfigurationGrant))) grants.delete(providerConfigurationGrant);

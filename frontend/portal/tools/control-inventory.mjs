@@ -14,7 +14,7 @@ const bindings = {
   FundingCeiling:['platform.finance-ceiling'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
-  EngineeringRouting:['platform.engineering-routing'], RoutingActions:['platform.engineering-routing'],
+  EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   ProviderRegistration:['platform.provider-registration'], RegistrationActions:['platform.provider-registration'],
   ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],

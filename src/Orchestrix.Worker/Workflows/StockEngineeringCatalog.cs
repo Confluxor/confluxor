@@ -152,6 +152,17 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         return Convert.ToHexStringLower(seal.GetHashAndReset());
     }
 
+    internal int ExecutionPartitionSize => settings.ParallelAuthorPaths?.Length ?? 0;
+
+    internal bool IsExecutionVariantOf(StockEngineeringCatalog baseline)
+    {
+        if (ParallelAuthorEnabled == baseline.ParallelAuthorEnabled) return false;
+        bool SameSettings() => JsonSerializer.SerializeToUtf8Bytes(settings with { ParallelAuthorPaths = null },
+                StockEngineeringJson.Default.StockEngineeringSettings).AsSpan().SequenceEqual(
+            JsonSerializer.SerializeToUtf8Bytes(baseline.settings with { ParallelAuthorPaths = null }, StockEngineeringJson.Default.StockEngineeringSettings));
+        return SameSettings() && (gateways?.RouteEvidenceSeals() ?? []).SequenceEqual(baseline.gateways?.RouteEvidenceSeals() ?? []);
+    }
+
     internal EngineeringRoutePreference? RoutingPreference => settings.Gateways?.Routing;
     internal IReadOnlyList<EngineeringRunGrant> RoutingGrants => settings.Gateways?.Runs ?? [];
     internal bool HasQualifiedRouting => gateways != null;

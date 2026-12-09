@@ -4,7 +4,7 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore, IEngineeringRoutingChangeStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore, IEngineeringRoutingChangeStore, IEngineeringExecutionChangeStore
 {
     private const string GenerationColumns = "version,operation_id,actor_id,action,source_version,inventory_revision,generation_id,generation_revision";
 
@@ -58,6 +58,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
         ChangeGovernedGenerationAsync(deployment, actor, grantRevision, inventory, command,
             new(GovernanceRule.EngineeringRoutingAuthority, consent.RequestDigest, consent.DeclarationDigest), current, token);
 
+    public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringExecutionAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        EngineeringExecutionConsent consent, Func<bool> current, CancellationToken token) =>
+        ChangeGovernedGenerationAsync(deployment, actor, grantRevision, inventory, command,
+            new(GovernanceRule.EngineeringExecutionAuthority, consent.RequestDigest, consent.DeclarationDigest), current, token);
+
     private sealed record GenerationConsent(GovernanceRule Rule, string RequestDigest, string? DeclarationDigest);
 
     private Task<(int Status, EngineeringGenerationEvent? Event)> ChangeGovernedGenerationAsync(Guid deployment, Guid actor,
@@ -107,11 +113,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
                         Text(record.Operation.ToString("D")), Text(digest),
                         Text(((int)GovernanceOutcome.Changed).ToString(System.Globalization.CultureInfo.InvariantCulture)),
                         Param(NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, consent == null
-                            ? new[] { RuleNumber(GovernanceRule.ProviderRegistrationAuthority), RuleNumber(GovernanceRule.EngineeringRoutingAuthority) }
+                            ? new[] { RuleNumber(GovernanceRule.ProviderRegistrationAuthority), RuleNumber(GovernanceRule.EngineeringRoutingAuthority), RuleNumber(GovernanceRule.EngineeringExecutionAuthority) }
                             : [RuleNumber(consent.Rule)])) is true;
                 static string RuleNumber(GovernanceRule value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 // The broader engineering grants can declare their own generation selection.
-                // They cannot consume separately governed routing or registration consent.
+                // They cannot consume separately governed configuration consent.
                 var matches = consent == null
                     ? (prior == null || !await IsGovernedDecisionAsync(prior)) &&
                         (command.Action != InstallationControlAction.Activate || source == null ||

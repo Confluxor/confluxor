@@ -37,6 +37,8 @@ internal sealed partial class InstallationManagementApi
         [ProviderRegistrationManage] = "platform:providers:registration:manage",
         [RoutingRead] = RoutingReadScope,
         [RoutingManage] = RoutingManageScope,
+        [ExecutionRead] = ExecutionReadScope,
+        [ExecutionManage] = ExecutionManageScope,
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
@@ -164,6 +166,7 @@ internal sealed partial class InstallationManagementApi
             var namesCredential = operation is ReadCredentials or ValidateCredentials;
             var providerRegistration = operation is ProviderRegistrationRead or ProviderRegistrationManage;
             var engineeringRouting = operation is RoutingRead or RoutingManage;
+            var engineeringExecution = operation is ExecutionRead or ExecutionManage;
             var providerEffect = ProviderConfigurationEffect(providerAction);
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) ||
                 operation is ManageFunding or ValidateCredentials || providerAction != null) && context.Request.ContentLength is > 0 &&
@@ -180,7 +183,7 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, CurrentTransport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead or ProviderRegistrationRead or RoutingRead ||
+            if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead or ProviderRegistrationRead or RoutingRead or ExecutionRead ||
                 operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
@@ -231,6 +234,8 @@ internal sealed partial class InstallationManagementApi
                     Authorize(Scopes[ProviderRegistrationRead]) == actor;
                 bool CanReadRouting() => generations != null && journal is IEngineeringRoutingChangeStore &&
                     current.Grants.Contains(new(actor.PrincipalId, RoutingRead)) && Authorize(RoutingReadScope) == actor;
+                bool CanReadExecution() => generations != null && journal is IEngineeringExecutionChangeStore &&
+                    current.Grants.Contains(new(actor.PrincipalId, ExecutionRead)) && Authorize(ExecutionReadScope) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
@@ -238,6 +243,7 @@ internal sealed partial class InstallationManagementApi
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                     (op is not (ProviderRegistrationRead or ProviderRegistrationManage) || CanReadRegistrations()) &&
                     (op is not (RoutingRead or RoutingManage) || CanReadRouting()) &&
+                    (op is not (ExecutionRead or ExecutionManage) || CanReadExecution()) &&
                     (op != TeamWorkspaceApi.Grant || teamWorkspaces is IWorkspaceResponseDelivery) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
@@ -252,9 +258,12 @@ internal sealed partial class InstallationManagementApi
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderRegistrationManage}/{providerAction}")));
                 if (engineeringRouting && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{RoutingManage}/{providerAction}")));
+                if (engineeringExecution && providerAction != null)
+                    resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ExecutionManage}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
                     RoutingRead or RoutingManage => GovernanceRule.EngineeringRoutingAuthority,
+                    ExecutionRead or ExecutionManage => GovernanceRule.EngineeringExecutionAuthority,
                     _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
@@ -420,7 +429,7 @@ internal sealed partial class InstallationManagementApi
                         return Results.StatusCode(503);
                     }
                 }
-                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead || providerRegistration || engineeringRouting)
+                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead || providerRegistration || engineeringRouting || engineeringExecution)
                 {
                     bool Current()
                     {
@@ -429,12 +438,15 @@ internal sealed partial class InstallationManagementApi
                             Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
                             (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding()) &&
                             (operation != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
-                            (!providerRegistration || CanReadRegistrations()) && (!engineeringRouting || CanReadRouting());
+                            (!providerRegistration || CanReadRegistrations()) && (!engineeringRouting || CanReadRouting()) &&
+                            (!engineeringExecution || CanReadExecution());
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    (status,lifecyclePayload) = engineeringRouting
-                        ? await EngineeringRoutingLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                    (status,lifecyclePayload) = engineeringExecution
+                        ? await EngineeringExecutionLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                            journal as IEngineeringExecutionChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch, ready)
+                        : engineeringRouting ? await EngineeringRoutingLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
                             journal as IEngineeringRoutingChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
                         : providerRegistration ? await ProviderRegistrationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
                             journal as IProviderRegistrationChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
@@ -495,6 +507,7 @@ internal sealed partial class InstallationManagementApi
                         (operation != ProviderConfigurationRead || CanManageProviderConfiguration() && generations?.CurrentFiles() != false) &&
                         (!providerRegistration || CanReadRegistrations() && generations?.CurrentFiles() == true) &&
                         (!engineeringRouting || CanReadRouting() && generations?.CurrentFiles() == true) &&
+                        (!engineeringExecution || CanReadExecution() && generations?.CurrentFiles() == true) &&
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
@@ -523,6 +536,10 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
+        app.MapGet(ExecutionPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, ExecutionRead)));
+        foreach (var effect in new[] { "declare", "activate" })
+            app.MapPost(ExecutionPath + "/" + effect, (Func<HttpContext, Task<IResult>>)
+                (context => Handle(context, ExecutionManage, providerAction: effect)));
         app.MapGet(RoutingPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, RoutingRead)));
         foreach (var effect in new[] { "declare", "activate" })
             app.MapPost(RoutingPath + "/" + effect, (Func<HttpContext, Task<IResult>>)
