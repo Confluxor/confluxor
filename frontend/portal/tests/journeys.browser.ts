@@ -631,3 +631,18 @@ test('@critical @responsive engineering selections retain their deployment revis
   await panel.getByLabel('Engineering rollback version').selectOption('0');await confirm(page,'Roll back engineering generation');
   await expect(panel.getByText('rollback',{exact:true})).toBeVisible();await a11y(page);
 });
+
+test('@critical @responsive global USD ceilings respect account bounds and a separately confirmed operation',async({page,request})=>{
+  await fixture(request,{installationGrant:true,financeManaged:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const panel=page.getByRole('region',{name:'Global financial accounts'});
+  await panel.getByLabel('New USD ceiling').fill('101');
+  await expect(panel.getByRole('button',{name:'Change financial ceiling'})).toBeDisabled();
+  await panel.getByLabel('New USD ceiling').fill('80.123456');await confirm(page,'Change financial ceiling');
+  await expect(panel.getByRole('table').getByText('80.123456')).toBeVisible();
+  await expect(panel.getByRole('table').getByText('100',{exact:true})).toBeVisible();
+  await a11y(page);
+  await fixture(request,{installationGrant:false});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(panel).toHaveCount(0);
+});

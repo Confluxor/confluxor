@@ -264,7 +264,7 @@ async function directoryOnboarding() {
     auditRequests.push(row.request);
   }
   await expect(visitor.getByRole('table',{name:'Retained installation decisions'})).toContainText(auditRequests[0]);
-  const {accounts:globalAccounts,nextAfter} = await financeResponse.json();
+  let {accounts:globalAccounts,nextAfter} = await financeResponse.json();
   assert.equal(nextAfter,null);
   assert.deepEqual(globalAccounts.map(row => row.id),directoryMaterial.fundingIds);
   for (const account of globalAccounts) {
@@ -274,6 +274,17 @@ async function directoryOnboarding() {
     await expect(displayed).toContainText(account.consumed);
     await expect(displayed).toContainText(account.reserved);
   }
+  const usd = globalAccounts.find(account=>account.id===directoryMaterial.managedUsd);
+  assert.deepEqual([usd.managed,usd.ceiling,usd.declaredCeiling,usd.version],[true,'90','100',1]);
+  const change = visitor.getByRole('group',{name:'Adjust USD ceiling for '+usd.id});
+  await change.getByLabel('New USD ceiling').fill('80.123456');
+  const receipt = await (await assertStatus(visitor,'POST','/api/v1/platform/finance/ceiling',201,
+    ()=>confirm(visitor,'Change financial ceiling'))).json();
+  assert.deepEqual([receipt.version,receipt.account,receipt.ceiling],[2,usd.id,'80.123456']);
+  const updated = await (await assertStatus(visitor,'GET','/api/v1/platform/finance',200,
+    ()=>button(visitor,'Refresh financial accounts').click())).json();
+  globalAccounts=updated.accounts;
+  assert.equal(globalAccounts.find(a=>a.id===usd.id).version,2);
   const {providers} = await providersResponse.json();
   assert.ok(providers.length > 0);
   for (const provider of providers) {
@@ -295,7 +306,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -362,7 +373,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts, auditRequests };
+  return { ownerEntries, globalAccounts, auditRequests, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {

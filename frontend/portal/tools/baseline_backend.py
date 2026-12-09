@@ -160,13 +160,13 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:governance:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:finance:manage platform:governance:read"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -184,18 +184,21 @@ class BaselineBrowser(BaselineFixture):
                                   env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
         self.assertEqual((0, receipt_id), (readback.returncode, readback.stdout.decode("ascii").strip()))
         self.directory_environment = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
+                                      "ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS":"managed",
                                       "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.directory_material = {"active": str(active), "withdrawn": str(withdrawn), "revision": revision,
                                    "nextRevision": hashlib.sha256(withdrawn.read_bytes()).hexdigest(),
                                    "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id}
         # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
-        spend, quota, scoped = (str(uuid.uuid4()) for _ in range(3))
+        spend, quota, scoped, usd = (str(uuid.uuid4()) for _ in range(4))
         self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
             (account_id,scope,scope_id,resource_kind,currency,quota_window,capacity,initial_consumed,consumed,reserved) VALUES
             ('{spend}',0,NULL,0,'EUR',NULL,987654321098765432.1234,2.001,2.001,0),
             ('{quota}',0,NULL,3,NULL,'fixture-window',90,1.25,1.25,0),
+            ('{usd}',0,NULL,1,'USD',NULL,100,10,10,0),
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
-        self.directory_material["fundingIds"] = sorted([spend, quota])
+        self.directory_material["fundingIds"] = sorted([spend, quota, usd])
+        self.directory_material["managedUsd"] = usd
         report = self.browser_journey("directory", "cognito")
         # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
         # and require a tenant-attributed request outside the disclosed set.
@@ -215,11 +218,16 @@ class BaselineBrowser(BaselineFixture):
             FROM accounting.capacity_accounts WHERE scope=0 AND scope_id IS NULL AND task_project_id IS NULL
             AND resource_kind IN (0,1,2,3) ORDER BY account_id""").stdout.splitlines()
         independent = [line.split("|") for line in durable]
-        self.assertEqual([spend,quota] if spend < quota else [quota,spend],[row[0] for row in independent])
+        self.assertEqual(sorted([spend,quota,usd]),[row[0] for row in independent])
         resource_names = ["MonetarySpend","PrepaidDebit","UsageCredits","SubscriptionPercent"]
         self.assertEqual([dict(id=key,resource=resource_names[int(kind)],currency=currency or None,quotaWindow=window or None,
-                               ceiling=ceiling,consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
+                               ceiling=("80.123456" if key==usd else ceiling),declaredCeiling=ceiling,version=(2 if key==usd else 0),managed=(key==usd),
+                               consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
                           for key,kind,currency,window,ceiling,consumed,reserved in independent], report["globalAccounts"])
+        finance_events=self.sql("orchestrix_test",f"""SELECT version,actor_id,operation_id,ceiling::text FROM accounting.global_funding_ceilings
+            WHERE account_id='{usd}' AND deployment_id='{deployment}' ORDER BY version""").stdout.splitlines()
+        self.assertEqual([f"1|{self.outsider}|{self.directory_material['fundingOperation']}|90",
+                          f"2|{self.outsider}|{report['ceilingOperation']}|80.123456"],finance_events)
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
         for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
@@ -446,6 +454,20 @@ class BaselineBrowser(BaselineFixture):
                     self.assertEqual(row["id"],after)
                     self.assertLess(len(found),len(self.directory_material["fundingIds"]))
                 self.assertEqual(self.directory_material["fundingIds"],found)
+                usd=self.directory_material["managedUsd"]
+                op=str(uuid.uuid4())
+                self.directory_material["fundingOperation"]=op
+                cli_args=[self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                          "--origin",f"https://127.0.0.1:{self.web_port}","--token-stdin","--json","platform","ceiling",op,usd,"0","90"]
+                for _ in range(2):
+                    result=subprocess.run(cli_args,input=self.jwt("outsider")+"\n",text=True,capture_output=True,timeout=15,cwd=self.root,
+                                          env={"HOME":str(self.root),"PATH":os.defpath})
+                    self.assertEqual(0,result.returncode,"Authorized synthetic financial adjustment failed")
+                    self.assertEqual(dict(operation=op,account=usd,version=1,ceiling="90"),json.loads(result.stdout)["data"])
+                for requested,expected,code in [("80",0,409),("101",1,422),("9",1,422)]:
+                    invalid=dict(version=1,account=usd,operation=str(uuid.uuid4()),expectedVersion=expected,ceiling=requested)
+                    self.assertEqual(code,self.api("POST","/api/v1/platform/finance/ceiling",invalid,subject="outsider")[0])
+                self.assertIn(self.api("POST","/api/v1/platform/finance/ceiling",invalid,subject="owner")[0],(403,404))
                 # A grant file alone does not grant a token additional scopes.
                 token = self.signed("outsider", overrides={"scope": "identity:read platform:observe"})
                 with closing(installed.http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)) as upstream:
