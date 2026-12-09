@@ -40,6 +40,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.RegisteredRun r => FormattableString.Invariant($"workflow:run/{r.View.Workspace:N}/{r.View.TaskId:N}/{r.View.Run:N}/{r.View.RegisteredRevision}/{r.View.Version}/{r.View.HistoryVersion}/{r.View.Page?.AfterVersion}/{r.View.Page?.Limit}"),
             WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}"),
             WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
+            WorkspaceProjection.PublishedReceipt published => $"draft:disclose/{published.Workspace:N}/{published.Task:N}/{published.Run:N}/{published.Digest}",
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
             WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
@@ -68,6 +69,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.RegisteredRun r => r.View.Workspace,
             WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
             WorkspaceProjection.EngineeringOutput e => e.Workspace,
+            WorkspaceProjection.PublishedReceipt r => r.Workspace,
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
             WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
             WorkspaceProjection.History h => h.Workspace,
@@ -86,7 +88,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var rule = projection switch
         {
-            WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.PublishedReceipt or WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
             WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
             WorkspaceProjection.ProviderPolicy or WorkspaceProjection.ProviderDelegationAdmin or WorkspaceProjection.DelegatedProviderRead
                 => GovernanceRule.RouteScope,
@@ -199,6 +201,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 return await ValidateSchedulerResourceAsync(db, actor, resource, ct);
             case WorkspaceProjection.RegisteredRun registered:
                 return await ValidateWorkspaceRunAsync(db,actor,registered.View,ct);
+            case WorkspaceProjection.PublishedReceipt published:
+                if (published.Reviewer != actor) return SchedulingStatus.Denied;
+                var observed = await ReadPublishedReceiptAsync(db, published.Workspace, published.Task, actor,
+                    published.Run, published.Digest, ct);
+                return observed == null ? SchedulingStatus.Denied :
+                    observed == published ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.EngineeringRead presentation:
                 return await ValidateEngineeringPresentationAsync(db,actor,presentation.Binding,ct);
             case WorkspaceProjection.EngineeringOutput e:

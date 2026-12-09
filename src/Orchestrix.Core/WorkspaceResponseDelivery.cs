@@ -20,6 +20,11 @@ public abstract record WorkspaceProjection
     }
     public sealed record EngineeringOutput(Guid Workspace, Guid TaskId, Guid Run, Guid Dispatch,
         Orchestrix.Core.Workflows.WorkflowMode Mode, bool Continuation) : WorkspaceProjection;
+    public sealed record PublishedReceipt(Guid Workspace, Guid Task, Guid Reviewer, Guid Run, string Digest,
+        Orchestrix.Core.Workflows.PublishedDraft Receipt, DateTimeOffset SourceUntil) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => SourceUntil;
+    }
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
     public sealed record Membership(WorkspaceMembership View) : WorkspaceProjection;
     public sealed record ReconciliationPage(Guid Workspace, Guid After, int Limit, ImmutableArray<ReconciliationCase> Rows) : WorkspaceProjection;

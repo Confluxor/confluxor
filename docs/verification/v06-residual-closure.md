@@ -103,3 +103,9 @@ An enrolled POSIX identity transition now verifies genuine former and selected
 credentials through the stock boundary and retains the selected revocation
 floor. Installed issuer administration, TLS and platform custody remain
 separately gated. [OIDC evidence](v06-management-oidc-cutover.md)
+
+## Published draft receipt handoff
+
+The hosted publish and reconcile routes require a durable receipt reader before they can call the publisher. For a published draft, the Worker selects the exact recorded claim and receipt from a repeatable read. It checks the sealed intent, original reviewer, latest dispatched checkpoint, source assignment and current membership revision. It repeats this selection under the scheduler writer lock at the HTTP handoff. The source expiry and current bearer also apply at the final body write. Recovery can still return a receipt when new publication is paused. An uncertain acknowledgement retains its existing retry response and external operation identity.
+
+The additive published-draft-disclosure fixture ran 13 authority and loopback HTTP checks. The installed fixture extends the original synthetic pilot, preserves its external mutation assertions, and independently compares the actual received body hash with three separately resolved governance entries. Physical PostgreSQL and the original two commit-acknowledgement fault bodies remain outstanding. The changes use existing managed, persistence and provider contracts.

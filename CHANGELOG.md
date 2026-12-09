@@ -2,6 +2,7 @@
 
 ## Private V06 and V06.1 integration
 
+- Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
 - Gate outcome, annotation and redaction receipts separately against current reporting authority and the exact committed operation. [Evidence](docs/verification/v06-report-mutation-receipts.md)
 
 - Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.

@@ -9,7 +9,15 @@ namespace Orchestrix.Worker.Management;
 internal static class EngineeringWorkflowApi
 {
     public static void Map(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain = default)
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain = default) =>
+        Register(app, workflows, identity, transport, effectDrain, hosted: false);
+
+    internal static void MapHosted(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain) =>
+        Register(app, workflows, identity, transport, effectDrain, hosted: true);
+
+    private static void Register(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain, bool hosted)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/backlog/{task:guid}/runs/{run:guid}";
         app.MapPost(route, async (HttpContext context, Guid workspace, Guid task, Guid run, string mode) =>
@@ -111,6 +119,9 @@ internal static class EngineeringWorkflowApi
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
+            var delivery = workflows.ResponseDelivery;
+            var reader = delivery as IPublishedDraftReceiptReader;
+            if (hosted && reader == null) return Results.StatusCode(503);
             bool CurrentIdentity() => PublicationActor(context) == reviewer;
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             DraftPublishResult result;
@@ -133,7 +144,11 @@ internal static class EngineeringWorkflowApi
                 DraftPublishState.Conflict => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status503ServiceUnavailable
             };
-            return Results.Json(new { State = result.State.ToString(), result.PullRequest }, statusCode: status);
+            var response = new EngineeringPublicationResponse(result.State.ToString(), result.PullRequest);
+            if (result.State == DraftPublishState.Published && reader is not null)
+                return await WritePublishedReceiptAsync(context, delivery!, reader, workspace, task, reviewer.PrincipalId,
+                    run, digest, response, CurrentIdentity);
+            return Results.Json(response, EngineeringOutputJson.Default.EngineeringPublicationResponse, statusCode: status);
         }
 
         Task<IResult> SendPresentation<T>(HttpContext context, EngineeringPresentationBinding binding, Func<bool> current, T payload,
@@ -179,6 +194,27 @@ internal static class EngineeringWorkflowApi
             "workflow:run", ApiIdentityKind.User, transport(context));
     }
 
+    internal static async Task<IResult> WritePublishedReceiptAsync(HttpContext context, IWorkspaceResponseDelivery delivery,
+        IPublishedDraftReceiptReader reader, Guid workspace, Guid task, Guid reviewer, Guid run, string digest,
+        EngineeringPublicationResponse response, Func<bool> currentIdentity)
+    {
+        if (!currentIdentity()) return Results.Unauthorized();
+        WorkspaceProjection.PublishedReceipt? receipt;
+        try
+        {
+            receipt = await reader.ReadPublishedReceiptAsync(workspace, task, reviewer, run, digest, context.RequestAborted);
+        }
+        catch (PostgreSqlPersistenceException)
+        {
+            return Results.StatusCode(503);
+        }
+        if (receipt == null || receipt.Workspace != workspace || receipt.Task != task || receipt.Run != run ||
+            receipt.Reviewer != reviewer || receipt.Digest != digest || receipt.Receipt != response.PullRequest)
+            return Results.NotFound();
+        return await WorkspaceResponse.Write(context, delivery, reviewer, receipt, currentIdentity,
+            response, EngineeringOutputJson.Default.EngineeringPublicationResponse);
+    }
+
     private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||
         context.Request.Headers.ContainsKey("Transfer-Encoding");
 
@@ -204,6 +240,7 @@ internal static class EngineeringWorkflowApi
 
 
 internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, IReadOnlyList<ReviewFileChange> Changes, string ReportDigest);
+internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest);
 internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);
 internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;
 
@@ -213,6 +250,7 @@ internal sealed record EngineeringResponse<T>(string Status, string Reason, stri
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringReviewResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringManifestResponse))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringPublicationResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringRunGraph))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Analysis))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Assistance))]

@@ -458,7 +458,7 @@ public static class ManagementHost
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport, requireDurable: true);
                 }
                 if (workflow is not null)
-                    EngineeringWorkflowApi.Map(app, workflow, identity, Transport, requestEffects.Token);
+                    EngineeringWorkflowApi.MapHosted(app, workflow, identity, Transport, requestEffects.Token);
                 if (backlog is not null)
                     BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token,
                         requireDurableAuthority: true);
