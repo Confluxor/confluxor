@@ -9,6 +9,8 @@ public abstract record WorkspaceProjection
     private WorkspaceProjection() { }
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
     public sealed record Membership(WorkspaceMembership View) : WorkspaceProjection;
+    public sealed record ReconciliationPage(Guid Workspace, Guid After, int Limit, ImmutableArray<ReconciliationCase> Rows) : WorkspaceProjection;
+    public sealed record ReconciliationReceipt(Guid Workspace, Guid Job, Guid Dispatch, long Version, ScheduledState State) : WorkspaceProjection;
     public sealed record History(Guid Workspace, int EventCount) : WorkspaceProjection;
     public sealed record Members(Guid Workspace, Guid After, int Limit, ImmutableArray<WorkspaceMembership> Rows) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
