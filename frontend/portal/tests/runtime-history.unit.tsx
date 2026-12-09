@@ -11,7 +11,7 @@ const raw={state:'retained',sampleIntervalSeconds:5,samples:[sample],timings:[gr
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it.each([{state:'wrong'},{state:1},{state:'unavailable'},{state:'unavailable',sampleIntervalSeconds:null},
   {state:'awaiting-sample'},{sampleIntervalSeconds:0},{sampleIntervalSeconds:0.5},{sampleIntervalSeconds:'5'},
-  {samples:[]},{samples:null},{samples:[sample,sample]},{samples:[sample,{...sample,observedAtUtc:'2026-12-08T10:00:00Z'}]},
+  {samples:[]},{samples:null},{samples:[{...sample,observedAtUtc:"2026-12-09T08:05:00.0000002Z"},{...sample,observedAtUtc:"2026-12-09T08:05:00.0000001Z"}]},{samples:[sample,{...sample,observedAtUtc:'2026-12-08T10:00:00Z'}]},
   {samples:Array.from({length:61},(_,n)=>({...sample,observedAtUtc:new Date(Date.parse(ts)+n*1000).toISOString()}))}])
 ('rejects an ambiguous sampler state, clock or excessive retention %#',fields=>expect(()=>runtimeHistory({...raw,...fields})).toThrow());
 it.each([{observedAtUtc:1},{observedAtUtc:'unknown'},{observedAtUtc:'2026-02-30T08:05:00Z'},
@@ -21,6 +21,8 @@ it.each([{observedAtUtc:1},{observedAtUtc:'unknown'},{observedAtUtc:'2026-02-30T
 it('preserves fractional cores, exact zero, missing measurements and only the approved dimensions',()=>{
   expect(runtimeHistory({...raw,samples:[{...sample,tenant:'hidden',cpuCores:null}]}).samples).toEqual([{...sample,cpuCores:null}]);
   expect(runtimeHistory(raw).samples).toEqual([sample]);
+  const frozen=[sample,{...sample,observedAtUtc:'2026-12-09T08:05:00.0000000+00:00'}, {...sample,observedAtUtc:'2026-12-09T08:05:00.0000001Z'}];
+  expect(runtimeHistory({...raw,samples:frozen}).samples).toEqual(frozen);
   for(const [state,sampleIntervalSeconds] of [['unavailable',null],['awaiting-sample',10]])expect(runtimeHistory({state,sampleIntervalSeconds,samples:[],timings:[]}).samples).toEqual([]);
 });
 it.each([{operation:1},{operation:'tenant-name'},{samples:0},{samples:'2'},{samples:2.5},{coverage:'all'},{smallSample:false},

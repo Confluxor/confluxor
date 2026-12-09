@@ -328,13 +328,13 @@ async function directoryOnboarding() {
   assert.ok(runtime.samples.length>0 && runtime.samples.length<=60);
   for(const sample of runtime.samples)assert.deepEqual(Object.keys(sample).sort(),
     ['cpuCores','observedAtUtc','queued','reconciliation','residentBytes','running']);
-  const common=runtime.samples.find(s=>s.observedAtUtc===directoryMaterial.cliRuntime.observedAtUtc);
+  const common=runtime.samples.find(s=>Object.keys(directoryMaterial.cliRuntime).every(k=>s[k]===directoryMaterial.cliRuntime[k]));
   assert.deepEqual(common,directoryMaterial.cliRuntime);
   const runtimePanel=visitor.getByRole('region',{name:'Installation runtime history'});
   await runtimePanel.getByLabel('Runtime measure').selectOption('residentBytes');
   await runtimePanel.getByText('Resident memory data and accessible chart alternative').click();
   const observed=runtimePanel.getByRole('table',{name:'Resident memory (bytes)'}).getByRole('row').filter({hasText:common.observedAtUtc});
-  await expect(observed).toContainText(common.residentBytes===null?'Unavailable':String(common.residentBytes));
+  await expect(observed.filter({hasText:common.residentBytes===null?'Unavailable':String(common.residentBytes)}).first()).toBeVisible();
   const audit = await auditResponse.json();
   assert.equal(audit.source,'retained-operational-events');
   assert.ok(audit.decisions.length > 0 && audit.decisions.length <= 100);
