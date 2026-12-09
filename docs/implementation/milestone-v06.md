@@ -8,7 +8,9 @@ Direct user and service self-identity disclosure now revalidates the exact
 bearer at bounded HTTP handoff. Governed deployments require acknowledged
 intent and exact response evidence before handing any payload to Kestrel.
 An uncertain result retains the earlier unconfirmed receipt in the existing
-journal. [Self-identity verification and limits](../verification/v06-self-identity-disclosure.md)
+journal. The shared installation read boundary separately rechecks the
+running credential epoch, including TLS-only withdrawal while a prior
+journal write awaits acknowledgement. [Self-identity verification and limits](../verification/v06-self-identity-disclosure.md) · [Installation read epoch verification](../verification/v06-installation-read-epoch.md)
 
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated

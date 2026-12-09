@@ -28,7 +28,8 @@ Both Windows architectures passed scoped native management qualification on thei
 The direct user and service self-identity disclosures now require current
 recipient authority at the HTTP handoff and acknowledged evidence in governed
 deployments. Physical journal fault and independent end-to-end qualification
-remain open. [Verification scope](docs/verification/v06-self-identity-disclosure.md)
+remain open. The shared installation read boundary also checks a TLS-only
+credential withdrawal before writing the response body. [Verification scope](docs/verification/v06-self-identity-disclosure.md) · [Installation epoch evidence](docs/verification/v06-installation-read-epoch.md)
 
 | Milestone | Deliverable |
 | --- | --- |

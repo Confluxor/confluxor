@@ -119,7 +119,8 @@ internal sealed partial class InstallationManagementApi
     internal static void MapWithInfrastructure(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
-        WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null)
+        WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
+        Func<bool>? currentEpoch = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -142,6 +143,12 @@ internal sealed partial class InstallationManagementApi
             InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
+        // A TLS-only epoch can be withdrawn after an authenticated connection was admitted.
+        // Use current transport authority wherever this installation request checks its bearer.
+        bool EpochCurrent() => currentEpoch?.Invoke() != false;
+        CryptoEvidence CurrentTransport(HttpContext context) =>
+            EpochCurrent() ? transport(context) : CryptoEvidence.Unverified;
+
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -157,7 +164,7 @@ internal sealed partial class InstallationManagementApi
                 });
             var scope = operation == null ? "identity:read" : Scopes[operation];
             ApiActor? Authorize(string permission) => identity.Authorize(context.Request.Headers.Authorization,
-                permission, ApiIdentityKind.User, transport(context));
+                permission, ApiIdentityKind.User, CurrentTransport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
             if (operation is InfrastructureRead or QueueRead or TrustRead && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
@@ -173,10 +180,17 @@ internal sealed partial class InstallationManagementApi
             if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) : context.Request.Query.Count != 0)
                 return Results.BadRequest();
             var deployment = config.Deployment.GetValueOrDefault();
-            if (path == null || deployment == Guid.Empty || journal == null)
-                return operation == null ? Results.Json(new Capabilities(actor.PrincipalId, "user", 1, [], null),
-                    Wire.Default.Capabilities) : Results.StatusCode(403);
-            try { return await Disclose(); }
+            try
+            {
+                if (path != null && deployment != Guid.Empty && journal != null)
+                    return await Disclose();
+                if (operation != null) return Results.StatusCode(403);
+                var capabilities = new Capabilities(actor.PrincipalId, "user", 1, [], null);
+                if (currentEpoch is null) return Results.Json(capabilities, Wire.Default.Capabilities);
+                var payload = JsonSerializer.SerializeToUtf8Bytes(capabilities, Wire.Default.Capabilities);
+                await BoundedResponseHandoff.WriteAsync(context, payload, () => Authorize(scope) == actor && EpochCurrent());
+                return Results.Empty;
+            }
             catch (Exception error) when (!context.Response.HasStarted && error is (IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
                 InvalidOperationException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException))
             {
@@ -395,7 +409,7 @@ internal sealed partial class InstallationManagementApi
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
-                        InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
+                        InstallationGrantActivation.Read(path, deployment).Activation == current.Activation && EpochCurrent();
                     if (!CurrentRecipient())
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
@@ -413,7 +427,7 @@ internal sealed partial class InstallationManagementApi
         }
 
         if (path != null && billing?.ResponseDelivery is {} billingDelivery && journal != null && config.Deployment is {} billingDeployment)
-            MapBilling(app, identity, transport, journal, path, billingDeployment, billing, billingDelivery);
+            MapBilling(app, identity, CurrentTransport, journal, path, billingDeployment, billing, billingDelivery);
         app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
