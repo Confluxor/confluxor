@@ -913,6 +913,7 @@
     "test_integrated_credential_reference_custody": 1,
     "test_integrated_directory_onboarding_and_withdrawal": 1,
     "test_integrated_engineering_generation_restart_and_rollback": 1,
+    "test_integrated_execution_profile_parity": 1,
     "test_integrated_managed_policy_restart_and_rollback": 1,
     "test_integrated_personal_workspace_bootstrap": 1,
     "test_integrated_terminal_billing_reconciliation": 1,

@@ -937,6 +937,14 @@ class BaselineEngineeringGenerations(BaselineBrowser):
         exercise(self)
 
 
+class BaselineExecution(BaselineBrowser):
+    log_directory = "v06-1/execution-profile"
+
+    def test_integrated_execution_profile_parity(self):
+        from execution_profile_acceptance import exercise
+        exercise(self)
+
+
 class BaselineHeadless(BaselineFixture):
     def test_headless_with_cli(self):
         self.start_worker()
@@ -954,9 +962,9 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering", "credentials", "billing"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering, credentials, billing or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering", "credentials", "billing")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing"} for name in lane):
+        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering, execution, credentials, billing or headless")
+    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
@@ -967,7 +975,7 @@ if __name__ == "__main__":
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering", "credentials", "billing")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
@@ -977,6 +985,8 @@ if __name__ == "__main__":
         cases.append(BaselinePolicyLifecycle("test_integrated_managed_policy_restart_and_rollback"))
     if INTEGRATION and ("browser" in lane or "engineering" in lane):
         cases.append(BaselineEngineeringGenerations("test_integrated_engineering_generation_restart_and_rollback"))
+    if INTEGRATION and ("browser" in lane or "execution" in lane):
+        cases.append(BaselineExecution("test_integrated_execution_profile_parity"))
     if INTEGRATION and ("browser" in lane or "credentials" in lane):
         cases.append(BaselineCredentials("test_integrated_credential_reference_custody"))
     if INTEGRATION and ("browser" in lane or "billing" in lane):

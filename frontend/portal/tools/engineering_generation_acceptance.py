@@ -6,7 +6,7 @@ import subprocess
 import uuid
 
 
-def prepare(app):
+def prepare(app, *, execution=False):
     deployment, primary, alternate = [str(uuid.uuid4()) for _ in range(3)]
     root = app.root / "engineering-authority"
     root.mkdir(mode=0o700)
@@ -20,12 +20,18 @@ def prepare(app):
 
     catalog = json.loads((app.root / "engineering.json").read_bytes())
     catalog["version"] = 2
+    if execution:
+        catalog["readPaths"] = [*catalog["readPaths"], app.source_path]
+        catalog["writablePaths"] = [*catalog["writablePaths"], app.source_path]
+    variant = {**catalog, **({"parallelAuthorPaths": [app.source_path]} if execution else {"profile": "subscription-first"})}
     default, first = private(uuid.UUID(primary).hex+".json", catalog)
-    _, second = private(uuid.UUID(alternate).hex+".json", {**catalog, "profile":"subscription-first"})
+    _, second = private(uuid.UUID(alternate).hex+".json", variant)
     inventory, revision = private("inventory.json", dict(version=1,deployment=deployment,default=primary,
         generations=[dict(id=primary,revision=first),dict(id=alternate,revision=second)]))
+    operations = (["installation.execution.read", "installation.execution.manage"] if execution else
+                  ["installation.engineering." + action for action in ("read", "stage", "activate", "rollback")])
     grants, grant_revision = private("grants.json", dict(version=1,deployment=deployment,grants=[
-        dict(principal=app.owner,operation="installation.engineering."+action) for action in ("read","stage","activate","rollback")]))
+        dict(principal=app.owner,operation=operation) for operation in operations]))
     operator = [app.tools["dotnet"], str(app.root/"worker/Orchestrix.Worker.dll"), "installation-grants",
                 "activate",str(grants),deployment,"uninitialized",grant_revision]
     activation = subprocess.run(operator, stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
