@@ -10,6 +10,9 @@ internal sealed class CredentialEpochFence
     private readonly byte[] exactDigest;
     private readonly Dictionary<string, byte[]> artifacts = new(StringComparer.Ordinal);
     private int fenced;
+    private readonly ManagedListener? listener;
+
+    private sealed record ManagedListener(int Port, string MinimumTls, string Versions);
 
     internal CredentialEpochFence(string path, string digest)
     {
@@ -27,7 +30,7 @@ internal sealed class CredentialEpochFence
             !value.TryGetProperty("phase", out var phase) || phase.GetString() != "active")
             throw new InvalidOperationException("The credential epoch is fenced or invalid.");
         // Early v1 markers fence a process without activating a named backend.
-        if (!value.TryGetProperty("artifacts", out var selected)) return;
+        if (!value.TryGetProperty("artifacts", out var selected) && !value.TryGetProperty("managementListener", out _)) return;
         if (selected.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("The credential epoch has invalid artifacts.");
         foreach (var artifact in selected.EnumerateObject())
@@ -39,6 +42,41 @@ internal sealed class CredentialEpochFence
             artifacts.Add(artifact.Name, Convert.FromHexString(pin));
         }
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
+        if (value.TryGetProperty("managementListener", out var configuration))
+        {
+            var port = configuration.GetProperty("port").GetInt32();
+            var minimumTls = configuration.GetProperty("minimumTls").GetString();
+            var versions = configuration.GetProperty("versions").GetString();
+            if (configuration.EnumerateObject().Count() != 3 || port is < 1024 or > 65535 ||
+                minimumTls is not ("1.2" or "1.3") || versions is null ||
+                !Path.IsPathFullyQualified(versions) || versions != Path.TrimEndingDirectorySeparator(Path.GetFullPath(versions)) ||
+                !Selects("management-tls") || Selects("ingress-trust"))
+                throw new InvalidOperationException("Invalid managed TLS listener configuration.");
+            listener = new(port, minimumTls, versions);
+        }
+    }
+
+    internal IDisposable? HoldManagementListener(int port, string minimumTls, bool directEnabled, int ingressPort)
+    {
+        if (listener is null) return null;
+        if (OperatingSystem.IsWindows() || !directEnabled || ingressPort != 0 || listener.Port != port ||
+            listener.MinimumTls != minimumTls || listener.Versions != Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TLS_VERSIONS"))
+            throw new InvalidOperationException("The configured listeners differ from the managed TLS epoch.");
+
+        // Admit listener startup while the epoch is active. Hold a separate exclusive lease
+        // through host disposal so the operator can fence first, then wait for actual drain.
+        using var admission = HoldActiveEpoch();
+        var lease = PosixPrivateStorage.OpenLockFile(Path.GetDirectoryName(path)!, "management-listener.lock");
+        try
+        {
+            PosixPrivateStorage.Lock(lease);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     internal IDisposable HoldProviderInvocation()

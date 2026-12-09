@@ -11,6 +11,8 @@ spec.loader.exec_module(storage)
 rotation = storage.rotation
 
 LOGIN_OBSERVATION = "independently-staged-v1"
+LISTENER_LEASE = "management-listener.lock"
+LISTENER_OBSERVATION = "orchestrix-management-tls-loopback-v1"
 
 CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
@@ -45,6 +47,39 @@ def backend_proofs(path, pin, expected, generation):
         if not isinstance(entry["checks"], dict) or entry["checks"].keys() != CHECKS[backend] or any(
                 value is not True for value in entry["checks"].values()):
             raise ValueError("credential proof did not demonstrate all backend conditions")
+    return proof["backends"]
+
+
+def listener_configuration(listener, artifacts):
+    if (not isinstance(listener, dict) or set(listener) != {"port", "minimumTls", "versions"} or
+            "management-tls" not in artifacts or "ingress-trust" in artifacts or
+            type(listener["port"]) is not int or not 1024 <= listener["port"] <= 65535 or
+            listener["minimumTls"] not in ("1.2", "1.3") or not isinstance(listener["versions"], str)):
+        raise ValueError("invalid managed listener configuration")
+    versions = Path(listener["versions"])
+    if not versions.is_absolute() or str(versions.resolve(strict=True)) != listener["versions"] or not versions.is_dir():
+        raise ValueError("managed listener versions require a canonical directory")
+
+
+def listener_journal(root, generation, direction):
+    return root / f"credential-{generation}-management-tls-{direction}.json"
+
+
+def require_completed_listener_cutover(root, state, direction, proof):
+    if ("managementListener" not in state or
+            state["artifacts"]["management-tls"] == state["priorArtifacts"]["management-tls"]):
+        return
+    generation = state["generation"]
+    if direction == "activate" and rotation.present(listener_journal(root, generation, "rollback")):
+        raise ValueError("management TLS rollback superseded this activation")
+    receipt = storage.load(listener_journal(root, generation, direction), proof["management-tls"]["observation"])
+    storage.expect(receipt, ("version", "epoch", "approval", "direction", "artifact", "trust", "observation", "confirmed"))
+    storage.digest(receipt["approval"])
+    storage.digest(receipt["trust"])
+    if (receipt["epoch"] != seal(state) or receipt["direction"] != direction or
+            receipt["artifact"] != proof["management-tls"]["artifact"] or
+            receipt["observation"] != LISTENER_OBSERVATION or receipt["confirmed"] is not True):
+        raise ValueError("management TLS cutover lacks a confirmed listener observation")
 
 
 def require_completed_login_cutover(root, state, operation):
@@ -64,10 +99,14 @@ def require_completed_login_cutover(root, state, operation):
         raise ValueError("PostgreSQL cutover has an unconfirmed backend operation")
 
 
+def checkpoint(root, generation, phase):
+    return root / f"credential-{generation}-{phase}.json"
+
+
 def publish(root, state):
     # Each exact transition has its own durable checkpoint. If publication is interrupted,
     # replay checks the retained checkpoint before publishing the same state.
-    receipt = root / f"credential-{state['generation']}-{state['phase']}.json"
+    receipt = checkpoint(root, state["generation"], state["phase"])
     if rotation.present(receipt):
         if storage.load(receipt) != state:
             raise ValueError("credential transition conflicts with a retained checkpoint")
@@ -81,7 +120,10 @@ def operate(args):
     path = root / "credential-epoch.json"
     with rotation.rotation_lock(root):
         approval = storage.load(args.approval, storage.digest(args.approval_sha256))
-        storage.expect(approval, ("version", "operation", "prior", "generation", "artifacts", "proof"))
+        fields = ("version", "operation", "prior", "generation", "artifacts", "proof")
+        if args.operation == "initialize" and isinstance(approval, dict) and "managementListener" in approval:
+            fields += ("managementListener",)
+        storage.expect(approval, fields)
         if approval["operation"] != args.operation:
             raise ValueError("credential operation differs from approval")
         artifacts = approval["artifacts"]
@@ -90,9 +132,13 @@ def operate(args):
         state = storage.load(path) if rotation.present(path) else None
         if state and state["approval"] == args.approval_sha256:
             return state
+        listener = {}
         if args.operation == "initialize":
             if state is not None or approval["prior"] is not None or generation != 1:
                 raise ValueError("credential epoch is already initialized")
+            if "managementListener" in approval:
+                listener_configuration(approval["managementListener"], artifacts)
+                listener["managementListener"] = approval["managementListener"]
         elif state is None or seal(state) != storage.digest(approval["prior"]):
             raise ValueError("credential transition started from a different state")
         elif args.operation == "fence":
@@ -101,6 +147,8 @@ def operate(args):
                 raise ValueError("cutover requires exact next epoch and a changed backend artifact")
             fenced = {"version": 1, "phase": "fenced", "generation": generation, "artifacts": artifacts,
                       "priorArtifacts": state["artifacts"], "approval": args.approval_sha256, "proof": None}
+            if "managementListener" in state:
+                fenced["managementListener"] = state["managementListener"]
             publish(root, fenced)
             return fenced
         else:
@@ -110,12 +158,16 @@ def operate(args):
             expected = state["artifacts"] if args.operation == "activate" else state["priorArtifacts"]
             if artifacts != expected:
                 raise ValueError("the credential artifacts differ from the fenced cutover or rollback")
+            if "managementListener" in state:
+                listener["managementListener"] = state["managementListener"]
 
         if args.proof is None:
             raise ValueError("independently obtained backend proof is required")
-        backend_proofs(args.proof, approval["proof"], artifacts, generation)
+        proofs = backend_proofs(args.proof, approval["proof"], artifacts, generation)
+        if args.operation != "initialize":
+            require_completed_listener_cutover(root, state, args.operation, proofs)
         active = {"version": 1, "phase": "active", "generation": generation, "artifacts": artifacts,
-                  "approval": args.approval_sha256, "proof": approval["proof"]}
+                  "approval": args.approval_sha256, "proof": approval["proof"], **listener}
         publish(root, active)
         return active
 

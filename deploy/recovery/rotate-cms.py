@@ -83,8 +83,8 @@ def sync(path):
 
 
 @contextmanager
-def rotation_lock(root):
-    path = root / "rotation.lock"
+def rotation_lock(root, name="rotation.lock"):
+    path = root / name
     archive.private_parent(path)
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:

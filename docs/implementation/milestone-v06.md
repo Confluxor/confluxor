@@ -4,6 +4,8 @@ The private integration adds signed owner bootstrap, current-recipient checks fo
 
 The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
+The optional POSIX listener operator binds the approved port after Worker drain and observes successful new TLS and former-trust denial. Its exact private receipt gates epoch activation or rollback. This implements the root-changing direct-listener subset of R-SEC-040. Native Worker HTTPS, installed ingress and external custody retain their own gates. [Focused verification](../verification/v06-management-tls-cutover.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS
