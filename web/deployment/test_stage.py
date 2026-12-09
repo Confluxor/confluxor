@@ -211,7 +211,7 @@ class StagedDelivery(unittest.TestCase):
 
     def test_staging_uses_same_qualification_workflow_provenance_as_routine_publish(self):
         path = Path(__file__).resolve().parents[2] / ".github/workflows"
-        workflow = next(path.glob("website-publish.yml*")).read_text()
+        workflow = (path / "website-delivery.yml").read_text()
         gates = ["Check qualification provenance", "Fetch immutable qualified envelope",
                  "Check the exact owner-reviewed artifact before requesting AWS credentials"]
         for name in gates:
