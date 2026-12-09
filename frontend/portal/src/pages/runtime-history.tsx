@@ -3,7 +3,7 @@ import {ApiError,record,rows} from '../api';
 import {useRead} from '../session';
 import {Feedback,Panel,Series,Table} from '../ui';
 
-export const runtimeGrant='installation.runtime.read';
+export { runtimeGrant } from './installation-grants';
 const route='/api/v1/platform/runtime';
 const metrics={
   cpuCores:{title:'Process CPU usage',unit:'cores'},

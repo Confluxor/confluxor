@@ -1,133 +1,29 @@
-import { deferredPanel } from './deferred-panel';
-import { Suspense, useEffect, useState } from 'react';
-import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
-import { createScope, DataScope, useRead } from '../session';
+import { ApiError, record, rows, version } from '../api';
+import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-
-import { engineeringChanges, engineeringRead, incidentGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
-import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
-import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
-import {RuntimeHistory,runtimeGrant} from './runtime-history';
-import {billingGrant} from './billing-reconciliation';
-import {CredentialReferences,credentialRead,credentialValidate} from './credential-references';
+import { engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import type { Installation } from './installation-access';
+export { useInstallation, installationGrants } from './installation-access';
+import { ConfigurationLifecycle } from './configuration-lifecycle';
+import {InstallationInfrastructure} from './installation-infrastructure';
+import {RuntimeHistory} from './runtime-history';
+import {CredentialReferences} from './credential-references';
 import { ProviderModels } from './provider-models';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
 
-const EngineeringGenerations = deferredPanel(panels => panels.EngineeringGenerations);
-const ProviderConfiguration = deferredPanel(panels => panels.ProviderConfiguration);
-const ProviderRegistration = deferredPanel(panels => panels.ProviderRegistration);
+import { EngineeringGenerations } from './engineering-generations';
+import { ProviderConfiguration } from './provider-configuration';
+import { FoundationalRules, InstallationGovernance } from './installation-governance';
+import { InstallationQueue } from './installation-queue';
+import { InstallationTrust } from './installation-trust';
+import { TeamWorkspaceCreation } from './team-workspace-creation';
+import { InstallationIncidents } from './installation-incidents';
+import { ProviderRegistration } from './provider-registration';
 
-const FoundationalRules = deferredPanel(panels => panels.FoundationalRules);
-const InstallationGovernance = deferredPanel(panels => panels.InstallationGovernance);
-
-const InstallationQueue = deferredPanel(panels => panels.InstallationQueue);
-
-const InstallationTrust = deferredPanel(panels => panels.InstallationTrust);
-const InstallationIncidents = deferredPanel(panels => panels.InstallationIncidents);
-
-const TeamWorkspaceCreation = deferredPanel(panels => panels.TeamWorkspaceCreation);
-
-const auditGrant = 'installation.governance.read';
-const financeManage = 'installation.finance.manage';
-const financeGrant = 'installation.finance.read';
-const planGrant = 'installation.configuration.plan';
-const configurationGrant = 'installation.configuration.read';
-const discoveryGrant='installation.providers.discover';
-const providerGrant = 'installation.providers.read';
-const observabilityGrant = 'installation.observability.read';
-const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
-const installationOperations = new Set([
-  infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
-  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, planGrant,
-  financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
-]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
-
-function grantState(value: unknown, principal: string) {
-  const session = record(value);
-  if (!sameId(session.principal, principal) || session.identityKind !== 'user' || session.authorizationVersion !== 1 || session.workspace !== null)
-    throw invalid();
-  const grants = new Set<string>();
-  const revisions=new Map<string,string>();
-  for (const grant of rows(session.installationGrants)) {
-    if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (revisions.has(grant.operation)) throw invalid();
-    revisions.set(grant.operation,grant.revision);
-    if (installationOperations.has(grant.operation)) grants.add(grant.operation);
-  }
-  if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
-  if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
-  if(!grants.has(observabilityGrant) || revisions.get(observabilityGrant)!==revisions.get(runtimeGrant))grants.delete(runtimeGrant);
-  if(!grants.has(financeGrant) || revisions.get(financeGrant)!==revisions.get(billingGrant))grants.delete(billingGrant);
-  if (!grants.has(financeGrant)) grants.delete(financeManage);
-  if (!grants.has(providerRegistrationRead) || revisions.get(providerRegistrationRead) !== revisions.get(providerRegistrationManage))
-    grants.delete(providerRegistrationManage);
-  if(!grants.has(providerGrant) || revisions.get(providerGrant)!==revisions.get(credentialRead))grants.delete(credentialRead);
-  if(!grants.has(credentialRead) || revisions.get(credentialRead)!==revisions.get(credentialValidate))grants.delete(credentialValidate);
-  if(!grants.has(providerGrant))grants.delete(discoveryGrant);
-  if (![providerGrant, engineeringRead].every(dependency => grants.has(dependency) &&
-      revisions.get(dependency) === revisions.get(providerConfigurationGrant))) grants.delete(providerConfigurationGrant);
-  return {grants,revisions};
-}
-export function installationGrants(value:unknown,principal:string) {
-  return grantState(value,principal).grants;
-}
-
-type Session = { secret:string; principal:string | null; canReadIdentity:boolean; life:AbortController };
-type Installation = { session:Session; grants:Set<string>; revisions:Map<string,string>; boundary:ReturnType<typeof createScope> };
-
-export function useInstallation(session: Session | null) {
-  const [current,setCurrent] = useState<Installation | null>(null);
-  useEffect(() => {
-    if (!session?.canReadIdentity || !uuid(session.principal)) return;
-    const principal = session.principal;
-    let check: AbortController | undefined;
-    let boundary: ReturnType<typeof createScope> | undefined;
-    const clear = () => {
-      check?.abort();
-      boundary?.dispose();
-      setCurrent(null);
-    };
-    const recheck = () => {
-      clear();
-      if (document.hidden || session.life.signal.aborted) return;
-      check = new AbortController();
-      const signal = AbortSignal.any([session.life.signal, check.signal]);
-      const read = scopedRequest(session.secret, signal, () => undefined);
-      void read('/api/v1/session/capabilities', value => grantState(value,principal)).then(({grants,revisions}) => {
-        if (signal.aborted || !grants.size) return;
-        boundary = createScope(session.secret, '', clear, signal);
-        const installScope = boundary.scope;
-        installScope.verify = async () => {
-          try {
-            const fresh = await installScope.request('/api/v1/session/capabilities', value => grantState(value,principal));
-            if (fresh.grants.size === grants.size && [...grants].every(grant => fresh.grants.has(grant) && fresh.revisions.get(grant)===revisions.get(grant))) return;
-          } catch {
-            // An unavailable authority check invalidates the grant for this session.
-          }
-          if (!installScope.signal.aborted) clear();
-          throw new ApiError(403);
-        };
-        setCurrent({session, grants, revisions, boundary});
-      }).catch(() => { /* Optional installation access stays closed after a failed check. */ });
-    };
-    recheck();
-    window.addEventListener('focus', recheck);
-    document.addEventListener('visibilitychange', recheck);
-    const timer = setInterval(recheck,60_000);
-    return () => {
-      check?.abort();
-      boundary?.dispose();
-      window.removeEventListener('focus',recheck);
-      document.removeEventListener('visibilitychange',recheck);
-      clearInterval(timer);
-    };
-  }, [session]);
-  return current?.session === session && !current.boundary.scope.signal.aborted ? current : null;
-}
 
 export function observedHealth(value: unknown) {
   const result = record(value);
@@ -196,23 +92,23 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
 }
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
-    {access.grants.has(engineeringRead) && <Suspense fallback={<Feedback pending/>}><EngineeringGenerations grants={access.grants} actor={access.session.principal!}/></Suspense>}
+    {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(infrastructureGrant) && <InstallationInfrastructure/>}
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
-    {access.grants.has(queueGrant) && <Suspense fallback={<Feedback pending/>}><InstallationQueue/></Suspense>}
-    {access.grants.has(incidentGrant) && <Suspense fallback={<Feedback pending/>}><InstallationIncidents/></Suspense>}
-    {access.grants.has(trustGrant) && <Suspense fallback={<Feedback pending/>}><InstallationTrust/></Suspense>}
-    {access.grants.has(teamWorkspaceGrant) && <Suspense fallback={<Feedback pending/>}><TeamWorkspaceCreation
+    {access.grants.has(queueGrant) && <InstallationQueue/>}
+    {access.grants.has(incidentGrant) && <InstallationIncidents/>}
+    {access.grants.has(trustGrant) && <InstallationTrust/>}
+    {access.grants.has(teamWorkspaceGrant) && <TeamWorkspaceCreation
       grantRevision={access.revisions.get(teamWorkspaceGrant)!} principal={access.session.principal!}
-      lifetime={access.session.life.signal}/></Suspense>}
+      lifetime={access.session.life.signal}/>}
     {access.grants.has(observabilityGrant) && <Health/>}
-    {access.grants.has(auditGrant) && <Suspense fallback={<Feedback pending/>}><InstallationGovernance/><FoundationalRules/></Suspense>}
+    {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
-    {access.grants.has(providerRegistrationRead) && <Suspense fallback={<Feedback pending/>}><ProviderRegistration
-      manage={access.grants.has(providerRegistrationManage)} actor={access.session.principal!}/></Suspense>}
-    {access.grants.has(providerConfigurationGrant) && <Suspense fallback={<Feedback pending/>}><ProviderConfiguration grants={access.grants} actor={access.session.principal!}/></Suspense>}
+    {access.grants.has(providerRegistrationRead) && <ProviderRegistration
+      manage={access.grants.has(providerRegistrationManage)} actor={access.session.principal!}/>}
+    {access.grants.has(providerConfigurationGrant) && <ProviderConfiguration grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(configurationGrant) && <Configuration grants={access.grants} actor={access.session.principal!}/>}
   </DataScope>;
 }

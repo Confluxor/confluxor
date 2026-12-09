@@ -2,7 +2,7 @@ import {createContext} from 'react';
 import {ApiError,record,uuid,version,type Row} from '../api';
 import type {createScope} from '../session';
 
-export const billingGrant='installation.finance.reconcile';
+export { billingGrant } from './installation-grants';
 export const BillingAuthority=createContext<ReturnType<typeof createScope>['scope'] | null>(null);
 export function terminalReceipt(workspace:string,selected:Row){
   if(!uuid(workspace) || !uuid(selected.job) || !uuid(selected.dispatch) || !version(selected.version) || selected.version<1)return null;

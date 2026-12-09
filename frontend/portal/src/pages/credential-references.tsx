@@ -3,8 +3,8 @@ import {ApiError,digest,record,rows,sameId,uuid} from '../api';
 import {useAction,useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
-export const credentialRead='installation.credentials.read';
-export const credentialValidate='installation.credentials.validate';
+export { credentialRead } from './installation-grants';
+export { credentialValidate } from './installation-grants';
 const route='/api/v1/platform/credential-references';
 const invalid=()=>new ApiError(0,'Credential selection metadata could not be verified.');
 const hash=(value:unknown):value is string=>digest(value) && value===value.toLowerCase();

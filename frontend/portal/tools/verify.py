@@ -76,6 +76,7 @@ CRITICAL_MODULES = {
     "src/pages/installation-governance.tsx": "scope-bound retained installation decisions",
     "src/pages/funding-ceiling.tsx": "exact USD ceilings with current installation authority",
     "src/pages/installation-finance.tsx": "exact global resource amounts",
+    "src/pages/installation-access.ts": "installation capability and session authority",
     "src/pages/installation.tsx": "installation-level authority and projections",
     "src/main.tsx": "portal bootstrap",
     "src/pages/engineer.tsx": "personal engineering workflows",

@@ -7,3 +7,24 @@ export const teamWorkspaceGrant = 'installation.workspaces.create';
 export const incidentGrant = 'installation.incidents.read';
 export const providerRegistrationRead = 'installation.providers.registration.read';
 export const providerRegistrationManage = 'installation.providers.registration.manage';
+
+export const lifecycleActions = ['stage','activate','rollback'] as const;
+
+export const credentialRead='installation.credentials.read';
+
+export const credentialValidate='installation.credentials.validate';
+
+export const runtimeGrant='installation.runtime.read';
+
+export const infrastructureGrant='installation.infrastructure.read';
+
+export const billingGrant='installation.finance.reconcile';
+
+export const auditGrant = 'installation.governance.read';
+export const financeManage = 'installation.finance.manage';
+export const financeGrant = 'installation.finance.read';
+export const planGrant = 'installation.configuration.plan';
+export const configurationGrant = 'installation.configuration.read';
+export const discoveryGrant='installation.providers.discover';
+export const providerGrant = 'installation.providers.read';
+export const observabilityGrant = 'installation.observability.read';

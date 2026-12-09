@@ -2,7 +2,7 @@ import {ApiError,digest,record} from '../api';
 import {useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
-export const infrastructureGrant='installation.infrastructure.read';
+export { infrastructureGrant } from './installation-grants';
 const invalid=()=>new ApiError(0,'Installation infrastructure evidence could not be verified.');
 const architectures=new Set(['X86','X64','Arm','Arm64','Wasm','S390x','LoongArch64','Armv6','Ppc64le','RiscV64']);
 const architecture=(value:unknown):value is string=>typeof value==='string' && architectures.has(value);

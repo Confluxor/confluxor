@@ -4,6 +4,7 @@ const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect
 export default defineConfig({
   base: '/console/',
   appType: 'spa',
-  build: { sourcemap: false },
+  // The shell links its stylesheet directly. Authenticated panels use native dynamic import.
+  build: { sourcemap: false, modulePreload: false },
   preview: { headers: { 'Content-Security-Policy': policy, 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' } },
 });

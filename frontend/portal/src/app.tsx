@@ -7,12 +7,14 @@ import { href, modes, navigation, route, type Mode, type Route } from './routes'
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
 import {BillingAuthority,billingGrant} from './pages/billing-reconciliation';
-import { InstallationAdministration, useInstallation } from './pages/installation';
-import { PersonalSetup } from './pages/personal-setup';
-import { WorkspaceProviders } from './pages/workspace-providers';
-import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
+import { useInstallation } from './pages/installation-access';
 import { PageBoundary } from './page-boundary';
 
+const InstallationAdministration = deferredPanel(panels => panels.InstallationAdministration);
+const PersonalSetup = deferredPanel(panels => panels.PersonalSetup);
+const WorkspaceProviders = deferredPanel(panels => panels.WorkspaceProviders);
+const WorkspaceDirectory = deferredPanel(panels => panels.WorkspaceDirectory);
+const WorkspaceSettings = deferredPanel(panels => panels.WorkspaceSettings);
 const Engineer = deferredPanel(panels => panels.Engineer);
 const Workspace = deferredPanel(panels => panels.default);
 const WorkspaceProviderDelegations = deferredPanel(panels => panels.WorkspaceProviderDelegations);
@@ -144,9 +146,9 @@ function Portal({ current }: { current: Route }) {
       <Panel title="Orchestrix sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
     </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
-      {current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
+      <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
       {user.canReadIdentity && user.principal && <PersonalSetup key={user.principal} principal={user.principal} lifetime={user.life.signal} open={workspace => navigate(href(current.mode, workspace))}/>}
-      <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/>
+      <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/></Suspense>
       <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.mode, id(target.trim()))); }}>
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>
         <button className="primary" disabled={!uuid(target.trim())}>Open workspace</button>

@@ -5,7 +5,8 @@ import { Confirm, Facts, Feedback } from '../ui';
 import { providersInput, stopProviderRef, type deploymentSettings } from './configuration-plan';
 
 const route = '/api/v1/platform/configuration/';
-export const lifecycleActions = ['stage','activate','rollback'] as const;
+import { lifecycleActions } from './installation-grants';
+export { lifecycleActions } from './installation-grants';
 type Action = typeof lifecycleActions[number];
 const fail = () => new ApiError(0,'The configuration lifecycle response could not be verified.');
 const hash = (v:unknown): v is string => digest(v) && v === v.toLowerCase();
