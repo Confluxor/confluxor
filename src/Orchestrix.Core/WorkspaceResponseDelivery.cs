@@ -31,6 +31,7 @@ public abstract record WorkspaceProjection
         Guid Request) : WorkspaceProjection;
     public sealed record ReconciliationReceipt(Guid Workspace, Guid Job, Guid Dispatch, long Version, ScheduledState State,
         Guid Request) : WorkspaceProjection;
+    public sealed record TerminalRecovery(RecoveryReceipt Receipt, Guid Deployment, string GrantActivation) : WorkspaceProjection;
     public sealed record OutcomeReport(Guid Workspace, string Scope, Guid? Subject, DateOnly? Week, long SchedulerVersion,
         DateTimeOffset? Until) : WorkspaceProjection
     {

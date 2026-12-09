@@ -39,6 +39,7 @@ internal sealed partial class InstallationManagementApi
         [RoutingManage] = RoutingManageScope,
         [ExecutionRead] = ExecutionReadScope,
         [ExecutionManage] = ExecutionManageScope,
+        [RecoveryRead] = RecoveryScope,
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
@@ -236,9 +237,12 @@ internal sealed partial class InstallationManagementApi
                     current.Grants.Contains(new(actor.PrincipalId, RoutingRead)) && Authorize(RoutingReadScope) == actor;
                 bool CanReadExecution() => generations != null && journal is IEngineeringExecutionChangeStore &&
                     current.Grants.Contains(new(actor.PrincipalId, ExecutionRead)) && Authorize(ExecutionReadScope) == actor;
+                bool CanReadRecovery() => billing != null && journal is IRecoveryReceiptReader &&
+                    Authorize("workspace:admin") == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
+                    (op != RecoveryRead || CanReadRecovery()) &&
                     (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                     (op is not (ProviderRegistrationRead or ProviderRegistrationManage) || CanReadRegistrations()) &&
@@ -544,6 +548,8 @@ internal sealed partial class InstallationManagementApi
             TeamWorkspaceApi.Map(app, teamWorkspaces, identity, path, teamDeployment, CurrentTransport);
         if (path != null && billing?.ResponseDelivery is {} billingDelivery && journal != null && config.Deployment is {} billingDeployment)
             MapBilling(app, identity, CurrentTransport, journal, path, billingDeployment, billing, billingDelivery);
+        if (path != null && billing != null && journal is IRecoveryReceiptReader recovery && config.Deployment is {} recoveryDeployment)
+            MapRecoveryReceipts(app, identity, CurrentTransport, journal, recovery, path, recoveryDeployment, holdRegistrationEpoch);
         app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));

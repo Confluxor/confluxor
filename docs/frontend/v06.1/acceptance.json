@@ -1562,6 +1562,42 @@
       ]
     },
     {
+      "id": "platform.recovery-receipt",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.recovery.read, platform:recovery:read and active named workspace administrator",
+      "identityScope": "Current linked human with installation grant and workspace authority",
+      "interaction": "Look up the exact terminal receipt for a known dispatch",
+      "endpoint": "GET /api/v1/platform/recovery/receipts",
+      "request": "Exact workspace, job, receipt and original reconciliation version",
+      "response": "Confirmed receipt, scheduling state and database record time",
+      "expectedVisible": "Recorded outcome for a single known dispatch",
+      "durableState": "Terminal settlement and immutable workspace registration rechecked during bounded response delivery",
+      "financialConsequences": "Read only",
+      "governanceEvidence": "Current grant and epoch, workspace membership, canonical receipt and exact audited bytes",
+      "acceptance": {
+        "positive": "Retrieve the same terminal receipt through CLI and portal.",
+        "negative": "Foreign, stale, withdrawn, unrecorded and uncertain results disclose no data.",
+        "failureRecovery": "After loss of a previously settled response, look up the same exact receipt without repeating settlement."
+      },
+      "automatedTest": "recovery-receipt.unit.tsx and independent real Worker, CLI and PostgreSQL query fixtures",
+      "testClassification": "Component, focused Worker HTTP and CLI, and scoped PostgreSQL WASM mechanism",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-sql-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/recovery-receipt.unit.tsx :: retrieves the exact terminal receipt without enabling settlement",
+          "tests/recovery-receipt.unit.tsx :: withholds a mismatched or withdrawn recovery receipt"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/recovery-receipts/Recovery.csproj",
+        "tests/independent/recovery-receipts/projection.mjs"
+      ]
+    },
+    {
       "id": "platform.engineering-execution",
       "interface": "admin",
       "route": "/console/admin",

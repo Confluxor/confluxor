@@ -2588,6 +2588,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "acc16d32b08d-1",
+      "component": "RecoveryReceiptLookup",
+      "source": "pages/recovery-receipt.tsx",
+      "line": 26,
+      "element": "input",
+      "labelHint": "<input name={field} required maxLength={36}/>",
+      "capabilityIds": [
+        "platform.recovery-receipt"
+      ],
+      "authoredScenarios": [
+        "recovery-receipt.unit.tsx and independent real Worker, CLI and PostgreSQL query fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c2814e01dc7d-1",
+      "component": "RecoveryReceiptLookup",
+      "source": "pages/recovery-receipt.tsx",
+      "line": 27,
+      "element": "input",
+      "labelHint": "<input name=\"version\" type=\"number\" required min={1}/>",
+      "capabilityIds": [
+        "platform.recovery-receipt"
+      ],
+      "authoredScenarios": [
+        "recovery-receipt.unit.tsx and independent real Worker, CLI and PostgreSQL query fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7ea0d5077ced-1",
+      "component": "RecoveryReceiptLookup",
+      "source": "pages/recovery-receipt.tsx",
+      "line": 28,
+      "element": "button",
+      "labelHint": "<button type=\"submit\" disabled={result.busy}>",
+      "capabilityIds": [
+        "platform.recovery-receipt"
+      ],
+      "authoredScenarios": [
+        "recovery-receipt.unit.tsx and independent real Worker, CLI and PostgreSQL query fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "17a990dc881e-1",
       "component": "WeeklyReports",
       "source": "pages/reports.tsx",

@@ -51,6 +51,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
             WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
+            WorkspaceProjection.TerminalRecovery recovery => FormattableString.Invariant(
+                $"installation:recovery/{recovery.Deployment:N}/{recovery.GrantActivation}/{recovery.Receipt.Key.Workspace:N}/{recovery.Receipt.Key.Job:N}/{recovery.Receipt.Key.Receipt:N}/{recovery.Receipt.Key.ExpectedVersion}"),
             WorkspaceProjection.OutcomeReport r => FormattableString.Invariant($"report:read/{r.Workspace:N}/{r.Scope}/{r.Subject:N}/{r.Week:yyyy-MM-dd}/{r.SchedulerVersion}"),
             WorkspaceProjection.OutcomeMutationReceipt r => FormattableString.Invariant(
                 $"report:mutation-receipt/{r.Entry.Workspace:N}/{r.Task:N}/{r.Entry.EventId:N}/{r.Kind}/{r.Entry.LogicalId:N}/{r.Entry.Revision}/{r.SchedulerVersion}/{r.PolicyDigest}"),
@@ -85,6 +87,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
             WorkspaceProjection.Finance finance => finance.Workspace,
             WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
+            WorkspaceProjection.TerminalRecovery recovery => recovery.Receipt.Key.Workspace,
             WorkspaceProjection.History h => h.Workspace,
             WorkspaceProjection.Membership m => m.View.Workspace,
             WorkspaceProjection.Members m => m.Workspace,
@@ -102,7 +105,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var rule = projection switch
         {
             WorkspaceProjection.PublishedReceipt or WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
-            WorkspaceProjection.Finance or WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt
+            WorkspaceProjection.Finance or WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt or WorkspaceProjection.TerminalRecovery
                 => GovernanceRule.FinancialAuthority,
             WorkspaceProjection.ProviderPolicy or WorkspaceProjection.ProviderDelegationAdmin or WorkspaceProjection.DelegatedProviderRead
                 => GovernanceRule.RouteScope,
@@ -255,6 +258,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             case WorkspaceProjection.ReconciliationReceipt r:
                 if (!await IsReconciliationAdminAsync(db,r.Workspace,actor,ct)) return SchedulingStatus.Denied;
                 return await MatchesReconciliationReceiptAsync(db,r,ct) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.TerminalRecovery recovery:
+                return await ReadRecoveryReceiptAsync(db, actor, recovery.Receipt.Key, ct) == recovery.Receipt
+                    ? SchedulingStatus.Applied : SchedulingStatus.Denied;
             case WorkspaceProjection.History h when checkpoint is HistoryCheckpoint history:
                 if (await CurrentMembershipAsync(db, h.Workspace, actor, ct) is not
                     { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }) return SchedulingStatus.Denied;
