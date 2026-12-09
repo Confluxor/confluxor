@@ -207,6 +207,17 @@ preserves both fault scenarios. Platform qualification, affected native
 regression, cumulative performance and independent authority remain open.
 [Implementation and verification ledger](../verification/v06-execution-recovery-completion.md)
 
+## Delegated provider handoff
+
+PostgreSQL now orders active workspace authority and provider or credential
+handoffs with a short scheduler lease. A withdrawal can commit while a provider
+is in flight. The watcher requests cancellation, and any uncertain consumption
+stays with the original dispatch. The implementation uses the existing storage
+and typed provider boundaries. No provider or platform dependency entered Core.
+The configurable subscription-first reference workflow and direct entry point
+retain their existing defaults. Native handoff qualification remains open.
+[Focused verification and limits](../verification/v06-provider-dispatch-handoff.md)
+
 ## Approved architecture candidate
 
 The candidate supplies the role which the immutable migration 19 reads.

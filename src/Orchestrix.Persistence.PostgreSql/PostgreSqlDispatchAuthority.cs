@@ -1,36 +1,85 @@
 using System.Collections.Immutable;
 using System.Data;
+using System.Diagnostics;
 using System.Text.Json;
 using NpgsqlTypes;
 using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthorityReader
+public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthorityReader, IDispatchHandoffStorage
 {
     public Task<DispatchAuthorityEvidence?> ReadDispatchAuthorityAsync(LeaseIdentity lease, Guid dispatch, CancellationToken token) =>
-        UseAsync<DispatchAuthorityEvidence?>(async (connection, _, ct) =>
+        UseAsync(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
             var db = new Session(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
             await CheckSchedulingFormatAsync(db, false, ct);
-            var job = await ReadAuthorityJobAsync(db, lease.JobId, ct);
-            if (job is not { State: ScheduledState.Dispatching, Governed: true } || job.Lease != lease || job.DispatchId != dispatch)
-                return null;
-
-            var registration = await ReadCheckpointEventAsync(db, job.Work.Id, true, ct);
-            var latest = await ReadCheckpointEventAsync(db, job.Work.Id, false, ct);
-            if (latest is null || registration is null ||
-                !Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace))
-                return null;
-            var principal = registration.Inputs.Authority.Requester;
-            var authority = await ReadJobAuthorityAsync(db, job, latest, ct);
-            var (usesCredit, enrollment, account, hold) = await ReadAuthorityCreditAsync(db, lease, workspace, principal, ct);
+            var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
             await transaction.RollbackAsync(ct);
-            return new(job, registration, latest, authority.Parent, authority.ParentCheckpoint, authority.Members,
-                authority.TaskSource, usesCredit, enrollment, account, hold) { ProviderPolicy = authority.ProviderPolicy };
+            return evidence;
         }, token);
+
+    public async Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(begin);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(2));
+        return await UseAsync<Task<T>?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("""
+                SET LOCAL lock_timeout = '2s';
+                SET LOCAL statement_timeout = '2s';
+                SET LOCAL idle_in_transaction_session_timeout = '3s';
+                """, ct);
+            // Membership, workspace policy, and source/parent/job mutations share this lock.
+            // The existing durable intent survives failure or loss of the transient handoff.
+            await CheckSchedulingFormatAsync(db, true, ct);
+            var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
+            var sampleStarted = Stopwatch.GetTimestamp();
+            var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                ?? throw new InvalidOperationException("The database clock is unavailable."));
+            Task<T>? pending = null;
+            if (evidence is not null)
+            {
+                // Wait for the synchronous launch only. A provider may continue asynchronously after the lock is released.
+                var start = Task.Factory.StartNew(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    // Include queue and clock-query delay so stale evidence cannot become valid at launch.
+                    var latestPossible = new DateTimeOffset(now) + Stopwatch.GetElapsedTime(sampleStarted);
+                    return SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, dispatch, latestPossible)
+                        ? begin(ct) : null;
+                }, ct, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+                pending = await start.WaitAsync(ct);
+            }
+            await transaction.RollbackAsync(ct);
+            return pending;
+        }, budget.Token);
+    }
+
+    private static async Task<DispatchAuthorityEvidence?> ReadDispatchAuthorityAsync(Session db, LeaseIdentity lease,
+        Guid dispatch, CancellationToken ct)
+    {
+        var job = await ReadAuthorityJobAsync(db, lease.JobId, ct);
+        if (job is not { State: ScheduledState.Dispatching, Governed: true } || job.Lease != lease || job.DispatchId != dispatch)
+            return null;
+
+        var registration = await ReadCheckpointEventAsync(db, job.Work.Id, true, ct);
+        var latest = await ReadCheckpointEventAsync(db, job.Work.Id, false, ct);
+        if (latest is null || registration is null ||
+            !Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace))
+            return null;
+        var principal = registration.Inputs.Authority.Requester;
+        var authority = await ReadJobAuthorityAsync(db, job, latest, ct);
+        var (usesCredit, enrollment, account, hold) = await ReadAuthorityCreditAsync(db, lease, workspace, principal, ct);
+        return new(job, registration, latest, authority.Parent, authority.ParentCheckpoint, authority.Members,
+            authority.TaskSource, usesCredit, enrollment, account, hold) { ProviderPolicy = authority.ProviderPolicy };
+    }
 
     private static async Task<ScheduledJob?> ReadAuthorityJobAsync(Session db, Guid id, CancellationToken token)
     {

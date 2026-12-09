@@ -37,7 +37,7 @@ internal static class NativeInstrumentExecution
         string fingerprint = Digest(wire);
         using var acquire = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(wire) };
         acquire.Content.Headers.ContentType = new("application/json");
-        var grant = await Attestation<Mandate>(acquire, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token);
+        var grant = await Attestation<Mandate>(acquire, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token, request);
         var now = gateway.Clock.GetUtcNow();
         if (grant is not { Version: 1, Operation: "upstream-bounded-single-use", Instrument.Length: 64, Credential.Length: > 0 and <= 16384 } ||
             grant.IntentSha256 != fingerprint || !grant.Instrument.All(char.IsAsciiHexDigit) || grant.ValidFrom < gateway.VerifiedAt ||
@@ -50,7 +50,7 @@ internal static class NativeInstrumentExecution
         if (native.Protocol == NativeInferenceRoute.Converse)
         {
             using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
-                remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport), native.Id, native.OutputSchema);
+                remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request), native.Id, native.OutputSchema);
             effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
         }
         else
@@ -76,7 +76,7 @@ internal static class NativeInstrumentExecution
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private static async Task<T?> Attestation<T>(HttpRequestMessage message, string token, Func<HttpMessageHandler> factory,
-        byte[] publicKey, CancellationToken ct) where T : class
+        byte[] publicKey, CancellationToken ct, ExecutionRequest? dispatch = null) where T : class
     {
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         // On macOS, let disposal close the per-request connection after the response.
@@ -84,7 +84,8 @@ internal static class NativeInstrumentExecution
         if (!OperatingSystem.IsMacOS())
             message.Headers.ConnectionClose = true;
         using var client = new HttpClient(factory()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
-        using var response = await client.SendAsync(message, ct);
+        using var response = dispatch is null ? await client.SendAsync(message, ct) :
+            await dispatch.StartProviderOperationAsync(token => client.SendAsync(message, token), ct);
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json" ||
             response.Content.Headers.ContentEncoding.Count != 0) return null;
         var envelope = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(

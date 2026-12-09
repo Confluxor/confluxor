@@ -1312,20 +1312,23 @@ flowchart LR
   D --> J[Job and lease]
   D --> A[Shared capacity and member allowance]
   D --> H[Durable evidence and operational events]
-  W --> F[Current dispatch authority]
-  F --> S[Scoped checkpoint, source, membership and hold]
+  W --> F[Bounded provider handoff lease]
+  F --> S[Current policy, checkpoint, source, membership and hold]
+  F --> T[Begin credential or transport operation]
+  T --> U[Release lease before waiting for provider]
   R[Reporting and full integrity inspection] --> H
   R --> A
 ```
 
-The PostgreSQL transaction commits job, accounting and event mutations together. A separate connection can read a consistent snapshot for authority or reporting. A probe cannot authorize a provider call.
+The PostgreSQL transaction commits job, accounting and event mutations together. A separate consistent snapshot supports monitoring and reporting. A delegated provider handoff uses a bounded transaction with the scheduler lock and database clock. Current authority is verified before starting the operation.
 
 ## Interrupted execution and publication
 
 ```mermaid
 flowchart TD
   lease[Admitted lease and resource holds] --> intent[Durable dispatch and qualification binding]
-  intent --> provider[Authorised provider effect]
+  intent --> fence[Current authority under scheduler lease]
+  fence --> provider[Begin provider effect and release lease]
   provider --> receipt[Coordinator completion or qualified late observation]
   intent --> unknown[Uncertain outcome and retained exposure]
   unknown -->|Qualified read-only lookup available| receipt

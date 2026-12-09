@@ -123,8 +123,12 @@ public sealed class ProviderRegistry : IAsyncDisposable
     /// Only registry shutdown cancels the factory token. Callers must finish using the instance
     /// before disposing the registry and must leave provider disposal to the registry.
     /// </summary>
-    public async Task<IProviderCapabilitySource> AcquireAsync(
-        string providerId, CancellationToken cancellationToken = default)
+    public Task<IProviderCapabilitySource> AcquireAsync(
+        string providerId, CancellationToken cancellationToken = default) =>
+        AcquireAsync(providerId, cancellationToken, cancelFactoryOnWithdrawal: false);
+
+    internal async Task<IProviderCapabilitySource> AcquireAsync(
+        string providerId, CancellationToken cancellationToken, bool cancelFactoryOnWithdrawal)
     {
         using var acquisitionSpan = EngineTrace.Start(EngineOperation.ProviderAcquisition);
         Entry entry;
@@ -143,7 +147,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
         }
 
         if (start)
-            _ = InitializeAsync(entry, attempt);
+            _ = InitializeAsync(entry, attempt, cancelFactoryOnWithdrawal ? cancellationToken : CancellationToken.None);
 
         var provider = await attempt.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         lock (gate)
@@ -217,12 +221,16 @@ public sealed class ProviderRegistry : IAsyncDisposable
 
     private void ThrowIfDisposing() => ObjectDisposedException.ThrowIf(disposal is not null, this);
 
-    private async Task InitializeAsync(Entry entry, TaskCompletionSource<IProviderCapabilitySource> attempt)
+    private async Task InitializeAsync(Entry entry, TaskCompletionSource<IProviderCapabilitySource> attempt,
+        CancellationToken acquisitionToken)
     {
+        using var acquisition = acquisitionToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, acquisitionToken) : null;
+        var token = acquisition?.Token ?? lifetime.Token;
         try
         {
-            lifetime.Token.ThrowIfCancellationRequested();
-            var provider = await entry.Factory(lifetime.Token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var provider = await entry.Factory(token).ConfigureAwait(false);
             attempt.SetResult(provider ?? throw new InvalidOperationException("The provider factory returned null."));
         }
         catch (Exception error)

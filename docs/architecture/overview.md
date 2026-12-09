@@ -6,7 +6,7 @@ The optional static console and the CLI use the same Worker identity boundary. I
 
 Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
 
-Delegated provider restrictions intersect current workspace authority with installation routing. The scheduler serializes allowlist revisions with membership and job state transitions and observes the current policy again at the pre-invocation fence. [Provider eligibility diagram and runtime contract](../frontend/v06.1/workspace-provider-policy.md#runtime-and-storage)
+Delegated provider restrictions intersect current workspace authority with installation routing. A short PostgreSQL scheduler lease orders allowlist, membership and job state changes against provider acquisition and invocation. Gateway adapters use the same lease at later credential and transport handoffs. [Provider eligibility diagram and runtime contract](../frontend/v06.1/workspace-provider-policy.md#runtime-and-storage)
 
 V06 continuation admission and incident administration use the PostgreSQL scheduler authority lock and mandatory governance evidence. A separate read-only checkpoint validates the Build lease and accounting before local verification. Credential epochs bind selected public artifacts to one Worker lifetime. The NTFS archive set keeps inventory and rotation in a private, exclusively held custody directory. [Implementation and gaps](../verification/v06-native-closure-progress.md)
 

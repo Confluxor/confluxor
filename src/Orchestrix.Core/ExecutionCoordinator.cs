@@ -1,6 +1,7 @@
 using Orchestrix.Core.Observability;
 using System.Collections.Immutable;
 using Orchestrix.Core.Persistence;
+using Orchestrix.Core.Scheduling;
 using static Orchestrix.Core.CoordinatedExecutionOutcome;
 using static Orchestrix.Core.CoordinationReason;
 using static Orchestrix.Core.ExecutionStage;
@@ -24,7 +25,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
 
     internal async Task<CoordinatedExecutionResult> ExecuteAsync(CoordinatedExecutionRequest request,
         Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken,
-        Func<bool>? checkOperationalDispatch = null)
+        Func<bool>? checkOperationalDispatch = null, ProviderHandoff? handoff = null)
     {
         var run = new Run(clock);
         if (cancellationToken.IsCancellationRequested)
@@ -36,7 +37,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             return run.Stop(CoordinatedExecutionOutcome.InvalidRequest, CoordinationReason.InvalidRequest);
 
         if (request.StepInputs is { } inputs && (inputs.Authority.Scope.Task != request.TaskId ||
-            (inputs.MembershipRevision is not null && checkDispatch is null) ||
+            (inputs.MembershipRevision is not null && (checkDispatch is null || handoff is null)) ||
             !inputs.Evaluate(Workflows.WorkflowBoundary.Dispatch, clock.GetUtcNow()).Covered))
             return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
 
@@ -56,15 +57,18 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 return durable.Failure(run.Stop(CoordinatedExecutionOutcome.PersistenceUnavailable, durable.FailureReason));
         }
 
-        var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token, checkOperationalDispatch).ConfigureAwait(false);
+        var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token, checkOperationalDispatch, handoff).ConfigureAwait(false);
         return durable is null ? result : await durable.SettleAsync(result, run.AttemptInvoked).ConfigureAwait(false);
     }
 
     private async Task<CoordinatedExecutionResult> ExecuteCoreAsync(CoordinatedExecutionRequest request, Run run,
         DurableExecution? durable, Func<CancellationToken, Task<bool>>? checkDispatch, CancellationToken cancellationToken,
-        CancellationTokenSource deadline, CancellationToken token, Func<bool>? checkOperationalDispatch)
+        CancellationTokenSource deadline, CancellationToken token, Func<bool>? checkOperationalDispatch, ProviderHandoff? handoff)
     {
         CancellationTokenSource? executionDeadline = null;
+        Task<T> Start<T>(Func<CancellationToken, Task<T>> begin, CancellationToken ct) =>
+            handoff is null ? begin(ct) : handoff.StartAsync(begin, ct);
+
         try
         {
             if (checkOperationalDispatch?.Invoke() == false)
@@ -182,11 +186,11 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             if (checkOperationalDispatch?.Invoke() == false)
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
-            var provider = await Task.Run(() =>
+            var provider = await Task.Run(() => Start(ct =>
             {
                 if (checkOperationalDispatch?.Invoke() == false) throw new OperationalDispatchStoppedException();
-                return registry.AcquireAsync(request.ProviderId, token);
-            }, token).WaitAsync(token).ConfigureAwait(false);
+                return registry.AcquireAsync(request.ProviderId, ct, cancelFactoryOnWithdrawal: handoff is not null);
+            }, token), token).WaitAsync(token).ConfigureAwait(false);
             var useBoundExecution = requiresBinding ||
                 (provider is IAgentExecution && request.Execution.Mode == ExecutionMode.PureInference);
             var actualCapabilities = await RunProviderOperationAsync(
@@ -200,7 +204,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             run.Next(RuntimeHealthDiscovery);
             if (provider is not IProviderHealthCheck health)
                 return run.Stop(RuntimeEvidenceUnavailable, HealthUnavailable);
-            var healthResult = await RunProviderOperationAsync(health.CheckHealthAsync, token).ConfigureAwait(false);
+            var healthResult = await RunProviderOperationAsync(ct => Start(health.CheckHealthAsync, ct), token).ConfigureAwait(false);
             if (healthResult?.Status != ProviderHealthStatus.Healthy)
                 return run.Stop(ProviderUnavailable, ProviderUnhealthy);
 
@@ -210,7 +214,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 if (provider is not IModelCatalogue catalogue)
                     return run.Stop(RuntimeEvidenceUnavailable, ModelCatalogueUnavailable);
                 var models = await RunProviderOperationAsync(
-                    ct => catalogue.ListModelsAsync(cancellationToken: ct), token).ConfigureAwait(false);
+                    ct => Start(inner => catalogue.ListModelsAsync(cancellationToken: inner), ct), token).ConfigureAwait(false);
                 if (models is null)
                     return run.Stop(RuntimeEvidenceUnavailable, ModelCatalogueUnavailable);
                 if (!models.Any(model => !model.Hidden && model.Model == request.Execution.Model &&
@@ -224,7 +228,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             {
                 if (provider is not IQuotaDiscovery quota)
                     return run.Stop(RuntimeEvidenceUnavailable, QuotaDiscoveryUnavailable);
-                var snapshot = await RunProviderOperationAsync(quota.ReadQuotaAsync, token).ConfigureAwait(false);
+                var snapshot = await RunProviderOperationAsync(ct => Start(quota.ReadQuotaAsync, ct), token).ConfigureAwait(false);
                 run.Before = snapshot;
                 if (snapshot?.ObservedAt is not { } observedAt)
                     return run.Stop(RuntimeEvidenceUnavailable, QuotaDiscoveryUnavailable);
@@ -260,7 +264,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 token, executionDeadline?.Token ?? CancellationToken.None);
             var executionToken = execution.Token;
             var effective = requirements with { RequiredAccess = policy.EffectiveAccess! };
-            var result = await RunProviderOperationAsync(async ct =>
+            var adapterRequest = request.Execution with { ProviderHandoff = handoff };
+            var result = await RunProviderOperationAsync(operationToken => Start(async ct =>
             {
                 executionToken.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
@@ -272,21 +277,21 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 inference?.SetTag("orchestrix.provider", request.ProviderId);
                 Task<ExecutionResult> invocation;
                 if (monetary)
-                    invocation = ((IMonetaryBoundExecution)provider).ExecuteWithMonetaryLimitAsync(request.Execution, effective,
+                    invocation = ((IMonetaryBoundExecution)provider).ExecuteWithMonetaryLimitAsync(adapterRequest, effective,
                         request.Tier, reservation!, ct);
                 else if (usesCredits)
-                    invocation = ((IUsageCreditBoundExecution)provider).ExecuteWithCreditLimitAsync(request.Execution, effective,
+                    invocation = ((IUsageCreditBoundExecution)provider).ExecuteWithCreditLimitAsync(adapterRequest, effective,
                         request.Tier, creditLimit!, ct);
                 else
                     invocation = useBoundExecution
-                        ? ((IPolicyBoundExecution)provider).ExecuteAsync(request.Execution, effective, request.Tier, ct)
-                        : executor.ExecuteAsync(request.Execution, ct);
+                        ? ((IPolicyBoundExecution)provider).ExecuteAsync(adapterRequest, effective, request.Tier, ct)
+                        : executor.ExecuteAsync(adapterRequest, ct);
                 var receipt = await invocation.ConfigureAwait(false);
                 inference?.SetTag("orchestrix.provider.status", receipt.Status);
                 if (receipt.Usage?.OutputTokens is >= 0 and var output)
                     inference?.SetTag("orchestrix.output.tokens", output);
                 return receipt;
-            }, executionToken, request.ObserveLateResponse).ConfigureAwait(false);
+            }, operationToken), executionToken, request.ObserveLateResponse).ConfigureAwait(false);
 
             run.Next(ResultValidation);
             var observed = ExecutionResultValidation.Observed(result);
@@ -325,7 +330,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 try
                 {
                     if (provider is IQuotaDiscovery postQuota)
-                        after = await RunProviderOperationAsync(postQuota.ReadQuotaAsync, token).ConfigureAwait(false);
+                        after = await RunProviderOperationAsync(ct => Start(postQuota.ReadQuotaAsync, ct), token).ConfigureAwait(false);
                 }
                 catch (Exception) when (!token.IsCancellationRequested)
                 {
@@ -356,7 +361,7 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             if (Interruption(cancellationToken, deadline, executionDeadline) is { } stopped)
                 return run.Stop(stopped.Outcome, stopped.Reason);
             if (error is FinancialAuthorityExpiredException expired) return run.Stop(BudgetDenied, expired.Reason);
-            if (error is OperationalDispatchStoppedException)
+            if (error is OperationalDispatchStoppedException or ProviderHandoffDeniedException)
                 return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
             if (error is TimeoutException)
                 return run.Stop(CoordinatedExecutionOutcome.TimedOut, ProviderOperationTimedOut);

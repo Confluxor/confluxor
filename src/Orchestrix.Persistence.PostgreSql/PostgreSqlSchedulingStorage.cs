@@ -12,7 +12,7 @@ namespace Orchestrix.Persistence.PostgreSql;
 
 /// <summary>
 /// The runtime store also owns atomic scheduling transitions. The singleton row serializes all
-/// admissions and settlements across processes. Provider work never runs inside this transaction.
+/// admissions and settlements across processes. A separate bounded lease orders provider handoff.
 /// </summary>
 public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicSchedulingStorage
 {

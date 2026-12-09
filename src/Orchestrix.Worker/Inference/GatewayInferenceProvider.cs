@@ -111,6 +111,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         {
             budget.Token.ThrowIfCancellationRequested();
             using var epochLease = EpochCredentials?.HoldInvocation();
+            budget.Token.ThrowIfCancellationRequested();
             string? raw;
             try { raw = EpochCredentials is {} custody ? custody.Read(gateway.Route.ProviderId,gateway.Route.Model,gateway.CredentialVariable) : credential(); }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or DecoderFallbackException)
@@ -144,7 +145,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 message.Headers.ConnectionClose = true;
             message.Content.Headers.ContentType = new("application/json");
             if (!gateway.Current) return Failure(ExecutionStatus.PolicyUnavailable);
-            using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            using var response = await request.StartProviderOperationAsync(
+                ct => client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct), budget.Token);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"
                 || response.Content.Headers.ContentEncoding.Count != 0) return Failure(ExecutionStatus.InvalidOutput);
