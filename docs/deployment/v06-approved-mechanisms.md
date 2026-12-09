@@ -106,7 +106,7 @@ physical-session retirement. The typed cutover proof must show the relevant
 old-credential refusal, current trust or identity and verified replacement.
 On rollback, use an independently confirmed new epoch with verified restored
 material. The credential command deliberately depends on independently
-witnessed backend proofs. The optional [PostgreSQL runtime-login command](postgres-login-cutover.md) performs server-side withdrawal, physical-session retirement, replacement and admission while the Worker stays fenced. Independent login checks, installed interruption qualification and other backend lifecycle operations remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)
+witnessed backend proofs. The optional [PostgreSQL runtime-login command](postgres-login-cutover.md) performs server-side withdrawal, physical-session retirement, observation of a separately staged replacement and admission while the Worker stays fenced. Independent login checks, installed interruption qualification and other backend lifecycle operations remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)
 
 ### NTFS archive set and selected credential artifacts
 

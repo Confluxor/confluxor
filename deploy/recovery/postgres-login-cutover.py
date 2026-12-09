@@ -21,6 +21,10 @@ RUNTIME = {"orchestrix": "orchestrix_app", "orchestrix_test": "orchestrix_test",
 PHASES = ("withdraw", "replace", "admit")
 
 
+class ReplacementPending(ValueError):
+    """The pinned replacement has not yet been observed on the fenced runtime identity."""
+
+
 def reference(database, role, version):
     if not isinstance(version, str) or not re.fullmatch(r"[0-9a-f]{32}", version):
         raise ValueError("invalid public credential version")
@@ -94,7 +98,10 @@ def execute(plan, phase):
     result = subprocess.run(args, input=sql, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150,
                             env={"LC_ALL": "C", "PGPASSFILE": os.devnull, "PGREQUIREAUTH": "none",
                                  "PGREQUIREPEER": plan["peer"], "PGCONNECT_TIMEOUT": "5", "PGOPTIONS": "-c search_path=pg_catalog"})
-    if result.returncode != 0 or result.stdout.splitlines()[-1:] != [b"ORCHESTRIX_LOGIN_PHASE_CONFIRMED"]:
+    marker = result.stdout.splitlines()[-1:]
+    if phase == "replace" and result.returncode == 0 and marker == [b"ORCHESTRIX_LOGIN_REPLACEMENT_PENDING"]:
+        raise ReplacementPending()
+    if result.returncode != 0 or marker != [b"ORCHESTRIX_LOGIN_PHASE_CONFIRMED"]:
         raise ValueError("PostgreSQL transition uncertain; reconcile from the retained intent")
 
 
@@ -109,14 +116,15 @@ def operate(root, approval, pin, *, apply=execute):
         if direction == "activate" and rotation.present(root / (prefix + "rollback.json")):
             raise ValueError("rollback has superseded this cutover")
         target = epoch.seal({key: plan[key] for key in (
-            "cluster", "database", "databaseOid", "role", "roleOid",
+            "socket", "port", "peer", "cluster", "database", "databaseOid", "role", "roleOid",
             "priorVersion", "nextVersion", "priorStageOid", "nextStageOid")})
         if direction == "rollback" and rotation.present(root / (prefix + "activate.json")):
             forward = storage.load(root / (prefix + "activate.json"))
             if forward.get("target") != target or forward.get("epoch") != plan["epoch"]:
                 raise ValueError("rollback must address the same database and staged roles")
         journal = root / (prefix + direction + ".json")
-        expected = {"version": 1, "approval": pin, "epoch": plan["epoch"], "direction": direction, "target": target, "confirmed": 0}
+        expected = {"version": 1, "approval": pin, "epoch": plan["epoch"], "direction": direction, "target": target,
+                    "observation": epoch.LOGIN_OBSERVATION, "confirmed": 0}
         if rotation.present(journal):
             saved = storage.load(journal)
             done = saved.get("confirmed")
@@ -141,6 +149,9 @@ if __name__ == "__main__":
     try:
         operate(args.root, args.approval, args.approval_sha256)
         print("PostgreSQL backend phases confirmed. Independent login and checkout proof is required for the epoch.")
+    except ReplacementPending:
+        print("PostgreSQL login remains fenced. Independently authorize and stage the pinned replacement, then retry.", file=sys.stderr)
+        raise SystemExit(1)
     except (OSError, TypeError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
         print("PostgreSQL cutover held. Preserve the fence and the exact transition journal.", file=sys.stderr)
         raise SystemExit(1)

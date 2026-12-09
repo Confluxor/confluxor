@@ -32,4 +32,4 @@ directly to Npgsql. Observing withdrawal clears the local pool during Worker
 shutdown. Installed trust transitions and database server-side login and
 session revocation remain separate controls.
 
-The optional local PostgreSQL login operator uses the existing epoch lock and independently pinned public credential version. Backend phase acknowledgements remain separate from independent login and checkout proofs. Native qualification must demonstrate both lineages. [PostgreSQL login cutover](../deployment/postgres-login-cutover.md)
+The optional local PostgreSQL login operator uses the existing epoch lock and independently pinned public credential version. It preserves server audit settings and requires separately authorised replacement staging. Backend phase acknowledgements remain separate from independent login and checkout proofs. Native qualification must demonstrate both lineages. [PostgreSQL login cutover](../deployment/postgres-login-cutover.md)

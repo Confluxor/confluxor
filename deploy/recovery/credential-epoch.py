@@ -10,6 +10,8 @@ storage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(storage)
 rotation = storage.rotation
 
+LOGIN_OBSERVATION = "independently-staged-v1"
+
 CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
     "postgres-trust": {"oldRootDenied", "formerPhysicalSessionsAbsent", "newVerifyFullVerified"},
@@ -52,10 +54,11 @@ def require_completed_login_cutover(root, state, operation):
     if operation == "activate" and rotation.present(paths["rollback"]):
         raise ValueError("a rollback superseded the pending PostgreSQL cutover")
     receipt = storage.load(paths[operation])
-    storage.expect(receipt, ("version", "epoch", "approval", "direction", "target", "confirmed"))
+    storage.expect(receipt, ("version", "epoch", "approval", "direction", "target", "observation", "confirmed"))
     storage.digest(receipt["approval"])
     storage.digest(receipt["target"])
     if (receipt["epoch"] != seal(state) or receipt["direction"] != operation or
+            receipt["observation"] != LOGIN_OBSERVATION or
             type(receipt["confirmed"]) is not int or receipt["confirmed"] != 3):
         raise ValueError("PostgreSQL cutover has an unconfirmed backend operation")
 

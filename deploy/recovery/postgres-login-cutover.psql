@@ -48,41 +48,19 @@ COMMIT;
 SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled)
   AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid) THEN 1 ELSE 0 END;
 \elif :replace
+-- Observe a separately authorized backend change. The operator's credential
+-- carrier and server auditing policy remain outside this coordinator.
 BEGIN;
-LOCK TABLE pg_catalog.pg_authid, pg_catalog.pg_auth_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+LOCK TABLE pg_catalog.pg_authid, pg_catalog.pg_auth_members IN SHARE MODE NOWAIT;
 SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled AND (has_previous OR has_replacement))
-  AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid)
-  AND current_setting('shared_preload_libraries') = '' AND current_setting('session_preload_libraries') = ''
-  AND current_setting('local_preload_libraries') = '' THEN 1 ELSE 0 END;
-SET LOCAL log_statement = 'none';
-SET LOCAL log_min_duration_statement = -1;
-SET LOCAL log_min_duration_sample = -1;
-SET LOCAL log_transaction_sample_rate = 0;
-SET LOCAL log_statement_sample_rate = 0;
-SET LOCAL log_duration = off;
-SET LOCAL log_statement_stats = off;
-SET LOCAL log_parser_stats = off;
-SET LOCAL log_planner_stats = off;
-SET LOCAL log_executor_stats = off;
-SET LOCAL log_min_error_statement = 'panic';
-SET LOCAL log_min_messages = 'panic';
-SET LOCAL track_activities = off;
-SET LOCAL debug_print_parse = off;
-SET LOCAL debug_print_rewritten = off;
-SET LOCAL debug_print_plan = off;
-SELECT set_config('orchestrix.staged_oid', :'afterOid', true);
-DO $replace$
-DECLARE
-    target name;
-    staged text;
-BEGIN
-    SELECT role_name INTO STRICT target FROM pg_temp.login_scope WHERE NOT enabled;
-    SELECT rolpassword INTO STRICT staged FROM pg_authid WHERE oid = current_setting('orchestrix.staged_oid')::oid;
-    EXECUTE format('ALTER ROLE %I PASSWORD %L', target, staged);
-END
-$replace$;
-SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled AND has_replacement) THEN 1 ELSE 0 END;
+  AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid) THEN 1 ELSE 0 END;
+SELECT has_replacement AS replacement_observed FROM pg_temp.login_scope \gset
 COMMIT;
+\if :replacement_observed
+\else
+\echo ORCHESTRIX_LOGIN_REPLACEMENT_PENDING
+\quit
+\endif
 \elif :admit
 SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE has_replacement) THEN 1 ELSE 0 END;
 SELECT NOT enabled AS must_enable FROM pg_temp.login_scope \gset
