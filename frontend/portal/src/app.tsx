@@ -5,6 +5,7 @@ import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
+import { InstallationAdministration, useInstallation } from './pages/installation';
 import { WorkspaceDirectory } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
@@ -59,13 +60,14 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
   </div>;
 }
 
-type User = { secret: string; principal: string | null; expires: number | null; life: AbortController };
+type User = { canReadIdentity:boolean; secret: string; principal: string | null; expires: number | null; life: AbortController };
 function Directory({ user, open, expired }: { user: User; open: (workspace: string) => void; expired: () => void }) {
   const [directory] = useState(() => createScope(user.secret, '', expired, user.life.signal));
   return <DataScope scope={directory.scope}><WorkspaceDirectory open={open}/></DataScope>;
 }
 function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
+  const installation = useInstallation(user);
   const [known, setKnown] = useState<string[]>([]);
   const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
   const [activeGrant, setActiveGrant] = useState<{ workspace: string; mode: Mode; admin: boolean } | null>(null);
@@ -128,6 +130,7 @@ function Portal({ current }: { current: Route }) {
     {known.map(item => <option key={item} value={item}>{item.slice(0, 8)}…</option>)}
   </select></label>;
   return <Shell current={current} allowed={allowed} actions={<>{shortcuts}
+      {installation && (current.workspace || current.mode !== 'admin') && <Link to={href('admin')}>Installation administration</Link>}
       {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}
@@ -136,6 +139,7 @@ function Portal({ current }: { current: Route }) {
       <Panel title="Orchestrix sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
     </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
+      {current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
       <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/>
       <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.mode, id(target.trim()))); }}>
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>

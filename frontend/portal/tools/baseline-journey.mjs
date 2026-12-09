@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
   process.exit(2);
 }
 
-const { origin, workspace, task, outsider, journey, spki, recovery } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial } = JSON.parse(readFileSync(0, 'utf8'));
 const root = '/api/v1/workspaces/' + workspace;
 let step = 'Chromium launch';
 let browser;
@@ -238,6 +238,43 @@ async function directoryOnboarding() {
   const visitor = outsiderSession.page;
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
+  step = 'independent installation grants disclose only the approved host and configuration fields';
+  const [configResponse, healthResponse] = await Promise.all([
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
+    link(visitor, 'Installation administration').click(),
+  ]);
+  for (const reply of [configResponse, healthResponse]) {
+    assert.equal(reply.status(), 200);
+    assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
+  }
+  const config = await configResponse.json();
+  const health = await healthResponse.json();
+  assert.deepEqual(Object.keys(config).sort(), ['admissionEnabled','disabledProviders','dispatchEnabled','owner','publicationEnabled','restartRequired','revision']);
+  assert.equal(config.owner,'deployment');
+  assert.equal(config.restartRequired,true);
+  assert.match(config.revision,/^[a-f0-9]{64}$/);
+  assert.deepEqual(Object.keys(health).sort(),['measurement','observedAtUtc','ready']);
+  if (health.measurement !== null) assert.deepEqual(Object.keys(health.measurement).sort(),
+    ['busyWorkers','databaseHealth','observedAt','processCpuCores','readyWorkers','residentBytes']);
+  await expect(visitor.getByRole('region',{name:'Effective installation configuration'})).toContainText(config.revision);
+  await expect(visitor.getByRole('region',{name:'Installation health'})).toBeVisible();
+  await expect(link(visitor, 'Members & access')).toHaveCount(0);
+  const capabilities = '/api/v1/session/capabilities';
+  const recheck = () => visitor.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
+  assert.equal(active.principal, outsider);
+  assert.equal(active.workspace,null);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.read','installation.observability.read']);
+  assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
+
+  step = 'same session loses both installation projections after a fixture-owned policy withdrawal';
+  renameSync(directoryMaterial.withdrawn, directoryMaterial.active);
+  const revoked = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
+  assert.deepEqual(revoked.installationGrants, []);
+  await expect(visitor.getByRole('region',{name:'Effective installation configuration'})).toHaveCount(0);
+  await expect(visitor.getByRole('region',{name:'Installation health'})).toHaveCount(0);
+  await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);
   const member = root + '/members/' + outsider;

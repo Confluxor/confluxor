@@ -66,13 +66,14 @@ class NativeTestResult(unittest.TextTestResult):
 
 
 class BaselineFixture(installed.InstalledEngineeringWorker):
+    portal_scopes = PID_SCOPE
     log_directory = "v06-1/portal-baseline"
 
     def signed(self, subject, *, issuer=installed.ISSUER, adapter="auth0", overrides=None):
         original = super().jwt(subject)
         _, payload, _ = original.split(".")
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        claims.update(iss=issuer, scope=PID_SCOPE)
+        claims.update(iss=issuer, scope=self.portal_scopes)
         if adapter == "cognito":
             claims["token_use"] = "access"
         claims.update(overrides or {})
@@ -155,7 +156,25 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read"
+        deployment = str(uuid.uuid4())
+        active = self.root / "directory-grants.json"
+        withdrawn = self.root / "withdrawn-directory-grants.json"
+        for path, operations in ((active, ["installation.configuration.read", "installation.observability.read"]), (withdrawn, [])):
+            with path.open("xb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
+                    {"principal": self.outsider, "operation": operation} for operation in operations
+                ]}).encode())
+        self.directory_environment = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
+                                      "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
+        self.directory_material = {"active": str(active), "withdrawn": str(withdrawn),
+                                   "revision": hashlib.sha256(active.read_bytes()).hexdigest()}
         report = self.browser_journey("directory", "cognito")
+        self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability"):
+            self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
+            self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
         status, owner = self.api("GET", directory)
         self.assertEqual(200, status)
@@ -243,7 +262,7 @@ class BaselineBrowser(BaselineFixture):
                 if path.path == "/console/registration":
                     return self.json(200, dict(issuer=issuer, discovery=issuer + "/metadata", authorizationEndpoint=issuer + "/authorize",
                                                tokenEndpoint=issuer + "/token", clientId="fixture-cli", redirectUri=callback,
-                                               resourceParameter="resource", resource=installed.RESOURCE, scope=PID_SCOPE))
+                                               resourceParameter="resource", resource=installed.RESOURCE, scope=app.portal_scopes))
                 if path.path == "/issuer/metadata":
                     return self.json(200, dict(issuer=issuer, authorization_endpoint=issuer + "/authorize", token_endpoint=issuer + "/token",
                                                code_challenge_methods_supported=["S256"]))
@@ -323,11 +342,33 @@ class BaselineBrowser(BaselineFixture):
             reporting.write_text(json.dumps(report_config))
             engineering = {"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
                            "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)}
+            if journey == "directory":
+                engineering.update(self.directory_environment)
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
             self.start_worker(engineering_env=engineering)
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
+            if journey == "directory":
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability"):
+                    status, projection = self.api("GET", path, subject="outsider")
+                    self.assertEqual(200, status)
+                    serialized = json.dumps(projection)
+                    self.assertFalse(any(value and value in serialized for value in
+                                         (self.password, self.task, self.expected, self.workspace, self.owner)),
+                                     "Installation projection disclosed protected fixture material")
+                # A grant file alone does not grant a token additional scopes.
+                token = self.signed("outsider", overrides={"scope": "identity:read platform:observe"})
+                with closing(installed.http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)) as upstream:
+                    upstream.request("GET", "/api/v1/session/capabilities", headers={"Authorization": "Bearer " + token})
+                    reply = upstream.getresponse()
+                    self.assertEqual(200, reply.status)
+                    grants = json.loads(reply.read(32_768))["installationGrants"]
+                    self.assertEqual(["installation.observability.read"], [grant["operation"] for grant in grants])
+                    upstream.request("GET", "/api/v1/platform/configuration", headers={"Authorization": "Bearer " + token})
+                    reply = upstream.getresponse()
+                    self.assertEqual(401, reply.status)
+                    reply.read()
             if recovery is not None:
                 run = recovery["job"]
                 path = f"{base}/backlog/{self.task}/runs/{run}"
@@ -350,6 +391,7 @@ class BaselineBrowser(BaselineFixture):
                 der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
                 data = dict(origin=origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
+                            directoryMaterial=self.directory_material if journey == "directory" else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
                                         input=json.dumps(data), text=True, capture_output=True, timeout=220)

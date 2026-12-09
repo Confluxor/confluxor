@@ -1726,6 +1726,58 @@
       "environmentA": "backend-contract-pending",
       "environmentB": "backend-contract-pending",
       "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.installation-health",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.observability.read",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Read installation readiness and its latest retained worker measurement",
+      "endpoint": "GET /api/v1/session/capabilities; GET /api/v1/platform/observability",
+      "request": "Current identity session only",
+      "response": "Installation-scoped read projection",
+      "expectedVisible": "Displays known values and preserves missing measurements",
+      "durableState": "Read only",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "Displays known values and preserves missing measurements",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "installation read authority opens independent of workspace and disappears on withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.installation-configuration",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.configuration.read",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Read effective deployment-owned dispatch, admission, publication and disabled provider settings",
+      "endpoint": "GET /api/v1/session/capabilities; GET /api/v1/platform/configuration",
+      "request": "Current identity session only",
+      "response": "Installation-scoped read projection",
+      "expectedVisible": "Displays the redacted effective revision and restart requirement",
+      "durableState": "Read only",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "installation read authority opens independent of workspace and disappears on withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
     }
   ],
   "previousCandidate": {
