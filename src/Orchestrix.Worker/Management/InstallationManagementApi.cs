@@ -16,6 +16,7 @@ internal sealed partial class InstallationManagementApi
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
+        [PlanConfiguration] = "platform:configuration:plan",
         [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read"
     };
     internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location);
@@ -32,6 +33,8 @@ internal sealed partial class InstallationManagementApi
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
+    [JsonSerializable(typeof(PlanRequest))]
+    [JsonSerializable(typeof(PlanResponse))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
@@ -87,7 +90,7 @@ internal sealed partial class InstallationManagementApi
                 return operation == null ? Results.Json(new Capabilities(actor.PrincipalId, "user", 1, [], null),
                     Wire.Default.Capabilities) : Results.StatusCode(403);
             try { return await Disclose(); }
-            catch (Exception error) when (!context.Response.HasStarted && error is (IOException or UnauthorizedAccessException or JsonException or
+            catch (Exception error) when (!context.Response.HasStarted && error is (IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
                 InvalidOperationException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException))
             {
                 return Results.StatusCode(503);
@@ -96,7 +99,11 @@ internal sealed partial class InstallationManagementApi
             async Task<IResult> Disclose()
             {
                 var current = Read(path, deployment);
-                var permits = operation == null || current.Grants.Contains(new(actor.PrincipalId, operation));
+                bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
+                    Authorize(Scopes[Configuration]) == actor;
+                bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
+                    (op != PlanConfiguration || CanReadPlanInputs());
+                var permits = operation == null || Permits(operation);
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(operation ?? "session.capabilities")));
                 var decision = new GovernanceAttribution(operation == Observe ? GovernanceRule.OperationalMonitoring : GovernanceRule.DeploymentControls,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
@@ -109,6 +116,18 @@ internal sealed partial class InstallationManagementApi
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.StatusCode(403);
                 }
+                PlanResponse? plan = null;
+                if (operation == PlanConfiguration)
+                {
+                    var validation = await ReadPlan(context.Request, config, context.RequestAborted);
+                    if (validation.Plan is null)
+                    {
+                        await Record(decision with { Outcome = validation.Status == 409 ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(validation.Status);
+                    }
+                    plan = validation.Plan;
+                }
                 var payload = operation switch
                 {
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
@@ -118,15 +137,17 @@ internal sealed partial class InstallationManagementApi
                         .Select(r => new Provider(r.Capabilities.ProviderId, r.Enabled && !config.DisabledProviders.Contains(r.Capabilities.ProviderId),
                             model(r.Capabilities.ProviderId), r.Capabilities.ModelDiscovery.ToString(), r.Capabilities.Funding.ToString(),
                             r.Capabilities.InferenceLocation.ToString())).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
+                    PlanConfiguration => JsonSerializer.SerializeToUtf8Bytes(plan!, Wire.Default.PlanResponse),
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
                     _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Scopes.Keys.Where(op =>
-                        current.Grants.Contains(new(actor.PrincipalId, op)) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
+                        Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
                         Wire.Default.Capabilities)
                 };
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
-                if (Authorize(scope) != actor || Read(path, deployment).Revision != current.Revision)
+                if (Authorize(scope) != actor || operation == PlanConfiguration && !CanReadPlanInputs() ||
+                    Read(path, deployment).Revision != current.Revision)
                 {
                     await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
                     ManagementGovernanceHttp.AlreadyRecorded(context);
@@ -145,6 +166,7 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapPost("/api/v1/platform/configuration/plan", (Func<HttpContext, Task<IResult>>)(c => Handle(c, PlanConfiguration)));
         app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));
     }
 }
