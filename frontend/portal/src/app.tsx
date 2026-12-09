@@ -7,7 +7,7 @@ import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
 import { InstallationAdministration, useInstallation } from './pages/installation';
 import { PersonalSetup } from './pages/personal-setup';
-import { WorkspaceDirectory } from './pages/workspace-directory';
+import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
 const Engineer = lazy(() => import('./pages/engineer'));
@@ -244,6 +244,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.page === 'overview' && <WorkspaceSettings workspace={workspace}/>}
   </Suspense></DataScope>;
 }
 

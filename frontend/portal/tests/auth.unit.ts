@@ -134,7 +134,7 @@ describe('fresh owner proof', () => {
     await expect(signIn(new AbortController().signal, 'bootstrap')).resolves.toMatchObject({canReadIdentity:false});
     expect(fetch.mock.calls[0]?.[0]).toBe('/console/owner-registration');
   });
-  it.each([{ scope:'identity:read' }, { authenticationContext:'a b' }, { authenticationContext:'' }, { authenticationContext:'z'.repeat(257) }])('rejects alternate owner authority %#', async change => {
+  it.each([{ scope:'identity:read' }, { authenticationContext:'a b' }, { authenticationContext:'' }, { authenticationContext:'z'.repeat(513) }])('rejects alternate owner authority %#', async change => {
     const popup = popupFixture();
     responseSequence({ ...ownerRegistration, ...change });
     await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');

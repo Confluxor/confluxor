@@ -12,7 +12,15 @@ Cognito resource-server scope strings normally include the resource identifier. 
 
 For a separately provisioned Auth0 deployment, configure a public application, API audience, approved permissions and exact callback. Use the registration’s `audience` parameter and the Worker’s `auth0` adapter with pinned keys, explicit client IDs and trusted canonical links. Validate the issuer’s observed metadata, browser CORS policy, available scopes and token shape before qualification. A different compatible provider requires a qualified adapter or configured mapping. The baseline composition selects `cognito` or `auth0`. [Auth0 Authorization Code Flow with PKCE](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce)
 
-For the CLI use the [public CLI registration and startup contract](../../../tools/OrchestrixCli/README.md). An approved headless client may provide an already-issued short-lived token via the supported credential stream. Protected machine and service authorization remain separate and purpose-limited. Installation-wide browser grants and separate fresh owner authentication require authoritative backend integration.
+For the CLI use the [public CLI registration and startup contract](../../../tools/OrchestrixCli/README.md). An approved headless client may provide an already-issued short-lived token via the supported credential stream. Protected machine and service authorization remain separate and purpose-limited. The current session capabilities restrict installation reads to individually granted operations. Configuration planning requires both the configuration read and configuration plan grants and OAuth scopes.
+
+## Initial personal workspace
+
+Configure the Worker identity's canonical owner principal, pinned issuer, dedicated interactive client and audience, required authentication context, maximum authentication age and current revocation file. Enable workspaces with the migrated PostgreSQL store. Configure the separate public console declaration in `ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION` with scope `installation:bootstrap` and the same exact console callback. The Worker publishes its validated registration at `/console/owner-registration` and supplies the configured owner authentication context.
+
+At the workspace chooser, select **Verify owner and check setup**. On an unclaimed installation, enter the workspace display name and select **Verify owner and create workspace**. Each action requests fresh PKCE login with the owner registration. The ordinary sign-in remains in memory for subsequent workspace operations. The portal checks that both authentications map to the same canonical principal and submits that principal with the exact operation and expected revision. A retry checks the current state first. The confirmed workspace and receipt come from the Worker.
+
+For headless operation, use `bootstrap status` and `bootstrap personal-workspace OPERATION_UUID OWNER_UUID DISPLAY_NAME` with the CLI's scoped `--token-stdin` mechanism. Use an ordinary workspace-scoped credential for subsequent `workspace list` and engineering operations. Deployment-specific identity provider support for issuing a fresh token with these claims requires independent qualification.
 
 ## Provider authentication
 

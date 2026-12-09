@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createScope, DataScope } from '../src/session';
-import { directoryPage, WorkspaceDirectory } from '../src/pages/workspace-directory';
+import { directoryPage, readWorkspaceSettings, WorkspaceDirectory, WorkspaceSettings } from '../src/pages/workspace-directory';
 import { pendingResponse } from './pending-response';
 
 const first = '10000000-0000-0000-0000-000000000001';
@@ -61,4 +61,38 @@ it('discards a pending directory when its session ends', async () => {
   expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   await act(async () => { old.resolve(json(page)); await old.promise; });
   expect(screen.queryByRole('button',{name:first})).toBeNull();
+});
+
+it('opens a verified default even when it falls on another directory page', async () => {
+  const open = vi.fn();
+  vi.spyOn(globalThis,'fetch').mockResolvedValue(json({...page,defaultPersonalWorkspace:second}));
+  const {scope} = createScope('ordinary','',vi.fn(),new AbortController().signal);
+  render(<DataScope scope={scope}><WorkspaceDirectory open={open}/></DataScope>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open default personal workspace'}));
+  expect(open).toHaveBeenCalledExactlyOnceWith(second);
+});
+it('rejects malformed default pointers and contradictory invitation state', () => {
+  expect(() => directoryPage({...page,defaultPersonalWorkspace:42})).toThrow();
+  expect(() => directoryPage({...page,defaultPersonalWorkspace:first,entries:[{...entry,relation:'invited'}]})).toThrow();
+  expect(directoryPage({...page,defaultPersonalWorkspace:first}).personal).toBe(first);
+});
+it.each([ {workspace:second,ownership:'bootstrap',revision:1,displayName:'Bad scope'},
+  {workspace:first,ownership:'bootstrap',revision:2,displayName:'Wrong revision'}, {workspace:first,ownership:'bootstrap',revision:1,displayName:' '},
+  {workspace:first,ownership:'bootstrap',revision:1,displayName:'x'.repeat(129)}, {workspace:first,ownership:'bootstrap',revision:1,displayName:4},
+  {workspace:first,ownership:'declarative',revision:0,displayName:'Unverified'}, {workspace:first,ownership:'declarative',revision:1},
+])('rejects incorrect settings identities, ownership, revisions or names %#', value => expect(() => readWorkspaceSettings(value,first)).toThrow());
+it('projects only evidence for the selected workspace and drops it after a concealed refusal', async () => {
+  const fetch = vi.spyOn(globalThis,'fetch');
+  const {scope} = createScope('ordinary',first,vi.fn(),new AbortController().signal);
+  render(<DataScope scope={scope}><WorkspaceSettings workspace={first}/></DataScope>);
+  expect(fetch).not.toHaveBeenCalled();
+  fetch.mockResolvedValueOnce(json({workspace:first,revision:1,ownership:'bootstrap',displayName:'Named team',secret:'sensitive extra'}));
+  fireEvent.click(screen.getByRole('button',{name:'View workspace settings'})); await screen.findByText('Named team');
+  expect(screen.queryByText('sensitive extra')).toBeNull();
+  fetch.mockResolvedValueOnce(json({workspace:first,revision:0,ownership:'declarative'}));
+  fireEvent.click(screen.getByRole('button',{name:'Refresh workspace settings'})); await screen.findByText('declarative');
+  expect(screen.queryByText('Named team')).toBeNull();
+  fetch.mockResolvedValueOnce(json({},404)); fireEvent.click(screen.getByRole('button',{name:'Refresh workspace settings'})); await screen.findByRole('alert');
+  expect(screen.queryByText('declarative')).toBeNull();
+  expect(fetch.mock.calls.map(([path]) => new URL(String(path)).pathname)).toEqual(Array(3).fill('/api/v1/workspaces/'+first+'/settings'));
 });

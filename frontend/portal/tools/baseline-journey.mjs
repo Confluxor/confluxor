@@ -346,8 +346,14 @@ async function personalBootstrap() {
     () => button(panel,'Open personal workspace').click())).json();
   assert.equal(membership.principal,claim.owner);
   assert.equal(membership.revision,1);
+  const settings = await (await assertStatus(page,'GET','/api/v1/workspaces/'+claim.workspace+'/settings',200,
+    () => button(page,'View workspace settings').click())).json();
+  assert.deepEqual(settings,{workspace:claim.workspace,revision:1,ownership:'bootstrap',displayName:'Synthetic personal workspace'});
+  await expect(page.getByRole('region',{name:'Workspace settings'})).toContainText(settings.displayName);
   await expect(link(page,'Admin mode')).toBeVisible();
   await link(page,'Switch workspace').click();
+  await expect(button(page,'Open default personal workspace')).toBeVisible();
+  await expect(button(page,'Synthetic personal workspace')).toBeVisible();
   const after = await (await assertStatus(page,'GET',status,200,verify)).json();
   assert.deepEqual(after,{ state:'claimed', owner:claim.owner, revision:1, personalWorkspace:claim.workspace, readinessReceipt:claim.receipt });
   await expect(panel.getByLabel('Personal workspace name')).toHaveCount(0);

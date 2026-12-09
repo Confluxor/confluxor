@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ApiError, id, query, record, rows, uuid, version } from '../api';
+import { ApiError, id, query, record, rows, sameId, uuid, version, workspacePath } from '../api';
 import { useRead } from '../session';
-import { Feedback, Panel } from '../ui';
+import { Facts, Feedback, Panel } from '../ui';
 
 const pageSize = 50;
 
@@ -20,16 +20,20 @@ export function directoryPage(value: unknown) {
     return { workspace, label:entry.displayName ?? workspace, relation:entry.relation };
   });
   if (page.nextAfter !== null && (!uuid(page.nextAfter) || id(page.nextAfter) !== workspaces.at(-1)?.workspace)) throw invalid();
-  return { workspaces, nextAfter:page.nextAfter, asOfUtc:page.asOfUtc };
+  const personal = page.defaultPersonalWorkspace;
+  if (personal != null && (!uuid(personal) || workspaces.some(entry => sameId(entry.workspace,personal) && entry.relation !== 'active'))) throw invalid();
+  return { workspaces, personal:personal == null ? null : id(personal), nextAfter:page.nextAfter, asOfUtc:page.asOfUtc };
 }
 
 export function WorkspaceDirectory({ open }: { open:(workspace: string) => void }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const page = useRead('/api/v1/session/workspaces' + query({limit:pageSize, after:cursors.at(-1)}), directoryPage);
   const data = page.error ? undefined : page.data;
+  const personal = data?.personal;
   return <Panel title="Your workspaces" actions={<button type="button" onClick={() => void page.refetch()}>Refresh directory</button>}>
     <Feedback pending={page.isPending} error={page.error}/>
     {data && <>
+      {personal && <button type="button" onClick={() => open(personal)}>Open default personal workspace</button>}
       {data.workspaces.length ? <ul>{data.workspaces.map(entry =>
         <li key={entry.workspace}><button type="button" onClick={() => open(entry.workspace)}>{entry.label}</button> · {entry.relation === 'invited' ? 'Invited' : 'Active'}</li>)}</ul> :
         <p>No workspaces on this page.</p>}
@@ -41,5 +45,28 @@ export function WorkspaceDirectory({ open }: { open:(workspace: string) => void 
         if (data?.nextAfter) setCursors([...cursors, data.nextAfter]);
       }}>More workspaces</button>
     </div>
+  </Panel>;
+}
+
+export function readWorkspaceSettings(value:unknown, workspace:string) {
+  const result = record(value);
+  if (!sameId(result.workspace,workspace)) throw new ApiError(0,'Workspace settings could not be verified.');
+  if (result.ownership === 'bootstrap' && result.revision === 1 && typeof result.displayName === 'string' &&
+      result.displayName.trim() && result.displayName.length <= 128)
+    return {workspace, ownership:'bootstrap', revision:1, displayName:result.displayName};
+  if (result.ownership === 'declarative' && result.revision === 0 && result.displayName == null)
+    return {workspace, ownership:'declarative', revision:0};
+  throw new ApiError(0,'Workspace settings could not be verified.');
+}
+
+export function WorkspaceSettings({ workspace }: { workspace:string }) {
+  const [opened,setOpened] = useState(false);
+  const view = useRead(opened ? workspacePath(workspace)+'/settings' : null,value => readWorkspaceSettings(value,workspace));
+  return <Panel title="Workspace settings" actions={<button type="button" onClick={() => {
+    if (opened) void view.refetch(); else setOpened(true);
+  }}>{opened ? 'Refresh workspace settings' : 'View workspace settings'}</button>}>
+    {opened && <><Feedback pending={view.isPending} error={view.error}/>
+      {!view.error && view.data && <Facts data={{workspace,ownership:view.data.ownership,revision:view.data.revision,
+        ...(view.data.displayName ? {displayName:view.data.displayName} : {})}}/>}</>}
   </Panel>;
 }

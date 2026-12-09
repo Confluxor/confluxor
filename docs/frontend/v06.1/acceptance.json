@@ -71,7 +71,7 @@
       "endpoint": "GET /api/v1/session/workspaces?limit={limit}&after={cursor}; GET /api/v1/workspaces/{workspace}/membership",
       "request": "Bounded directory cursor or selected workspace ID",
       "response": "Directory page and current WorkspaceMembership",
-      "expectedVisible": "Verify before loading target scope",
+      "expectedVisible": "Current memberships, invitations, verified names and the optional default personal workspace. Opening an entry rechecks current membership.",
       "durableState": "Read only",
       "financialConsequences": "None",
       "governanceEvidence": "Existing API scope and outcome evidence",
@@ -1829,6 +1829,32 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "workspace.settings-read",
+      "interface": "shared",
+      "route": "/console/{user|admin}/{workspace}/overview",
+      "requiredPermission": "workspace:read and active current membership",
+      "identityScope": "Verified current session for the selected application",
+      "interaction": "View workspace settings",
+      "endpoint": "GET /api/v1/workspaces/{workspace}/settings",
+      "request": "Current authenticated workspace",
+      "response": "Scoped workspace ID, ownership, revision and optional display name",
+      "expectedVisible": "Current metadata for the selected active workspace",
+      "durableState": "Read current workspace metadata",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "New workspace loads its records",
+        "negative": "Previous response cannot restore another workspace",
+        "failureRecovery": "Recheck current membership"
+      },
+      "automatedTest": "directory.unit.tsx; test_integrated_personal_workspace_bootstrap",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "authored-unrun",
+      "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
     }
   ],
