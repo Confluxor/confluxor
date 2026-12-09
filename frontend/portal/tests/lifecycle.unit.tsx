@@ -57,7 +57,9 @@ it('legacy platform entry shares sign-in and cannot materialize instance authori
   fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
   await screen.findByRole('heading',{name:'Choose a workspace'});
   expect(screen.queryByRole('link',{name:'System settings'})).toBeNull();
-  expect(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/'))).toEqual(['https://console.test/api/v1/identity', 'https://console.test/api/v1/session/workspaces?limit=50']);
+  expect(new Set(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/')))).toEqual(new Set([
+    origin+'/api/v1/identity', origin+'/api/v1/session/workspaces?limit=50', origin+'/api/v1/session/capabilities',
+  ]));
 });
 it('switches modes with one identity and revalidates authority before remounting Admin', async () => {
   history.replaceState(null,'','/console/admin/'+first+'/setup');
@@ -459,4 +461,34 @@ it('returns to signed-out navigation after cancellation and restores the selecte
   registration.resolve(json({},503));
   expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
   expect(screen.queryByRole('link',{name:'Admin mode'})).toBeNull();
+});
+
+it('enters installation administration with one canonical user session and no workspace membership', async () => {
+  history.replaceState(null,'','/console/user');
+  const provider = oauth();
+  let authorized = true;
+  const reads: string[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = new URL(String(input),origin);
+    const auth = provider(url.href);
+    if (auth) return auth;
+    reads.push(url.pathname);
+    if (url.pathname.endsWith('/capabilities')) return json({principal:actor,identityKind:'user',workspace:null,authorizationVersion:1,
+      installationGrants:authorized ? [{scope:'installation',operation:'installation.observability.read',revision:'a'.repeat(64)}] : []});
+    if (url.pathname.endsWith('/workspaces')) return json({entries:[],nextAfter:null,asOfUtc:'2026-12-09T00:00:00Z'});
+    if (url.pathname === '/api/v1/platform/observability') return json({observedAtUtc:'2026-12-09T00:00:00Z',ready:true,measurement:null});
+    throw new Error('Unexpected cross-scope read');
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  fireEvent.click(await screen.findByRole('link',{name:'Installation administration'}));
+  await screen.findByText('No retained worker measurement.');
+  expect(screen.queryByRole('region',{name:'Effective installation configuration'})).toBeNull();
+  expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
+  expect(reads.some(path => path.includes('/workspaces/'))).toBe(false);
+  authorized = false;
+  fireEvent(window,new Event('focus'));
+  await waitFor(() => expect(screen.queryByRole('region',{name:'Installation health'})).toBeNull());
+  expect(screen.getByRole('button',{name:'Open workspace'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
 });

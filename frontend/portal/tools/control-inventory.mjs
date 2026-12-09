@@ -8,7 +8,7 @@ const target = new URL('../../../docs/frontend/v06.1/control-inventory.json', im
 const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import.meta.url);
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','summary']);
 const bindings = {
-  Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch'],
+  Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
   WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],

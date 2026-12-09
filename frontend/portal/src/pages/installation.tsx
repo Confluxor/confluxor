@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react';
+import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
+import { createScope, DataScope, useRead } from '../session';
+import { Facts, Feedback, Panel } from '../ui';
+
+const configurationGrant = 'installation.configuration.read';
+const observabilityGrant = 'installation.observability.read';
+const invalid = () => new ApiError(0, 'Installation information could not be verified.');
+const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+export function installationGrants(value: unknown, principal: string) {
+  const session = record(value);
+  if (!sameId(session.principal, principal) || session.identityKind !== 'user' || session.authorizationVersion !== 1 || session.workspace !== null)
+    throw invalid();
+  const grants = new Set<string>();
+  for (const grant of rows(session.installationGrants)) {
+    if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant) grants.add(grant.operation);
+  }
+  return grants;
+}
+
+type Session = { secret:string; principal:string | null; canReadIdentity:boolean; life:AbortController };
+type Installation = { session:Session; grants:Set<string>; boundary:ReturnType<typeof createScope> };
+
+export function useInstallation(session: Session | null) {
+  const [current,setCurrent] = useState<Installation | null>(null);
+  useEffect(() => {
+    if (!session?.canReadIdentity || !uuid(session.principal)) return;
+    const principal = session.principal;
+    let check: AbortController | undefined;
+    let boundary: ReturnType<typeof createScope> | undefined;
+    const clear = () => {
+      check?.abort();
+      boundary?.dispose();
+      setCurrent(null);
+    };
+    const recheck = () => {
+      clear();
+      if (document.hidden || session.life.signal.aborted) return;
+      check = new AbortController();
+      const signal = AbortSignal.any([session.life.signal, check.signal]);
+      const read = scopedRequest(session.secret, signal, () => undefined);
+      void read('/api/v1/session/capabilities', value => installationGrants(value,principal)).then(grants => {
+        if (signal.aborted || !grants.size) return;
+        boundary = createScope(session.secret, '', clear, signal);
+        setCurrent({session, grants, boundary});
+      }).catch(() => { /* Optional installation access stays closed after a failed check. */ });
+    };
+    recheck();
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    const timer = setInterval(recheck,60_000);
+    return () => {
+      check?.abort();
+      boundary?.dispose();
+      window.removeEventListener('focus',recheck);
+      document.removeEventListener('visibilitychange',recheck);
+      clearInterval(timer);
+    };
+  }, [session]);
+  return current?.session === session && !current.boundary.scope.signal.aborted ? current : null;
+}
+
+export function observedHealth(value: unknown) {
+  const result = record(value);
+  if (!timestamp(result.observedAtUtc) || typeof result.ready !== 'boolean') throw invalid();
+  if (result.measurement === null) return { observedAtUtc:result.observedAtUtc, ready:result.ready, measurement:null };
+  const sample = record(result.measurement);
+  if (!timestamp(sample.observedAt) || !(sample.readyWorkers === null || version(sample.readyWorkers)) || !(sample.busyWorkers === null || version(sample.busyWorkers)) ||
+      !(sample.residentBytes === null || version(sample.residentBytes)) ||
+      !(sample.processCpuCores === null || (typeof sample.processCpuCores === 'number' && Number.isFinite(sample.processCpuCores) && sample.processCpuCores >= 0)) ||
+      !(sample.databaseHealth === null || typeof sample.databaseHealth === 'string')) throw invalid();
+  return { observedAtUtc:result.observedAtUtc, ready:result.ready, measurement:{
+    observedAt:sample.observedAt, residentBytes:sample.residentBytes, processCpuCores:sample.processCpuCores,
+    readyWorkers:sample.readyWorkers, busyWorkers:sample.busyWorkers, databaseHealth:sample.databaseHealth,
+  } };
+}
+
+export function deploymentSettings(value: unknown) {
+  const config = record(value);
+  if (config.owner !== 'deployment' || !digest(config.revision) || config.restartRequired !== true ||
+      typeof config.admissionEnabled !== 'boolean' || typeof config.dispatchEnabled !== 'boolean' ||
+      typeof config.publicationEnabled !== 'boolean' || !Array.isArray(config.disabledProviders) ||
+      !config.disabledProviders.every((key): key is string => typeof key === 'string' && key.length > 0)) throw invalid();
+  return {owner:config.owner, revision:config.revision, admissionEnabled:config.admissionEnabled,
+    dispatchEnabled:config.dispatchEnabled, publicationEnabled:config.publicationEnabled,
+    disabledProviders:config.disabledProviders, restartRequired:config.restartRequired};
+}
+
+function withdrawn(error: Error | null) { return error instanceof ApiError && [401,403,404].includes(error.status); }
+function Health() {
+  const view = useRead('/api/v1/platform/observability', observedHealth);
+  if (withdrawn(view.error)) return null;
+  return <Panel title="Installation health"><Feedback error={view.error} pending={view.isPending}/>
+    {!view.error && view.data && <><Facts data={{ready:view.data.ready, observedAtUtc:view.data.observedAtUtc}}/>
+      {view.data.measurement ? <Facts data={view.data.measurement}/> : <p>No retained worker measurement.</p>}</>}
+  </Panel>;
+}
+function Configuration() {
+  const view = useRead('/api/v1/platform/configuration', deploymentSettings);
+  if (withdrawn(view.error)) return null;
+  return <Panel title="Effective installation configuration"><Feedback error={view.error} pending={view.isPending}/>
+    {!view.error && view.data && <>
+      <Facts data={view.data} fields={['owner','revision','admissionEnabled','dispatchEnabled','publicationEnabled','restartRequired']}/>
+      <h3>Disabled providers</h3>{view.data.disabledProviders.length ?
+        <ul>{view.data.disabledProviders.map(provider => <li key={provider}>{provider}</li>)}</ul> : <p>No disabled providers.</p>}
+    </>}
+  </Panel>;
+}
+export function InstallationAdministration({ access }: { access:Installation }) {
+  return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
+    {access.grants.has(observabilityGrant) && <Health/>}
+    {access.grants.has(configurationGrant) && <Configuration/>}
+  </DataScope>;
+}

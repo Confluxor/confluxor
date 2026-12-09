@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -176,6 +176,28 @@ async function serve(request, response) {
   const principal = self(request);
   if (!principal || state.mode === 'expired') return fail(response,401);
   if (pathname === '/api/v1/identity') return json(response,{ principalId:principal, kind:0 });
+  if (pathname === '/api/v1/session/workspaces' && method === 'GET') {
+    const membership = state.members[principal];
+    const permitted = membership && membership.status !== 2 ? [W,B].filter(id => !(id === W && state.revoked)) : [];
+    const after = searchParams.get('after') ?? '';
+    const limit = Number(searchParams.get('limit') ?? 50);
+    const remaining = permitted.filter(id => id > after);
+    const entries = remaining.slice(0,limit).map(id => ({id, relation:membership.status === 0 ? 'invited' : 'active',membershipRevision:membership.revision}));
+    return json(response,{entries,nextAfter:remaining.length > limit ? entries.at(-1).id : null,asOfUtc:stamp});
+  }
+  const install = principal === ADMIN && state.installationGrant;
+  if (pathname === '/api/v1/session/capabilities' && method === 'GET')
+    return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
+      installationGrants:install ? ['installation.configuration.read','installation.observability.read'].map(operation =>
+        ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
+  if (pathname.startsWith('/api/v1/platform/')) {
+    if (!install || method !== 'GET') return fail(response,404);
+    if (pathname === '/api/v1/platform/configuration') return json(response,{owner:'deployment',revision:'c'.repeat(64),
+      admissionEnabled:true,dispatchEnabled:false,publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true});
+    if (pathname === '/api/v1/platform/observability') return json(response,{observedAtUtc:stamp,ready:true,
+      measurement:{observedAt:stamp,residentBytes:2048,processCpuCores:null,readyWorkers:2,busyWorkers:0,databaseHealth:'Healthy'}});
+    return fail(response,404);
+  }
   const parts = pathname.split('/').slice(4);
   const [workspace, resource, a, b, c, d, e, f] = parts;
   if (resource === 'membership') {
