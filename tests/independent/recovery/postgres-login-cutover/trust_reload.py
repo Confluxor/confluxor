@@ -45,9 +45,16 @@ def exercise_trust_reload(fixture, cutover, database, role, lineage, password):
 
     def scoped_sessions():
         # The fixture owns this database/role and both test applications.
-        sql = ("SELECT pid,backend_start FROM pg_stat_activity WHERE datname=current_database() AND usename='" + role +
+        sql = ("SELECT pid,(extract(epoch FROM backend_start)*1000000)::bigint FROM pg_stat_activity WHERE datname=current_database() AND usename='" + role +
                "' AND application_name IN ('Orchestrix fixture trust owned','Orchestrix fixture trust standby') ORDER BY pid")
-        return scalar(sql).splitlines()
+        return [tuple(map(int,line.split("|"))) for line in scalar(sql).splitlines()]
+
+    def survivors(sessions):
+        # A former backend must disappear even if its application_name changed during a reset.
+        keys=",".join(f"({pid},{started})" for pid,started in sessions)
+        return int(scalar("SELECT count(*) FROM pg_stat_activity p JOIN (VALUES "+keys+
+                          ") AS old(pid,started) ON old.pid=p.pid AND "
+                          "old.started=(extract(epoch FROM p.backend_start)*1000000)::bigint"))
 
     def line(proc,expected):
         fixture.assertTrue(select.select([proc.stdout],[],[],12)[0], "Owned checkout driver response timed out")
@@ -110,13 +117,13 @@ def exercise_trust_reload(fixture, cutover, database, role, lineage, password):
                     tell(proc,"observe fence")
                     line(proc,"retired")
                 end=time.monotonic()+8
-                while scoped_sessions() and time.monotonic()<end: time.sleep(0.05)
-                remaining=scoped_sessions()
-                fixture.assertEqual([],remaining,"The source-owned old physical backends must disappear without restarting PostgreSQL")
+                while survivors(old_sessions) and time.monotonic()<end: time.sleep(0.05)
+                remaining=survivors(old_sessions)
+                fixture.assertEqual(0,remaining,"The source-owned old physical backends must disappear without restarting PostgreSQL")
                 reload_certificate(new)
                 denied,admitted=driver(old),driver(new)
                 fixture.assertEqual((5,0),(denied,admitted),"VerifyFull must reject only the displaced trust root")
-                actual={"oldRootExit":denied,"newRootExit":admitted,"remaining":len(remaining),
+                actual={"oldRootExit":denied,"newRootExit":admitted,"remaining":remaining,
                         "formerPhysical":old_sessions,"samePostmaster":postmaster}
                 active=transition("activate",fenced,gen,new,actual)
                 retired.extend((busy,idle))
