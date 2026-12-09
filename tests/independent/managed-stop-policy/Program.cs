@@ -81,7 +81,16 @@ try
         state.GetProperty("runningRevision").GetString() == revision, "empty managed state agrees with effective startup");
     var op = Guid.NewGuid();
     var stage = Body(op, 0, 0, stop);
+    var protectedCommit = false;
+    store.BeforeAppend = () =>
+    {
+        try { using var writer = InstallationGrantActivation.Hold(grants, writer: true); }
+        catch (IOException) { protectedCommit = true; return; }
+        throw new InvalidOperationException("A withdrawal writer entered the active configuration transaction.");
+    };
     var first = await Post("stage", stage);
+    store.BeforeAppend = null;
+    Check(protectedCommit, "the current installation receipt is leased across configuration commit");
     Check(first is { Code: 201, Event: { } } && first.Event.Value.GetProperty("actor").GetGuid() == actor, "typed stage crosses default-zero Kestrel boundary and records actor");
     Check((await Post("stage", stage)).Code == 200 && store.Events.Count == 1, "exact retry recovers the same staged event");
     Check((await Post("stage", Body(op, 0, 0, new { admissionEnabled = true, dispatchEnabled = false, publicationEnabled = false, disabledProviders = Array.Empty<string>() }))).Code == 409, "operation identity cannot be reused with changed proposal");
@@ -144,6 +153,7 @@ sealed class Store : IGovernanceDecisionJournal, IInstallationStopPolicyStore
 {
     public List<InstallationControlEvent> Events { get; } = [];
     public bool Offline { get; set; }
+    public Action? BeforeAppend { get; set; }
     private readonly object gate = new();
     private InstallationControlState State()
     {
@@ -163,7 +173,7 @@ sealed class Store : IGovernanceDecisionJournal, IInstallationStopPolicyStore
             if (!current()) return Task.FromResult<(int, InstallationControlEvent?)>((403, null));
             var result = InstallationStopPolicyTransitions.Decide(baseline, State(), Events.SingleOrDefault(e => e.Operation == cmd.Operation),
                 Events.SingleOrDefault(e => e.Version == cmd.SourceVersion), actor, cmd);
-            if (result is { Status: 201, Event: { } value }) Events.Add(value);
+            if (result is { Status: 201, Event: { } value }) { BeforeAppend?.Invoke(); Events.Add(value); }
             return Task.FromResult(result);
         }
     }
