@@ -1,5 +1,9 @@
 {
   "unit": {
+    "tests/provider-registration.unit.tsx :: keeps provider registration authority separate from existing provider configuration": 1,
+    "tests/provider-registration.unit.tsx :: decodes only approved provider transitions and refuses substituted receipts": 1,
+    "tests/provider-registration.unit.tsx :: declares and activates the same qualified provider with explicit restart semantics": 1,
+    "tests/provider-registration.unit.tsx :: retries a failed declaration with the exact operation and keeps read-only registration separate": 1,
     "tests/installation-incidents.unit.tsx :: decodes bounded installation incident counts and keeps unavailable values unknown": 1,
     "tests/installation-incidents.unit.tsx :: does not request installation incidents with only generic observability authority": 1,
     "tests/installation-incidents.unit.tsx :: refreshes the installation aggregate and clears it when the scope is withdrawn": 1,

@@ -2445,6 +2445,81 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "5be3e880d3d6-1",
+      "component": "RegistrationActions",
+      "source": "pages/provider-registration.tsx",
+      "line": 77,
+      "element": "select",
+      "labelHint": "<select value={target} disabled={effect.busy} onChange={event => setTarget(event.target.value)}>",
+      "capabilityIds": [
+        "platform.provider-registration"
+      ],
+      "authoredScenarios": [
+        "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "496ff5923571-1",
+      "component": "RegistrationActions",
+      "source": "pages/provider-registration.tsx",
+      "line": 83,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Declare provider transition\" disabled={effect.busy} action={() => change('declare')}>",
+      "capabilityIds": [
+        "platform.provider-registration"
+      ],
+      "authoredScenarios": [
+        "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "146c37e4cef4-1",
+      "component": "RegistrationActions",
+      "source": "pages/provider-registration.tsx",
+      "line": 86,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Activate provider transition\" disabled={effect.busy} action={() => change('activate')}>",
+      "capabilityIds": [
+        "platform.provider-registration"
+      ],
+      "authoredScenarios": [
+        "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "bc0e6befdad4-1",
+      "component": "RegistrationActions",
+      "source": "pages/provider-registration.tsx",
+      "line": 91,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={effect.busy} onClick={() => { if (previous.current) submit(previous.current); }}>",
+      "capabilityIds": [
+        "platform.provider-registration"
+      ],
+      "authoredScenarios": [
+        "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "94b296ef1bce-1",
+      "component": "ProviderRegistration",
+      "source": "pages/provider-registration.tsx",
+      "line": 99,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.provider-registration"
+      ],
+      "authoredScenarios": [
+        "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "17a990dc881e-1",
       "component": "WeeklyReports",
       "source": "pages/reports.tsx",

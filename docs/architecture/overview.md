@@ -2,6 +2,8 @@
 
 A local owner activation and database fence authorize initial personal-workspace provisioning. Lifecycle changes use the existing scheduler lock, operation receipts and per-operation installation grants. An enrolled engineering generation selects a preapproved stock catalog at restart. A managed ceiling can tighten an existing global USD capacity account while retaining reported spending and reservations. [Funding controls](../deployment/managed-global-funding.md) · [Credential and transport choices](../deployment/v06-approved-mechanisms.md)
 
+The provider-specific registration operation seals consent and uses the same generation transaction as catalog activation. Startup independently loads the selected signed catalogs and registry. [Provider registration authority](../frontend/v06.1/provider-registration.md)
+
 The optional static console and the CLI use the same Worker identity boundary. Installation grants resolve a linked principal and token scope independently of workspace membership. Catalogue discovery also checks an explicit deployment enrollment. Its bounded adapter returns only public model identifiers and does not acquire an execution-capable provider from the registry. PostgreSQL records scoped disclosure decisions. Provider, authentication, funding, execution, hosting, hardware, OS and topology remain separately selected. [Integrated management](../frontend/v06.1/integrated-management.md)
 
 The installation incident projection aggregates only enabled instance-metric rules from the configured operations workspace. The scheduler incident writers and bounded HTTP handoff share a workspace-keyed PostgreSQL lock. [Installation incident authority](../frontend/v06.1/installation-incidents.md)

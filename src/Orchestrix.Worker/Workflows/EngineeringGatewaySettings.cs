@@ -190,6 +190,12 @@ internal sealed class EngineeringGatewayRoutes
         limits.Where(pair => controls.MayDispatch(pair.Key) && tx.HasEngineeringSlot(pair.Key, actor, pair.Value))
             .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
 
+    internal string[] EvidenceExcept(string provider) => evidenceFiles.Where(pair => pair.Key != provider)
+        .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToArray();
+
+    internal IEnumerable<string> EvidenceSealsExcept(string provider) => services.Where(pair => pair.Key != provider)
+        .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value.EvidenceDigest);
+
     internal QualifiedGateway? FindService(string provider) => services.GetValueOrDefault(provider);
 
     internal bool RegistrationCurrent(string provider, DateTimeOffset now)

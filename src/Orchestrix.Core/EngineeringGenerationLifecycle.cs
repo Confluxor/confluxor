@@ -15,10 +15,20 @@ public interface IEngineeringGenerationStore
         EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, Func<bool> current, CancellationToken token);
 }
 
+public sealed record ProviderRegistrationEvidence(string RequestDigest, string? DeclarationDigest);
+
+public interface IProviderRegistrationChangeStore : IEngineeringGenerationStore
+{
+    Task<(int Status, EngineeringGenerationEvent? Event)> ChangeProviderRegistrationAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        ProviderRegistrationEvidence evidence, Func<bool> current, CancellationToken token);
+}
+
 public sealed class EngineeringGenerationInventory
 {
     private readonly IReadOnlyDictionary<Guid, EngineeringGeneration> generations;
     private readonly Func<EngineeringGeneration, bool>? selectionCheck;
+    private readonly Func<EngineeringGenerationState, EngineeringGenerationEvent?, EngineeringGeneration, bool>? transitionCheck;
     public string Revision { get; }
     public EngineeringGeneration Default { get; }
     public string? PreviousRevision { get; }
@@ -35,11 +45,17 @@ public sealed class EngineeringGenerationInventory
         Default = selected;
     }
 
-    private EngineeringGenerationInventory(EngineeringGenerationInventory enrolled, Func<EngineeringGeneration, bool> selectionCheck)
-        => (generations, Revision, PreviousRevision, Default, this.selectionCheck) =
-            (enrolled.generations, enrolled.Revision, enrolled.PreviousRevision, enrolled.Default, selectionCheck);
+    private EngineeringGenerationInventory(EngineeringGenerationInventory enrolled, Func<EngineeringGeneration, bool>? selectionCheck,
+        Func<EngineeringGenerationState, EngineeringGenerationEvent?, EngineeringGeneration, bool>? transitionCheck)
+        => (generations, Revision, PreviousRevision, Default, this.selectionCheck, this.transitionCheck) =
+            (enrolled.generations, enrolled.Revision, enrolled.PreviousRevision, enrolled.Default, selectionCheck, transitionCheck);
 
-    public EngineeringGenerationInventory WithSelectionCheck(Func<EngineeringGeneration, bool> check) => new(this, check);
+    public EngineeringGenerationInventory WithSelectionCheck(Func<EngineeringGeneration, bool> check) =>
+        new(this, check, transitionCheck);
+
+    public EngineeringGenerationInventory WithTransitionCheck(
+        Func<EngineeringGenerationState, EngineeringGenerationEvent?, EngineeringGeneration, bool> check) =>
+        new(this, selectionCheck, check);
 
     public bool SelectionCurrent(EngineeringGeneration value) => Approved(value) && (selectionCheck?.Invoke(value) ?? true);
 
@@ -74,6 +90,7 @@ public sealed class EngineeringGenerationInventory
             _ => null
         };
         if (next == null || !Approved(next)) return (cmd.Action == InstallationControlAction.Stage ? 422 : 409, null);
+        if (transitionCheck != null && !transitionCheck(state, source, next)) return (409, null);
         if (!SelectionCurrent(next)) return (422, null);
         return (201, new(state.Version + 1, cmd.Operation, actor, cmd.Action, cmd.SourceVersion, Revision, next));
     }

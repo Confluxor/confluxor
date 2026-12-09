@@ -4,7 +4,7 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGenerationStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore
 {
     private const string GenerationColumns = "version,operation_id,actor_id,action,source_version,inventory_revision,generation_id,generation_revision";
 
@@ -40,8 +40,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
             (InstallationControlAction)reader.GetInt16(offset + 3), reader.GetInt64(offset + 4), reader.GetString(offset + 5), value);
     }
 
-    public async Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringGenerationAsync(Guid deployment, Guid actor,
-        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, Func<bool> current, CancellationToken token)
+    public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringGenerationAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, Func<bool> current,
+        CancellationToken token) => ChangeGenerationAsync(deployment, actor, grantRevision, inventory, command, null, current, token);
+
+    public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeProviderRegistrationAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        ProviderRegistrationEvidence evidence, Func<bool> current, CancellationToken token)
+    {
+        if (!EngineeringGenerationInventory.Digest(evidence.RequestDigest) ||
+            command.Action == InstallationControlAction.Stage && evidence.DeclarationDigest != null ||
+            command.Action == InstallationControlAction.Activate && !EngineeringGenerationInventory.Digest(evidence.DeclarationDigest) ||
+            command.Action is not (InstallationControlAction.Stage or InstallationControlAction.Activate))
+            throw new ArgumentException("Exact registration evidence is required.", nameof(evidence));
+        return ChangeGenerationAsync(deployment, actor, grantRevision, inventory, command, evidence, current, token);
+    }
+
+    private async Task<(int Status, EngineeringGenerationEvent? Event)> ChangeGenerationAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        ProviderRegistrationEvidence? registration, Func<bool> current, CancellationToken token)
     {
         if (deployment == Guid.Empty || actor == Guid.Empty || grantRevision.Length != 64 || !grantRevision.All(char.IsAsciiHexDigit))
             throw new ArgumentException("A deployment, actor and current grant digest are required.");
@@ -63,7 +80,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
                 }
                 var prior = await Lookup("operation_id=$2", Uuid(command.Operation));
                 var source = command.SourceVersion == 0 ? null : await Lookup("version=$2", Big(command.SourceVersion));
-                var result = inventory.Decide(state, prior, source, actor, command);
+                Task<object?> HasRegistration(Guid operation, string digest) => db.ScalarAsync("""
+                    SELECT EXISTS(SELECT FROM observability.operational_events WHERE workspace_id=$1 AND kind='security-decision'
+                      AND governance->>'deployment'=$2 AND governance->>'actor'=$3 AND governance->>'request'=$4
+                      AND governance->>'artifactDigest'=$5 AND governance->>'outcome'=$6 AND governance->>'rule'=$7)
+                    """, ct, Uuid(Guid.Empty), Text(deployment.ToString("D")), Text(actor.ToString("D")), Text(operation.ToString("D")),
+                    Text(digest), Text(((int)GovernanceOutcome.Changed).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    Text(((int)GovernanceRule.DeploymentControls).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                var matches = registration == null ||
+                    (prior != null && await HasRegistration(prior.Operation, registration.RequestDigest) is true ||
+                    prior == null && (registration.DeclarationDigest == null ||
+                        source != null && await HasRegistration(source.Operation, registration.DeclarationDigest) is true));
+                var result = matches ? inventory.Decide(state, prior, source, actor, command) : (Status: 409, Event: (EngineeringGenerationEvent?)null);
+
                 if (result is { Status: 201, Event: { } accepted })
                 {
                     await RequireOneAsync(db, """
@@ -85,7 +114,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
                 await AppendOperationalEventsAsync(db, [SecurityEvent(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied,
                     null,null,null,null,null,new DateTimeOffset(clock)) with {
                     Governance = new(GovernanceRule.DeploymentControls,outcome,command.Operation,actor,
-                        result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
+                        registration?.RequestDigest ?? result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
                 if (result is { Status: 201, Event: { } selection } && !inventory.SelectionCurrent(selection.Generation))
                     throw new GenerationSelectionWithdrawn();
                 if (!current()) throw new GenerationAuthorityWithdrawn();

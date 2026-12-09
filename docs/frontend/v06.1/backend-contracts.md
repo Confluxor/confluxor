@@ -42,6 +42,8 @@ Proposed resource root `/api/v1/configuration/{scope}/{family}/{key}`, with scop
 - `POST /activations` takes `{ operation, revision, readinessReceipt? }`. Require exact runtime readiness, mandatory checks, qualification and explicit authorized restart when needed. Preserve effective state until activation succeeds. Return `staged|active|failed|rolledBack`.
 - `POST /rollbacks` takes `{ operation, expectedRevision, restoreRevision, planDigest, reason }` and creates a new authorized revision under the same checks. Record canonical actor, client class, resource scope, operation, old/new/effective versions, declared version, policy, redacted change digest, decision, timestamps and readiness/restart result. Use only bounded deployment operations.
 
+The separate provider registration operation admits one exact provider change between signed, operator-enrolled variants. Declare and activate within the canonical generation transaction. Separate settings, execution, funding and credential authorities remain scoped. [Provider registration](provider-registration.md)
+
 The provider and model configuration lifecycle selects checksum-bound enrolled stock generations. It validates the exact signed provider/model metadata and supports plan, stage, activation and rollback through the existing transaction and restart boundary. Operator enrollment of new endpoints, arbitrary model changes and independent credential changes retain separate authority. [Provider configuration](provider-configuration.md)
 
 ## Missing families and independent predicates

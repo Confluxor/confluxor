@@ -4,6 +4,7 @@
 
 - Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.
 
+- Add a separately granted provider registration lifecycle for exact signed deployment variants. [Provider registrations](docs/frontend/v06.1/provider-registration.md)
 - Add a granted lifecycle for selecting already qualified provider and model configurations across Admin, the CLI and Worker. [Provider configuration](docs/frontend/v06.1/provider-configuration.md)
 - Add a separately granted installation incident aggregate in Admin, the CLI and Worker, with retained evaluation coverage and suppression. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
 - Add an independently granted installation trust observation in Admin, the CLI and the Worker API. [Trust access](docs/frontend/v06.1/installation-trust.md)
