@@ -159,6 +159,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "configuration" or "observability" or "providers" or "finance" or "governance"]:
                     path = $"api/v1/platform/{args[1]}"; break;
+                case ["workspace", "allowance", var allocation, var funding, var limit, var opening]
+                    when Id(allocation, out var allocationId) && funding is "MeteredMonetary" or "PrepaidMonetaryCredit":
+                    const decimal maximumAllowance = 1_000_000_000_000m;
+                    var ceiling = FundingCeiling.ParseUsd(limit, maximumAllowance);
+                    FundingCeiling.ParseUsd(opening, ceiling);
+                    method = HttpMethod.Put;
+                    path = $"{root}/funding-allowances/{allocationId:D}?funding={funding}&limitUsd={limit}&openingConsumedUsd={opening}";
+                    break;
                 case ["workspace","rename",var op,var expected,var policy,var name]:
                     body=WorkspaceDisplayName.Encode(op,expected,policy,name);
                     method=HttpMethod.Post; path=root+"/settings/display-name"; break;

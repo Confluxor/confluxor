@@ -119,3 +119,6 @@ Workspace administrators can use `recovery list` and `recovery resolve JOB DISPA
 With an authenticated user token, run `workspace list`, `platform capabilities`, `platform observability` or `platform configuration` before selecting a workspace. [Installation authority and configuration](../../docs/frontend/v06.1/integrated-management.md)
 
 An installation financial administrator can use `platform finance` to read global funding accounts. For an account with managed USD ceilings enabled, use `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING`. Use the account UUID and version from the funding page, a fresh operation UUID and an exact decimal amount. After a lost response, retry the same operation and values. The scheduler enforces committed exposure and the operator-declared ceiling.
+
+In a selected workspace, an administrator can register a USD funding allowance with
+`workspace allowance OPERATION FUNDING LIMIT_USD OPENING_CONSUMED_USD`. Use a nonempty operation UUID and either `MeteredMonetary` or `PrepaidMonetaryCredit`. After an uncertain reply, replay the same operation and amounts. The opening consumption must cover the applicable settlement history and fit within the limit. The Worker applies the current workspace authority and scheduler rules.

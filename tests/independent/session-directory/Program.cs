@@ -107,6 +107,26 @@ foreach (var (position, replacement) in new (int,string)[] { (2,"invalid"), (3,G
 }
 Check(await fundingCli.ExecuteAsync([..ceiling,"--poll","2"],true,true) != 0 && funding.Calls == 1,
     "mutating financial commands cannot be polled");
+using var allowances = new AllowanceHandler();
+using var allowanceHttp = new HttpClient(allowances);
+var allocationClient = new EngineerClient(allowanceHttp, new Uri("https://management.invalid"), output);
+allocationClient.SignIn("synthetic-fixture");
+string[] allocation = ["workspace", "allowance", owner.ToString("D"), "MeteredMonetary", "1000000000000", "0.000001"];
+Check(await allocationClient.ExecuteAsync(allocation, true, true) != 0 && allowances.Requests.Count == 0, "allowance requires selected workspace");
+Expect(await allocationClient.SelectWorkspaceAsync(member), "authorized fixture workspace");
+foreach (var (position, value) in new (int,string)[]{(2, Guid.Empty.ToString()), (3, "other"), (4, "1000000000001"), (4, "4e6"), (5, "1.1234567"), (5, "-1")})
+{
+    var invalid = allocation.ToArray();
+    invalid[position] = value;
+    Check(await allocationClient.ExecuteAsync(invalid, true, true) != 0 && allowances.Requests.Count == 0, "invalid allowance stays local");
+}
+Check(await allocationClient.ExecuteAsync(["workspace","allowance",owner.ToString(),"MeteredMonetary","1","1.000001"], true,true) != 0 &&
+    allowances.Requests.Count == 0, "opening consumption must fit within the allowance");
+Check(await allocationClient.ExecuteAsync([..allocation, "--poll", "2"], true,true) != 0 && allowances.Requests.Count == 0, "allocation cannot be polled");
+Check(await allocationClient.ExecuteAsync(allocation, true,true) != 0 && allowances.Requests.Count == 1, "lost reply leaves outcome uncertain");
+Check(await allocationClient.ExecuteAsync(allocation, true,true) == 0 && allowances.Requests.Count == 2 &&
+    allowances.Requests.Distinct().Single() == $"/api/v1/workspaces/{member:D}/funding-allowances/{owner:D}?funding=MeteredMonetary&limitUsd=1000000000000&openingConsumedUsd=0.000001",
+    "explicit replay uses the original operation, exact scope and decimals");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
 
 void Check(bool condition, string label)
@@ -229,5 +249,20 @@ sealed class CatalogueHandler : HttpMessageHandler
             throw new InvalidOperationException("Unexpected model discovery request");
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
             Content = new StringContent("""{"provider":"fixture","models":[],"hasMore":false}""",Encoding.UTF8,"application/json") });
+    }
+}
+
+sealed class AllowanceHandler : HttpMessageHandler
+{
+    public List<string> Requests { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/membership"))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        if (request.Method != HttpMethod.Put || request.Content != null || request.Headers.Authorization?.Parameter != "synthetic-fixture")
+            throw new InvalidOperationException("Unexpected funding request");
+        Requests.Add(request.RequestUri!.PathAndQuery);
+        if (Requests.Count == 1) throw new IOException("Simulated acknowledgement loss");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
     }
 }
