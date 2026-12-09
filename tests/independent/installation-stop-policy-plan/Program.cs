@@ -12,6 +12,7 @@ var root = Directory.CreateTempSubdirectory("stop-plan-");
 var file = Path.Combine(root.FullName, "grants.json");
 var journal = new Journal();
 var count = 0;
+var activeRevision = InstallationGrantActivation.First;
 void Grant(bool allow = true, bool read = true)
 {
     var entries = (allow ? new[] { op } : []).Concat(read ? ["installation.configuration.read"] : [])
@@ -19,6 +20,9 @@ void Grant(bool allow = true, bool read = true)
     var temp = file + ".next";
     File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(new { version = 1, deployment, grants = entries }));
     File.Move(temp, file, true);
+    var next = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+    InstallationGrantActivation.Activate(file, deployment, activeRevision, next);
+    activeRevision = next;
 }
 try
 {

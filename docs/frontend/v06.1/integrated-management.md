@@ -4,7 +4,13 @@ The Worker can serve the compiled console and its public OAuth configuration. Su
 
 ## Installation reads
 
-Set `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID` and `ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE` to enable human installation projections on a Worker with durable governance storage and client-bound verified identities. A configured telemetry source must identify the same deployment. The grant file uses a canonical absolute path on trusted storage. Each grant identifies a linked human principal and one operation. An atomic file replacement changes the revision, which is the SHA-256 of the exact UTF-8 bytes.
+Set `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID` and `ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE` to enable human installation projections on a Worker with durable governance storage and client-bound verified identities. A configured telemetry source must identify the same deployment. The grant file uses a canonical absolute path on trusted storage. Each grant identifies a linked human principal and one operation. The deployment operator stages the declaration in a private service directory and activates its exact UTF-8 SHA-256 through the Worker command below. Use `uninitialized` as the previous revision on first installation. A staged declaration with a different digest suspends projections until activation. Preserve the stable lease file, the active pointer and its linked receipts with the declaration.
+
+```text
+dotnet Orchestrix.Worker.dll installation-grants activate ABSOLUTE_FILE DEPLOYMENT_UUID PREVIOUS_REVISION APPROVED_SHA256
+```
+
+The local operator must have access to the protected service directory. A successful activation atomically records the approved revision and links it to the preceding local operator receipt. An interrupted preparation may leave an unreferenced receipt. Trace committed transitions from the active pointer. A concurrent response handoff prevents activation from acknowledging a withdrawal until the response relinquishes its lease. Rerun a refused activation with the same expected revision after that handoff. The five-second response write deadline limits slow clients.
 
 ```json
 {

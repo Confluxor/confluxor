@@ -61,7 +61,7 @@ internal sealed partial class InstallationManagementApi
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
     }
 
-    private static Current Read(string path, Guid deployment)
+    internal static Current ReadDeclaration(string path, Guid deployment)
     {
         if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("An absolute installation grant path is required.");
         using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : PosixPrivateStorage.OpenDeploymentFile(path);
@@ -82,7 +82,8 @@ internal sealed partial class InstallationManagementApi
             if (config.Deployment == null || journal == null || !identity.SupportsWorkspaceClients ||
                 telemetry != null && telemetry.Deployment != config.Deployment)
                 throw new InvalidOperationException("Installation grants require a deployment identity, client-bound tokens and governance evidence.");
-            Read(path, config.Deployment.Value);
+            using var gate = InstallationGrantActivation.Hold(path, writer:false);
+            InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
         async Task<IResult> Handle(HttpContext context, string? operation)
@@ -109,7 +110,9 @@ internal sealed partial class InstallationManagementApi
 
             async Task<IResult> Disclose()
             {
-                var current = Read(path, deployment);
+                Current current;
+                using (InstallationGrantActivation.Hold(path, writer:false))
+                    current = InstallationGrantActivation.Read(path, deployment);
                 bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
                     Authorize(Scopes[Configuration]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
@@ -171,17 +174,22 @@ internal sealed partial class InstallationManagementApi
                 };
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
-                if (Authorize(scope) != actor || operation == PlanConfiguration && !CanReadPlanInputs() ||
-                    Read(path, deployment).Revision != current.Revision)
+                using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
-                    ManagementGovernanceHttp.AlreadyRecorded(context);
-                    return Results.StatusCode(403);
+                    if (Authorize(scope) != actor || operation == PlanConfiguration && !CanReadPlanInputs() ||
+                        InstallationGrantActivation.Read(path, deployment).Revision != current.Revision)
+                    {
+                        await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
+                    context.Response.ContentType = "application/json; charset=utf-8";
+                    context.Response.ContentLength = payload.Length;
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                    await context.Response.Body.WriteAsync(payload, deadline.Token);
+                    await context.Response.Body.FlushAsync(deadline.Token);
                 }
-                context.Response.ContentType = "application/json; charset=utf-8";
-                context.Response.ContentLength = payload.Length;
-                await context.Response.Body.WriteAsync(payload, context.RequestAborted);
-                await context.Response.Body.FlushAsync(context.RequestAborted);
                 // This records a server-side write. Remote consumption cannot be inferred from HTTP.
                 await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
                 return Results.Empty;
