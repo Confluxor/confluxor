@@ -6,14 +6,20 @@ namespace Orchestrix.Worker.Management;
 /// authority. A stalled client is disconnected before the caller releases its grant.</summary>
 internal static class BoundedResponseHandoff
 {
-    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default, TimeSpan? maximumDuration = null, string contentType = "application/json; charset=utf-8")
+    internal sealed class AuthorityWithdrawnBeforeStart() : IOException("Response authority was withdrawn before start.");
+
+    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity,
+        CancellationToken authority = default, TimeSpan? maximumDuration = null,
+        string contentType = "application/json; charset=utf-8", bool reportPreStartDenial = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, authority);
         deadline.CancelAfter(maximumDuration ?? TimeSpan.FromMilliseconds(750));
         var token = deadline.Token;
+        // A caller may journal a known refusal while the response is still untouched.
+        if (reportPreStartDenial && !currentIdentity()) throw new AuthorityWithdrawnBeforeStart();
         try
         {
-            RequireIdentity();
+            if (!reportPreStartDenial) RequireIdentity();
             context.Response.ContentType = contentType;
             context.Response.ContentLength = bytes.Length;
             // Kestrel exposes its own response pipe after StartAsync. No custom awaitable

@@ -44,16 +44,26 @@ internal sealed partial class InstallationManagementApi
         {
             bool Current() => authority() && enrollment.Current() &&
                 InstallationGrantActivation.Read(path, deployment).Activation == activation.Activation;
-            if (!Current() || !await reader.DeliverInstallationEvaluationAsync(enrollment.Workspace, actor, rules, expected,
-                    (source, ct) => BoundedResponseHandoff.WriteAsync(context, body, () => Current() && source(), ct),
-                    context.RequestAborted))
+            try
             {
-                await record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
-                ManagementGovernanceHttp.AlreadyRecorded(context);
-                return Results.StatusCode(403);
+                if (!Current() || !await reader.DeliverInstallationEvaluationAsync(enrollment.Workspace, actor, rules, expected,
+                        (source, ct) => BoundedResponseHandoff.WriteAsync(context, body, () => Current() && source(), ct,
+                            reportPreStartDenial: true), context.RequestAborted))
+                    return await Denied();
+            }
+            catch (BoundedResponseHandoff.AuthorityWithdrawnBeforeStart)
+            {
+                return await Denied();
             }
         }
         await record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
         return Results.Empty;
+
+        async Task<IResult> Denied()
+        {
+            await record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
+            ManagementGovernanceHttp.AlreadyRecorded(context);
+            return Results.StatusCode(403);
+        }
     }
 }
