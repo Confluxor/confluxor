@@ -186,13 +186,13 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:finance:manage platform:governance:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -225,7 +225,13 @@ class BaselineBrowser(BaselineFixture):
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
         self.directory_material["fundingIds"] = sorted([spend, quota, usd])
         self.directory_material["managedUsd"] = usd
+        self.directory_environment.update(ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY="offline-rehearsal",
+            ORCHESTRIX_MANAGEMENT_ADMISSION="disabled",ORCHESTRIX_MANAGEMENT_DISPATCH="disabled",ORCHESTRIX_MANAGEMENT_PUBLICATION="disabled")
+        before_attempts=self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip()
         report = self.browser_journey("directory", "cognito")
+        self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
+        self.assertEqual(report["modelMetadata"],self.directory_material["cliModels"])
+        self.assertEqual(403,self.api("POST","/api/v1/platform/providers/offline-rehearsal/models",subject="outsider")[0])
         # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
         # and require a tenant-attributed request outside the disclosed set.
         expected_requests = self.sql("orchestrix_test", f"""SELECT DISTINCT governance->>'request'
@@ -476,6 +482,12 @@ class BaselineBrowser(BaselineFixture):
                     self.assertFalse(any(value and value in serialized for value in
                                          (self.password, self.task, self.expected, self.workspace, self.owner)),
                                      "Installation projection disclosed protected fixture material")
+                model_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),
+                    "--loopback-ca",str(self.tls_cert),"--origin",application_origin,"--token-stdin","--json",
+                    "platform","models","offline-rehearsal"],input=self.jwt("outsider")+"\n",text=True,capture_output=True,
+                    cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
+                self.assertEqual(0,model_cli.returncode,"Explicit synthetic model catalog CLI read failed")
+                self.directory_material["cliModels"]=json.loads(model_cli.stdout)["data"]
                 # A separately authenticated headless client can traverse the same durable global accounts.
                 found = []
                 after = None

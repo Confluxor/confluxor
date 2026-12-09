@@ -667,3 +667,13 @@ test('@critical @responsive administrator changes an enrolled workspace display 
   await expect(page.getByRole('button',{name:'Save workspace name'})).toBeDisabled();
   await a11y(page);
 });
+
+test('@critical @responsive enrolled provider metadata requires an explicit catalog request',async({page,request})=>{
+  await fixture(request,{installationGrant:true,discoverModels:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const button=page.getByRole('button',{name:'Discover models for synthetic-registration'});
+  await expect(button).toBeVisible();
+  const table=page.getByRole('table',{name:'Discovered models for synthetic-registration'});
+  await expect(table).toHaveCount(0);await button.click();await expect(table).toContainText('fixture-v1');
+  await a11y(page);
+});

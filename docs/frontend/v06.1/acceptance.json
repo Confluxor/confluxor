@@ -2480,6 +2480,47 @@
           "test_team_expansion"
         ]
       }
+    },
+    {
+      "id": "platform.model-discovery",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.providers.read, installation.providers.discover and their platform OAuth scopes",
+      "identityScope": "Current installation capability receipts, registry ID and operator metadata enrollment",
+      "interaction": "Explicitly request provider model catalogue metadata",
+      "endpoint": "POST /api/v1/platform/providers/{provider}/models",
+      "request": "Empty body on an exact registered enrolled provider",
+      "response": "Up to 64 visible public model IDs and names, provider and continuation indicator",
+      "expectedVisible": "Available models and coverage; concealed ungranted or unenrolled controls",
+      "durableState": "Governance evidence for scoped metadata operation and disclosure",
+      "financialConsequences": "No inference, reservation or billing",
+      "governanceEvidence": "Exact provider operation and fresh unchanged grant revision",
+      "acceptance": {
+        "positive": "Deterministic metadata-only provider via portal and headless CLI",
+        "negative": "Decline hidden permissions, malformed IDs and arbitrary provider paths",
+        "failureRecovery": "A changed grant cancels current view; refreshing does not auto-discover"
+      },
+      "automatedTest": "provider-models.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component, synthetic browser, real Worker/CLI/SQL journey",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/provider-models.unit.tsx :: allows an explicit metadata-only operation and discards a previous page before any retry",
+          "tests/provider-models.unit.tsx :: rejects replaced grant revisions before discovery even if both operation names still match"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
+          "firefox :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
+          "mobile :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
+          "webkit :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     }
   ],
   "previousCandidate": {

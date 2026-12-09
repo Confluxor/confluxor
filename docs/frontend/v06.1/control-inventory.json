@@ -2181,6 +2181,21 @@
       "verification": "retained component pending canonical installation authority"
     },
     {
+      "id": "e48f6cbcb8eb-1",
+      "component": "ProviderModels",
+      "source": "pages/provider-models.tsx",
+      "line": 27,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={discover}>",
+      "capabilityIds": [
+        "platform.model-discovery"
+      ],
+      "authoredScenarios": [
+        "provider-models.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "17a990dc881e-1",
       "component": "WeeklyReports",
       "source": "pages/reports.tsx",
