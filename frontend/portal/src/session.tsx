@@ -33,7 +33,8 @@ function useScopedData() {
   return data;
 }
 export const useScope = () => useScopedData().scope;
-export function useRead<T>(path: string | null, decode: Decoder<T>, options: { poll?: number; public?: boolean } = {}) {
+export function useRead<T>(path: string | null, decode: Decoder<T>,
+  options: { poll?: number; public?: boolean; refetchOnMount?: 'always' } = {}) {
   const { scope, client } = useScopedData();
   const refresh = options.poll;
   useEffect(() => {
@@ -46,6 +47,7 @@ export function useRead<T>(path: string | null, decode: Decoder<T>, options: { p
   }, [client, scope.generation, path, refresh]);
   const settings: QueryObserverOptions<T> = {
     queryKey: [scope.generation, path], enabled: path !== null,
+    refetchOnMount: options.refetchOnMount,
     queryFn: async ({ signal }) => {
       try { return await scope.request(path!, decode, { signal, public: options.public }); }
       catch (error) {
