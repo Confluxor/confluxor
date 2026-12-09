@@ -12,13 +12,15 @@ def surface(api):
         return "route registration"
     if typ == "Microsoft.AspNetCore.Http.Results" and name in {"Json", "Text", "File", "Content", "Ok", "Redirect", "Bytes"}:
         return "deferred HTTP response"
+    if typ in {"System.IO.Stream","System.IO.BufferedStream","System.IO.FileStream","System.Net.Security.SslStream"} and name in {"Write","WriteAsync","Flush","FlushAsync"}:
+        return "stream handoff"
     if typ == "System.IO.Pipelines.PipeWriter" and name in {"Advance", "WriteAsync", "FlushAsync"}:
         return "HTTP or stream handoff"
     if typ.startswith("System.Net.Http.") and name in {"SendAsync", "Send", "GetAsync", "PostAsync", "GetStreamAsync"}:
         return "outbound HTTP"
     if typ == "System.Diagnostics.Process" and name in {"Start", "Kill", "CloseMainWindow"}:
         return "native process"
-    if typ.startswith("Npgsql.") and name.startswith(("Execute", "Commit", "Rollback", "BeginBinary", "BeginRaw", "Copy", "Open")):
+    if (typ.startswith("Npgsql.") or typ.startswith("System.Data.Common.Db")) and name.startswith(("Execute", "Commit", "Rollback", "BeginBinary", "BeginRaw", "Copy", "Open")):
         return "database access or transaction"
     if typ in {"System.IO.File", "System.IO.Directory", "System.IO.FileStream", "System.IO.RandomAccess"}:
         return "filesystem access"
@@ -88,6 +90,13 @@ def project(source, journal, output):
     for mid, boundaries in sorted(locations.items()):
         method = methods[mid]
         for point in boundaries:
+            if point["boundary"] == "route registration":
+                candidates = reachable(point["bindingsSincePriorRegistration"])
+                point["potentialEffectMethods"] = sorted(key for key in candidates if any(
+                    target["boundary"] != "route registration" for target in locations.get(key, ())))
+                point["potentialProjectMethods"] = len(candidates)
+                point["dynamicDelegateSites"] = sum(
+                    edge["kind"] == "delegate-invocation" for key in candidates if key in methods for edge in methods[key]["edges"])
             rows.append(dict(method=method["name"], id=mid, file=method["file"],
                 potentialEntryPoints=[k for k, v in entries.items() if mid in v], **point))
     result = dict(assemblies=graph["assemblies"], methodCount=len(methods), typedCallSites=graph["callSites"],
