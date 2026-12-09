@@ -73,7 +73,7 @@ def exercise(app):
         binding=binding,credentialVersion=version,commitment=commitment)]))
     with (root/"rotation.lock").open("xb") as gate:
         os.fchmod(gate.fileno(),0o600)
-    epoch, epoch_pin = private("epoch.json",dict(version=1,generation=1,phase="active",artifacts={"provider":digest}))
+    epoch, epoch_pin = private("credential-epoch.json",dict(version=1,generation=1,phase="active",artifacts={"provider":digest}))
     operations = ["installation.providers.read","installation.credentials.read","installation.credentials.validate"]
     grants, grant_pin = private("grants.json",dict(version=1,deployment=deployment,
         grants=[dict(principal=app.owner,operation=action) for action in operations]))
