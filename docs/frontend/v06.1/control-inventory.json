@@ -2295,6 +2295,126 @@
       "verification": "retained component pending canonical installation authority"
     },
     {
+      "id": "7b24fab25541-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 125,
+      "element": "select",
+      "labelHint": "<select value={generation} disabled={effect.busy} onChange={event => { setGeneration(event.target.value); preview.clear(); }}>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b211e1ddf75e-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 139,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={preview.busy || effect.busy} onClick={() => { void preview.run(call => call(route + '/plan', raw => plan(raw, state, c",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e68a25f4aa81-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 143,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Stage provider configuration\" disabled={effect.busy} action={() => change('stage', 0, generation, verifiedPlan.proof)}>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7e4f63123047-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 148,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Activate provider configuration\" disabled={effect.busy} action={() => change('activate', staged.version, null, undefined, staged.gener",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "90f122682cb4-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 153,
+      "element": "select",
+      "labelHint": "<select value={rollback} onChange={event => setRollback(event.target.value)}>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "363d1d305b23-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 158,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Roll back provider configuration\" disabled={effect.busy || !rollbackTarget} action={() => { if (rollbackTarget) change('rollback', rol",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ae19bce39a78-1",
+      "component": "Profiles",
+      "source": "pages/provider-configuration.tsx",
+      "line": 165,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={effect.busy} onClick={() => { if (last.current) send(last.current); }}>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7b2ba25a915a-1",
+      "component": "ProviderConfiguration",
+      "source": "pages/provider-configuration.tsx",
+      "line": 173,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "e48f6cbcb8eb-1",
       "component": "ProviderModels",
       "source": "pages/provider-models.tsx",

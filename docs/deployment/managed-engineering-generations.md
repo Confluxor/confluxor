@@ -10,6 +10,10 @@ The version-1 inventory contains `deployment`, `default` and one to sixteen `gen
 
 Every enrolled configuration goes through the stock catalog and provider registration checks. Generations may change provider/model registrations, qualified gateway routing and fallback grants, agent role assignments, concurrency and bounded author partitioning. They retain the same workspace, source connection, repository, revision, path access, verification, output custody and executable containment. Native routes, gateway instruments, qualification signatures, funding and provider epoch custody continue to use their own authorities. The offline rehearsal profile requires the explicit rehearsal database. The administrator selects a complete approved composition. The API accepts no executable, path, secret, or arbitrary configuration fragment.
 
+### Provider and model configuration
+
+A dedicated Admin and CLI workflow provides qualified model evidence and a typed validation plan before staging an enrolled configuration. It uses the same generation ledger and adds purpose-specific installation authorization. Both stock entry points recheck signed evidence and locally retained scope before a new selection. [Provider and model configuration](../frontend/v06.1/provider-configuration.md)
+
 ## Manage selections
 
 | Method | Relative to `/api/v1/platform/engineering/` | Installation operation |

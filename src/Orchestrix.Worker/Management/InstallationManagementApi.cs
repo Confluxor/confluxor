@@ -31,6 +31,7 @@ internal sealed partial class InstallationManagementApi
         [TrustRead] = "platform:trust:read",
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
+        [ProviderConfigurationRead] = "platform:providers:configure",
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
@@ -149,11 +150,13 @@ internal sealed partial class InstallationManagementApi
         CryptoEvidence CurrentTransport(HttpContext context) =>
             EpochCurrent() ? transport(context) : CryptoEvidence.Unverified;
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null)
         {
             context.Response.Headers.CacheControl = "no-store";
             var namesCredential = operation is ReadCredentials or ValidateCredentials;
-            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation is ManageFunding or ValidateCredentials) && context.Request.ContentLength is > 0 &&
+            var providerEffect = ProviderConfigurationEffect(providerAction);
+            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) ||
+                operation is ManageFunding or ValidateCredentials || providerAction != null) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
                 context.Response.OnStarting(() =>
                 {
@@ -167,7 +170,8 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, CurrentTransport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if (operation is InfrastructureRead or QueueRead or TrustRead && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+            if ((operation is InfrastructureRead or QueueRead or TrustRead ||
+                operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
@@ -208,11 +212,14 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadEngineering() => current.Grants.Contains(new(actor.PrincipalId, EngineeringRead)) &&
                     Authorize(Scopes[EngineeringRead]) == actor;
                 bool CanReadProviders() => current.Grants.Contains(new(actor.PrincipalId, Providers)) && Authorize(Scopes[Providers]) == actor;
+                bool CanManageProviderConfiguration() => CanReadEngineering() && CanReadProviders() &&
+                    (providerEffect == null || current.Grants.Contains(new(actor.PrincipalId, providerEffect)) && Authorize(Scopes[providerEffect]) == actor);
                 bool CanReadCredentials() => current.Grants.Contains(new(actor.PrincipalId,ReadCredentials)) &&
                     Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
+                    (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
@@ -220,6 +227,8 @@ internal sealed partial class InstallationManagementApi
                 var permits = operation == null || Permits(operation);
                 var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
+                if (operation == ProviderConfigurationRead && providerAction != null)
+                    resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
@@ -344,18 +353,22 @@ internal sealed partial class InstallationManagementApi
                         return Results.StatusCode(503);
                     }
                 }
-                if (lifecycle || operation == ManageFunding)
+                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead)
                 {
                     bool Current()
                     {
                         var receipt = InstallationGrantActivation.Read(path, deployment);
                         return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
                             Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
-                            (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding());
+                            (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding()) &&
+                            (operation != ProviderConfigurationRead || CanManageProviderConfiguration());
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    (status,lifecyclePayload) = operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
+                    (status,lifecyclePayload) = operation == ProviderConfigurationRead
+                        ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
+                            journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
+                        : operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
                         deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) : operation == EngineeringRead || EngineeringMutation(operation)
                         ? await GenerationLifecycle(context,operation!,deployment,actor.PrincipalId,activeGrant,generations,
                             journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
@@ -406,6 +419,7 @@ internal sealed partial class InstallationManagementApi
                         (operation != InfrastructureRead || infrastructure!.Current()) &&
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders()) &&
+                        (operation != ProviderConfigurationRead || CanManageProviderConfiguration() && generations?.CurrentFiles() != false) &&
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
@@ -432,6 +446,10 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
+        app.MapGet(ProviderConfigurationPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, ProviderConfigurationRead)));
+        foreach (var action in new[] { "plan", "stage", "activate", "rollback" })
+            app.MapPost(ProviderConfigurationPath + "/" + action, (Func<HttpContext, Task<IResult>>)
+                (c => Handle(c, ProviderConfigurationRead, providerAction: action)));
         app.MapGet("/api/v1/platform/engineering/generations", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRead,true)));
         app.MapPost("/api/v1/platform/engineering/stage", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringStage,true)));
         app.MapPost("/api/v1/platform/engineering/activate", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringActivate,true)));

@@ -86,6 +86,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
                     null,null,null,null,null,new DateTimeOffset(clock)) with {
                     Governance = new(GovernanceRule.DeploymentControls,outcome,command.Operation,actor,
                         result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
+                if (result is { Status: 201, Event: { } selection } && !inventory.SelectionCurrent(selection.Generation))
+                    throw new GenerationSelectionWithdrawn();
                 if (!current()) throw new GenerationAuthorityWithdrawn();
                 committing();
                 await transaction.CommitAsync(ct);
@@ -98,7 +100,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
                 inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
             return (403, null);
         }
+        catch (GenerationSelectionWithdrawn)
+        {
+            await RecordGovernanceDecisionAsync(new(GovernanceRule.DeploymentControls, GovernanceOutcome.Denied, command.Operation, actor,
+                inventory.Revision, grantRevision, Deployment: deployment), SecurityDecision.AuthorizationDenied, token);
+            return (422, null);
+        }
     }
 
     private sealed class GenerationAuthorityWithdrawn : Exception;
+    private sealed class GenerationSelectionWithdrawn : Exception;
 }
