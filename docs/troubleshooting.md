@@ -567,3 +567,8 @@ publication does not identify the outcome of the database transaction.
 Use the fixture's exact selected statement, commit, ready-message and
 withholding receipts along with separate durable-state and external-effect
 checks. [Retained diagnostic interpretation](verification/v06-native-closure-progress.md)
+
+
+### Enrolled model catalogue and workspace naming
+
+If the catalogue action is absent, inspect the current installation grants and provider list using the same identity. The Worker requires both provider scopes, an enrolled metadata adapter and a current deployment without a stop for that provider. A concurrent discovery returns 409. A malformed or unavailable adapter response leaves the original request in the governance journal. A workspace-name conflict requires a fresh read of both the committed workspace settings and naming policy revision. [Provider discovery](frontend/v06.1/provider-model-discovery.md) · [Managed naming](deployment/managed-workspace-names.md)

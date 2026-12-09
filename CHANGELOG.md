@@ -2,6 +2,10 @@
 
 ## Private V06 and V06.1 integration
 
+- Add installation-controlled metadata discovery, versioned workspace display names and bounded personal run governance across the Worker, CLI and portal.
+- Hold enrolled PostgreSQL credential custody across active runtime checkouts and retire old pools on withdrawal. Keep the database login and trust-reload checks independent.
+- Recheck the actual recipient at bounded HTTP handoff for reconciled receipts and settled Analyze and Assist outputs. Serialize enrolled OTLP authorization headers with credential rotation.
+
 - Select retained OIDC profiles, database trust roots, listener credentials and ingress peer/root bindings from the approved process epoch.
 - Apply versioned stop-control and enrolled engineering configurations through the Worker, CLI and console; enforce managed global USD ceilings in the scheduler while preserving declared capacity.
 - Provision a personal workspace with independent owner reauthentication and a durable owner revocation fence. Recheck membership directory and complete history disclosures at transport handoff.

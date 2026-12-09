@@ -31,6 +31,7 @@ The local operator must have access to the protected service directory. A succes
 | `platform observability` | `GET /api/v1/platform/observability` | `platform:observe` and `installation.observability.read`. Returns service readiness, time and a nullable infrastructure sample. |
 | `platform configuration` | `GET /api/v1/platform/configuration` | `platform:configuration:read` and `installation.configuration.read`. Returns effective startup admission, dispatch, publication and disabled-provider settings with their policy digest. |
 | `platform providers` | `GET /api/v1/platform/providers` | `platform:providers:read` and `installation.providers.read`. Reads registered capabilities and a known configured model without acquiring a provider or contacting a service. |
+| `platform models PROVIDER` | `POST /api/v1/platform/providers/{provider}/models` | Separate current provider-read and discovery grants, scopes and an explicitly enrolled metadata adapter. |
 | `platform governance` | `GET /api/v1/platform/governance` | `platform:governance:read` and `installation.governance.read`. Reads the most recent 100 retained operational decisions for this deployment. Actor identities, tenant events and exception contents are excluded from this projection. |
 | `platform finance` | `GET /api/v1/platform/finance` | `platform:finance:read` and `installation.finance.read`. Lists global accounting ceilings, recorded consumption and reservations as exact decimal strings. Each account retains its resource and unit. |
 | `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING` | `POST /api/v1/platform/finance/ceiling` | Requires the current finance read and manage token scopes and both installation grants. Changes only opted-in global USD monetary or prepaid accounts, within the declared maximum and above committed exposure. |
@@ -45,6 +46,8 @@ The optional `ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION` file describes a
 The owner uses the separate bootstrap registration for the initial personal workspace. Workspace membership and installation grants are checked independently. The original headless and static-console paths use the same server state and receipts. [Owner enrollment and recovery](personal-bootstrap.md)
 
 The CLI and console can inspect enrolled stock engineering configurations, stage a generation against its exact inventory digest, activate a reviewed stage or roll back to a retained activation. The service loads that selection on restart. Activation of a bounded stop policy follows the same version and ownership contract. Operational evidence distinguishes the configured selection from the running generation. The operator retains control of the available versioned declarations and credentials. [Stop and restart controls](stop-policy-plan.md)
+
+Workspace administrators can rename an explicitly enrolled workspace using its current revision and the naming policy digest. Both the settings view and the directory use the committed label. Personal governance queries return only current assigned-run evidence from the operational window, with separately held archives under their existing custody. [Workspace display names](workspace-names.md) · [Personal run governance](personal-run-governance.md) · [Provider discovery](provider-model-discovery.md)
 
 ## Qualification
 
