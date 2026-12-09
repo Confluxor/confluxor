@@ -685,3 +685,13 @@ test('@critical @responsive personal recovery shows attributed dispatches withou
   await expect(cases).toContainText('UncertainDispatch');await expect(cases).toContainText(RUN);
   await expect(cases.getByRole('button')).toHaveCount(0);await a11y(page);
 });
+
+test('@critical @responsive public credential selection separates route qualification from unknown credential validity',async({page,request})=>{
+  await fixture(request,{installationGrant:true,credentialReferences:true});
+  await signIn(page,'/console/admin',request,'admin');
+  await page.getByLabel('Enrolled provider').selectOption({label:'fixture-custody'});
+  await expect(page.getByText(/Upstream credential validity, qualification and expiry are unknown/)).toBeVisible();
+  await page.getByRole('button',{name:'Validate selected credential metadata'}).click();
+  await expect(page.getByText('Selected public version and receipt verified.')).toBeVisible();
+  await a11y(page);
+});

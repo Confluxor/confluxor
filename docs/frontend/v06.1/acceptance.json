@@ -1136,6 +1136,13 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: workspace allowance and versioned incident policy changes can be re-read"
+        ],
+        "unit": [
+          "tests/administration.unit.tsx :: checks the selected funding ledger and exact decimal limit before registering a workspace allowance",
+          "tests/administration.unit.tsx :: reconciles an unacknowledged funding allowance using the original operation and exact amounts"
+        ],
+        "baseline": [
+          "test_team_expansion"
         ]
       }
     },
@@ -1450,7 +1457,7 @@
       "route": "See backend-contracts.md",
       "requiredPermission": "Separate purpose-bound backend authority",
       "identityScope": "Instance management credential",
-      "interaction": "Subscription login, API-key, OAuth, AWS IAM/Bedrock, local endpoint, credential status and rotation",
+      "interaction": "Provider-side sign-in, upstream validity and operator-controlled rotation or withdrawal beyond the enrolled metadata projection.",
       "endpoint": "No baseline browser contract",
       "request": "Proposed versioned command or scoped read",
       "response": "Proposed authoritative evidence",
@@ -2559,6 +2566,46 @@
         ],
         "baseline": [
           "test_operator_terminal_receipt"
+        ]
+      }
+    },
+    {
+      "id": "platform.credential-references",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Independent installation providers.read and credentials.read, with credentials.validate for explicit validation at the same current revision",
+      "identityScope": "Current installation capability receipts, registry ID and operator metadata enrollment",
+      "interaction": "Inspect enrolled provider selections and validate one exact public version and receipt",
+      "endpoint": "GET /api/v1/platform/credential-references[/{ref}], POST /api/v1/platform/credential-references/{ref}/operations",
+      "request": "Operator-issued reference, exact public version and receipt plus a validation operation UUID",
+      "response": "Declared mechanism, purposes, opaque recipient, public version, receipt and signed route timestamps",
+      "expectedVisible": "Only public selection metadata. Upstream validity, credential expiry and qualification remain unknown.",
+      "durableState": "Operator custody owns selection and lifecycle. Validation journals a decision without opening the private envelope.",
+      "financialConsequences": "No inference, reservation or billing",
+      "governanceEvidence": "Current installation grants, independent token scopes and provider epoch at handoff",
+      "acceptance": {
+        "positive": "Read the declared selection and validate its exact public receipt",
+        "negative": "Refuse stale version, receipt, authority or metadata source",
+        "failureRecovery": "A failed refresh removes the previous selection"
+      },
+      "automatedTest": "credential-references.unit.tsx, journeys.browser.ts and test_integrated_credential_reference_custody",
+      "testClassification": "component, synthetic browser, native Worker and CLI with independent database evidence",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/credential-references.unit.tsx :: loads public metadata explicitly and only validates after separate consent, then clears on authority loss"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
+          "firefox :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
+          "mobile :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
+          "webkit :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity"
+        ],
+        "baseline": [
+          "test_integrated_credential_reference_custody"
         ]
       }
     }

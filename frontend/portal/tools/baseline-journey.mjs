@@ -210,9 +210,25 @@ async function team() {
   step = 'workspace funding and browser read-only configuration ownership';
   await link(page, 'Budgets & usage').click();
   await page.getByLabel('Limit in USD').fill('10');
+  let droppedAllowance;
+  if(integrated){
+    // Intercept a completed stock Worker response before Chromium delivers it to the app.
+    const network=await page.context().newCDPSession(page);
+    try{
+      await network.send('Fetch.enable',{patterns:[{urlPattern:origin+root+'/funding-allowances/*',requestStage:'Response'}]});
+      const paused=new Promise(resolve=>network.once('Fetch.requestPaused',resolve));
+      await confirm(page,'Register funding allowance');
+      const event=await paused;
+      assert.equal(event.request.method,'PUT');assert.equal(event.responseStatusCode,204);
+      droppedAllowance=event.request.url;
+      await network.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'Aborted'});
+      await page.getByText(/Retry these values to reconcile the same allowance/).waitFor();
+    } finally {await network.detach();}
+  }
   const funding = page.waitForResponse(response => new URL(response.url()).pathname.startsWith(root + '/funding-allowances/'));
   await confirm(page, 'Register funding allowance');
   assert.equal((await funding).status(), 204);
+  if(integrated)assert.equal((await funding).url(),droppedAllowance);
   await page.getByText('Workspace funding allowance recorded.', { exact:true }).waitFor();
   step = 'versioned operational rule and real incident acknowledgement';
   await link(page, 'Policies & audit').click();
@@ -241,6 +257,25 @@ async function team() {
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(invitee.errors, []);
   return { nameReceipt, fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
+}
+
+async function credentialReferences(){
+  step='read and validate public credential selection';
+  const {context,page,errors}=await signIn('owner','admin');
+  const select=page.getByLabel('Enrolled provider');
+  await select.selectOption({label:'fixture-local'});
+  await expect(page.getByText(/Upstream credential validity, qualification and expiry are unknown/)).toBeVisible();
+  const ref=await select.inputValue();
+  const reply=await assertStatus(page,'POST','/api/v1/platform/credential-references/'+ref+'/operations',200,
+    ()=>button(page,'Validate selected credential metadata').click());
+  const submitted=reply.request().postDataJSON();
+  const receipt=await reply.json();
+  assert.equal(receipt.operation,submitted.operation);assert.equal(receipt.state,'selection-validated');
+  await page.getByText('Selected public version and receipt verified.').waitFor();
+  const facts=page.getByRole('region',{name:'Selected credential reference for fixture-local'});
+  const recipient=await facts.locator('dt').filter({hasText:/^recipient$/i}).locator('+ dd').innerText();
+  assert.match(recipient,/^[0-9a-f]{64}$/);assert.deepEqual(errors,[]);
+  await context.close();return {...receipt,recipient};
 }
 
 async function directoryOnboarding() {
@@ -527,7 +562,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
+  const journeys = { workflow, team, credentials:credentialReferences, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

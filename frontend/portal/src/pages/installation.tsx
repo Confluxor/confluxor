@@ -5,6 +5,7 @@ import { Facts, Feedback, Panel, Table } from '../ui';
 
 import { EngineeringGenerations, engineeringChanges, engineeringRead } from './engineering-generations';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
+import {CredentialReferences,credentialRead,credentialValidate} from './credential-references';
 import { ProviderModels } from './provider-models';
 import { InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
@@ -33,11 +34,13 @@ function grantState(value: unknown, principal: string) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
     if (revisions.has(grant.operation)) throw invalid();
     revisions.set(grant.operation,grant.revision);
-    if (grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
+    if (grant.operation === credentialRead || grant.operation === credentialValidate || grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
   if (!grants.has(financeGrant)) grants.delete(financeManage);
+  if(!grants.has(providerGrant) || revisions.get(providerGrant)!==revisions.get(credentialRead))grants.delete(credentialRead);
+  if(!grants.has(credentialRead) || revisions.get(credentialRead)!==revisions.get(credentialValidate))grants.delete(credentialValidate);
   if(!grants.has(providerGrant))grants.delete(discoveryGrant);
   return {grants,revisions};
 }
@@ -169,6 +172,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <InstallationGovernance/>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
+    {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
     {access.grants.has(configurationGrant) && <Configuration grants={access.grants} actor={access.session.principal!}/>}
   </DataScope>;
