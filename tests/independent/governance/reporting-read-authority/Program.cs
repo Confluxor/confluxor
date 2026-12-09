@@ -3,6 +3,11 @@ using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Worker.Management;
 
+if (args is ["native", var lineage, var port])
+{
+    await NativeChecks.Run(lineage, int.Parse(port, System.Globalization.CultureInfo.InvariantCulture));
+    return;
+}
 var workspace = Guid.NewGuid();
 var owner = Guid.NewGuid();
 var members = Enumerable.Range(0, 11).Select(_ => Guid.NewGuid()).ToArray();
@@ -18,6 +23,11 @@ foreach (var member in members)
 var config = new ReportingConfiguration(1, [new(workspace, "notice", "ordinary", 90, new(),
     [.. members.Append(owner).Select(id => new ReportingHuman(id, true))],
     [new(owner, Aggregate: true, Named: [members[0]])])]);
+if (args is ["--handoff"])
+{
+    await HandoffChecks.Run(workspace, owner, members[0], config, tx.Snapshot, now, week);
+    return;
+}
 var count = 0;
 foreach (var scope in new[] { "member", "aggregate" })
 {
@@ -50,8 +60,9 @@ sealed class Clock(DateTimeOffset now) : TimeProvider
     public override DateTimeOffset GetUtcNow() => now;
 }
 
-sealed class Store(SchedulingSnapshot snapshot, DateTimeOffset now) : IAtomicSchedulingStorage, IReportingEvidenceStore
+class Store(SchedulingSnapshot snapshot, DateTimeOffset now) : IAtomicSchedulingStorage, IReportingEvidenceStore
 {
+    protected SchedulingTransaction Transaction() => new(snapshot, now);
     public Action? BeforeCommit { get; set; }
     public bool Conflict { get; set; }
     public int CommitAttempts { get; private set; }

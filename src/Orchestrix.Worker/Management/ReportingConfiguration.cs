@@ -14,14 +14,35 @@ public sealed record ReportingWorkspace(Guid Workspace, string Notice, string Au
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<Guid> DeliveryRecipients = default);
 public sealed record ReportingConfiguration(int Version, ImmutableArray<ReportingWorkspace> Workspaces)
 {
+    internal Func<bool>? CurrentDeclaration { get; init; }
+
     public static ReportingConfiguration Load(string path)
     {
         if (!Path.IsPathFullyQualified(path) || new FileInfo(path).Length > 131072)
             throw new InvalidOperationException("Invalid reporting configuration path.");
-        var config = JsonSerializer.Deserialize(File.ReadAllBytes(path), ReportingJson.Default.ReportingConfiguration)
+        var bytes = Read();
+        var config = JsonSerializer.Deserialize(bytes, ReportingJson.Default.ReportingConfiguration)
             ?? throw new InvalidOperationException("Invalid reporting configuration.");
         config.Validate();
-        return config;
+        return config with { CurrentDeclaration = Current };
+
+        bool Current()
+        {
+            try { return Read().AsSpan().SequenceEqual(bytes); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            { return false; }
+        }
+
+        byte[] Read()
+        {
+            using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) :
+                PosixPrivateStorage.OpenDeploymentFile(path);
+            if (input.Length is < 1 or > 131072) throw new InvalidDataException("Invalid reporting configuration length.");
+            var content = new byte[(int)input.Length];
+            input.ReadExactly(content);
+            if (input.ReadByte() != -1) throw new InvalidDataException("Reporting configuration changed.");
+            return content;
+        }
     }
     public void Validate()
     {
@@ -48,6 +69,7 @@ public sealed record ReportingConfiguration(int Version, ImmutableArray<Reportin
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 [JsonSerializable(typeof(ReportingConfiguration))]
 [JsonSerializable(typeof(ReportingWorkspace))]
 [JsonSerializable(typeof(ReportingAccess))]

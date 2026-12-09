@@ -19,6 +19,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var maximumBytes = projection switch
         {
             WorkspaceProjection.History => int.MaxValue,
+            WorkspaceProjection.OutcomeReport => 16 * megabyte,
             WorkspaceProjection.RegisteredRun {View.HistoryVersion:not null} => WorkspaceRunHistoryPage.MaximumWireBytes,
             // JSON escaping can expand one source byte to six bytes; include the bounded metadata and JSON framing.
             WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Review} => 6 * (ReviewedBuild.MaximumDiffBytes + 2 * megabyte),
@@ -42,6 +43,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
             WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
+            WorkspaceProjection.OutcomeReport r => FormattableString.Invariant($"report:read/{r.Workspace:N}/{r.Scope}/{r.Subject:N}/{r.Week:yyyy-MM-dd}/{r.SchedulerVersion}"),
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
@@ -71,6 +73,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.Members m => m.Workspace,
             WorkspaceProjection.NameChange n => n.Receipt.Workspace,
             WorkspaceProjection.TeamCreation t => t.Receipt.Workspace,
+            WorkspaceProjection.OutcomeReport r => r.Workspace,
             WorkspaceProjection.ProviderPolicy p => p.Workspace,
             WorkspaceProjection.ProviderDelegationAdmin d => d.Workspace,
             WorkspaceProjection.DelegatedProviderRead d => d.Grant.Workspace,
@@ -87,6 +90,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource.Clarification => GovernanceRule.ClarificationAuthority,
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             WorkspaceProjection.TeamCreation => GovernanceRule.WorkspaceAuthorization,
+            WorkspaceProjection.OutcomeReport => GovernanceRule.OutcomeReporting,
             _ => GovernanceRule.MembershipAuthority
         };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
@@ -182,6 +186,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.OutcomeReport report:
+                if (await CurrentMembershipAsync(db, report.Workspace, actor, ct) is not { Status: MembershipStatus.Active })
+                    return SchedulingStatus.Denied;
+                return await SchedulingRevisionAsync(db, ct) == report.SchedulerVersion ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.SchedulerResource resource:
                 return await ValidateSchedulerResourceAsync(db, actor, resource, ct);
             case WorkspaceProjection.RegisteredRun registered:

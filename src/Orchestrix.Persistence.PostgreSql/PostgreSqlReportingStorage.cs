@@ -63,6 +63,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
                 VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
                 """, cancellation, Uuid(entry.Workspace), Uuid(entry.EventId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind },
                 Uuid(entry.LogicalId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Bigint, Value=entry.Revision }, Time(entry.RecordedAt), Text(entry.PayloadJson));
+            // Named-access audit rows and immutable aggregate release insertions do not alter source facts.
+            // Signal and redaction changes must invalidate previously selected report bytes.
+            if (entry.Kind is ReportingEntryKind.Signal or ReportingEntryKind.Redaction)
+                await AdvanceSchedulingVersionAsync(db, now, cancellation);
             // Roll back a locally prepared event if the request authority was withdrawn while SQL was pending.
             if (!authorize(authority))
                 return ReportingWriteStatus.Denied;
@@ -84,6 +88,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
                     SELECT FROM observability.reporting_events live WHERE live.workspace_id=e.workspace_id
                     AND live.kind=e.kind AND live.logical_id=e.logical_id AND live.recorded_at < $2)
                 """, cancellation, Uuid(workspace), Time(beforeUtc));
+            if (count > 0) await AdvanceSchedulingVersionAsync(db, await DirectoryClockAsync(db, cancellation), cancellation);
             markCommitting();
             await transaction.CommitAsync(cancellation);
             return count;

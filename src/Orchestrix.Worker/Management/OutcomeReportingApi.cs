@@ -11,7 +11,7 @@ namespace Orchestrix.Worker.Management;
 public static class OutcomeReportingApi
 {
     public static void Map(WebApplication app, OutcomeReportingService service, ManagementIdentity identity,
-        Func<HttpContext,CryptoEvidence> transport)
+        Func<HttpContext,CryptoEvidence> transport, bool requireDurable = false)
     {
         const string root="/api/v1/workspaces/{workspace:guid}/reports";
         var routes=app.MapGroup(root).AddEndpointFilter(async (context,next)=>
@@ -31,10 +31,14 @@ public static class OutcomeReportingApi
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(!Week(c,out var week)) return Results.BadRequest();
-            SelfOutcomeCost? result;
-            try { result=await service.ReadSelfCostAsync(workspace,actor.PrincipalId,week,c.RequestAborted,()=>Actor(c)==actor); }
+            try
+            {
+                return await service.DeliverReportAsync(c, workspace, actor.PrincipalId, "financial", actor.PrincipalId, week,
+                    requireDurable, () => Actor(c) == actor, async () =>
+                    await service.ReadSelfCostAsync(workspace, actor.PrincipalId, week, c.RequestAborted, () => Actor(c) == actor)
+                        is { } value ? JsonSerializer.SerializeToUtf8Bytes(value, SelfCostJson.Default.SelfOutcomeCost) : null);
+            }
             catch(Orchestrix.Core.Observability.OperationalQueryCapacityException) {return Results.StatusCode(429);}
-            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,SelfCostJson.Default.SelfOutcomeCost);
         });
         routes.MapGet("/aggregate",(HttpContext c,Guid workspace)=>Read(c,workspace,"aggregate",null));
         routes.MapGet("/members/{principal:guid}",(HttpContext c,Guid workspace,Guid principal)=>Read(c,workspace,"member",principal));
@@ -42,8 +46,10 @@ public static class OutcomeReportingApi
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(c.Request.Query.Count!=0) return Results.BadRequest();
-            var result=await service.TaskAsync(workspace,actor.PrincipalId,task,c.RequestAborted,()=>Actor(c)==actor);
-            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.ReportingTaskResponse);
+            return await service.DeliverReportAsync(c, workspace, actor.PrincipalId, "task", task, null,
+                requireDurable, () => Actor(c) == actor, async () =>
+                await service.TaskAsync(workspace, actor.PrincipalId, task, c.RequestAborted, () => Actor(c) == actor)
+                    is { } value ? JsonSerializer.SerializeToUtf8Bytes(value, ReportingJson.Default.ReportingTaskResponse) : null);
         });
         routes.MapPost("/tasks/{task:guid}/outcomes",async(HttpContext c,Guid workspace,Guid task)=>
         {
@@ -82,24 +88,28 @@ public static class OutcomeReportingApi
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(!Week(c,out var week)) return Results.BadRequest();
-            var result=await service.ExportAsync(workspace,actor.PrincipalId,week,c.RequestAborted,()=>Actor(c)==actor);
-            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : Results.Json(result,ReportingJson.Default.OutcomeAggregateExport);
+            return await service.DeliverReportAsync(c, workspace, actor.PrincipalId, "export", null, week,
+                requireDurable, () => Actor(c) == actor, async () =>
+                await service.ExportAsync(workspace, actor.PrincipalId, week, c.RequestAborted, () => Actor(c) == actor)
+                    is { } value ? JsonSerializer.SerializeToUtf8Bytes(value, ReportingJson.Default.OutcomeAggregateExport) : null);
         });
         async Task<IResult> Read(HttpContext c,Guid workspace,string scope,Guid? subject)
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(!Week(c,out var week)) return Results.BadRequest();
-            var result=await service.ReadAsync(workspace,actor.PrincipalId,scope,subject,week,c.RequestAborted,()=>Actor(c)==actor);
-            return Actor(c)!=actor ? Results.Unauthorized() : result is null ? Results.NotFound() : ReportReply(result);
+            return await service.DeliverReportAsync(c, workspace, actor.PrincipalId, scope, subject, week,
+                requireDurable, () => Actor(c) == actor, async () =>
+                await service.ReadAsync(workspace, actor.PrincipalId, scope, subject, week, c.RequestAborted, () => Actor(c) == actor)
+                    is { } value ? ReportBytes(value) : null);
         }
         ApiActor? Actor(HttpContext c)
         {
-            c.Response.Headers.CacheControl="no-store";
+            if (!c.Response.HasStarted) c.Response.Headers.CacheControl="no-store";
             var actor=identity.Authorize(c.Request.Headers.Authorization,HttpMethods.IsGet(c.Request.Method)?"report:read":"report:write",ApiIdentityKind.User,transport(c)) ??
                 identity.Authorize(c.Request.Headers.Authorization,"workflow:run",ApiIdentityKind.User,transport(c));
-            if(actor is null && c.Request.ContentLength is >0 && c.Request.Protocol.StartsWith("HTTP/1.",StringComparison.Ordinal))
+            if(actor is null && !c.Response.HasStarted && c.Request.ContentLength is >0 && c.Request.Protocol.StartsWith("HTTP/1.",StringComparison.Ordinal))
                 c.Response.Headers.Connection="close";
-            return actor;
+            return service.DeclarationCurrent() ? actor : null;
         }
     }
     private static bool Week(HttpContext c,out DateOnly date)
@@ -116,9 +126,9 @@ public static class OutcomeReportingApi
         if(c.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly:false } feature) feature.MaxRequestBodySize=maximum;
         return true;
     }
-    private static IResult ReportReply(ReportingResponse response)
+    private static byte[] ReportBytes(ReportingResponse response)
     {
-        if(response.Scope!="aggregate") return Results.Json(response,ReportingJson.Default.ReportingResponse);
+        if(response.Scope!="aggregate") return JsonSerializer.SerializeToUtf8Bytes(response,ReportingJson.Default.ReportingResponse);
         var json=JsonNode.Parse(JsonSerializer.Serialize(response,ReportingJson.Default.ReportingResponse))!;
         if(json["report"] is JsonObject report)
         {
@@ -128,7 +138,7 @@ public static class OutcomeReportingApi
                 foreach(var row in suggestions.OfType<JsonObject>())
                 { row.Remove("tasks"); row.Remove("evidence"); row.Remove("regime"); }
         }
-        return Results.Text(json.ToJsonString(),"application/json");
+        return JsonSerializer.SerializeToUtf8Bytes(json, ReportingJson.Default.JsonNode);
     }
     private static IResult Reply(ReportingWriteResponse response)=>Results.Json(response,ReportingJson.Default.ReportingWriteResponse,
         statusCode:response.Status switch { "Applied" or "AlreadyApplied"=>200,"Conflict"=>409,_=>404 });

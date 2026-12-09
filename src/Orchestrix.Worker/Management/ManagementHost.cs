@@ -342,6 +342,7 @@ public static class ManagementHost
             });
             app.Use(async (context, next) =>
             {
+                if (epoch is not null) context.Features.Set(epoch);
                 if (epoch?.Current() == false)
                 {
                     context.Response.StatusCode = 503;
@@ -450,7 +451,7 @@ public static class ManagementHost
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
                             "workspace:read",ApiIdentityKind.User,Transport(context)));
                     if (reconciliation != null) ReconciliationApi.Map(app, reconciliation, identity, Transport);
-                    if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport);
+                    if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport, requireDurable: true);
                 }
                 if (workflow is not null)
                     EngineeringWorkflowApi.Map(app, workflow, identity, Transport, requestEffects.Token);
@@ -638,6 +639,7 @@ public static class ManagementHost
     }
 
     internal static CryptoEvidence Transport(HttpContext context) =>
+        context.Features.Get<CredentialEpochFence>()?.Current() == false ? CryptoEvidence.Unverified :
         context.Features.Get<HybridIngress>() is not null ? CryptoEvidence.VerifiedHybrid :
         context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
             ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
