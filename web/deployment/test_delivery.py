@@ -270,10 +270,13 @@ class DeliveryTests(unittest.TestCase):
             self.assertNotIn("contents: write", text)
         publish_workflow = next(workflows.glob("website-publish.yml*")).read_text()
         qualify_workflow = next(workflows.glob("website-qualify.yml*")).read_text()
-        self.assertIn("ref: ${{ github.workflow_sha }}", publish_workflow)
+        delivery = (workflows / "website-delivery.yml").read_text()
+        self.assertRegex(publish_workflow, r"uses: mmeshref/orchestrix/\.github/workflows/website-delivery\.yml@[a-f0-9]{40}")
         self.assertNotIn("id-token: write", qualify_workflow)
-        self.assertNotIn("ref: ${{ inputs.revision }}", publish_workflow)
-        self.assertIn("persist-credentials: false", publish_workflow)
+        self.assertNotIn("ref: ${{ inputs.revision }}", delivery)
+        self.assertRegex(delivery, r"ref: [a-f0-9]{40}")
+        self.assertIn("persist-credentials: false", delivery)
+        self.assertIn("inputs.operation == 'verify' && vars.WEBSITE_PUBLICATION_ENABLED == 'false'", delivery)
 
 
 if __name__ == "__main__":

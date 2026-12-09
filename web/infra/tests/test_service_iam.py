@@ -39,19 +39,22 @@ class ServiceIdentityTests(unittest.TestCase):
 
     def test_imported_roles_match_expected_subject_rule_and_object_scope(self):
         base = {"account_id": ACCOUNT, "prefix": PREFIX, "deployment": {
-            "owner_actor_id": "321", "repository_id": "456", "controller_branch": "reviewed", "controller_sha": "a"*40}}
+            "owner_actor_id": "321", "repository_id": "456", "controller_branch": "main", "controller_sha": "a"*40}}
         alert = roles.definition("alert", base)
         trust = alert["trust"]["Statement"][0]
         self.assertEqual(trust["Principal"], {"Service": "events.amazonaws.com"})
         self.assertEqual(trust["Condition"]["ArnEquals"]["aws:SourceArn"],
                          f"arn:aws:events:eu-west-2:{ACCOUNT}:rule/test-web-evidence-access")
         deploy = roles.definition("deploy", base, "EXAMPLE123")
-        claim = deploy["trust"]["Statement"][0]["Condition"]["StringEquals"]["token.actions.githubusercontent.com:sub"]
+        conditions = deploy["trust"]["Statement"][0]["Condition"]
+        self.assertEqual(conditions["StringEquals"]["token.actions.githubusercontent.com:job_workflow_ref"],
+                         "mmeshref/orchestrix/.github/workflows/website-delivery.yml@" + "a"*40)
+        claim = conditions["StringLike"]["token.actions.githubusercontent.com:sub"]
         self.assertEqual(claim, "repo:mmeshref@321/orchestrix@456:actor_id:321:event_name:workflow_dispatch:"
-                         "workflow_ref:mmeshref/orchestrix/.github/workflows/website-publish.yml@refs/heads/reviewed:workflow_sha:"+"a"*40)
+                         "workflow_ref:mmeshref/orchestrix/.github/workflows/website-publish.yml@refs/heads/main:workflow_sha:"+"?"*40)
         future = {**base, "deployment": {**base["deployment"], "repository_name": "confluxor"}}
         future_deploy = roles.definition("deploy", future, "EXAMPLE123")
-        future_claim = future_deploy["trust"]["Statement"][0]["Condition"]["StringEquals"]["token.actions.githubusercontent.com:sub"]
+        future_claim = future_deploy["trust"]["Statement"][0]["Condition"]["StringLike"]["token.actions.githubusercontent.com:sub"]
         self.assertEqual(future_claim, claim.replace("/orchestrix@", "/confluxor@").replace(
             "/orchestrix/.github", "/confluxor/.github"))
         future["deployment"]["repository_name"] = "*"

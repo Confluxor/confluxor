@@ -20,6 +20,7 @@ WEB = Path(__file__).resolve().parents[1]
 REPOSITORY = "mmeshref/orchestrix"
 API = "repos/" + REPOSITORY
 WORKFLOWS = ("website-qualify.yml", "website-publish.yml")
+DELIVERY_SHA = "89d5387485df257649a24cc07cb445dfccad4952"
 SUBJECT_KEYS = ["repo", "actor_id", "event_name", "workflow_ref", "workflow_sha"]
 VARIABLES = ("CONTENT_BUCKET", "ARCHIVE_BUCKET", "DISTRIBUTION_ID", "DEPLOY_ROLE_ARN", "AWS_REGION")
 ISSUER = "token.actions.githubusercontent.com"
@@ -77,9 +78,9 @@ def review(ref, revision, artifact, receipt, *, resume=False):
     owner = gh("user")
     require(meta["private"] and meta["full_name"] == REPOSITORY and owner["id"] == meta["owner"]["id"],
             "Use the owner session for the private website repository")
-    require(ref != meta["default_branch"] and
+    require(ref == "main" == meta["default_branch"] and
             gh(f"{API}/git/ref/heads/{quote(ref, safe='/')}")["object"]["sha"] == revision,
-            "The private controller branch must point to the exact reviewed revision")
+            "Private main must point to the exact reviewed revision")
     subject = gh(f"{API}/actions/oidc/customization/sub")
     require(subject.get("use_default") is False and subject.get("use_immutable_subject") is True
             and subject.get("include_claim_keys") == SUBJECT_KEYS, "Repository OIDC claims differ")
@@ -102,12 +103,14 @@ def review(ref, revision, artifact, receipt, *, resume=False):
             "Resolve any unrelated pending operation before a website update")
     expected_subject = (f"repo:{owner['login']}@{owner['id']}/{meta['name']}@{meta['id']}"
                         f":actor_id:{owner['id']}:event_name:workflow_dispatch:workflow_ref:"
-                        f"{REPOSITORY}/.github/workflows/website-publish.yml@refs/heads/{ref}:workflow_sha:{revision}")
+                        f"{REPOSITORY}/.github/workflows/website-publish.yml@refs/heads/{ref}:workflow_sha:" + "?" * 40)
     expected_trust = {"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow", "Principal": {"Federated": f"arn:aws:iam::{account}:oidc-provider/{ISSUER}"},
         "Action": "sts:AssumeRoleWithWebIdentity",
         "Condition": {"StringEquals": {ISSUER + ":aud": "sts.amazonaws.com",
-                                        ISSUER + ":sub": expected_subject}}}]}
+                                        ISSUER + ":job_workflow_ref":
+                                        f"{REPOSITORY}/.github/workflows/website-delivery.yml@{DELIVERY_SHA}"},
+                          "StringLike": {ISSUER + ":sub": expected_subject}}}]}
     return {"domain": DOMAIN, "repository": REPOSITORY, "ref": ref, "revision": revision,
             "artifact": artifact, "native_receipt": sha(receipt), "previous": prior["current"],
             "settings": settings, "owner": owner["id"], "account": account,
@@ -142,7 +145,8 @@ def ensure_run(journal, path, phase, name, title, inputs, approved):
         atomic(path, journal)
     for _ in range(160):
         row = gh(f"{API}/actions/runs/{entry['id']}")
-        require(row["head_sha"] == approved["revision"] and row["path"] == f".github/workflows/{name}" and
+        require(row["head_sha"] == approved["revision"] and row["head_branch"] == approved["ref"] and
+                row["path"] == f".github/workflows/{name}" and
                 row["event"] == "workflow_dispatch" and row["run_attempt"] == 1 and
                 row["actor"]["id"] == approved["owner"] == row["triggering_actor"]["id"],
                 "The GitHub run does not match the approved owner, workflow and exact ref")
@@ -194,7 +198,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["review", "publish"])
-    parser.add_argument("--ref", required=True, help="Private controller branch at the qualified revision")
+    parser.add_argument("--ref", choices=["main"], default="main", help="Private main at the qualified revision")
     parser.add_argument("--review", required=True, type=Path, help="Private review JSON outside the checkout")
     parser.add_argument("--approve", help="Owner-approved SHA-256 of the exact review JSON")
     parser.add_argument("--report", type=Path, default=WEB / ".reports/prelaunch")

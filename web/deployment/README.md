@@ -22,8 +22,8 @@ Use a clean build environment without other publication settings. The ZIP has de
 ## One-time owner bootstrap
 
 1. Review the [infrastructure procedure](../infra/README.md). Establish independently recoverable state, inventory DNS, reconcile existing records and obtain distinct spending, Terraform and registrar approvals. Create the approved infrastructure. Verify the dedicated content bucket is empty before first publication and the archive bucket has versioning, privacy and conditional-create enforcement.
-2. Review the two registered website definitions under `.github/workflows/` and the controller at the exact commit. For a new environment, registration is a repository-owner action. GitHub discovers manual-dispatch workflows on the default branch only. Arrange an individually approved integration of these narrow definitions there and a reviewed controller ref containing both definitions and `web/deployment`, preserving the existing product CI state. Confirm current GitHub Action pins against their upstream repositories and permit only the required actions. Keep default GITHUB_TOKEN permissions read-only. [GitHub manual dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
-3. Configure standard GitHub OIDC in AWS for audience `sts.amazonaws.com`. Review all existing repository OIDC consumers before changing its subject format. Use the immutable owner/repository IDs and ordered claims from the Terraform identity module: `repo`, `actor_id`, `event_name`, `workflow_ref`, `workflow_sha`. Check the resulting subject against Terraform privately without logging or sharing the token. The role requires exact equality with the owner's actor ID, manual dispatch, full workflow path/ref and reviewed controller commit. A different workflow, actor or commit cannot assume it. A controller update requires fresh infrastructure-admin trust review. Preserve existing product identity contracts when planning any repository-wide OIDC change. [GitHub OIDC subject configuration](https://docs.github.com/en/actions/reference/security/oidc)
+2. Review the website workflows on private `main`. The owner manually dispatches the qualification or publication entry point there. The publication entry point calls `website-delivery.yml` by exact commit. That reusable workflow checks out the reviewed deployment code by exact commit and verifies the qualification workflow blob, owner, run, source revision and artifact before obtaining credentials. Keep product workflows and the repository-wide OIDC subject template at their recorded settings.
+3. The existing website role admits the immutable repository and owner, `workflow_dispatch`, the publication path on `main`, a full calling-workflow SHA, and the exact reusable workflow path and commit. AWS binds the reusable workflow through `job_workflow_ref`. Ordinary commits on `main` require no trust update. Replacing either immutable pin requires review of the controller and its trust. [AWS OIDC condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif)
 4. With the authorised infrastructure administrator's temporary session, run `python3 -B web/deployment/check_role.py --role "$DEPLOY_ROLE" --bucket "$CONTENT_BUCKET" --archive "$ARCHIVE_BUCKET" --distribution "$DISTRIBUTION_ID"`. This simulates representative allowed and denied identity-policy decisions. Also inspect the exact trust policy, attached/inline policies and bucket policies. Live OIDC, origin denial, TLS and actual deployed content each have their own acceptance check.
 5. Configure repository variables `WEBSITE_CONTENT_BUCKET`, `WEBSITE_ARCHIVE_BUCKET`, `WEBSITE_DISTRIBUTION_ID`, `WEBSITE_DEPLOY_ROLE_ARN` and `WEBSITE_AWS_REGION` from the approved Terraform outputs. Validate that the region matches the content bucket. Leave `WEBSITE_PUBLICATION_ENABLED` unset until explicit owner authorisation.
 
@@ -53,23 +53,17 @@ python3 -B web/deployment/readiness.py post-cutover "${gate_args[@]}" > "$PRIVAT
 
 Use the same distribution, private buckets and content role as the initial deployment. The two website workflows are registered under their existing names. The qualification workflow verifies the native receipt and exact ZIP on an Ubuntu runner using read-only repository access. The publication workflow checks provenance again and runs only the reviewed delivery code with temporary OIDC credentials.
 
-On the owner-native Mac, review the new visual proposal and run `bash web/scripts/qualify-native.sh` on the exact clean, approved revision. Point a private branch at that revision. Keep this controller branch at the reviewed commit during publication. The qualification workflow requires it to match the candidate. With the dedicated operator session and GitHub owner login, prepare the reviewed update:
+On the owner-native Mac, review the visual proposal and run `bash web/scripts/qualify-native.sh` on the clean approved `main` revision for the website update. With the dedicated operator session and GitHub owner login, prepare the exact review. The controller checks that private `main` points to the qualified revision and the live role already trusts the pinned reusable workflow.
 
 ```bash
 umask 077
 review_dir=$(mktemp -d "${TMPDIR:-/tmp}/confluxor-update.XXXXXXXX")
-python3 -B web/deployment/maintain.py review --ref feature/confluxor-website-closure --review "$review_dir/update.json"
+python3 -B web/deployment/maintain.py review --review "$review_dir/update.json"
+python3 -B web/deployment/maintain.py publish --review "$review_dir/update.json" \
+  --approve "$OWNER_APPROVED_REVIEW_SHA256"
 ```
 
-Inspect the exact ZIP digest, previous live artifact and trust diff in `update.json`. If the existing role still pins the previous controller, the owner separately approves the exact trust file and updates only the existing role from an authorised administration session. Confirm the review digest before using the sibling trust file. The generated trust keeps the immutable repository ID, owner, manual-dispatch event and full workflow path. Only the approved branch and commit may assume the role. Update the private Terraform inputs for the new ref and SHA before a future hosting plan.
-
-```bash
-aws iam update-assume-role-policy --role-name confluxor-website-deployment-role \
-  --policy-document "file://$review_dir/update.trust.json"
-# Return to the dedicated infrastructure operator session.
-python3 -B web/deployment/maintain.py publish --ref feature/confluxor-website-closure \
-  --review "$review_dir/update.json" --approve "$OWNER_APPROVED_REVIEW_SHA256"
-```
+The owner can dispatch `website-publish.yml` on `main` with operation `verify`, the deployed revision and ZIP digest, and `approve verify confluxor.io <revision> <digest>`. The reusable workflow verifies role assumption with STS while the publication toggle is closed. The restricted infrastructure operator can independently run `readiness.py live` against the current journal artifact.
 
 The controller uploads only the approved ZIP and native receipt as private Git blobs, checks the exact workflow runs, and verifies the public site after the worker commits the deployment. The private run journal records the dispatch intent and actual GitHub run IDs. Resume with the same review and hash. An ambiguous request is reconciled against repository events before retrying. If the workflow failed or another transaction is pending, inspect the versioned archive journal and use the existing exact recovery or rollback operation before authorising another update. The GitHub publication toggle is disabled when the controller exits after the publishing stage. A hard process interruption may leave it enabled. Inspect the recorded run and resume the same command to verify the live artifact and close the toggle.
 

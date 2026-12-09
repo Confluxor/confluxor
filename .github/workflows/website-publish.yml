@@ -6,7 +6,7 @@ on:
       operation:
         type: choice
         description: Explicitly authorised operation
-        options: [stage, activate, publish, rollback, recover]
+        options: [stage, activate, publish, rollback, recover, verify]
         required: true
       revision:
         description: Reviewed website source commit (40 lowercase hex characters)
@@ -30,71 +30,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: vars.WEBSITE_PUBLICATION_ENABLED == 'true' && github.actor == github.repository_owner && github.triggering_actor == github.actor && github.run_attempt == '1'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    if: github.ref == 'refs/heads/main'
     permissions:
       actions: read
       contents: read
       id-token: write
-    env:
-      ACTION: ${{ inputs.operation }}
-      REVISION: ${{ inputs.revision }}
-      DIGEST: ${{ inputs.digest }}
-      APPROVAL: ${{ inputs.approval }}
-      QUALIFY_RUN: ${{ inputs.qualification_run }}
-      CONTENT_BUCKET: ${{ vars.WEBSITE_CONTENT_BUCKET }}
-      ARCHIVE_BUCKET: ${{ vars.WEBSITE_ARCHIVE_BUCKET }}
-      DISTRIBUTION_ID: ${{ vars.WEBSITE_DISTRIBUTION_ID }}
-    steps:
-      - name: Bind manual authority to operation, hostname, revision and exact bytes
-        run: |
-          [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$APPROVAL" = "approve $ACTION confluxor.io $REVISION $DIGEST" ]]
-      - name: Read only IAM-pinned controller code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            web/deployment
-            web/hosting
-      - name: Check qualification provenance
-        if: inputs.operation == 'publish' || inputs.operation == 'stage'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OWNER_ID: ${{ github.actor_id }}
-          CONTROLLER_SHA: ${{ github.workflow_sha }}
-        run: |
-          [[ "$QUALIFY_RUN" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFY_RUN" > "$RUNNER_TEMP/run.json"
-          jq -e --arg sha "$CONTROLLER_SHA" --arg repo "$GITHUB_REPOSITORY" --arg owner "$OWNER_ID" '
-            .event == "workflow_dispatch" and .conclusion == "success" and .run_attempt == 1 and
-            .actor.id == ($owner|tonumber) and .triggering_actor.id == ($owner|tonumber) and
-            .path == ".github/workflows/website-qualify.yml" and .head_repository.full_name == $repo and
-            .head_sha == $sha' "$RUNNER_TEMP/run.json" >/dev/null
-      - name: Fetch immutable qualified envelope
-        if: inputs.operation == 'publish' || inputs.operation == 'stage'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.qualification_run }}
-          name: website-${{ inputs.revision }}
-          path: ${{ runner.temp }}/review
-      - name: Check the exact owner-reviewed artifact before requesting AWS credentials
-        if: inputs.operation == 'publish' || inputs.operation == 'stage'
-        run: |
-          cd "$RUNNER_TEMP/review"
-          printf '%s  site.zip\n' "$DIGEST" | sha256sum --check --strict
-      - name: Obtain temporary content-only credentials
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
-        with:
-          role-to-assume: ${{ vars.WEBSITE_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.WEBSITE_AWS_REGION }}
-          role-session-name: website-content-${{ github.run_id }}
-          mask-aws-account-id: true
-      - name: Apply, invalidate, verify and record (automatically restore on failure)
-        run: |
-          args=("$ACTION" "$REVISION" "$DIGEST")
-          if [[ "$ACTION" = publish || "$ACTION" = stage ]]; then args+=(--artifact "$RUNNER_TEMP/review/site.zip"); fi
-          python3 -B web/deployment/publish.py "${args[@]}"
+    uses: mmeshref/orchestrix/.github/workflows/website-delivery.yml@89d5387485df257649a24cc07cb445dfccad4952
+    with:
+      operation: ${{ inputs.operation }}
+      revision: ${{ inputs.revision }}
+      digest: ${{ inputs.digest }}
+      qualification_run: ${{ inputs.qualification_run }}
+      approval: ${{ inputs.approval }}
