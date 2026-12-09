@@ -81,6 +81,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'engineering_generation' WHERE to_regclass('orchestration.engineering_generation') IS NOT NULL
+            UNION ALL SELECT 'accounting','global_funding_ceilings' WHERE to_regclass('accounting.global_funding_ceilings') IS NOT NULL
+            UNION ALL SELECT 'accounting','funding_wake_progress' WHERE to_regclass('accounting.funding_wake_progress') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -300,6 +302,40 @@ internal static class PortableBoundarySql
                  AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
                  AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
            ))
+           AND (to_regclass('accounting.funding_wake_progress') IS NULL OR (
+               (SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                   ARRAY['sequence:bigint','kind:smallint','request_sequence:bigint','operation_id:uuid','after_id:uuid']
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.funding_wake_progress') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=6 AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                   'PRIMARY KEY (sequence)','CHECK (sequence > 0)','CHECK (kind >= 0 AND kind <= 2)',
+                   'CHECK (request_sequence > 0 AND request_sequence <= sequence)','CHECK ((kind = 0) = (sequence = request_sequence))',
+                   'FOREIGN KEY (operation_id) REFERENCES accounting.global_funding_ceilings(operation_id)']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('accounting.funding_wake_progress'))
+               AND NOT EXISTS (
+                   SELECT FROM (VALUES ('accounting.funding_wake_requests','accounting.funding_wake_progress','1','0','(kind = 0)'),
+                     ('accounting.funding_wake_cursor','accounting.funding_wake_progress','1','3','(kind = ANY (ARRAY[1, 2]))'),
+                     ('orchestration.funding_waiters_by_id','orchestration.scheduled_jobs','7 1','0 0','((state = 1) AND (reason = 4))'))
+                       requirement(idx,rel,keys,opts,pred)
+                   WHERE NOT EXISTS (SELECT FROM pg_index item WHERE item.indexrelid=to_regclass(requirement.idx)
+                     AND item.indrelid=to_regclass(requirement.rel) AND item.indkey::text=requirement.keys AND item.indoption::text=requirement.opts
+                     AND item.indisvalid AND item.indisready AND item.indislive AND NOT item.indisunique
+                     AND pg_get_expr(item.indpred,item.indrelid)=requirement.pred))
+           ))
+           AND (to_regclass('accounting.global_funding_ceilings') IS NULL OR (
+               (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.global_funding_ceilings') AND a.attnum>0 AND NOT a.attisdropped
+                    AND a.attnotnull AND a.attgenerated='' AND a.attidentity='' AND NOT a.atthasdef)
+               = ARRAY['account_id:uuid','version:bigint','deployment_id:uuid','actor_id:uuid','operation_id:uuid','ceiling:numeric']
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.global_funding_ceilings') AND a.attnum>0 AND NOT a.attisdropped)=6
+               AND NOT EXISTS (
+                   SELECT definition FROM (VALUES ('PRIMARY KEY (account_id, version)'),('UNIQUE (operation_id)'),('CHECK (version > 0)'),
+                       ('FOREIGN KEY (account_id) REFERENCES accounting.capacity_accounts(account_id)'),
+                       ('CHECK (ceiling >= 0::numeric AND ceiling < ''Infinity''::numeric AND scale(ceiling) <= 6)')
+                   ) required(definition)
+                   EXCEPT SELECT pg_get_constraintdef(c.oid,true) FROM pg_constraint c
+                       WHERE c.conrelid=to_regclass('accounting.global_funding_ceilings') AND c.convalidated AND NOT c.condeferrable)
+           ))
            AND (to_regclass('orchestration.bootstrap_owner_fence') IS NULL OR (
                (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text || ':' || a.attnotnull::text ORDER BY a.attnum)
                 FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.bootstrap_owner_fence') AND a.attnum>0
@@ -380,6 +416,8 @@ internal static class PortableBoundarySql
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.engineering_generation') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('accounting.global_funding_ceilings') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('accounting.funding_wake_progress') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END

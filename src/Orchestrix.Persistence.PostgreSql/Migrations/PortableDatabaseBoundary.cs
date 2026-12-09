@@ -43,12 +43,16 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
                AND (to_regclass('orchestration.installation_stop_policy') IS NOT NULL) = $3
                AND (to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL) = $4
                AND (to_regclass('orchestration.engineering_generation') IS NOT NULL) = $5
+               AND (to_regclass('accounting.global_funding_ceilings') IS NOT NULL) = $6
+               AND (to_regclass('accounting.funding_wake_progress') IS NOT NULL) = $7
             """, connection, transaction);
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1020 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1021 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1022 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1023 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1024 });
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1025 });
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1026 });
         if (await stage.ExecuteScalarAsync(token) is not true) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,

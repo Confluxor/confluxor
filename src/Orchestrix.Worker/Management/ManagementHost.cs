@@ -266,6 +266,8 @@ public static class ManagementHost
             if (epoch is not null)
                 builder.Services.AddHostedService(services => new CredentialEpochMonitor(epoch,
                     services.GetRequiredService<IHostApplicationLifetime>(), database is null ? null : database.WithdrawPool));
+            if (scheduling is PostgreSqlOrchestrationPersistence fundedStorage)
+                builder.Services.AddHostedService(_ => new FundingWaiterMaintenance(fundedStorage));
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
