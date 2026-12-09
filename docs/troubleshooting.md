@@ -6,6 +6,13 @@ For a V06 registered suite inventory failure, check the exact protected PostgreS
 
 ## V06 database and service verification
 
+If a delegated provider read is absent after a policy or membership change,
+check the issuing Administrator's active workspace-specific grant and its
+activation, the recipient's current membership, and the recorded expiry.
+A saved active event can become ineffective when any of these authorities
+changes. The Administrator can inspect the current revision and issue a
+fresh explicit grant. [Delegation authority](frontend/v06.1/workspace-provider-delegations.md)
+
 A team creation conflict can reflect a changed grant activation, stale
 revision or mismatched replay input. Read the current creation grant in
 `platform capabilities` and keep the original operation and command after

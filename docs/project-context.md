@@ -16,6 +16,12 @@ Clarification and backlog reads now bind existing projections to the same schedu
 
 ## V06 development handoff
 
+A current, installation-authorized Administrator can grant or withdraw a
+recipient-scoped read of effective provider eligibility in the same team
+workspace. The bounded response handoff rechecks the grant activation,
+issuer authority, membership revisions, expiry and policy selection.
+Other delegation families remain open. [Delegation evidence](verification/v06-workspace-provider-delegations.md)
+
 Named team workspace creation accepts a distinct installation grant. A
 single durable transition creates the initial Administrator and the name and
 binds the exact replay receipt to the actor and grant activation.

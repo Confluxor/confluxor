@@ -27,6 +27,12 @@ Both Windows architectures passed scoped native management qualification on thei
 
 ## Approved V06 to public V1 sequence
 
+Workspace delegation supports the single narrower permission to read
+effective provider eligibility for an active team member. Both clients
+share the grant lifecycle. Native database, independent browser and
+remaining delegation families are separate gates.
+[Delegation contract](docs/frontend/v06.1/workspace-provider-delegations.md)
+
 Installation-granted named-team creation uses the shared membership, naming
 and security decision stores, with the same command in the console and CLI.
 Native database and integrated browser qualification remain open.

@@ -7,6 +7,7 @@ The separately granted Admin trust read reports the installed identity policy, v
 Installation administrators can validate and select approved provider and model configurations for the next Worker start. [Enrolled provider configuration](docs/frontend/v06.1/provider-configuration.md)
 Clarification and backlog reads use current workspace authority and source freshness at response handoff. [Verification](docs/verification/v06-clarification-backlog-delivery.md)
 An installation can grant a linked human permission to create a named team workspace from Admin or the headless CLI. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
+A workspace Administrator with the matching installation grant can delegate a member's read of effective provider eligibility. [Recipient scope](docs/frontend/v06.1/workspace-provider-delegations.md)
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
 
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)

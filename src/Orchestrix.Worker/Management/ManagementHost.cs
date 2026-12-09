@@ -434,12 +434,17 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
-                    WorkspaceProviderPolicyApi.Map(app, identity, scheduling!,
-                        Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE"),
-                        operationConfiguration.Deployment,
-                        () => engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :
+                    var providerGrants = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
+                    WorkspaceProviderPolicyApi.Baseline? InstalledProviders() =>
+                        engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :
                             WorkspaceProviderPolicyApi.FromInstallation(engineeringProviders, catalog.RunningFileDigest,
-                                operationConfiguration, workflow?.Controls), Transport);
+                                operationConfiguration, workflow?.Controls);
+                    CryptoEvidence ProviderTransport(HttpContext context) =>
+                        epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context);
+                    WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,
+                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
+                    WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
+                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,

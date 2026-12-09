@@ -14,6 +14,7 @@ import { PageBoundary } from './page-boundary';
 
 const Engineer = lazy(() => import('./pages/engineer'));
 const Workspace = lazy(() => import('./pages/administration'));
+const WorkspaceProviderDelegations = lazy(() => import('./pages/workspace-provider-delegations'));
 const Navigation = createContext<(url: string) => void>(() => undefined);
 export const useNavigate = () => useContext(Navigation);
 export function Link({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
@@ -248,6 +249,8 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
     {current.page === 'overview' && current.mode==='admin' && authority.administrator && <WorkspaceProviders key={workspace} workspace={workspace}/>}
     {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
+    {current.page === 'overview' && <WorkspaceProviderDelegations workspace={workspace} actor={authority.principal}
+      lifetime={user.life.signal} administrator={current.mode==='admin' && authority.administrator}/>}
   </Suspense></DataScope>;
 }
 

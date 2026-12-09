@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react';
+import { ApiError, digest, record, sameId, uuid, version, workspacePath } from '../api';
+import { useAction, useRead } from '../session';
+import { Feedback, Panel } from '../ui';
+
+type State = 'active' | 'withdrawn';
+type Intent = { version: 1; operation: string; principal: string; resource: string; operations: ['workspace.providers.read'];
+  expectedRevision: number; expectedGrantRevision: string; state: State; expiresAtUtc?: string };
+const invalid = () => new ApiError(0, 'Provider delegation could not be verified.');
+const pending = new WeakMap<AbortSignal, Map<string, Intent>>();
+
+function authorityKey(actor: string, workspace: string) { return actor.toLowerCase() + '/' + workspace.toLowerCase(); }
+
+export function decodeProviderDelegation(raw: unknown, workspace: string, principal: string) {
+  const data = record(raw);
+  if (!sameId(data.workspace, workspace) || !sameId(data.principal, principal) ||
+    !version(data.revision) || !digest(data.grantRevision) || data.grantRevision.toLowerCase() !== data.grantRevision ||
+    data.state !== 'active' && data.state !== 'withdrawn' && data.state !== 'unassigned' ||
+    (data.state === 'unassigned') !== (data.revision === 0) ||
+    (data.expiresAtUtc !== null && (data.state !== 'active' || typeof data.expiresAtUtc !== 'string' || !Number.isFinite(Date.parse(data.expiresAtUtc)))))
+    throw invalid();
+  return { revision: data.revision, grant: data.grantRevision, state: data.state, expiry: data.expiresAtUtc };
+}
+
+export function decodeDelegatedProviderEligibility(raw: unknown, workspace: string) {
+  const data = record(raw);
+  const refs = data.effectiveProviderRefs;
+  if (!sameId(data.workspace, workspace) || !version(data.policyRevision) || !Array.isArray(refs) || refs.length > 64 ||
+    refs.some(ref => typeof ref !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(ref)) ||
+    new Set(refs).size !== refs.length || Object.keys(data).length !== 3) throw invalid();
+  return { revision: data.policyRevision, providers: refs as string[] };
+}
+
+function decodeReceipt(raw: unknown, intent: Intent) {
+  const row = record(raw);
+  if (!sameId(row.workspace, intent.resource) || !sameId(row.principal, intent.principal) ||
+    !sameId(row.operation, intent.operation) || row.revision !== intent.expectedRevision + 1) throw invalid();
+  return { revision: row.revision };
+}
+
+export default function WorkspaceProviderDelegations({ workspace, actor, lifetime, administrator }: {
+  workspace: string; actor: string; lifetime: AbortSignal; administrator: boolean;
+}) {
+  const root = workspacePath(workspace) + '/delegations';
+  const [showProviders, setShowProviders] = useState(false);
+  const delegated = useRead(showProviders ? root + '/provider-eligibility' : null,
+    value => decodeDelegatedProviderEligibility(value, workspace), { poll: 30_000 });
+  return <>
+    <Panel title="Delegated provider eligibility" actions={<button type="button" onClick={() => {
+      if (showProviders) void delegated.refetch(); else setShowProviders(true);
+    }}>{showProviders ? 'Refresh delegated providers' : 'View delegated providers'}</button>}>
+      {showProviders && <><Feedback pending={delegated.isPending} error={delegated.error}/>
+        {delegated.data && !delegated.error && (delegated.data.providers.length
+          ? <ul>{delegated.data.providers.map(ref => <li key={ref}>{ref}</li>)}</ul>
+          : <p>No effective provider references.</p>)}</>}
+    </Panel>
+    {administrator && <DelegationAdmin workspace={workspace} actor={actor} lifetime={lifetime} root={root}/>}
+  </>;
+}
+
+function DelegationAdmin({ workspace, actor, lifetime, root }: { workspace: string; actor: string; lifetime: AbortSignal; root: string }) {
+  const key = authorityKey(actor, workspace);
+  const [intent, setIntent] = useState(() => pending.get(lifetime)?.get(key));
+  const [target, setTarget] = useState(() => intent?.principal ?? '');
+  const [principal, setPrincipal] = useState<string | null>(() => intent?.principal ?? null);
+  const [expiry, setExpiry] = useState(() => intent?.expiresAtUtc ?? '');
+  const view = useRead(principal ? root + '/' + principal : null,
+    value => decodeProviderDelegation(value, workspace, principal!));
+  const action = useAction<ReturnType<typeof decodeReceipt>>();
+  const current = view.error ? undefined : view.data;
+  const changedGrant = !!intent && !!current && intent.expectedGrantRevision !== current.grant;
+  const validExpiry = expiry === '' || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(expiry) && Number.isFinite(Date.parse(expiry));
+
+  useEffect(() => {
+    if (action.result && intent && pending.get(lifetime)?.get(key)?.operation === intent.operation)
+      pending.get(lifetime)?.delete(key);
+  }, [action.result, intent, key, lifetime]);
+
+  function change(state: State) {
+    if (principal === null || !current || changedGrant || lifetime.aborted) return;
+    const command: Intent = intent ?? { version: 1, operation: crypto.randomUUID(), principal, resource: workspace,
+      operations: ['workspace.providers.read'], expectedRevision: current.revision, expectedGrantRevision: current.grant, state,
+      ...(state === 'active' && expiry !== '' ? { expiresAtUtc: expiry } : {}) };
+    let commands = pending.get(lifetime);
+    if (!commands) {
+      commands = new Map();
+      pending.set(lifetime, commands);
+      lifetime.addEventListener('abort', () => pending.delete(lifetime), { once: true });
+    }
+    commands.set(key, command);
+    setIntent(command);
+    void action.run(request => request(root + '/changes', value => decodeReceipt(value, command),
+      { method: 'POST', body: command }));
+  }
+
+  return <Panel title="Manage workspace provider read grants">
+    <form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target) && !sameId(target, actor)) setPrincipal(target); }}>
+      <label>Member principal UUID<input value={target} required disabled={action.busy || !!intent}
+        onChange={event => setTarget(event.target.value)}/></label>
+      <button type="submit" disabled={!uuid(target) || sameId(target, actor) || action.busy || !!intent}>Read member delegation</button>
+    </form>
+    <Feedback pending={principal !== null && view.isPending || action.busy} error={view.error ?? action.error}/>
+    {current && <fieldset disabled={action.busy}>
+      <legend>Recorded workspace provider read</legend>
+      <p>{current.state} at revision {current.revision}{current.expiry ? ` through ${current.expiry}` : ''}</p>
+      {changedGrant && <p role="status">The installation grant changed. Review the recorded delegation before submitting a new command.</p>}
+      {changedGrant && <button type="button" onClick={() => { pending.get(lifetime)?.delete(key); setIntent(undefined); action.clear(); }}>Clear expired command</button>}
+      {!intent && <><label>Optional expiry in UTC<input value={expiry} onChange={event => setExpiry(event.target.value)} placeholder="2026-12-10T16:00:00Z"/></label>
+        <button type="button" disabled={!validExpiry} onClick={() => change('active')}>Grant provider read</button>
+        <button type="button" disabled={current.state !== 'active'} onClick={() => change('withdrawn')}>Withdraw provider read</button></>}
+      {intent && !changedGrant && !action.result && <button type="button" onClick={() => change(intent.state)}>Retry delegation command</button>}
+    </fieldset>}
+        {action.result && <><p role="status">Delegation recorded at revision {action.result.revision}.</p>
+      <button type="button" onClick={() => { setIntent(undefined); action.clear(); }}>Review another change</button></>}
+  </Panel>;
+}

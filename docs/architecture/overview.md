@@ -90,6 +90,12 @@ actor-scoped replay receipt and retained decision. The existing directory
 checks membership before displaying the name, and receipt delivery repeats
 current installation, token and Administrator authority. [Team creation flow](../frontend/v06.1/team-workspace-creation.md)
 
+Workspace delegation exposes a narrower provider-policy read under an
+installed workspace provider management grant. The scheduler serializes
+membership and delegation changes with effective provider projection
+handoff. The Worker applies the current installation activation, token and
+expiry. [Authority flow](../frontend/v06.1/workspace-provider-delegations.md)
+
 ## Stable end-state boundaries
 
 These responsibilities are architectural boundaries, not claims that new classes

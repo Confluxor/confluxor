@@ -28,6 +28,11 @@ exact operation receipt identifies the created workspace to its authorized
 Administrator. The installation audit projection retains the bound resource
 digest. [Team workspace boundary](../frontend/v06.1/team-workspace-creation.md)
 
+Recipient-scoped provider-read grant changes tie their exact actor, target,
+workspace and command digest to one scheduler transaction and retained
+decision. The protected policy response records its own attributable
+handoff under current authority. [Delegation boundary](../frontend/v06.1/workspace-provider-delegations.md)
+
 Deployment upgrades the catalog before enabling a V06 management worker. Review binary rollback against schema compatibility. Restoring an older application must preserve all decisions and reconcile ambiguous effects before resuming. The migration does not introduce a second outbox, immutable proof store, global retention limit or operator exception path. Independent evidence custody, safe retention policy and end-to-end journal completeness remain qualification requirements.
 
 [Enforcement map](../audit/v06-enforcement-map.md) · [Recovery and upgrade](../deployment/recovery.md)
