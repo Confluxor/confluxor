@@ -236,9 +236,9 @@ public static class ManagementHost
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
             if (ingressEpoch != null && ingressPort == 0)
                 throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
-            using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
-                AbsolutePath("INGRESS_ROOT_PEM"),
-                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "", ingressEpoch);
+            if (ingressPort == 0 && Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS") != null)
+                throw new InvalidOperationException("An ingress version mount requires the forwarding listener.");
+            using var ingress = ingressPort == 0 ? null : EpochArtifactMount.OpenIngress(ingressPort,stateDirectory,ingressEpoch);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,
