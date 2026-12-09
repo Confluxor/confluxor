@@ -5,6 +5,7 @@ import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
+import { WorkspaceDirectory } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
 const Engineer = lazy(() => import('./pages/engineer'));
@@ -59,6 +60,10 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
 }
 
 type User = { secret: string; principal: string | null; expires: number | null; life: AbortController };
+function Directory({ user, open, expired }: { user: User; open: (workspace: string) => void; expired: () => void }) {
+  const [directory] = useState(() => createScope(user.secret, '', expired, user.life.signal));
+  return <DataScope scope={directory.scope}><WorkspaceDirectory open={open}/></DataScope>;
+}
 function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
   const [known, setKnown] = useState<string[]>([]);
@@ -130,7 +135,8 @@ function Portal({ current }: { current: Route }) {
     {!user ? <div className="sign-in"><Heading title="Sign in to Orchestrix" description="Use the identity provider configured for this installation." />
       <Panel title="Orchestrix sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
-    </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Open the workspace link supplied during installation or enter the workspace ID." />
+    </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
+      <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/>
       <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.mode, id(target.trim()))); }}>
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>
         <button className="primary" disabled={!uuid(target.trim())}>Open workspace</button>
@@ -231,7 +237,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
   if (current.mode === 'admin' && !authority.administrator)
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
-    {current.mode === 'admin' ? <Workspace route={current} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
   </Suspense></DataScope>;
 }
 

@@ -81,7 +81,12 @@ export function useAction<T>(refresh = true) {
       const result = await operation(request, signal);
       if (!signal.aborted) {
         setState({ busy: false, result });
-        if (refresh) void client.invalidateQueries();
+        if (refresh) {
+          const affected = { queryKey: [scope.generation] };
+          // An initial fetch can still carry the pre-mutation snapshot.
+          await client.cancelQueries(affected);
+          if (!scope.signal.aborted) void client.invalidateQueries(affected);
+        }
       }
     } catch (error) {
       if (!signal.aborted) {

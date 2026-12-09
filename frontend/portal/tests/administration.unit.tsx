@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { pendingResponse } from './pending-response';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createScope, DataScope } from '../src/session';
@@ -29,7 +30,7 @@ function confirm(label: string) {
   fireEvent.click(within(screen.getByRole('dialog', { name:label })).getByRole('button', { name:'Confirm' }));
 }
 
-function scoped(ui: React.ReactNode, respond: (path: URL, init?: RequestInit) => Response, current = workspace) {
+function scoped(ui: React.ReactNode, respond: (path: URL, init?: RequestInit) => Response | Promise<Response>, current = workspace) {
   const verify = vi.fn(async () => undefined);
   const { scope } = createScope('local-fixture', current, vi.fn(), new AbortController().signal);
   scope.verify = verify;
@@ -341,4 +342,172 @@ it('withdraws and reinvites only against the current member revision', async () 
     base + '/members/' + member + '/invitation?revision=5',
   ]));
   await waitFor(() => expect(within(screen.getByRole('table', { name:'Workspace members' })).getByText('Invited')).toBeTruthy());
+});
+
+it.each(['incident', 'membership'] as const)('replaces the pending first %s history after a committed mutation', async family => {
+  const incident = family === 'incident';
+  const stale = pendingResponse();
+  const refreshedIncidents = pendingResponse();
+  let historyReads = 0;
+  let writes = 0;
+  const current = () => ({ ...row, revision:4 + writes, status:writes ? 2 : 1 });
+  scoped(incident ? <Incidents/> : <Members/>, (url, init) => {
+    if (init?.method === 'PUT' || init?.method === 'POST') {
+      writes++;
+      return response(null, 204);
+    }
+    if (url.pathname.endsWith('history')) {
+      historyReads++;
+      if (historyReads === 1) return stale.promise;
+      return response(incident ? [{ transition:'Current acknowledgement' }] : [{ membership:current(), note:'Current withdrawal' }]);
+    }
+    if (url.pathname.endsWith('/members')) return response([current()]);
+    if (url.pathname.endsWith('/incidents')) return writes ? refreshedIncidents.promise : response([{ rule, revision:4, policyVersion:1, state:'Open' }]);
+    if (url.pathname.endsWith('/activity') || url.pathname.endsWith('/balance')) return response({});
+    return response([]);
+  });
+  fireEvent.click(await screen.findByRole('button', { name:incident ? /Inspect incident/ : /Manage member/ }));
+  await waitFor(() => expect(historyReads).toBe(1));
+  confirm(incident ? 'Acknowledge incident' : 'Disable membership');
+  await waitFor(() => expect(writes).toBe(1));
+  await act(async () => {
+    stale.resolve(response(incident ? [{ transition:'Obsolete snapshot' }] : [{ membership:row, note:'Obsolete snapshot' }]));
+    await stale.promise;
+  });
+  const history = await screen.findByRole(incident ? 'table' : 'region', { name:incident ? 'Incident transitions' : 'Membership history' });
+  await within(history).findByText(incident ? 'Current acknowledgement' : 'Current withdrawal');
+  expect(history.textContent).not.toContain('Obsolete snapshot');
+  if (incident) {
+    refreshedIncidents.resolve(response([{ rule, revision:5, policyVersion:1, state:'Acknowledged' }]));
+    await waitFor(() => expect((screen.getByRole('button', { name:'Acknowledge incident' }) as HTMLButtonElement).disabled).toBe(true));
+  }
+  expect(writes).toBe(1);
+});
+
+it('assigns current active members to distinct roles at the selected backlog revision', async () => {
+  const writes: URL[] = [];
+  scoped(<Workspace route={{ mode:'admin', workspace, page:'backlog', args:[job] }}/>, (url, init) => {
+    if (init?.method === 'PUT') { writes.push(url); return response(null, 204); }
+    if (url.pathname.endsWith('/members')) return response([row, { principal:dispatch, status:'Active' }, { principal:rule, status:2 }]);
+    return response({ id:job, revision:'source-8' });
+  });
+  const owner = await screen.findByLabelText('Owner');
+  const delegate = screen.getByLabelText('Delegate');
+  await within(owner).findByRole('option', {name:member});
+  expect(within(owner).queryByRole('option', {name:rule})).toBeNull();
+  fireEvent.change(owner, {target:{value:member}});
+  fireEvent.change(delegate, {target:{value:member}});
+  const apply = screen.getByRole('button', {name:'Apply assignment'}) as HTMLButtonElement;
+  expect(apply.disabled).toBe(true);
+  fireEvent.change(delegate, {target:{value:dispatch}});
+  confirm('Apply assignment');
+  await screen.findByText('Assignment recorded.');
+  expect(writes.map(url => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+    [base + '/backlog/' + job + '/assignment', {revision:'source-8', owner:member, delegatePrincipal:dispatch}],
+  ]);
+  expect(apply.disabled).toBe(true);
+});
+
+it('limits comparison requests to the committed provider and follows the exact authorized run cursor', async () => {
+  const cohort = 'a'.repeat(64);
+  const requests: URL[] = [];
+  scoped(<Workspace route={{ mode:'admin', workspace, page:'providers', args:[] }}/>, url => {
+    requests.push(url);
+    if (url.pathname.endsWith('/runs')) return response(url.searchParams.has('after') ?
+      {runs:[], nextAfter:null} : {runs:[{task:job, run:rule, mode:'Analyze'}], nextAfter:dispatch});
+    return response({ version:1, workspace, view:'providers', fromUtc:url.searchParams.get('from'), untilUtc:url.searchParams.get('until'),
+      data:[{cohort, model:'Fixture qualified revision', attempts:3, unknown:null}] });
+  });
+  await screen.findByText('Fixture qualified revision');
+  fireEvent.change(screen.getByLabelText('Provider identity'), {target:{value:'  local-fixture  '}});
+  expect(requests).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', {name:'Apply range'}));
+  fireEvent.click(await screen.findByRole('button', {name:'Inspect my matching runs'}));
+  const run = await screen.findByRole('link', {name:'Inspect run'});
+  expect(run.getAttribute('href')).toBe('/console/user/'+workspace+'/runs/'+job+'/'+rule);
+  fireEvent.click(screen.getByRole('button', {name:'Next matching runs'}));
+  await waitFor(() => expect((screen.getByRole('button', {name:'Next matching runs'}) as HTMLButtonElement).disabled).toBe(true));
+  expect(requests.filter(url => url.pathname.endsWith('/providers')).map(url => url.searchParams.get('provider'))).toEqual([null, 'local-fixture']);
+  expect(requests.filter(url => url.pathname.endsWith('/runs')).map(url => [url.searchParams.get('cohort'),url.searchParams.get('after')])).toEqual([[cohort,null],[cohort,dispatch]]);
+});
+
+it.each([true,false])('keeps suppressed technical quality evidence out of the visible daily metrics (suppressed %s)', async suppressed => {
+  scoped(<Workspace route={{ mode:'admin', workspace, page:'quality', args:[] }}/>, url =>
+    response({ version:1, workspace, view:'quality', fromUtc:url.searchParams.get('from'), untilUtc:url.searchParams.get('until'),
+      data:{suppressed, metrics:[{measure:'Known accepted builds'}],trends:[
+        {admissionDayUtc:'2026-12-07',suppressed:false,verified:0},{admissionDayUtc:'2026-12-08',suppressed:true,verified:9721}]} }));
+  if (suppressed) {
+    await screen.findByText('Technical measures suppressed for this cohort.');
+    expect(screen.queryByText('Known accepted builds')).toBeNull();
+  } else {
+    await screen.findByText('Known accepted builds');
+    const daily = screen.getByRole('table', {name:'Daily technical verification coverage'});
+    expect(daily.textContent).toContain('2026-12-07');
+    expect(daily.textContent).toContain('2026-12-08');
+  }
+  expect(screen.queryByText('9721')).toBeNull();
+});
+
+it('renders scoped workflow observations and exposes current incidents from the separate authority path', async () => {
+  const {fetch} = scoped(<Workspace route={{ mode:'admin', workspace, page:'overview', args:[] }}/>, url =>
+    url.pathname.endsWith('/incidents') ? response([{rule,state:'Escalated',severity:'high'}]) :
+      response({version:1, workspace, view:'execution', fromUtc:url.searchParams.get('from'),untilUtc:url.searchParams.get('until'),
+        data:{workflows:12,eligibleQueuedJobs:0,pendingClarification:null,workflowStates:[{state:'Completed',count:9}]}}));
+  const states = await screen.findByRole('table', {name:'Parent workflow states'});
+  expect(within(states).getByText('Completed')).toBeTruthy();
+  const incidents = await screen.findByRole('table', {name:'Retained workspace incident states'});
+  expect(incidents.textContent).toContain(rule);
+  expect(new Set(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname))).toEqual(new Set([base+'/observability/execution',base+'/observability/incidents']));
+});
+
+it('revalidates authority when a membership change is denied and sends no repeat write', async () => {
+  let writes = 0;
+  const {verify} = scoped(<Members/>, (url, init) => {
+    if (init?.method === 'PUT') { writes++; return response({},403); }
+    if (url.pathname.endsWith('/members')) return response([{...row, role:'Administrator',status:'Active'}]);
+    if (url.pathname.endsWith('membership-history')) return response([{membership:{...row, role:'Administrator',status:'Active'}},{membership:row}]);
+    return response({});
+  });
+  fireEvent.click(await screen.findByRole('button',{name:/Manage member/}));
+  await within(screen.getByRole('region',{name:'Membership history'})).findByRole('table',{hidden:true});
+  fireEvent.change(screen.getByLabelText('New role'),{target:{value:'Engineer'}});
+  confirm('Change role');
+  await screen.findByRole('alert');
+  expect(writes).toBe(1);
+  expect(verify).toHaveBeenCalledTimes(2);
+});
+
+it('reviews current and paged policy versions without offering edits for an externally defined baseline', async () => {
+  const reads: URL[] = [];
+  scoped(<Workspace route={{mode:'admin',workspace,page:'governance',args:[]}}/>, url => {
+    reads.push(url);
+    return url.pathname.endsWith('/versions') ? response(url.searchParams.has('after') ? [] : [{policy:{rule,version:3}}]) :
+      response([{rule,version:3,metric:'QueueAgeSeconds',enabled:true,baseline:{source:'retained'}}]);
+  });
+  fireEvent.click(await screen.findByRole('button',{name:/Inspect rule/}));
+  await screen.findByText(/Use the operator policy workflow/);
+  expect(screen.queryByRole('button',{name:'Review rule version'})).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:'Next policy versions'}));
+  await waitFor(() => expect(reads.some(url => url.searchParams.get('after') === '3')).toBe(true));
+  expect(screen.getByRole('region',{name:'Selected rule and baselines'})).toBeTruthy();
+});
+
+it('filters the incident queue, uses exact current-policy fallback and clears inaccessible records on refresh', async () => {
+  let denied = false;
+  scoped(<Workspace route={{mode:'admin',workspace,page:'incidents',args:[]}}/>, url => {
+    if (url.pathname.endsWith('/incidents')) return denied ? response({},403) : response([
+      {rule, state:'Open', policyVersion:1, revision:3},{rule:job, state:'Closed',policyVersion:2,revision:4}]);
+    if (url.pathname.endsWith('/policies')) return response([{rule,version:1,threshold:11}]);
+    return response([]);
+  });
+  await screen.findByRole('option',{name:'Open'});
+  fireEvent.change(screen.getByLabelText('Incident state'),{target:{value:'Open'}});
+  await waitFor(() => expect(screen.getAllByRole('button',{name:/Inspect incident/})).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button',{name:/Inspect incident/}));
+  await screen.findByText('11');
+  denied = true;
+  fireEvent.click(screen.getByRole('button',{name:'Refresh incidents'}));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('region',{name:'Incident evidence and acknowledgement'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Inspect incident/})).toBeNull();
 });
