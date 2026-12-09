@@ -1,0 +1,35 @@
+# Private integration of the Worker and unified portal
+
+The Worker can serve the compiled console and its public OAuth configuration. Supply the build output through `ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS` and the public client registration through `ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION`. Use an exact HTTPS origin and `/console/callback`. The deployment can omit assets entirely. The Worker loads a bounded set of regular files at startup and requires secure ownership and permissions. Node is a build and verification dependency.
+
+## Installation reads
+
+Set `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID` and `ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE` to enable human installation projections on a Worker with durable governance storage and client-bound verified identities. A configured telemetry source must identify the same deployment. The grant file uses a canonical absolute path on trusted storage. Each grant identifies a linked human principal and one operation. An atomic file replacement changes the revision, which is the SHA-256 of the exact UTF-8 bytes.
+
+```json
+{
+  "version": 1,
+  "deployment": "11111111-1111-4111-8111-111111111111",
+  "grants": [
+    {
+      "principal": "22222222-2222-4222-8222-222222222222",
+      "operation": "installation.observability.read"
+    }
+  ]
+}
+```
+
+| CLI command | Worker route | Token scope and additional authority |
+| --- | --- | --- |
+| `platform capabilities` | `GET /api/v1/session/capabilities` | `identity:read`. Each operation listed also requires its token scope and installation grant. |
+| `platform observability` | `GET /api/v1/platform/observability` | `platform:observe` and `installation.observability.read`. Returns service readiness, time and a nullable infrastructure sample. |
+| `platform configuration` | `GET /api/v1/platform/configuration` | `platform:configuration:read` and `installation.configuration.read`. Returns effective startup admission, dispatch, publication and disabled-provider settings with their policy digest. |
+| `workspace list` | `GET /api/v1/session/workspaces` | The current human principal's active and invited workspace memberships. Use an exclusive UUID cursor and a page size from 1 through 100. |
+
+Platform commands can run before workspace selection. The projections contain no tenant execution identifiers, prompts, credentials or per-member financial details. The Worker requires the journal before returning a granted response, seals the serialized payload, checks current grants and identity immediately before writing it, and records the server-side write. An interrupted write may have reached the client. The server does not have proof of client consumption.
+
+The optional `ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION` file describes a separately enrolled public client. Its issuer, client and resource must match the authenticated owner configuration. Its sole scope is `installation:bootstrap` and its callback must equal the ordinary console callback. The Worker supplies the configured authentication context on `/console/owner-registration`. Infrastructure owns all public registration and grant files.
+
+## Qualification
+
+The isolated portal tests and the integrated Worker/CLI journeys have separate receipts. To execute the integrated portal profile on a clean frozen checkout use `frontend/portal/verify-owner-native.sh "$(git rev-parse HEAD)" --integrated`. It requires the native browser and disposable PostgreSQL prerequisites. The profile checks exact test identities, including repeated parameterized cases, and checks critical module coverage individually. Visual candidate captures require separate owner review before they can serve as expectations. Private integration readiness still requires the cumulative V06 acceptance, all management contracts and the final website rerun.

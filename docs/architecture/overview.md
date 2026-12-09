@@ -1,5 +1,7 @@
 # Architecture overview
 
+The optional static console and the CLI use the same Worker identity boundary. Installation grants resolve a linked principal and token scope independently of workspace membership. PostgreSQL records scoped disclosure decisions. Provider, authentication, funding, execution, hosting, hardware, OS and topology remain separately selected. [Integrated management](../frontend/v06.1/integrated-management.md)
+
 V06 continuation admission and incident administration use the PostgreSQL scheduler authority lock and mandatory governance evidence. A separate read-only checkpoint validates the Build lease and accounting before local verification. Credential epochs bind selected public artifacts to one Worker lifetime. The NTFS archive set keeps inventory and rotation in a private, exclusively held custody directory. [Implementation and gaps](../verification/v06-native-closure-progress.md)
 
 The management cancellation, incident and reporting write paths pass

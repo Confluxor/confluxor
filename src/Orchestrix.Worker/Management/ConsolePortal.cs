@@ -12,10 +12,12 @@ internal sealed partial class ConsolePortal
     private readonly byte[] index;
     private readonly Dictionary<string, (byte[] Bytes, string MediaType)> assets = new(StringComparer.Ordinal);
     private readonly TeamPortalRegistration? registration;
+    private readonly byte[]? ownerRegistration;
     private readonly string origin;
     private readonly string policy;
 
-    internal ConsolePortal(string directory, string? registrationPath, string origin, string? configuredPublicOrigin)
+    internal ConsolePortal(string directory, string? registrationPath, string origin, string? configuredPublicOrigin,
+        string? ownerPath = null, OwnerReauthentication? owner = null)
     {
         if (!Path.IsPathFullyQualified(directory))
             throw new InvalidOperationException("The console asset directory must be absolute.");
@@ -46,13 +48,29 @@ internal sealed partial class ConsolePortal
         policy = BasePolicy;
         if (registrationPath is not null)
         {
-            if (!Path.IsPathFullyQualified(registrationPath))
-                throw new InvalidOperationException("The public console registration path must be absolute.");
-            registration = JsonSerializer.Deserialize(Read(new FileInfo(registrationPath), 16_384),
-                TeamPortalJson.Default.TeamPortalRegistration) ?? throw new InvalidOperationException("Missing public console registration.");
-            if (registration.RedirectUri != publicOrigin + "/console/callback")
-                throw new InvalidOperationException("The console callback must exactly match the configured public origin.");
+            registration = ReadRegistration(registrationPath);
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback") + "; object-src 'none'";
+        }
+        if (ownerPath is not null)
+        {
+            var value = ReadRegistration(ownerPath);
+            if (registration is null || owner is null || value.ClientId == registration.ClientId ||
+                value.ClientId != owner.Client || value.Issuer != owner.Issuer || value.Resource != owner.Resource ||
+                value.Scope != "installation:bootstrap")
+                throw new InvalidOperationException("The public owner registration requires the separately enrolled first-owner client.");
+            var node = JsonSerializer.SerializeToNode(value, TeamPortalJson.Default.TeamPortalRegistration)!.AsObject();
+            node["authenticationContext"] = owner.AuthenticationContext;
+            ownerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
+            policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback", value) + "; object-src 'none'";
+        }
+
+        TeamPortalRegistration ReadRegistration(string path)
+        {
+            if (!Path.IsPathFullyQualified(path)) throw new InvalidOperationException("The console registration must be absolute.");
+            var value = JsonSerializer.Deserialize(Read(new FileInfo(path), 16_384), TeamPortalJson.Default.TeamPortalRegistration);
+            if (value == null || value.RedirectUri != publicOrigin + "/console/callback")
+                throw new InvalidOperationException("The console callback must exactly match the configured public origin.");
+            return value;
         }
     }
 
@@ -74,6 +92,8 @@ internal sealed partial class ConsolePortal
                 ? Reply(context, index, "text/html; charset=utf-8", false) : Results.NotFound());
         app.MapGet("/console/registration", (HttpContext context) => Allowed(context) && registration is not null
             ? Results.Json(registration, TeamPortalJson.Default.TeamPortalRegistration) : Results.NotFound());
+        app.MapGet("/console/owner-registration", (HttpContext context) => Allowed(context) && ownerRegistration != null
+            ? Reply(context, ownerRegistration, "application/json; charset=utf-8", false) : Results.NotFound());
         app.MapGet("/console/assets/{name}", (HttpContext context, string name) => Allowed(context) && assets.TryGetValue(name, out var asset)
             ? Reply(context, asset.Bytes, asset.MediaType, true) : Results.NotFound());
     }

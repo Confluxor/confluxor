@@ -170,12 +170,13 @@ public static class ManagementHost
                 throw new InvalidOperationException("The portal callback must match the configured management listener.");
             var consoleAssets = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS");
             var consoleRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION");
+            var ownerRegistration = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION");
             var consolePublicOrigin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CONSOLE_PUBLIC_ORIGIN");
-            if (portalProfile != "disabled" && (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null) ||
+            if (portalProfile != "disabled" && (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null || ownerRegistration is not null) ||
                 consoleRegistration is not null && !workspaceEnabled))
                 throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
             var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
-                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin);
+                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin, ownerRegistration, identity?.Owner);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
             var protocols = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") switch

@@ -1,5 +1,7 @@
 # Orchestrix
 
+The private integration branch connects the optional unified console and headless CLI to the Worker. Both can discover the current user's workspaces and read explicitly granted installation health and startup configuration. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
+
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)
 
 The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the four remaining partial requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)

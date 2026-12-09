@@ -115,3 +115,5 @@ Use `observe incidents`, `observe policies` and `observe incident RULE` for dura
 An engineer investigating an authorized run uses `observe run TASK RUN`. To retrieve the next chronological event page, pass the returned cursor as the final argument. The API applies current workspace, source task, requester and revision authorization at read time. The portal uses the same routes. `--json` emits the response envelope.
 
 Workspace administrators can use `recovery list` and `recovery resolve JOB DISPATCH VERSION` to apply an existing coordinator receipt after an interrupted settlement. The server rechecks authority, identifiers and evidence. [Operator procedure and unresolvable cases](../../docs/verification/v05-recovery.md)
+
+With an authenticated user token, run `workspace list`, `platform capabilities`, `platform observability` or `platform configuration` before selecting a workspace. [Installation authority and configuration](../../docs/frontend/v06.1/integrated-management.md)

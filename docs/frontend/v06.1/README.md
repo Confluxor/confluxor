@@ -1,5 +1,7 @@
 # V06.1 Orchestrix portal
 
+The integrated candidate serves the optional production assets and has a separate native acceptance profile. [Worker and CLI contracts](integrated-management.md)
+
 [Start here](#start-here) · [Synthetic preview](preview.md) · [Admin and User modes](#admin-and-user-modes) · [Verification](verification.md) · [Current evidence](progress.md) · [Backend requirements](backend-contracts.md)
 
 ## Start here

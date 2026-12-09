@@ -1,5 +1,14 @@
 # Changelog
 
+## Private V06 and V06.1 integration
+
+- Serve the optional unified console from the Worker and expose scoped installation reads and workspace discovery through the CLI.
+- Journal delegated source and administrative reconciliation decisions and recheck operational disclosure.
+- Preserve server audit settings during fenced PostgreSQL login transitions.
+- Check exact frontend case identities and make mutation-driven history refresh cancel pending reads.
+
+[Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
+
 ## V06 native remediation and follow-up
 
 - Preserve the existing Git scratch ticket and launch formats with generated JSON, including reflection-disabled recovery.

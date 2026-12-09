@@ -42,10 +42,12 @@ public static class TeamPortal
 
     public static string ContentSecurityPolicy(TeamPortalRegistration registration) => ContentSecurityPolicy(registration, "/team/callback");
 
-    internal static string ContentSecurityPolicy(TeamPortalRegistration registration, string callbackPath)
+    internal static string ContentSecurityPolicy(TeamPortalRegistration registration, string callbackPath, TeamPortalRegistration? owner = null)
     {
         Validate(registration, callbackPath);
-        var origins = string.Join(" ", new[] { registration.Discovery, registration.TokenEndpoint }
+        if (owner != null) Validate(owner, callbackPath);
+        var registrations = owner == null ? new[] { registration } : new[] { registration, owner };
+        var origins = string.Join(" ", registrations.SelectMany(item => new[] { item.Discovery, item.TokenEndpoint })
             .Select(url => new Uri(url).GetLeftPart(UriPartial.Authority)).Distinct(StringComparer.Ordinal));
         return "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' " + origins +
             "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
