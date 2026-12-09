@@ -16,6 +16,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var scope = projection switch
         {
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
+            WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
+            WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
@@ -27,6 +29,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var workspace = projection switch
         {
+            WorkspaceProjection.ReconciliationPage r => r.Workspace,
+            WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
             WorkspaceProjection.History h => h.Workspace,
             WorkspaceProjection.Membership m => m.View.Workspace,
             WorkspaceProjection.Members m => m.Workspace,
@@ -35,7 +39,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
-        var attribution = new GovernanceAttribution(GovernanceRule.MembershipAuthority, GovernanceOutcome.Unconfirmed, request, actor, digest,
+        var rule = projection is WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt
+            ? GovernanceRule.FinancialAuthority : GovernanceRule.MembershipAuthority;
+        var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
             HashPersonal(scope+"/v1")) { Recipient=actor };
         await RecordGovernanceDecisionAsync(attribution, SecurityDecision.AuthorityAllowed, token);
         var sent = false;
@@ -49,14 +55,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (scopedNames != null && naming == null) return SchedulingStatus.Deferred;
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    var checkpoint = projection is WorkspaceProjection.History history
-                        ? await HistoryCheckpointAsync(new Session(connection,null), history.Workspace, ct) : null;
+                    ProjectionCheckpoint? checkpoint = projection switch
+                    {
+                        WorkspaceProjection.History h => await HistoryCheckpointAsync(new Session(connection,null), h.Workspace, ct),
+                        WorkspaceProjection.ReconciliationPage r => await ReconciliationCheckpointAsync(connection,actor,r,currentIdentity,ct),
+                        _ => null
+                    };
                     var status = await AttemptAsync(checkpoint);
                     if (status != SchedulingStatus.Deferred) return status;
                 }
                 return SchedulingStatus.Deferred;
 
-                async Task<SchedulingStatus> AttemptAsync(HistoryCheckpoint? checkpoint)
+                async Task<SchedulingStatus> AttemptAsync(ProjectionCheckpoint? checkpoint)
                 {
                     await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
                     var db = new Session(connection, transaction);
@@ -98,7 +108,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         return SchedulingStatus.Applied;
     }
 
-    private sealed record HistoryCheckpoint(long SchedulerVersion,long EventCount);
+    private abstract record ProjectionCheckpoint(long SchedulerVersion);
+    private sealed record HistoryCheckpoint(long SchedulerVersion, long EventCount) : ProjectionCheckpoint(SchedulerVersion);
+    private sealed record CaseCheckpoint(long SchedulerVersion, bool MatchesPage) : ProjectionCheckpoint(SchedulerVersion);
 
     // The runtime can only append membership events. Check their cardinality and scheduler
     // revision in one MVCC snapshot outside the global write lock, regardless of history size.
@@ -114,7 +126,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     }
 
     private async Task<SchedulingStatus> ValidateAsync(Session db, Guid actor, WorkspaceProjection scope,
-        HistoryCheckpoint? checkpoint, CancellationToken ct)
+        ProjectionCheckpoint? checkpoint, CancellationToken ct)
     {
         switch (scope)
         {
@@ -125,13 +137,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (d.Page.PersonalDefault != (label?.Owner == actor ? label.Value.Workspace : (Guid?)null)) return SchedulingStatus.Conflict;
                 return d.Page.Entries.SequenceEqual(await IncludeNamesAsync(db,rows,label,ct))
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
-            case WorkspaceProjection.History h when checkpoint != null:
+            case WorkspaceProjection.ReconciliationPage r when checkpoint is CaseCheckpoint cases:
+                if (!await IsReconciliationAdminAsync(db,r.Workspace,actor,ct)) return SchedulingStatus.Denied;
+                if (await SchedulingRevisionAsync(db,ct) != checkpoint.SchedulerVersion) return SchedulingStatus.Deferred;
+                return cases.MatchesPage ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.ReconciliationReceipt r:
+                if (!await IsReconciliationAdminAsync(db,r.Workspace,actor,ct)) return SchedulingStatus.Denied;
+                return await MatchesReconciliationReceiptAsync(db,r,ct) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.History h when checkpoint is HistoryCheckpoint history:
                 if (await CurrentMembershipAsync(db, h.Workspace, actor, ct) is not
                     { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }) return SchedulingStatus.Denied;
                 var version = (long)(await db.ScalarAsync("SELECT version FROM orchestration.scheduler_state WHERE singleton", ct)
                     ?? throw new InvalidOperationException("Missing scheduling revision."));
                 if (version != checkpoint.SchedulerVersion) return SchedulingStatus.Deferred;
-                return h.EventCount == checkpoint.EventCount ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                return h.EventCount == history.EventCount ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.Membership m:
                 if (m.View.Principal != actor || await CurrentMembershipAsync(db, m.View.Workspace, actor, ct) is not
                     { Status: MembershipStatus.Active or MembershipStatus.Invited } membership) return SchedulingStatus.Denied;

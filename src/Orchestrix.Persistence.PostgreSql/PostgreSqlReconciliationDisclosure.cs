@@ -1,0 +1,73 @@
+using System.Collections.Immutable;
+using System.Data;
+using Npgsql;
+using NpgsqlTypes;
+using Orchestrix.Core.Scheduling;
+
+namespace Orchestrix.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence
+{
+    private static async Task<bool> IsReconciliationAdminAsync(Session db, Guid workspace, Guid actor, CancellationToken ct) =>
+        await CurrentMembershipAsync(db,workspace,actor,ct) is {Status:MembershipStatus.Active,Role:WorkspaceRole.Administrator};
+
+    private static string[] ScopeForms(Guid workspace) => new[] {"D","N","B","P","X"}.Select(workspace.ToString).ToArray();
+
+    private static async Task<long> SchedulingRevisionAsync(Session db, CancellationToken ct) =>
+        (long)(await db.ScalarAsync("SELECT version FROM orchestration.scheduler_state WHERE singleton AND format_version=1",ct)
+            ?? throw new InvalidOperationException("Missing scheduling revision."));
+
+    private static async Task<CaseCheckpoint> ReconciliationCheckpointAsync(NpgsqlConnection connection, Guid actor,
+        WorkspaceProjection.ReconciliationPage page, Func<bool> currentIdentity, CancellationToken ct)
+    {
+        // Take a consistent full-page and version without holding the scheduler's writer.
+        // A different job can enter the page while we wait; revalidate the version inside the final handoff.
+        if (page.Limit is < 1 or > 100 || page.Rows.IsDefault || page.Rows.Length > page.Limit)
+            throw new ArgumentException("Invalid reconciliation page.");
+        var observed = await ReadReconciliationSnapshotAsync(connection,page.Workspace,actor,page.After,page.Limit,currentIdentity,ct);
+        return new(observed.Version, MatchesPage:observed.Rows?.SequenceEqual(page.Rows) == true);
+    }
+
+    private static async Task<(long Version, ImmutableArray<ReconciliationCase>? Rows)> ReadReconciliationSnapshotAsync(
+        NpgsqlConnection connection, Guid workspace, Guid actor, Guid after, int limit, Func<bool> currentIdentity, CancellationToken ct)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var db = new Session(connection,transaction);
+        await db.ExecuteAsync("SET TRANSACTION READ ONLY",ct);
+        var version = await SchedulingRevisionAsync(db,ct);
+        if (!currentIdentity() || !await IsReconciliationAdminAsync(db,workspace,actor,ct)) return (version,null);
+        using var command = db.Command("""
+            SELECT j.job_id,j.dispatch_id,j.version,j.reason FROM orchestration.scheduled_jobs j
+            WHERE j.state=$1 AND j.dispatch_id IS NOT NULL AND j.job_id>$2
+              AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
+                AND c.event_kind=$3 AND c.payload #>> '{Inputs,MembershipRevision}' IS NOT NULL
+                AND lower(btrim(c.payload #>> '{Inputs,Authority,Scope,Workspace}'))=ANY($4))
+            ORDER BY j.job_id LIMIT $5
+            """,
+            Small((short)ScheduledState.ReconciliationRequired),Uuid(after),Small((short)ClarificationEventKind.Registered),
+            Param(NpgsqlDbType.Array | NpgsqlDbType.Text, ScopeForms(workspace)),Int(limit));
+        var rows = ImmutableArray.CreateBuilder<ReconciliationCase>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetInt64(2),
+            ((SchedulingReason)reader.GetInt16(3)).ToString()));
+        return (version,rows.ToImmutable());
+    }
+
+    private static async Task<bool> MatchesReconciliationReceiptAsync(Session db, WorkspaceProjection.ReconciliationReceipt r,
+        CancellationToken ct)
+    {
+        // Check the same exact dispatch, version prefix and immutable registration as CheckResolution.
+        // A later replay by a different current administrator may see the same terminal outcome.
+        var reference = FormattableString.Invariant($"resolution:{r.Dispatch:N}:{r.Version}:");
+        return await db.ScalarAsync("""
+            SELECT EXISTS(SELECT FROM orchestration.scheduled_jobs j
+                JOIN accounting.settlement_events s ON s.job_id=j.job_id AND s.event_id=j.dispatch_id
+                WHERE j.job_id=$1 AND j.dispatch_id=$2 AND j.governed AND j.state=$3
+                  AND s.terminal_confirmed AND starts_with(s.evidence_reference,$4)
+                  AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
+                     AND c.event_kind=$5 AND c.payload #>> '{Inputs,MembershipRevision}' IS NOT NULL
+                     AND lower(btrim(c.payload #>> '{Inputs,Authority,Scope,Workspace}'))=ANY($6)))
+            """,ct,Uuid(r.Job),Uuid(r.Dispatch),Small((short)r.State),Text(reference),Small((short)ClarificationEventKind.Registered),
+            Param(NpgsqlDbType.Array|NpgsqlDbType.Text,ScopeForms(r.Workspace))) is true;
+    }
+}

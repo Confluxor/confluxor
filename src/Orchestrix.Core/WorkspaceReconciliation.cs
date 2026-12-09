@@ -19,6 +19,8 @@ public interface IAuthenticatedWorkspaceReconciliation
 public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
     Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock) : IAuthenticatedWorkspaceReconciliation
 {
+    public IWorkspaceResponseDelivery? ResponseDelivery => storage as IWorkspaceResponseDelivery;
+
     public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
         Func<bool> currentIdentity, CancellationToken token)
     {
