@@ -17,7 +17,6 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
     private int armed;
     private int writes;
     private int writtenBytes;
-    private int enteredWrite;
 
     internal Exception? Denial => Volatile.Read(ref denial);
 
@@ -88,17 +87,14 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
                 throw new WorkSourceInvocationDenied();
             await authority.WriteAsync(() =>
             {
-                Volatile.Write(ref enteredWrite, 1);
                 if (send(record) != record.Length) throw new IOException("Incomplete source TLS record write.");
             }, lifetime.Token);
         }
         catch (Exception failure)
         {
-            var outcome = failure is WorkSourceInvocationDenied && Volatile.Read(ref enteredWrite) != 0
-                ? new WorkSourceInvocationUnconfirmed(failure) : failure;
-            Interlocked.CompareExchange(ref denial, outcome, null);
+            Interlocked.CompareExchange(ref denial, failure, null);
             close();
-            throw outcome;
+            throw;
         }
     }
 

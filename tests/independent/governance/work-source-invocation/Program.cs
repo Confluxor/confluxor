@@ -36,7 +36,7 @@ if (args is ["native", var name, var portText] && int.TryParse(portText, out var
     runtime = Connect(PostgreSqlConnectionPurpose.TestRuntime);
     raw = new PostgreSqlOrchestrationPersistence(runtime);
 }
-else if (args.Length != 0 && args is not ["loopback-tls"]) throw new ArgumentException("Unexpected fixture invocation.");
+else if (args.Length != 0 && args is not (["loopback-tls", _, _, _] or ["coordinated-epoch"])) throw new ArgumentException("Unexpected fixture invocation.");
 await using var database = runtime;
 
 var checks = 0;
@@ -96,8 +96,8 @@ foreach (var fixture in cases)
     }
     var checkpoint = await storage.ReadWorkSourceCheckpointAsync(key, admin, registration.Binding, ct);
     var version = fixture.Interruption switch { 0 => fixture.LoseHandoff ? 0L : 1L, 3 => 1L, _ => (long?)null };
-    var outcome = fixture.Interruption > 0 ? GovernanceOutcome.Denied :
-        fixture.LoseHandoff ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Resolved;
+    var outcome = fixture.Interruption == 1 ? GovernanceOutcome.Denied :
+        fixture.Interruption > 1 || fixture.LoseHandoff ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Resolved;
     var intent = storage.Events.Single(entry => entry.Governance?.Outcome == GovernanceOutcome.Allowed).Governance!;
     var decision = storage.Events.Single(entry => entry.Governance?.Outcome == outcome).Governance!;
     Check(handler.Sends == fixture.ExpectedSends && checkpoint?.Version == version && decision.Request == intent.Request, fixture.Name);
@@ -149,7 +149,12 @@ foreach (var mode in new[] { "compatible", "withdrawn", "partial", "writer-race"
         "partial" => "Partial physical write closes once and retains uncertainty without retry",
         _ => "Source withdrawal waits for an admitted physical write and withholds the next request"
     };
-    var outcome = mode == "compatible" ? GovernanceOutcome.Resolved : GovernanceOutcome.Denied;
+    var outcome = mode switch
+    {
+        "compatible" => GovernanceOutcome.Resolved,
+        "withdrawn" => GovernanceOutcome.Denied,
+        _ => GovernanceOutcome.Unconfirmed
+    };
     if (mode == "partial")
     {
         try { await sync; throw new InvalidOperationException("Expected physical write uncertainty."); }
@@ -180,12 +185,19 @@ using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInv
         Check(true, "Hybrid source handoff uses a denial handler with no native send path");
     }
 }
-if (args is ["loopback-tls"])
+if (args is ["loopback-tls", var loopbackPort, var certificate, var expectedTlsResult])
 {
-    await PhysicalTlsCheck.RunAsync(false, ct);
-    Check(true, "Stock HTTP/1.1 TLS sends the authorized Jira request to a loopback peer");
-    await PhysicalTlsCheck.RunAsync(true, ct);
-    Check(true, "Stock HTTP/1.1 TLS sends zero application bytes after pre-write withdrawal");
+    if (!int.TryParse(loopbackPort, out var peerPort) || peerPort is < 1024 or > 65535 ||
+        expectedTlsResult is not ("allowed" or "withdrawn"))
+        throw new ArgumentException("Invalid synthetic TLS invocation.");
+    await PhysicalTlsCheck.RunAsync(peerPort, certificate, expectedTlsResult == "withdrawn", ct);
+    Check(true, "Stock HTTP/1.1 TLS client reported the expected result");
+}
+if (args is ["coordinated-epoch"])
+{
+    if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("POSIX rotation lease fixture required.");
+    await WorkSourceEpochCheck.RunAsync(ct);
+    Check(true, "TLS-only coordinated epoch guards every socket write, while busy and unsupported epochs send nothing");
 }
 Console.WriteLine($"Work source invocation checks: {checks} passed, 0 failed, 0 skipped.");
 void Check(bool result, string name)
@@ -228,6 +240,7 @@ sealed class PhysicalHttp(Boundary storage, bool partial) : HttpMessageHandler
     public int Writes { get; private set; }
     public int Closes { get; private set; }
     public bool PauseFirstWrite { get; set; }
+    public Action? ObserveWrite { get; init; }
     public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Proceed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource InsideWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -247,6 +260,7 @@ sealed class PhysicalHttp(Boundary storage, bool partial) : HttpMessageHandler
             {
                 if (storage.Events.Single().Governance?.Outcome != GovernanceOutcome.Allowed)
                     throw new InvalidOperationException("Missing accepted authority before the physical write.");
+                ObserveWrite?.Invoke();
                 Writes++;
                 if (PauseFirstWrite && Writes == 1)
                 {

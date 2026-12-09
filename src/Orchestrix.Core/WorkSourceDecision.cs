@@ -7,6 +7,8 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record WorkSourceDecision(WorkSourceKey Key, Guid Actor, long Version, Guid Request, string Binding,
     bool Reconcile, DateTimeOffset RequestedAt, DateTimeOffset? Since)
 {
+    public static TimeSpan InvocationWindow { get; } = TimeSpan.FromSeconds(2);
+
     public SchedulingStatus Admit(SchedulingTransaction tx, bool authorized)
     {
         if (!authorized || tx.ReadWorkSource(Key, Actor) is not { } current) return SchedulingStatus.Denied;

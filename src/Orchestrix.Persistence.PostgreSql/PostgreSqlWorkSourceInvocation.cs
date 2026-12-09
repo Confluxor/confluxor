@@ -28,7 +28,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceInvo
     private async Task<T> WithWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
         Func<bool> current, Func<Func<bool>, CancellationToken, Task<T>> invoke, CancellationToken token)
     {
-        var cutoff = TimeSpan.FromSeconds(2);
+        var cutoff = WorkSourceDecision.InvocationWindow;
         var custodyStart = Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(cutoff);
