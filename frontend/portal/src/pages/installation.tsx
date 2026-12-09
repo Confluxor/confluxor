@@ -3,7 +3,7 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
-import { engineeringChanges, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
+import { engineeringChanges, engineeringRead, incidentGrant, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
 import {RuntimeHistory,runtimeGrant} from './runtime-history';
@@ -23,6 +23,7 @@ const InstallationGovernance = lazy(() => import('./workflow-panels').then(modul
 const InstallationQueue = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationQueue})));
 
 const InstallationTrust = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationTrust})));
+const InstallationIncidents = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationIncidents})));
 
 const TeamWorkspaceCreation = lazy(() => import('./workflow-panels').then(module => ({default: module.TeamWorkspaceCreation})));
 
@@ -36,7 +37,7 @@ const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
-  infrastructureGrant, queueGrant, trustGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
+  infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
   discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
@@ -195,6 +196,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(infrastructureGrant) && <InstallationInfrastructure/>}
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
     {access.grants.has(queueGrant) && <Suspense fallback={<Feedback pending/>}><InstallationQueue/></Suspense>}
+    {access.grants.has(incidentGrant) && <Suspense fallback={<Feedback pending/>}><InstallationIncidents/></Suspense>}
     {access.grants.has(trustGrant) && <Suspense fallback={<Feedback pending/>}><InstallationTrust/></Suspense>}
     {access.grants.has(teamWorkspaceGrant) && <Suspense fallback={<Feedback pending/>}><TeamWorkspaceCreation
       grantRevision={access.revisions.get(teamWorkspaceGrant)!} principal={access.session.principal!}

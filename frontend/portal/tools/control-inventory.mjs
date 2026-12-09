@@ -15,7 +15,7 @@ const bindings = {
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
-  RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'],
+  RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],
   WorkspaceProviders:['workspace.provider-eligibility'], ProviderRestriction:['workspace.provider-eligibility'], WorkspaceName:['workspace.name-managed'],
   PersonalProviderEvidence:['engineer.personal-provider-evidence'], PersonalCases:['engineer.personal-unresolved'],

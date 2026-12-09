@@ -1,5 +1,8 @@
 {
   "unit": {
+    "tests/installation-incidents.unit.tsx :: decodes bounded installation incident counts and keeps unavailable values unknown": 1,
+    "tests/installation-incidents.unit.tsx :: does not request installation incidents with only generic observability authority": 1,
+    "tests/installation-incidents.unit.tsx :: refreshes the installation aggregate and clears it when the scope is withdrawn": 1,
     "tests/administration.unit.tsx :: acknowledges only the selected open incident and exact revision": 1,
     "tests/administration.unit.tsx :: applies an existing recovery receipt by job, dispatch and exact durable version": 1,
     "tests/administration.unit.tsx :: assigns current active members to distinct roles at the selected backlog revision": 1,

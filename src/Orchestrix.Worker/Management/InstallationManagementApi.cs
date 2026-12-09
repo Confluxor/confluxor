@@ -29,6 +29,7 @@ internal sealed partial class InstallationManagementApi
         [PlanConfiguration] = "platform:configuration:plan",
         [QueueRead] = "platform:queue:read",
         [TrustRead] = "platform:trust:read",
+        [IncidentsRead] = IncidentsScope,
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
@@ -67,6 +68,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(Capabilities))]
     [JsonSerializable(typeof(StopPolicy))]
     [JsonSerializable(typeof(QueueObservation))]
+    [JsonSerializable(typeof(IncidentPage))]
     [JsonSerializable(typeof(TrustPage))]
     [JsonSerializable(typeof(RuntimePage))]
     [JsonSerializable(typeof(Telemetry))]
@@ -171,7 +173,7 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, CurrentTransport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if ((operation is InfrastructureRead or QueueRead or TrustRead ||
+            if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead ||
                 operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
@@ -220,6 +222,7 @@ internal sealed partial class InstallationManagementApi
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
+                    (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                     (op != TeamWorkspaceApi.Grant || teamWorkspaces is IWorkspaceResponseDelivery) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
@@ -232,7 +235,7 @@ internal sealed partial class InstallationManagementApi
                 if (operation == ProviderConfigurationRead && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
@@ -243,6 +246,48 @@ internal sealed partial class InstallationManagementApi
                 {
                     ManagementGovernanceHttp.AlreadyRecorded(context);
                     return Results.StatusCode(403);
+                }
+                if (operation == IncidentsRead)
+                {
+                    var reader = (IInstallationIncidentReader)journal;
+                    var workspace = telemetry?.OperationsWorkspace;
+                    var aggregate = workspace is not { } configured
+                        ? new InstallationIncidentAggregate(DateTimeOffset.UtcNow, InstallationIncidentCoverage.Unavailable, null, "", null)
+                        : await reader.ReadInstallationIncidentsAsync(configured, context.RequestAborted);
+                    var body = JsonSerializer.SerializeToUtf8Bytes(ProjectIncidents(aggregate), Wire.Default.IncidentPage);
+                    var incidentDisclosure = decision with
+                    {
+                        Recipient = actor.PrincipalId,
+                        ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(body))
+                    };
+                    await Record(incidentDisclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
+                    using (InstallationGrantActivation.Hold(path, writer:false))
+                    {
+                        bool CurrentGrant() => Authorize(scope) == actor && EpochCurrent() &&
+                            telemetry?.ObservationPolicyCurrent() != false &&
+                            InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
+                        if (!CurrentGrant())
+                        {
+                            await Record(incidentDisclosure with { Outcome = GovernanceOutcome.Denied }, false);
+                            ManagementGovernanceHttp.AlreadyRecorded(context);
+                            return Results.StatusCode(403);
+                        }
+                        if (workspace is { } source)
+                        {
+                            if (!await reader.DeliverInstallationIncidentsAsync(source, aggregate, Write, context.RequestAborted))
+                            {
+                                await Record(incidentDisclosure with { Outcome = GovernanceOutcome.Conflict }, false);
+                                ManagementGovernanceHttp.AlreadyRecorded(context);
+                                return Results.Conflict();
+                            }
+                        }
+                        else await Write(() => true, context.RequestAborted);
+
+                        Task Write(Func<bool> sourceCurrent, CancellationToken token) =>
+                            BoundedResponseHandoff.WriteAsync(context, body, () => CurrentGrant() && sourceCurrent(), token);
+                    }
+                    await Record(incidentDisclosure with { Outcome = GovernanceOutcome.Resolved }, true);
+                    return Results.Empty;
                 }
                 PlanResponse? plan = null;
                 if (operation == PlanConfiguration)
@@ -463,6 +508,7 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/platform/infrastructure", (Func<HttpContext, Task<IResult>>)(c => Handle(c, InfrastructureRead)));
         app.MapGet("/api/v1/platform/trust", (Func<HttpContext, Task<IResult>>)(c => Handle(c, TrustRead)));
         app.MapGet("/api/v1/platform/queue", (Func<HttpContext, Task<IResult>>)(c => Handle(c, QueueRead)));
+        app.MapGet(IncidentsPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, IncidentsRead)));
         app.MapGet("/api/v1/platform/runtime", (Func<HttpContext, Task<IResult>>)(c => Handle(c, RuntimeRead)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)

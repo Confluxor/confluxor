@@ -4,6 +4,8 @@ A local owner activation and database fence authorize initial personal-workspace
 
 The optional static console and the CLI use the same Worker identity boundary. Installation grants resolve a linked principal and token scope independently of workspace membership. Catalogue discovery also checks an explicit deployment enrollment. Its bounded adapter returns only public model identifiers and does not acquire an execution-capable provider from the registry. PostgreSQL records scoped disclosure decisions. Provider, authentication, funding, execution, hosting, hardware, OS and topology remain separately selected. [Integrated management](../frontend/v06.1/integrated-management.md)
 
+The installation incident projection aggregates only enabled instance-metric rules from the configured operations workspace. The scheduler incident writers and bounded HTTP handoff share a workspace-keyed PostgreSQL lock. [Installation incident authority](../frontend/v06.1/installation-incidents.md)
+
 Installation administrators with a separate queue grant can read the local Worker’s bounded diagnostic counts through the same durable disclosure boundary. The protected machine API retains exact diagnostic submissions and receipt lookups. [Queue authority and data flow](../frontend/v06.1/installation-queue.md)
 
 The installation trust read uses the Worker’s configured identity policy and request-local transport evidence. It projects optional sampled 401/403 responses separately from durable audit decisions. [Trust authority and data flow](../frontend/v06.1/installation-trust.md)

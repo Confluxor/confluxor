@@ -45,7 +45,9 @@ public sealed record OperationalRule(Guid Rule, int Version, OperationalMetric M
     }
 
     [JsonIgnore]
-    public bool RequiresInstanceGrant => Metric is OperationalMetric.WorkingSetBytes or OperationalMetric.StorageFreeBytes
+    public bool RequiresInstanceGrant => IsInstallationMetric(Metric);
+
+    public static bool IsInstallationMetric(OperationalMetric metric) => metric is OperationalMetric.WorkingSetBytes or OperationalMetric.StorageFreeBytes
         or OperationalMetric.ProcessCpuCores or OperationalMetric.ServiceUnavailable or OperationalMetric.WorkerUnavailable
         or OperationalMetric.DatabaseUnavailable or OperationalMetric.UnavailableProviders or OperationalMetric.TelemetryLoss
         or OperationalMetric.ExportFailures or OperationalMetric.SampleFailures;

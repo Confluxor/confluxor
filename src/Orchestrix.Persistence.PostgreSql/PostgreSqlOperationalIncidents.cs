@@ -146,6 +146,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     """, ct, Uuid(workspace), Uuid(actor)) is not true)
                     return await FinishAsync(false, false);
             }
+            // The installation aggregate takes the exclusive side for its exact source workspace.
+            await db.ScalarAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text,4601))", ct, Uuid(workspace));
             // Serialize an individual fingerprint, including its first insert on concurrent evaluators.
             await db.ScalarAsync("SELECT pg_advisory_xact_lock(hashtextextended($1::text || $2::text,42))", ct, Uuid(workspace), Uuid(rule));
             if (actor.HasValue)

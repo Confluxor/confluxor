@@ -5,6 +5,7 @@
 - Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.
 
 - Add a granted lifecycle for selecting already qualified provider and model configurations across Admin, the CLI and Worker. [Provider configuration](docs/frontend/v06.1/provider-configuration.md)
+- Add a separately granted installation incident aggregate in Admin, the CLI and Worker, with retained evaluation coverage and suppression. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
 - Add an independently granted installation trust observation in Admin, the CLI and the Worker API. [Trust access](docs/frontend/v06.1/installation-trust.md)
 - Allow an installation-authorized team Administrator to grant or withdraw recipient-specific reads of effective provider eligibility. Bind handoff to the current installation grant, both memberships, exact delegation and expiry.
 - Add installation-granted creation of named team workspaces through the Worker, Admin console and headless CLI. Commit the initial administrator, display name and replay evidence in one transaction. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
