@@ -16,7 +16,7 @@ The managed provider and model workflow selects a complete approved stock genera
 
 The PostgreSQL scheduler serializes workspace membership and allowance mutations and checks live request authority before committing the change and its audit evidence. [Commit authority flow](../verification/v06-workspace-mutation-commit.md)
 
-The Workspace delivery fence covers clarification, backlog and source reads. The scheduler snapshot supplies the exact revision and time limit, and the delivery transaction binds the current recipient to the sealed response. [Authority flow](../verification/v06-clarification-backlog-delivery.md)
+The Workspace delivery fence covers clarification, backlog and source reads. The scheduler snapshot supplies the exact revision and time limit, and the delivery transaction binds the current recipient to the sealed response. After the bounded body handoff succeeds, the same transaction records completion and commits under the configured database operation timeout, independent of client closure. [Authority flow](../verification/v06-clarification-backlog-delivery.md)
 
 Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
 

@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
+
 Stock GitHub and Jira reads can select the pinned split libcurl/OpenSSL ABI and hold source and credential authority through actual HTTPS writes. Eight disposable strict wire cases passed. Native PostgreSQL and target artifact custody remain separate. [Typed work-source transport](verification/v06-work-source-invocation.md)
 
 An optional POSIX provider withdrawal records an exact retired UUID and requires an independently pinned upstream denial observation. The strict stock gateway and disposable HTTPS issuer passed the interrupted recovery fixture. Third-party issuer administration and composed ingress remain open. [Provider withdrawal](verification/v06-provider-credential-withdrawal.md)

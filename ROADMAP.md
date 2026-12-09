@@ -13,6 +13,8 @@ Private V06/V06.1 integration is in progress. The Worker, CLI and optional conso
 
 Installation incident observation reads the configured instance-metric aggregate through a dedicated Worker, CLI and console contract. Native PostgreSQL evidence is pending. [Installation incident verification](docs/frontend/v06.1/installation-incidents.md)
 
+Workspace response finalization handles client closure after a completed body. The native refusal receipt and publication effect attribution gates remain open. [Verification](docs/verification/v06-residual-closure.md#completed-workspace-response-evidence)
+
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
 
 Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)

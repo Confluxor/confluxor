@@ -11,6 +11,7 @@ flowchart LR
   P --> D[Workspace disclosure journal and scheduler writer lock]
   D --> A[Current revision, membership, identity and credential epoch]
   A --> H[Bounded Kestrel handoff of sealed bytes]
+  H --> C[Commit scoped authorization and completed handoff evidence together]
 ```
 
 Source synchronization uses the existing connector decision and import transaction. [The source invocation follow-up](v06-work-source-invocation.md) covers each compatible transport start and strict bridge availability. Its success response reports the completed operation under fresh source-administrator disclosure authority. Source mappings and task assignments verify current bearer, linked target identities and the process epoch before committing. Clarification changes keep their existing effect transaction and now also recheck the process credential epoch. Hosted management requires the durable contract. Direct fixture/in-memory API use preserves its wire shape and checks the current projection twice without a PostgreSQL writer fence.

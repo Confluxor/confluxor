@@ -130,7 +130,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
             HashPersonal(scope+"/v1")) { Recipient=actor };
         await RecordGovernanceDecisionAsync(attribution, SecurityDecision.AuthorityAllowed, token);
-        var sent = false;
         try
         {
             var result = await UseAsync(async (connection, committing, ct) =>
@@ -175,7 +174,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                         if (!Current()) throw new WorkspaceDeliveryWithdrawn();
                         ct.ThrowIfCancellationRequested();
                         await beginWrite(Current,ct);
-                        sent = true;
+                        // A client can close after receiving the complete body. Keep the allowed
+                        // and completed handoff events atomic under a separate, bounded database budget.
+                        using var completion = new CancellationTokenSource(source.OperationTimeout);
+                        var completedAt = await DirectoryClockAsync(db, completion.Token);
+                        await AppendOperationalEventsAsync(db,
+                            [SecurityEvent(SecurityDecision.AuthorityAllowed, null, null, null, null, null, completedAt) with
+                            { Governance = attribution with { Outcome = GovernanceOutcome.Resolved, Workspace = workspace } }],
+                            completion.Token);
+                        committing();
+                        await transaction.CommitAsync(completion.Token);
+                        return status;
                     }
                     committing();
                     await transaction.CommitAsync(ct);
@@ -185,7 +194,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             if (result == SchedulingStatus.Deferred)
                 await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Unavailable },
                     SecurityDecision.AuthorizationDenied, token);
-            if (result != SchedulingStatus.Applied) return result;
+            return result;
         }
         catch (WorkspaceDeliveryWithdrawn)
         {
@@ -193,9 +202,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 SecurityDecision.AuthorizationDenied, token);
             return SchedulingStatus.Denied;
         }
-        if (!sent) throw new InvalidOperationException("Missing workspace response handoff.");
-        await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Resolved, Workspace = workspace }, SecurityDecision.AuthorityAllowed, token);
-        return SchedulingStatus.Applied;
     }
 
     private static Guid DisclosureRequest(WorkspaceProjection projection) => projection switch
