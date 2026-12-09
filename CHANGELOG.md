@@ -2,6 +2,7 @@
 
 ## Private V06 and V06.1 integration
 
+- Share the CLI command check for signed-in and headless installation operations so the published executable can reach its existing evaluation, telemetry profile and provider evidence handlers. [Verification](docs/frontend/v06.1/installation-evaluation.md#headless-cli-verification)
 - Expose scoped local provider custody, versioned model discovery and on-demand model qualification in Admin. [Provider model qualifications](docs/frontend/v06.1/provider-model-qualification.md)
 
 - Add optional guarded hybrid HTTPS for typed GitHub and Jira reads through the versioned native bridge. [Source invocation](docs/verification/v06-work-source-invocation.md)

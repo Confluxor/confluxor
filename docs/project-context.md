@@ -6,6 +6,8 @@ An optional POSIX provider withdrawal records an exact retired UUID and requires
 
 The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings, personal provisioning, workspace naming, installed provider model discovery and bounded personal-run governance. The authenticated console and headless CLI share Worker operations. The owner reported 119 native website cases passing at `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Branding, final website selection and visual baseline approval remain owner decisions. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)
 
+The installed operations fixture reached the headless CLI and exposed a command check that rejected valid installation operations before credential input. The two CLI entry points now share the same command grammar. Offline checks passed and exact native qualification remains open. [CLI evidence](frontend/v06.1/installation-evaluation.md#headless-cli-verification)
+
 The installation incident read binds the configured operations source and current installation grant through an exact response handoff. Focused component and HTTP/CLI checks pass. Native PostgreSQL qualification remains open. [Installation incident evidence](frontend/v06.1/installation-incidents.md)
 
 The provider registration lifecycle can select a separate signed enrollment without changing independent recipient, funding, or execution authority. The focused fixture verifies actual stock registry state on restart and denial after removal. [Provider registration evidence](frontend/v06.1/provider-registration.md)

@@ -15,3 +15,11 @@ The dedicated `installation.telemetry.quality.read` and `installation.telemetry.
 - Stale, missing, superseded and insufficient evidence are withheld. Acknowledging an incident does not refresh its measurement. Reference expiration and the current evaluation window bound freshness.
 
 The two read paths are `GET /api/v1/platform/observability/quality` and `GET /api/v1/platform/observability/drift`. They report the `installation-purpose` scope. A durable journal binds the intended recipient and exact response bytes. The physical response handoff rechecks activated grant, credential epoch, enrollment, operations membership, latest policy and evaluation under the canonical fences.
+
+## Headless CLI verification
+
+The installed scenario at `708c0033755e41c5992e0fb1221954d68c5b4676` passed the initial incident and evaluation API observations before failing at the published CLI comparison in `tests/independent/installation-incidents/installed.py:254`. The published executable had a second workspace-free command list that omitted valid installation operations. It emitted exit 2 and a machine status of 0 before reading from stdin. The separate completed-response audit correction had already allowed the fixture to reach this stage.
+
+Both CLI entry points now use the same workspace-free command grammar. The Worker continues to enforce the operation grant, token scope, enrollment and current membership for evaluation. Telemetry profile and provider evidence commands keep their existing operation-specific authority.
+
+`dotnet build tools/OrchestrixCli/OrchestrixCli.csproj --nologo -m:1 -c Release --no-restore` exited 0 with one project, zero warnings and zero errors on macOS arm64 with .NET 10.0.404. A published-executable probe supplied an empty credential line over a pipe and checked whether the CLI consumed it. Before the correction, 12 cases passed and 10 failed. After the correction, all 22 passed with zero skipped. The probe covered quality, drift, profile selection, custody verification, model receipt and model qualification, read options and rejection of malformed or workspace-bound commands before credential input. The empty input prevented network requests. The installed Worker scenario and real Worker-backed portal qualification require their own exact native results.

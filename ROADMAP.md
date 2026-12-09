@@ -45,6 +45,8 @@ Both Windows architectures passed scoped native management qualification on thei
 
 ## Approved V06 to public V1 sequence
 
+The standalone CLI accepts the existing installation commands before workspace selection. Offline executable checks passed. The installed Worker and CLI scenario still requires exact native qualification. [Verification](docs/frontend/v06.1/installation-evaluation.md#headless-cli-verification)
+
 Workspace delegation supports the single narrower permission to read
 effective provider eligibility for an active team member. Both clients
 share the grant lifecycle. Native database, independent browser and

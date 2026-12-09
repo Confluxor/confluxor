@@ -14,6 +14,8 @@ Use `orchestrix platform queue` before workspace selection to inspect the local 
 
 Use `orchestrix platform incidents` before workspace selection to read the configured installation’s active incident count and evaluation coverage. [Installation incidents](../../docs/frontend/v06.1/installation-incidents.md)
 
+From a headless session without `--workspace`, use `platform quality` or `platform drift` for the granted operations cohort. Use `platform telemetry-profile` to read the current profile or to stage, activate or roll back an approved profile with the required operation grant. [Evaluation scopes](../../docs/frontend/v06.1/installation-evaluation.md) · [Sampling profile scopes](../../docs/frontend/v06.1/telemetry-profiles.md)
+
 Use `orchestrix platform provider-registration` to review approved single-provider changes, declare exact consent and activate the selected catalog for restart. [Provider registrations](../../docs/frontend/v06.1/provider-registration.md)
 
 Use `orchestrix platform trust` before workspace selection to inspect the installed identity policy, current request transport evidence and optional retained 401/403 counts. [Trust access and response](../../docs/frontend/v06.1/installation-trust.md)

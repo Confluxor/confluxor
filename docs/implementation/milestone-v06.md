@@ -2,6 +2,8 @@
 
 The private integration adds signed owner bootstrap, current-recipient checks for workspace membership pages and history, operator-enrolled engineering generations, scheduler-enforced managed funding ceilings and retained process-epoch selections for TLS, OIDC and database trust. Historical stock exceptions and custody dispositions keep their original scope. Native COMMIT-acknowledgement, original restore and installed workflow execution, platform recovery and controlled performance still require qualification. [Integrated management](../frontend/v06.1/integrated-management.md) · [Transport and credentials](../deployment/v06-approved-mechanisms.md)
 
+The standalone CLI uses the same workspace-free command grammar for interactive and headless execution. Installation evaluation, managed sampling profiles and the three separately authorised provider evidence operations reach their existing handlers in published builds. [Offline evidence and native limit](../frontend/v06.1/installation-evaluation.md#headless-cli-verification)
+
 The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
 Direct user and service self-identity disclosure now revalidates the exact
