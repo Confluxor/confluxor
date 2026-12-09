@@ -1,0 +1,69 @@
+name: Website candidate qualification
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        required: true
+        type: string
+      artifact_blob:
+        required: true
+        type: string
+      receipt_blob:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  seal:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.actor && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REVISION: ${{ inputs.revision }}
+      ARTIFACT_BLOB: ${{ inputs.artifact_blob }}
+      RECEIPT_BLOB: ${{ inputs.receipt_blob }}
+      ARTIFACT_SHA: 6bebd5e614001ba3dddc630379b1a5b8ba93432e60eb1185584733c2dfef6c30
+      PROPOSAL_SHA: 206c413d7fd26f15bfaade11786988f8e3c93321dee2c968aa7bc9975a0451cf
+      RECEIPT_SHA: 'a3558c8d0201ec70f6418e42624c8daee301dd6ca80afdd49c5470a06ece97c5'
+    steps:
+      - name: Require the frozen native-qualified identity
+        run: |
+          test "$REVISION" = 8540268406e1a8178533cc7a762537b5980cf76b
+          [[ "$ARTIFACT_BLOB" =~ ^[a-f0-9]{40}$ && "$RECEIPT_BLOB" =~ ^[a-f0-9]{40}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8540268406e1a8178533cc7a762537b5980cf76b
+          persist-credentials: false
+      - name: Verify native acceptance evidence and the original frozen bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse HEAD^{tree})" = c6b2854523bb3b15ab0cedc128f2c4341def9045
+          mkdir -p "$RUNNER_TEMP/review"
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$ARTIFACT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/review/site.zip"
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$RECEIPT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/native.json"
+          printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip"             "$RECEIPT_SHA" "$RUNNER_TEMP/native.json"             "$PROPOSAL_SHA" web/tests/visual/refined-hybrid/proposal.json | sha256sum --check --strict
+          test "$(cat web/tests/visual/refined-hybrid/owner-approved.sha256)" = "$PROPOSAL_SHA"
+          jq -e --arg r "$REVISION" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
+            .revision==$r and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
+            .website.browserTests.passed==135 and .website.browserTests.failed==0 and
+            .website.browserTests.skipped==0 and .website.browserTests.blocked==0 and
+            (.website.stages|length==14 and all(.status=="passed"))' "$RUNNER_TEMP/native.json" >/dev/null
+          python3 -B - "$RUNNER_TEMP/review" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "web/deployment")
+          from artifact import inspect
+          review = Path(sys.argv[1])
+          manifest, _ = inspect((review / "site.zip").read_bytes(), os.environ["ARTIFACT_SHA"], os.environ["REVISION"])
+          (review / "manifest.json").write_text(json.dumps(manifest))
+          (review / "SHA256SUMS").write_text(os.environ["ARTIFACT_SHA"] + "  site.zip\n")
+          PY
+      - name: Retain only the verified qualified envelope
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: website-${{ inputs.revision }}
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 14
