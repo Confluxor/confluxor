@@ -10,16 +10,28 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
     {
-        if (actor == Guid.Empty || payload.Length is 0 or > 1024 * 1024) throw new ArgumentException("Invalid workspace response.");
+        if (actor == Guid.Empty || payload.IsEmpty || payload.Length > 1024 * 1024 && projection is not WorkspaceProjection.History) throw new ArgumentException("Invalid workspace response.");
         var request = Guid.NewGuid();
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
+            WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
+            WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
+            WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
             _ => throw new ArgumentException("Unknown workspace response.")
+        };
+        var workspace = projection switch
+        {
+            WorkspaceProjection.History h => h.Workspace,
+            WorkspaceProjection.Membership m => m.View.Workspace,
+            WorkspaceProjection.Members m => m.Workspace,
+            WorkspaceProjection.Settings s => s.View.Workspace,
+            WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
+            _ => (Guid?)null
         };
         var attribution = new GovernanceAttribution(GovernanceRule.MembershipAuthority, GovernanceOutcome.Unconfirmed, request, actor, digest,
             HashPersonal(scope+"/v1")) { Recipient=actor };
@@ -29,28 +41,44 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         {
             var result = await UseAsync(async (connection, committing, ct) =>
             {
-                await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                var db = new Session(connection, transaction);
-                await CheckSchedulingFormatAsync(db, true, ct);
-                var status = currentIdentity() ? await ValidateAsync(db, actor, projection, ct) : SchedulingStatus.Denied;
-                if (!currentIdentity()) status = SchedulingStatus.Denied;
-                var outcome = status switch { SchedulingStatus.Applied => GovernanceOutcome.Allowed,
-                    SchedulingStatus.Conflict => GovernanceOutcome.Conflict, _ => GovernanceOutcome.Denied };
-                var classification = status == SchedulingStatus.Applied ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied;
-                var now = await DirectoryClockAsync(db, ct);
-                await AppendOperationalEventsAsync(db, [SecurityEvent(classification, null, null, null, null, null, now) with
-                    { Governance = attribution with { Outcome = outcome } }], ct);
-                if (status == SchedulingStatus.Applied)
+                for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    if (!currentIdentity()) throw new WorkspaceDeliveryWithdrawn();
-                    ct.ThrowIfCancellationRequested();
-                    await beginWrite(ct);
-                    sent = true;
+                    var checkpoint = projection is WorkspaceProjection.History history
+                        ? await HistoryCheckpointAsync(new Session(connection,null), history.Workspace, ct) : null;
+                    var status = await AttemptAsync(checkpoint);
+                    if (status != SchedulingStatus.Deferred) return status;
                 }
-                committing();
-                await transaction.CommitAsync(ct);
-                return status;
+                return SchedulingStatus.Deferred;
+
+                async Task<SchedulingStatus> AttemptAsync(HistoryCheckpoint? checkpoint)
+                {
+                    await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                    var db = new Session(connection, transaction);
+                    await CheckSchedulingFormatAsync(db, true, ct);
+                    var status = currentIdentity() ? await ValidateAsync(db, actor, projection, checkpoint, ct) : SchedulingStatus.Denied;
+                    if (!currentIdentity()) status = SchedulingStatus.Denied;
+                    if (status == SchedulingStatus.Deferred) return status;
+                    var outcome = status switch { SchedulingStatus.Applied => GovernanceOutcome.Allowed,
+                        SchedulingStatus.Conflict => GovernanceOutcome.Conflict, _ => GovernanceOutcome.Denied };
+                    var classification = status == SchedulingStatus.Applied ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied;
+                    var now = await DirectoryClockAsync(db, ct);
+                    await AppendOperationalEventsAsync(db, [SecurityEvent(classification, null, null, null, null, null, now) with
+                        { Governance = attribution with { Outcome = outcome, Workspace = status == SchedulingStatus.Applied ? workspace : null } }], ct);
+                    if (status == SchedulingStatus.Applied)
+                    {
+                        if (!currentIdentity()) throw new WorkspaceDeliveryWithdrawn();
+                        ct.ThrowIfCancellationRequested();
+                        await beginWrite(ct);
+                        sent = true;
+                    }
+                    committing();
+                    await transaction.CommitAsync(ct);
+                    return status;
+                }
             }, token);
+            if (result == SchedulingStatus.Deferred)
+                await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Unavailable },
+                    SecurityDecision.AuthorizationDenied, token);
             if (result != SchedulingStatus.Applied) return result;
         }
         catch (WorkspaceDeliveryWithdrawn)
@@ -60,11 +88,27 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             return SchedulingStatus.Denied;
         }
         if (!sent) throw new InvalidOperationException("Missing workspace response handoff.");
-        await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token);
+        await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Resolved, Workspace = workspace }, SecurityDecision.AuthorityAllowed, token);
         return SchedulingStatus.Applied;
     }
 
-    private static async Task<SchedulingStatus> ValidateAsync(Session db, Guid actor, WorkspaceProjection scope, CancellationToken ct)
+    private sealed record HistoryCheckpoint(long SchedulerVersion,long EventCount);
+
+    // The runtime can only append membership events. Check their cardinality and scheduler
+    // revision in one MVCC snapshot outside the global write lock, regardless of history size.
+    private static async Task<HistoryCheckpoint> HistoryCheckpointAsync(Session db, Guid workspace, CancellationToken ct)
+    {
+        using var command = db.Command("""
+            SELECT version, (SELECT count(*) FROM orchestration.workspace_membership_events WHERE workspace_id=$1)
+            FROM orchestration.scheduler_state WHERE singleton AND format_version=1
+            """, Uuid(workspace));
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("Missing scheduling revision.");
+        return new(reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    private static async Task<SchedulingStatus> ValidateAsync(Session db, Guid actor, WorkspaceProjection scope,
+        HistoryCheckpoint? checkpoint, CancellationToken ct)
     {
         switch (scope)
         {
@@ -75,6 +119,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (d.Page.PersonalDefault != (label?.Owner == actor ? label.Value.Workspace : (Guid?)null)) return SchedulingStatus.Conflict;
                 return d.Page.Entries.All(e => e.DisplayName == (e.Membership.Workspace == label?.Workspace ? label.Value.Name : null))
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.History h when checkpoint != null:
+                if (await CurrentMembershipAsync(db, h.Workspace, actor, ct) is not
+                    { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }) return SchedulingStatus.Denied;
+                var version = (long)(await db.ScalarAsync("SELECT version FROM orchestration.scheduler_state WHERE singleton", ct)
+                    ?? throw new InvalidOperationException("Missing scheduling revision."));
+                if (version != checkpoint.SchedulerVersion) return SchedulingStatus.Deferred;
+                return h.EventCount == checkpoint.EventCount ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.Membership m:
+                if (m.View.Principal != actor || await CurrentMembershipAsync(db, m.View.Workspace, actor, ct) is not
+                    { Status: MembershipStatus.Active or MembershipStatus.Invited } membership) return SchedulingStatus.Denied;
+                return membership == m.View ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.Members m when m.Limit is > 0 and <= 100:
+                var page = await CurrentMembersPageAsync(db, m.Workspace, actor, m.After, m.Limit, ct);
+                if (page is null) return SchedulingStatus.Denied;
+                return page.Value.SequenceEqual(m.Rows) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.Settings s:
                 if (await CurrentMembershipAsync(db, s.View.Workspace, actor, ct) is not { Status: MembershipStatus.Active })
                     return SchedulingStatus.Denied;

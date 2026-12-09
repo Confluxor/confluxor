@@ -76,6 +76,14 @@ for (const portable of [false,true]) {
         await db.transaction(async tx=>{await tx.query(member,[ws,actor]);await tx.query(insert,args);});
         await assert.rejects(db.query(insert,[ws,actor,randomUUID(),randomUUID()]),e=>e.code==='23505');verified++;
         await assert.rejects(db.exec('DELETE FROM orchestration.personal_workspace'),e=>e.code==='42501');verified++;
+        if (process.argv.includes('--member-history')) {
+            const {verifyHistoryCheckpoint} = await import('./member-pages.mjs');
+            await verifyHistoryCheckpoint(db,new URL('PostgreSqlWorkspaceResponseDelivery.cs',pg),fixture);
+        }
+        if (process.argv.includes('--member-pages')) {
+            const {verifyMemberPage} = await import('./member-pages.mjs');
+            await verifyMemberPage(db,new URL('PostgreSqlWorkspaceMembership.cs',pg),fixture);
+        }
         await db.exec('BEGIN');
         try {
             const foreign = randomUUID(), stranger=randomUUID(), guest=randomUUID();

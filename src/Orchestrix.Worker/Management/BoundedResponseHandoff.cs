@@ -20,10 +20,16 @@ internal static class BoundedResponseHandoff
             await context.Response.StartAsync(token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
             var writer = context.Response.BodyWriter;
-            bytes.CopyTo(writer.GetMemory(bytes.Length));
-            writer.Advance(bytes.Length);
-            var flush = await writer.FlushAsync(token).AsTask().WaitAsync(token);
-            if (flush.IsCanceled || flush.IsCompleted) throw new IOException("Response handoff is uncertain.");
+            while (!bytes.IsEmpty)
+            {
+                token.ThrowIfCancellationRequested();
+                var count = Math.Min(bytes.Length, 64 * 1024);
+                bytes[..count].CopyTo(writer.GetMemory(count));
+                writer.Advance(count);
+                var flush = await writer.FlushAsync(token).AsTask().WaitAsync(token);
+                if (flush.IsCanceled || flush.IsCompleted) throw new IOException("Response handoff is uncertain.");
+                bytes = bytes[count..];
+            }
         }
         catch
         {

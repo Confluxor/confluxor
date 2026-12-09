@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -90,7 +91,7 @@ try
     async Task<(int Code,JsonElement? Data)> Request(string method, string token, string? json = null, string? path = null)
     {
         var endpoint = routes.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
-        if (path != null) Check("CLI resolves canonical route", endpoint.RoutePattern.RawText == path);
+        if (path != null) Check($"CLI resolves canonical {method} route", endpoint.RoutePattern.RawText == path);
         var ctx = new DefaultHttpContext { RequestServices = app.Services };
         ctx.Request.Method = method;
         ctx.Request.Headers.Authorization = token;
@@ -108,11 +109,19 @@ try
         using var parsed = JsonDocument.Parse(output.ToArray()); return (ctx.Response.StatusCode, parsed.RootElement.Clone());
     }
     var good = Token(authenticationTime: now);
-    foreach (var invalid in new [] { "", Token(), Token(authenticationTime: now-65), Token("admin", authenticationTime: now),
-        Token("agent", authenticationTime: now), Token(audience: "ordinary", authenticationTime: now),
-        Token(client: "ordinary-client", authenticationTime: now), Token(context: "ordinary", authenticationTime: now),
-        Token(scope: "governance:exception", authenticationTime: now) })
-        Check("unauthorized owner evidence conceals status", (await Request("GET",invalid)).Code == 404);
+    var invalidOwnerEvidence = new[]
+    {
+        ("missing token", ""), ("missing authentication time", Token()),
+        ("stale authentication time", Token(authenticationTime: now-65)),
+        ("other human principal", Token("admin", authenticationTime: now)),
+        ("service principal", Token("agent", authenticationTime: now)),
+        ("ordinary audience", Token(audience: "ordinary", authenticationTime: now)),
+        ("ordinary client", Token(client: "ordinary-client", authenticationTime: now)),
+        ("ordinary authentication context", Token(context: "ordinary", authenticationTime: now)),
+        ("unrelated elevated scope", Token(scope: "governance:exception", authenticationTime: now))
+    };
+    foreach (var (reason, invalid) in invalidOwnerEvidence)
+        Check($"owner status concealed for {reason}", (await Request("GET",invalid)).Code == 404);
     Check("initial refusals are journaled before response",store.Denials==9);
     JsonElement initial = (await Request("GET",good)).Data!.Value;
     Check("unclaimed state belongs to exact owner", initial.GetProperty("state").GetString() == "unclaimed" &&
@@ -128,8 +137,15 @@ try
     string Command(Guid operationId, Guid? expectedOwner = null, string name = "Private workspace", int version = 0)
         => JsonSerializer.Serialize(new { operation=operationId, expectedRevision=version, expectedOwner=expectedOwner??owner, displayName=name });
     Check("owner mismatch refused before claim", (await Request("POST",good,Command(operation,Guid.NewGuid()))).Code == 404 && store.Prior == null);
-    foreach (var bad in new[] { "{}", Command(Guid.Empty), Command(operation,name:" outside"), Command(operation,name:"a\nb"), Command(operation)[..^1] + ",\"extra\":1}" })
-        Check("malformed operation has no effect", (await Request("POST",good,bad)).Code == 400 && store.Prior == null);
+    var malformedCommands = new[]
+    {
+        ("missing fields", "{}"), ("empty operation ID", Command(Guid.Empty)),
+        ("leading whitespace in name", Command(operation,name:" outside")),
+        ("control character in name", Command(operation,name:"a\nb")),
+        ("unknown field", Command(operation)[..^1] + ",\"extra\":1}")
+    };
+    foreach (var (reason, bad) in malformedCommands)
+        Check($"invalid command has no effect for {reason}", (await Request("POST",good,bad)).Code == 400 && store.Prior == null);
     Check("stale CAS refuses first claim", (await Request("POST",good,Command(operation,version:1))).Code == 409 && store.Prior == null);
     store.Existing = true;
     Check("declarative installation hidden by default", (await Request("GET",good)).Data!.Value.GetProperty("state").GetString()=="existing");
@@ -160,8 +176,9 @@ try
     var hidden=(await Request("GET",good)).Data!.Value;
     Check("withdrawn membership conceals receipt", hidden.GetProperty("state").GetString()=="existing" && hidden.EnumerateObject().Count()==3);
     Check("withdrawn membership cannot reuse receipt", (await Request("POST",good,Command(claimed.Operation))).Code==409);
-    var directoryStore = new DirectoryStore(owner, claimed.Workspace);
+    var directoryStore = new DirectoryStore(owner, claimed.Workspace, args is ["--member-projections"]);
     WorkspaceApi.Map(app,directoryStore,identity,_=>CryptoEvidence.VerifiedClassical);
+    if (args is ["--member-projections"]) WorkspaceClientApi.Map(app,directoryStore,identity,_=>CryptoEvidence.VerifiedClassical);
     var directoryRoutes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints).OfType<RouteEndpoint>();
     var ordinary = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:read");
     async Task<(int Code,JsonElement? Doc)> Directory(string template, string token, Guid? workspace=null)
@@ -190,6 +207,42 @@ try
         settings.GetProperty("revision").GetInt32()==1 && settings.GetProperty("ownership").GetString()=="bootstrap");
     Check("wrong resource token cannot disclose directory", (await Directory(directoryRoute,good)).Code==401);
     Check("no settings disclosure for other workspace", (await Directory(settingsRoute,ordinary,Guid.NewGuid())).Code==404);
+    if (args is ["--member-history"])
+    {
+        const string historyRoute = "/api/v1/workspaces/{workspace:guid}/membership-history";
+        var admin = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:admin");
+        var history = (await Directory(historyRoute,admin,claimed.Workspace)).Doc!.Value;
+        Check("administrative membership history seals every event and recipient", directoryStore.LastProjection is WorkspaceProjection.History h &&
+            h.Workspace==claimed.Workspace && h.EventCount==history.GetArrayLength() && h.EventCount==1 &&
+            history[0].GetProperty("membership").GetProperty("principal").GetGuid()==owner && directoryStore.LastSeal==Hash(history.GetRawText()));
+        directoryStore.Withdraw=true;
+        Check("withdrawn administrator cannot receive prepared membership history", (await Directory(historyRoute,admin,claimed.Workspace)) is { Code:404, Doc:null });
+        directoryStore.Withdraw=false;
+        directoryStore.Conflict=true;
+        Check("changed membership history is withheld for refresh", (await Directory(historyRoute,admin,claimed.Workspace)) is {Code:409,Doc:null});
+        directoryStore.Conflict=false;
+        Check("ordinary read scope cannot obtain membership history",(await Directory(historyRoute,ordinary,claimed.Workspace)).Code==401);
+        Check("foreign membership history remains concealed",(await Directory(historyRoute,admin,Guid.NewGuid())) is {Code:404,Doc:null});
+    }
+    if (args is ["--member-projections"])
+    {
+        var admin = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:admin");
+        const string membershipRoute = "/api/v1/workspaces/{workspace:guid}/membership";
+        const string membersRoute = "/api/v1/workspaces/{workspace:guid}/members";
+        var self = (await Directory(membershipRoute,ordinary,claimed.Workspace)).Doc!.Value;
+        Check("current membership seals bytes to the signed recipient", directoryStore.LastProjection is WorkspaceProjection.Membership m &&
+            m.View.Principal == owner && self.GetProperty("principal").GetGuid()==owner && directoryStore.LastSeal==Hash(self.GetRawText()));
+        var members=(await Directory(membersRoute,admin,claimed.Workspace)).Doc!.Value;
+        Check("administrative member page seals rows cursor and limit", directoryStore.LastProjection is WorkspaceProjection.Members p &&
+            p.Workspace==claimed.Workspace && p.After==Guid.Empty && p.Limit==50 && p.Rows.Length==1 &&
+            members[0].GetProperty("principal").GetGuid()==owner && directoryStore.LastSeal==Hash(members.GetRawText()));
+        Check("member directory requires separate administrative scope", (await Directory(membersRoute,ordinary,claimed.Workspace)).Code==401);
+        directoryStore.Withdraw=true;
+        Check("withdrawal before member directory handoff withholds every row",(await Directory(membersRoute,admin,claimed.Workspace)) is { Code:404, Doc:null });
+        Check("withdrawal before current membership handoff withholds revision",(await Directory(membershipRoute,ordinary,claimed.Workspace)) is {Code:404, Doc:null});
+        directoryStore.Withdraw=false;
+        Check("foreign workspace has no administrative page",(await Directory(membersRoute,admin,Guid.NewGuid())) is {Code:404, Doc:null});
+    }
     directoryStore.Status=SchedulingStatus.Conflict;
     Check("directory withdrawal during lookup refuses stale page",(await Directory(directoryRoute,ordinary)).Code==409);
     directoryStore.Status=SchedulingStatus.Denied;
@@ -204,6 +257,13 @@ try
     var withdrawalReceipt=await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),withdrawn,store,default);
     Check("acknowledged withdrawal has a distinct matching DB receipt",withdrawalReceipt!=fence && store.Receipt==withdrawalReceipt);
     Check("issuer withdrawal conceals installation", (await Request("GET",good)).Code==404);
+    using (var removed=OwnerRevocationActivation.HoldCurrent(identity))
+    {
+        Revoke([]);
+        Check("staging cannot substitute a different revocation decision for the pinned bytes",
+            identity.ReauthenticatedOwner(good,CryptoEvidence.VerifiedClassical,"installation:bootstrap",removed.Allows)==null && !removed.Current());
+        Revoke([owner]);
+    }
 }
 finally { folder.Delete(true); }
 
@@ -261,9 +321,24 @@ sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJour
 }
 
 
-sealed class DirectoryStore(Guid owner,Guid workspace) : ReceiptSink,IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage
+sealed class DirectoryStore(Guid owner,Guid workspace,bool rejectHistory) : ReceiptSink,IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage,IWorkspaceMembershipReader,IWorkspaceMembersPageReader
 {
     public SchedulingStatus Status {get;set;}=SchedulingStatus.Applied;
+    public Task<WorkspaceMembership?> ReadMembershipAsync(Guid id,Guid principal,CancellationToken ct) =>
+        Task.FromResult<WorkspaceMembership?>(id==workspace && principal==owner ? new(id,principal,1,WorkspaceRole.Administrator,MembershipStatus.Active) : null);
+    public async Task<ImmutableArray<MembershipEvent>?> ReadMembershipHistoryAsync(Guid id,Guid actor,CancellationToken ct)
+    {
+        if (rejectHistory)
+            throw new Exception("A bounded member page cannot load full history.");
+        var member = await ReadMembershipAsync(id,actor,ct);
+        return member == null ? null : [new(member,null,DateTimeOffset.UnixEpoch)];
+    }
+    public async Task<ImmutableArray<WorkspaceMembership>?> ReadMembersPageAsync(Guid id,Guid actor,Guid after,int limit,CancellationToken ct)
+    {
+        if(after!=Guid.Empty || limit!=50) throw new Exception("Unexpected member page cursor or size.");
+        var member = await ReadMembershipAsync(id,actor,ct);
+        return member == null ? null : [member];
+    }
     public Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> current, CancellationToken ct)
     {
         if(actor!=owner || !current() || maximumRows!=51) throw new Exception("Incorrect page binding.");
@@ -281,12 +356,14 @@ sealed class DirectoryStore(Guid owner,Guid workspace) : ReceiptSink,IWorkspaceD
 abstract class ReceiptSink : IWorkspaceResponseDelivery
 {
     public volatile bool Withdraw;
+    public bool Conflict {get; set;}
     public string? LastSeal {get;private set;}
     public WorkspaceProjection? LastProjection {get;private set;}
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> bytes,
         Func<bool> current, Func<CancellationToken,Task> write, CancellationToken token)
     {
         if (actor==Guid.Empty || !current() || Withdraw) return SchedulingStatus.Denied;
+        if (Conflict) return SchedulingStatus.Conflict;
         LastProjection=projection;
         LastSeal=Convert.ToHexStringLower(SHA256.HashData(bytes.Span));
         await write(token);
