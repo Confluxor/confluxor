@@ -22,6 +22,8 @@ The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and 
 
 The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the four remaining partial requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)
 
+An optional POSIX provider cutover retires one local credential version and requires separate upstream denial evidence. [Provider withdrawal](docs/verification/v06-provider-credential-withdrawal.md)
+
 The optional POSIX management TLS cutover verifies listener drain and replacement trust before activation or rollback. Synthetic loopback TLS passed. Installed Worker HTTPS qualification remains open. [Deployment procedure](docs/deployment/management-tls-cutover.md)
 
 Managed POSIX OIDC uses the stock identity verifier to check credential withdrawal and retain approved revocations across activation and rollback. A linked non-owner principal can be withdrawn without changing the approved profile. External issuer and installed HTTPS qualification remain open. [OIDC cutover](docs/deployment/management-oidc-cutover.md)

@@ -73,17 +73,17 @@ internal sealed partial class InstallationManagementApi
             PublicLabel(after.Providers.Single(entry => entry.Id == provider).Model), target.Revision);
     }
 
-    private static async Task<(int Status, byte[]? Payload)> ProviderRegistrationLifecycle(HttpContext context,
+    private static async Task<GenerationReply> ProviderRegistrationLifecycle(HttpContext context,
         string? effect, Guid deployment, Guid actor, string grant, EngineeringGenerations? enrolled,
         IProviderRegistrationChangeStore? store, Func<bool> current, Func<IDisposable> hold, Func<IDisposable>? holdEpoch)
     {
-        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return (409, null);
+        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return new(409);
         var ct = context.RequestAborted;
         if (effect == null)
         {
             var state = await store.ReadEngineeringGenerationsAsync(deployment, ct);
             var selected = state.Selected?.Generation ?? enrolled.Approved.Default;
-            if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return (409, null);
+            if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return new(409);
             var active = enrolled.Views.Single(view => view.Generation == selected.Id);
             var offers = new List<RegistrationChoice>();
             foreach (var target in enrolled.Views.Where(view => view.Generation != selected.Id))
@@ -98,7 +98,7 @@ internal sealed partial class InstallationManagementApi
             }
             var page = new RegistrationPage(1, state.Version, enrolled.Approved.Revision, selected.Id,
                 enrolled.RunningGeneration, enrolled.LoadedVersion, offers.ToArray());
-            return (200, JsonSerializer.SerializeToUtf8Bytes(page, RegistrationWire.Default.RegistrationPage));
+            return new(200, JsonSerializer.SerializeToUtf8Bytes(page, RegistrationWire.Default.RegistrationPage));
         }
 
         var request = await ReadProviderChange(context, RegistrationWire.Default.RegistrationRequest);
@@ -111,7 +111,7 @@ internal sealed partial class InstallationManagementApi
             (declaring ? request.SourceVersion != null || request.Declaration != null :
                 request.SourceVersion is not > 0 || request.Declaration == null || request.Declaration == Guid.Empty ||
                 request.Declaration == request.Operation))
-            return (400, null);
+            return new(400);
         var op = RegistrationOperation(request.Operation);
         var command = new EngineeringGenerationCommand(op, request.ExpectedVersion, request.ExpectedInventory,
             declaring ? InstallationControlAction.Stage : InstallationControlAction.Activate,
@@ -129,21 +129,20 @@ internal sealed partial class InstallationManagementApi
                 generation.Id == request.Target && ProviderTransition(enrolled, state, generation, request.Provider)?.Action == request.Action &&
                 (declaring || declaration?.Operation == expectedDeclaration && declaration.Actor == actor));
         using var authority = hold();
-        if (!current()) return (403, null);
-        if (!enrolled.CurrentFiles()) return (409, null);
+        if (!current()) return new(403);
+        if (!enrolled.CurrentFiles()) return new(409);
         IDisposable? lease;
         try { lease = holdEpoch?.Invoke(); }
         catch (Exception failure) when (failure is IOException or InvalidOperationException or UnauthorizedAccessException)
-        { return (403, null); }
+        { return new(403); }
         using (lease)
         {
             var result = await store.ChangeProviderRegistrationAsync(deployment, actor, grant, approved, command,
                 new(RegistrationSeal(request, declaring), declarationDigest), () => enrolled.CurrentFiles() && current(), ct);
-            return result.Event is not { } saved ? (result.Status, null) :
-                (result.Status, JsonSerializer.SerializeToUtf8Bytes(new RegistrationReceipt(1, request.Operation, actor, request.Provider,
+            return GenerationReply.Complete(result, op, saved =>
+                JsonSerializer.SerializeToUtf8Bytes(new RegistrationReceipt(1, request.Operation, actor, request.Provider,
                     request.Action, effect, saved.Version, saved.Generation.Id, saved.Generation.Revision, saved.Inventory,
-                    request.ExpectedBase, request.Declaration, request.SourceVersion, !declaring),
-                    RegistrationWire.Default.RegistrationReceipt));
+                    request.ExpectedBase, request.Declaration, request.SourceVersion, !declaring), RegistrationWire.Default.RegistrationReceipt));
         }
     }
 }

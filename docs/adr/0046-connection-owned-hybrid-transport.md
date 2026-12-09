@@ -66,7 +66,12 @@ transitive notices, binary signing and all supported target operating
 systems and architectures require review for distribution. No production
 dependency or peer configuration changed. [curl release archive](https://curl.se/download.html) · [Buildroot source digest](https://lists.busybox.net/pipermail/buildroot/2026-October/814216.html) · [curl licence](https://curl.se/docs/copyright.html) · [OpenSSL licence](https://www.openssl.org/source/license.html)
 
-The Git branch adapter now accepts an explicit classical HTTPS peer SPKI pin
-for its exact repository URL. SSH and strict HTTPS selections fail at
-admission. Verified same-connection hybrid negotiation for each Git transfer
-remains an implementation gate, independent of provider HTTPS and guest SSH.
+The stock Git branch adapter accepts an explicit classical HTTPS peer SPKI
+pin for its exact repository URL. Its separately qualified POSIX hybrid
+OpenSSH route restricts initial exchange and rekeys to the singleton approved
+group. The pinned host helper checks the initial connection's group before
+allowing user authentication, and final evidence checks the same Git
+invocation's negotiated groups. Strict Git-owned HTTPS remains unavailable
+until its actual helper can enforce the required group before authentication.
+Both Git paths retain independent target qualification. Provider HTTPS and
+guest SSH supply evidence for their own connections.

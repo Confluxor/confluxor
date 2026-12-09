@@ -98,32 +98,32 @@ internal sealed partial class InstallationManagementApi
         catch (Exception error) when (error is JsonException or EndOfStreamException) { return null; }
     }
 
-    private static async Task<(int Status, byte[]? Payload)> ProviderConfigurationLifecycle(HttpContext context,
+    private static async Task<GenerationReply> ProviderConfigurationLifecycle(HttpContext context,
         string? action, Guid deployment, Guid actor, string grant, ManagementOperationalConfiguration config,
         EngineeringGenerations? enrolled, IEngineeringGenerationStore? store, Func<bool> current, Func<IDisposable> hold)
     {
         var ct = context.RequestAborted;
         if (enrolled == null)
             return action == null
-                ? (200, JsonSerializer.SerializeToUtf8Bytes(new ProviderConfigurationState(1, "deployment", 0, null,
+                ? new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderConfigurationState(1, "deployment", 0, null,
                     null, null, 0, null, null, [], [], config.DispatchEnabled, []), ProviderConfigWire.Default.ProviderConfigurationState))
-                : (409, null);
-        if (store == null) return (503, null);
-        if (!enrolled.CurrentFiles()) return (409, null);
+                : new(409);
+        if (store == null) return new(503, null);
+        if (!enrolled.CurrentFiles()) return new(409, null);
         if (action is null or "plan")
         {
             var plan = action == "plan" ? await ReadProviderChange(context, ProviderConfigWire.Default.ProviderPlanRequest) : null;
             if (action == "plan" && (plan is not { Version: 1, ExpectedVersion: >= 0 } || plan.Generation == Guid.Empty ||
-                !EngineeringGenerationInventory.Digest(plan.ExpectedInventory))) return (400, null);
+                !EngineeringGenerationInventory.Digest(plan.ExpectedInventory))) return new(400, null);
             var state = await store.ReadEngineeringGenerationsAsync(deployment, ct);
             if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) ||
-                state.Selected is { } selected && !enrolled.Approved.Approved(selected.Generation)) return (409, null);
+                state.Selected is { } selected && !enrolled.Approved.Approved(selected.Generation)) return new(409, null);
             if (plan != null)
             {
-                if (plan.ExpectedVersion != state.Version || plan.ExpectedInventory != enrolled.Approved.Revision) return (409, null);
+                if (plan.ExpectedVersion != state.Version || plan.ExpectedInventory != enrolled.Approved.Revision) return new(409, null);
                 var target = enrolled.Views.SingleOrDefault(view => view.Generation == plan.Generation);
-                if (target == null || !CurrentProviderSelection(enrolled, new(target.Generation, target.Revision))) return (422, null);
-                return (200, JsonSerializer.SerializeToUtf8Bytes(new ProviderPlan(1, state.Version, plan.ExpectedInventory,
+                if (target == null || !CurrentProviderSelection(enrolled, new(target.Generation, target.Revision))) return new(422, null);
+                return new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderPlan(1, state.Version, plan.ExpectedInventory,
                     target.Generation, target.Revision, PlanSeal(state.Version, plan.ExpectedInventory, target.Generation, target.Revision), true),
                     ProviderConfigWire.Default.ProviderPlan));
             }
@@ -135,7 +135,7 @@ internal sealed partial class InstallationManagementApi
                 enrolled.Approved.Default.Id, enrolled.RunningGeneration, enrolled.LoadedVersion, ProjectSelection(state.Selected),
                 ProjectSelection(state.Latest), rollback, enrolled.Views.Select(v => ProjectProviderProfile(enrolled, v)).ToArray(),
                 config.DispatchEnabled, config.DisabledProviders.Where(provider => PublicProvider(provider) != null).ToArray());
-            return (200, JsonSerializer.SerializeToUtf8Bytes(view, ProviderConfigWire.Default.ProviderConfigurationState));
+            return new(200, JsonSerializer.SerializeToUtf8Bytes(view, ProviderConfigWire.Default.ProviderConfigurationState));
         }
 
         EngineeringGenerationCommand command;
@@ -143,28 +143,28 @@ internal sealed partial class InstallationManagementApi
         {
             var stage = await ReadProviderChange(context, ProviderConfigWire.Default.ProviderStageRequest);
             if (stage is not { Version: 1, ExpectedVersion: >= 0 } || stage.Operation == Guid.Empty || stage.Generation == Guid.Empty ||
-                !EngineeringGenerationInventory.Digest(stage.ExpectedInventory) || !EngineeringGenerationInventory.Digest(stage.PlanDigest)) return (400, null);
+                !EngineeringGenerationInventory.Digest(stage.ExpectedInventory) || !EngineeringGenerationInventory.Digest(stage.PlanDigest)) return new(400, null);
             var target = enrolled.Views.SingleOrDefault(view => view.Generation == stage.Generation);
-            if (target == null) return (422, null);
-            if (stage.PlanDigest != PlanSeal(stage.ExpectedVersion, stage.ExpectedInventory, stage.Generation, target.Revision)) return (409, null);
+            if (target == null) return new(422, null);
+            if (stage.PlanDigest != PlanSeal(stage.ExpectedVersion, stage.ExpectedInventory, stage.Generation, target.Revision)) return new(409, null);
             command = new(stage.Operation, stage.ExpectedVersion, stage.ExpectedInventory, InstallationControlAction.Stage, 0, stage.Generation);
         }
         else if (action is "activate" or "rollback")
         {
             var transition = await ReadProviderChange(context, GenerationWire.Default.GenerationRequest);
-            if (transition is not { Version: 1, Generation: null } || transition.Operation == Guid.Empty) return (400, null);
+            if (transition is not { Version: 1, Generation: null } || transition.Operation == Guid.Empty) return new(400, null);
             command = new(transition.Operation, transition.ExpectedVersion, transition.ExpectedInventory,
                 action == "activate" ? InstallationControlAction.Activate : InstallationControlAction.Rollback, transition.SourceVersion, null);
         }
-        else return (400, null);
+        else return new(400, null);
         using var authority = hold();
-        if (!current()) return (403, null);
-        if (!enrolled.CurrentFiles()) return (409, null);
+        if (!current()) return new(403, null);
+        if (!enrolled.CurrentFiles()) return new(409, null);
         var qualified = enrolled.Approved.WithSelectionCheck(value => CurrentProviderSelection(enrolled, value));
         var result = await store.ChangeEngineeringGenerationAsync(deployment, actor, grant, qualified, command,
             () => enrolled.CurrentFiles() && current(), ct);
-        return (result.Status, result.Event == null ? null :
-            JsonSerializer.SerializeToUtf8Bytes(GenerationResponse(result.Event)!, GenerationWire.Default.GenerationEvent));
+        return GenerationReply.Complete(result, command.Operation,
+            saved => JsonSerializer.SerializeToUtf8Bytes(GenerationResponse(saved)!, GenerationWire.Default.GenerationEvent));
     }
 
     private static string? ProviderConfigurationEffect(string? action) => action switch

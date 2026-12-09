@@ -1,6 +1,7 @@
 """Serialize operator-controlled credential cutover and rollback with exact backend receipts."""
 import argparse
 import hashlib
+import hmac
 import os
 import importlib.util
 from pathlib import Path
@@ -19,6 +20,8 @@ LISTENER_OBSERVATION = "orchestrix-management-tls-loopback-v1"
 OIDC_OBSERVATION = "orchestrix-management-oidc-v1"
 OIDC_WITHDRAWAL_OBSERVATION = "orchestrix-management-oidc-principal-v1"
 OIDC_WITHDRAWAL_CHECKS = {"priorTargetAuthorized", "withdrawnIdentityDenied", "controlIdentityVerified"}
+PROVIDER_WITHDRAWAL_CHECKS = {"oldActivationFenced", "oldRuntimeDrained", "oldUpstreamCredentialDenied",
+                              "newScopedCredentialVerified"}
 
 CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
@@ -41,7 +44,7 @@ def validate_artifacts(artifacts):
         storage.digest(pin)
 
 
-def backend_proofs(path, pin, expected, generation, *, principal_withdrawal=False):
+def backend_proofs(path, pin, expected, generation, *, principal_withdrawal=False, provider_withdrawal=False):
     proof = storage.load(path, storage.digest(pin))
     storage.expect(proof, ("version", "generation", "backends"))
     if proof["generation"] != generation or not isinstance(proof["backends"], dict) or proof["backends"].keys() != expected.keys():
@@ -51,6 +54,8 @@ def backend_proofs(path, pin, expected, generation, *, principal_withdrawal=Fals
             raise ValueError("credential proof identifies another artifact")
         storage.digest(entry["observation"])
         checks = OIDC_WITHDRAWAL_CHECKS if principal_withdrawal else CHECKS[backend]
+        if provider_withdrawal:
+            checks = PROVIDER_WITHDRAWAL_CHECKS
         if not isinstance(entry["checks"], dict) or entry["checks"].keys() != checks or any(
                 value is not True for value in entry["checks"].values()):
             raise ValueError("credential proof did not demonstrate all backend conditions")
@@ -110,6 +115,88 @@ def principal_id(value):
     if identity.int == 0 or str(identity) != value.lower():
         raise ValueError("invalid withdrawn principal")
     return identity
+
+
+def provider_inventory(path, pin):
+    with rotation.archive.private_input(Path(path), single_link=True) as source:
+        data = source.read(32769)
+    if not 0 < len(data) <= 32768:
+        raise ValueError("invalid provider custody inventory size")
+    rotation.archive.check_digest(hashlib.sha256(data).hexdigest(), storage.digest(pin))
+    value = rotation.decode(data)
+    storage.expect(value, ("version", "routes"))
+    if not isinstance(value["routes"], list) or not 1 <= len(value["routes"]) <= 16:
+        raise ValueError("invalid provider custody inventory")
+    entries = {}
+    versions = set()
+    for route in value["routes"]:
+        if not isinstance(route, dict) or set(route) != {"provider", "model", "binding", "credentialVersion", "commitment"}:
+            raise ValueError("invalid provider custody route")
+        provider = route["provider"]
+        binding = route["binding"]
+        version = principal_id(route["credentialVersion"])
+        storage.digest(route["commitment"])
+        if (not isinstance(provider, str) or not 1 <= len(provider) <= 128 or provider in entries or version in versions or
+                not isinstance(route["model"], str) or not 1 <= len(route["model"]) <= 256 or
+                not isinstance(binding, str) or not binding.startswith("ORCHESTRIX_GATEWAY_TOKEN_") or
+                len(binding) != len("ORCHESTRIX_GATEWAY_TOKEN_") + 64 or
+                any(character not in "0123456789ABCDEF" for character in binding[-64:])):
+            raise ValueError("invalid provider custody binding")
+        entries[provider] = route
+        versions.add(version)
+    return entries
+
+
+def verify_provider_custody(custody, route):
+    version = principal_id(route["credentialVersion"])
+    with rotation.archive.private_input(custody / (version.hex + ".cred"), single_link=True) as source:
+        key = source.read(32)
+        envelope = source.read(8193)
+    if len(key) != 32 or not 0 < len(envelope) <= 8192:
+        raise ValueError("invalid staged provider custody")
+    rotation.archive.check_digest(hmac.digest(key, envelope, "sha256").hex(), route["commitment"])
+
+
+def provider_tombstone(state):
+    plan = state["providerRetirement"]
+    storage.expect(plan, ("version", "custody", "previousInventory", "replacementInventory", "credentialVersion"))
+    initial = state["priorArtifacts"]
+    selected = state["artifacts"]
+    if initial.keys() != selected.keys() or "provider" not in initial or initial["provider"] == selected["provider"] or any(
+            initial[backend] != selected[backend] for backend in initial if backend != "provider"):
+        raise ValueError("provider withdrawal requires a single changed backend")
+    previous = provider_inventory(plan["previousInventory"], initial["provider"])
+    replacement = provider_inventory(plan["replacementInventory"], selected["provider"])
+    version = principal_id(plan["credentialVersion"])
+    changed = [provider for provider, route in previous.items() if principal_id(route["credentialVersion"]) == version]
+    if len(changed) != 1 or previous.keys() != replacement.keys() or any(
+            principal_id(route["credentialVersion"]) == version for route in replacement.values()):
+        raise ValueError("old provider version must leave the exact inventory")
+    provider = changed[0]
+    if (any(previous[key] != replacement[key] for key in previous if key != provider) or
+            any(previous[provider][key] != replacement[provider][key] for key in ("provider", "model", "binding")) or
+            previous[provider]["commitment"] == replacement[provider]["commitment"]):
+        raise ValueError("provider withdrawal must preserve every other credential and route")
+    custody = Path(plan["custody"])
+    retired_versions = {principal_id(item) for item in state.get("retiredProviderVersions", [])}
+    for route in replacement.values():
+        remaining = principal_id(route["credentialVersion"])
+        if remaining in retired_versions or rotation.present(custody / (remaining.hex + ".retired")):
+            raise ValueError("replacement inventory contains a retired provider version")
+    verify_provider_custody(custody, previous[provider])
+    verify_provider_custody(custody, replacement[provider])
+    path = custody / (version.hex + ".retired")
+    rotation.archive.private_parent(path)
+    return path, {"version": 1, "epoch": seal(state), "credentialVersion": str(version),
+                  "previousInventory": initial["provider"], "replacementInventory": selected["provider"]}
+
+
+def retain_provider_tombstone(state, *, write=False):
+    path, receipt = provider_tombstone(state)
+    if write and not rotation.present(path):
+        rotation.write_json(path, receipt)
+    if storage.load(path) != receipt:
+        raise ValueError("provider withdrawal lacks its exact durable local receipt")
 
 
 def revocation_floor(state, pin):
@@ -251,8 +338,8 @@ def operate(args):
                 fields += ("managementListener",)
             if "managementOidc" in approval:
                 fields += ("managementOidc", "oidcRevocations")
-        if args.operation == "fence" and isinstance(approval, dict) and "oidcWithdrawal" in approval:
-            fields += ("oidcWithdrawal",)
+        if args.operation == "fence" and isinstance(approval, dict):
+            fields += tuple(field for field in ("oidcWithdrawal", "providerRetirement") if field in approval)
         storage.expect(approval, fields)
         if approval["operation"] != args.operation:
             raise ValueError("credential operation differs from approval")
@@ -261,8 +348,12 @@ def operate(args):
         generation = storage.epoch(approval["generation"])
         state = storage.load(path) if rotation.present(path) else None
         if state and state["approval"] == args.approval_sha256:
+            if "providerRetirement" in state:
+                retain_provider_tombstone(state, write=True)
             return state
         enrolled = {}
+        if state and "retiredProviderVersions" in state:
+            enrolled["retiredProviderVersions"] = state["retiredProviderVersions"]
         if args.operation == "initialize":
             if state is not None or approval["prior"] is not None or generation != 1:
                 raise ValueError("credential epoch is already initialized")
@@ -282,6 +373,9 @@ def operate(args):
                     artifacts.keys() != state["artifacts"].keys() or approval["proof"] is not None):
                 raise ValueError("cutover requires an exact next fenced epoch")
             principal_withdrawal = "oidcWithdrawal" in approval
+            provider_withdrawal = "providerRetirement" in approval
+            if principal_withdrawal and provider_withdrawal:
+                raise ValueError("withdrawals must be independently approved")
             if principal_withdrawal:
                 if artifacts != state["artifacts"] or "managementOidc" not in state:
                     raise ValueError("principal withdrawal requires unchanged enrolled OIDC artifacts")
@@ -295,11 +389,30 @@ def operate(args):
                     fenced[field] = state[field]
             if principal_withdrawal:
                 fenced["oidcWithdrawal"] = approval["oidcWithdrawal"]
+            if provider_withdrawal:
+                fenced["providerRetirement"] = approval["providerRetirement"]
+                version = str(principal_id(fenced["providerRetirement"]["credentialVersion"]))
+                retired = enrolled.get("retiredProviderVersions", [])
+                if version in retired or len(retired) >= 1024:
+                    raise ValueError("provider retirement is already recorded or the retained floor is full")
+                enrolled["retiredProviderVersions"] = [*retired, version]
+            if "retiredProviderVersions" in enrolled:
+                fenced["retiredProviderVersions"] = enrolled["retiredProviderVersions"]
+            if provider_withdrawal:
+                retirement_path, retirement_receipt = provider_tombstone(fenced)
+                if rotation.present(retirement_path) and storage.load(retirement_path) != retirement_receipt:
+                    raise ValueError("provider version already has another retirement receipt")
             publish(root, fenced)
+            if provider_withdrawal:
+                retain_provider_tombstone(fenced, write=True)
             return fenced
         else:
             if state["phase"] != "fenced" or state["generation"] != generation:
                 raise ValueError("cutover must follow the acknowledged fence")
+            if "providerRetirement" in state:
+                if args.operation != "activate":
+                    raise ValueError("a withdrawn provider version cannot return to service")
+                retain_provider_tombstone(state)
             require_completed_login_cutover(root, state, args.operation)
             expected = state["artifacts"] if args.operation == "activate" else state["priorArtifacts"]
             if artifacts != expected:
@@ -310,8 +423,11 @@ def operate(args):
         if args.proof is None:
             raise ValueError("independently obtained backend proof is required")
         principal_withdrawal = args.operation != "initialize" and "oidcWithdrawal" in state
-        expected = {"oidc": artifacts["oidc"]} if principal_withdrawal else artifacts
-        proofs = backend_proofs(args.proof, approval["proof"], expected, generation, principal_withdrawal=principal_withdrawal)
+        provider_withdrawal = args.operation != "initialize" and "providerRetirement" in state
+        expected = ({"oidc": artifacts["oidc"]} if principal_withdrawal else
+                    {"provider": artifacts["provider"]} if provider_withdrawal else artifacts)
+        proofs = backend_proofs(args.proof, approval["proof"], expected, generation,
+                                principal_withdrawal=principal_withdrawal, provider_withdrawal=provider_withdrawal)
         if principal_withdrawal:
             enrolled.update(managementOidc=state["managementOidc"],
                             oidcRevocations=require_completed_principal_withdrawal(root, state, proofs))

@@ -2,6 +2,8 @@
   "unit": {
     "tests/recovery-receipt.unit.tsx :: retrieves the exact terminal receipt without enabling settlement": 1,
     "tests/recovery-receipt.unit.tsx :: withholds a mismatched or withdrawn recovery receipt": 1,
+    "tests/personal-incidents.unit.tsx :: binds retained incident evidence to the exact workspace run and displays coverage": 1,
+    "tests/personal-incidents.unit.tsx :: withholds incident evidence returned for a different run": 1,
     "tests/engineering-execution.unit.tsx :: validates execution mechanism, partition and listener readiness without exposing source paths": 1,
     "tests/engineering-execution.unit.tsx :: uses the exact execution declaration for portal activation and reports pending Worker restart": 1,
     "tests/engineering-routing.unit.tsx :: rejects malformed or duplicate approved variants and withholds private input": 1,
@@ -915,6 +917,7 @@
     "test_integrated_credential_reference_custody": 1,
     "test_integrated_directory_onboarding_and_withdrawal": 1,
     "test_integrated_engineering_generation_restart_and_rollback": 1,
+    "test_integrated_execution_profile_parity": 1,
     "test_integrated_managed_policy_restart_and_rollback": 1,
     "test_integrated_personal_workspace_bootstrap": 1,
     "test_integrated_terminal_billing_reconciliation": 1,

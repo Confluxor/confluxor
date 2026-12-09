@@ -231,7 +231,7 @@ public static class ManagementHost
             };
             var engineeringFault = 0;
             var stateDirectory = AbsolutePath("STATE_DIR");
-            using var queue = new QueueState(stateDirectory, capacity, epoch);
+            using var queue = QueueState.OpenHosted(stateDirectory, capacity, epoch);
             var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
             {
                 null or "enabled" => true,
@@ -454,7 +454,8 @@ public static class ManagementHost
                     WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport);
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
-                            "workspace:read",ApiIdentityKind.User,Transport(context)));
+                            "workspace:read",ApiIdentityKind.User,epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context)),
+                            epoch is null ? null : epoch.HoldActiveEpoch);
                     if (reconciliation != null) ReconciliationApi.Map(app, reconciliation, identity, Transport);
                     if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport, requireDurable: true);
                 }

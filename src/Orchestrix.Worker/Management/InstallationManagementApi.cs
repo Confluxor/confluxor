@@ -447,21 +447,33 @@ internal sealed partial class InstallationManagementApi
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    (status,lifecyclePayload) = engineeringExecution
-                        ? await EngineeringExecutionLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
-                            journal as IEngineeringExecutionChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch, ready)
-                        : engineeringRouting ? await EngineeringRoutingLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
-                            journal as IEngineeringRoutingChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
-                        : providerRegistration ? await ProviderRegistrationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
-                            journal as IProviderRegistrationChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
-                        : operation == ProviderConfigurationRead ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
-                            journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
-                        : operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
-                        deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) : operation == EngineeringRead || EngineeringMutation(operation)
-                        ? await GenerationLifecycle(context,operation!,deployment,actor.PrincipalId,activeGrant,generations,
-                            journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
-                        : await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
-                        journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
+                    if (engineeringExecution || engineeringRouting || providerRegistration ||
+                        operation is ProviderConfigurationRead or EngineeringRead || EngineeringMutation(operation))
+                    {
+                        var generation = engineeringExecution
+                            ? await EngineeringExecutionLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                                journal as IEngineeringExecutionChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch, ready)
+                            : engineeringRouting
+                            ? await EngineeringRoutingLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                                journal as IEngineeringRoutingChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
+                            : providerRegistration
+                            ? await ProviderRegistrationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                                journal as IProviderRegistrationChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
+                            : operation == ProviderConfigurationRead
+                            ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
+                                journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
+                            : await GenerationLifecycle(context,operation!,deployment,actor.PrincipalId,activeGrant,generations,
+                                journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
+                        (status, lifecyclePayload) = (generation.Status, generation.Payload);
+                        if (generation.Operation is { } operationId)
+                            decision = decision with { Request = operationId };
+                    }
+                    else
+                        (status, lifecyclePayload) = operation == ManageFunding
+                            ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
+                                deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false))
+                            : await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
+                                journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
                     if (lifecyclePayload == null)
                     {
                         await Record(decision with { Outcome = status == 409 ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied },false);

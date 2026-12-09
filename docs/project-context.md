@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+An optional POSIX provider withdrawal records an exact retired UUID and requires an independently pinned upstream denial observation. The strict stock gateway and disposable HTTPS issuer passed the interrupted recovery fixture. Third-party issuer administration and composed ingress remain open. [Provider withdrawal](verification/v06-provider-credential-withdrawal.md)
+
 The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings, personal provisioning, workspace naming, installed provider model discovery and bounded personal-run governance. The authenticated console and headless CLI share Worker operations. The owner reported 119 native website cases passing at `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Branding, final website selection and visual baseline approval remain owner decisions. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)
 
 The installation incident read binds the configured operations source and current installation grant through an exact response handoff. Focused component and HTTP/CLI checks pass. Native PostgreSQL qualification remains open. [Installation incident evidence](frontend/v06.1/installation-incidents.md)

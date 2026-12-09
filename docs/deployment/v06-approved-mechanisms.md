@@ -50,6 +50,16 @@ consumer authorization remains separate. [Envoy template](../../deploy/managemen
 
 For a managed ingress trust rollover, include the `ingress-trust` backend in the operator credential epoch. Its artifact is SHA-256 of the ASCII lines `orchestrix-ingress-trust-v1`, lowercase SHA-256 of the DER issuing certificate and lowercase SHA-256 of the DER forwarding client certificate, each terminated by LF. The chain engine and peer pin use those same loaded inputs. Each handshake and forwarded request checks the process epoch. A fenced process cannot resume under a later epoch. Activate or roll back through the credential coordinator with independent receipts for former-hop drain, old-root and peer denial, new-peer acceptance and request-bound evidence. Installed Envoy and cross-platform negotiation still require native qualification.
 
+Stage each trust version in the Worker versions mount and keep its matching
+Envoy certificate and private key in separately controlled custody. Render the
+Envoy template against the approved forwarder material. Publish the exact
+`fence` through `deploy/recovery/credential-epoch.py`, drain both former
+processes, and obtain the independently pinned backend proof. Use `activate`
+for the proposed trust, or `rollback` while fenced to restore the independently
+approved prior trust. Restart both processes with the exact selected version.
+If terminal publication was interrupted, replay its exact command before
+another transition. [Rollover verification](../verification/v06-ingress-trust-rollover.md)
+
 The current Npgsql 10.0.4 option callback receives .NET's
 `SslClientAuthenticationOptions`. The supported surface has protocol and
 cipher policy but lacks a named-group restriction or negotiated-group accessor
@@ -70,14 +80,21 @@ the existing checkpoint and ownership mechanism. Native Windows x64 and ARM64
 binaries and installed rekey behavior are qualification gates.
 [Guest execution settings](../../deploy/engineering/README.md)
 
-Git's local snapshot helper performs no network transfer. Git-owned HTTPS
-publication uses a separate Git process with its own network transport. Peer
-and protocol options in Git do not expose the selected group on that
-connection. A typed GitHub API request using libcurl qualifies only itself.
-Git-owned SSH needs separate host, executable, credential and repository
-binding, and a proof across the Git invocation's rekey. The supervised guest
-SSH session supplies evidence only for its own execution path. Strict Git-owned
-network transfer remains unsupported. [Git transport options](https://git-scm.com/docs/git-config)
+Git's local snapshot helper performs no network transfer. Stock publication
+can select `https-classical` with an exact repository, a dedicated credential,
+verified chain and hostname, and a repository-specific peer SPKI pin.
+`ssh-hybrid` selects the separately qualified POSIX OpenSSH transport. Its
+exact client and host-check executable, repository, credential and host key
+bind the Git invocation. The client restricts initial key exchange and rekeys
+to `mlkem768x25519-sha256`. The host check requires evidence of the initial
+group before user authentication, and the transfer's retained evidence is
+checked on completion. Native target qualification is tracked separately.
+
+Git-owned strict HTTPS remains unavailable. Its HTTPS helper has no maintained
+pre-authentication group restriction or same-connection group proof. A typed
+GitHub API request using libcurl qualifies its own transfer. The supervised
+guest SSH session supplies separate evidence for its execution path.
+[Connection ownership and evidence](../adr/0046-connection-owned-hybrid-transport.md)
 
 ## Archive sets and credential transitions
 
@@ -112,6 +129,16 @@ Npgsql clears the local pool when a fenced checkout is attempted. Backend
 authorities still perform and prove server-side credential revocation and
 physical-session retirement. The typed cutover proof must show the relevant
 old-credential refusal, current trust or identity and verified replacement.
+The hosted diagnostic queue requires a canonical POSIX coordinator marker
+named `credential-epoch.json` and its private stable `rotation.lock` for
+durable queue writes when a credential epoch is configured. This applies
+to marker-only and managed-listener profiles. Admission and completion hold a
+shared lease through snapshot replacement. When the coordinator holds the
+exclusive lease, the Worker refuses new admissions or leaves queued work
+pending without changing the snapshot. Uncoordinated epoch profiles cannot
+write queue state. Queue deployments without a credential epoch continue to
+use their local queue ownership.
+
 On rollback, use an independently confirmed new epoch with verified restored
 material. The credential command deliberately depends on independently
 witnessed backend proofs. The optional [PostgreSQL runtime-login command](postgres-login-cutover.md) performs server-side withdrawal, physical-session retirement, observation of a separately staged replacement and admission while the Worker stays fenced. Independent login checks, installed interruption qualification and other backend lifecycle operations remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)
@@ -150,7 +177,30 @@ On POSIX the Worker selects a provider custody inventory with the existing crede
 
 Use the signed gateway route's existing credential binding. The custodian supplies the adapter's JSON credential envelope on private redirected standard input to `dotnet Orchestrix.Worker.dll provider-credential-version stage PRIVATE_DIRECTORY VERSION_UUID`. Staging creates a new service-owned, mode-0600 file exclusively. Only the public HMAC-SHA256 commitment is returned. Record this in the approved inventory. Its fresh, private, random 256-bit key stays in the staged version. The Worker verifies the commitment over the exact credential before use. Replacing either the file or its contents under the same UUID is refused. Use `provider-credential-version inspect PRIVATE_DIRECTORY VERSION_UUID` to recover the commitment after an ambiguous staging result. Assign fresh UUIDs to replacements and retain earlier versions according to custody policy. Every signed route must have one exact matching provider, model and binding. A selected provider epoch refuses unsupported catalog or storage combinations. An invocation with missing, withdrawn or unusable custody does not fall back to an environment token.
 
-The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence only after these local readers release it. Before activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. A local version selection cannot prove the upstream issuer revoked a token. Server-side credential administration and Windows custody still require their own mechanisms and qualification. No provider sign-in or live request is needed for the disposable custody fixture.
+The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence after those local readers release it. Before an ordinary activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. Server-side credential administration and Windows custody require separate mechanisms and qualification.
+
+### Retire one POSIX provider version
+
+Include `providerRetirement` in the independently pinned next `fence` approval.
+Its version-1 fields are `custody`, `previousInventory`,
+`replacementInventory` and `credentialVersion`. Use the same canonical private
+custody directory as the Worker and supply private copies of the two exact
+inventories and the old credential UUID. The fence changes the provider
+artifact alone. The replacement keeps all route bindings and replaces the
+selected UUID and commitment. The coordinator fences the Worker before writing
+the durable local retirement marker in custody. Replay the exact fence if the
+marker write is interrupted. The Worker refuses retired UUIDs in the active
+epoch floor and in private custody. Retained private envelope bytes and
+historical archive readers continue to follow their separate custody policies.
+
+The independently approved terminal proof contains the provider entry with
+`oldActivationFenced`, `oldRuntimeDrained`, `oldUpstreamCredentialDenied`
+and `newScopedCredentialVerified`. The upstream fact must come from the
+selected external credential authority. Local retirement does not supply it.
+The dedicated withdrawal resumes forward to the exact replacement. A return
+to the retired version is refused. External service administration and any
+potentially billable verification still require their own operator authority.
+[Disposable verification](../verification/v06-provider-credential-withdrawal.md)
 
 ### Selecting retained backend versions across restart and rollback
 

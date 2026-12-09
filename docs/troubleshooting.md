@@ -628,3 +628,13 @@ under fresh exact approval for the same fence. Reapply the approved selected
 floor if the live file was restored to an earlier version, then replay the
 exact terminal approval. An earlier live file leaves the Worker unable to
 start under the committed epoch. [Withdrawal recovery](deployment/management-oidc-cutover.md#withdraw-a-principal-without-changing-the-profile)
+
+### Provider retirement left the epoch fenced
+
+Check that both approved inventories and custody envelopes are still present
+under their original paths. Replay the exact fence approval to complete local
+retirement. Verify denial of the old credential and access with the selected
+replacement against the upstream authority before producing the separate
+activation approval. If the terminal checkpoint was written before marker
+publication was interrupted, replay the exact activation.
+[Provider retirement procedure](deployment/v06-approved-mechanisms.md#retire-one-posix-provider-version)
