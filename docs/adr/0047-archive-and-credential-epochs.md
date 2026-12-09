@@ -35,3 +35,12 @@ session revocation remain separate controls.
 The optional local PostgreSQL login operator uses the existing epoch lock and independently pinned public credential version. It preserves server audit settings and requires separately authorised replacement staging. Backend phase acknowledgements remain separate from independent login and checkout proofs. Native qualification must demonstrate both lineages. [PostgreSQL login cutover](../deployment/postgres-login-cutover.md)
 
 Stock Worker runtime pools enrolled in PostgreSQL login or trust epochs hold the shared credential coordinator for each checkout through physical return. The exclusive epoch fence waits for quiescence by refusing an overlapping activation. After fencing, the Worker retires the source, clears pooled idle connections and stops. The backend-specific proof still requires disappearance of the former PostgreSQL session identities and independent new trust or login checks. [Enrolled pool retirement](../deployment/postgres-login-cutover.md#retiring-enrolled-postgresql-pools)
+
+
+The opt-in POSIX direct listener binds exact topology at epoch initialization.
+The Worker releases its exclusive listener lease after host disposal. Once
+fenced, an operator takes the same lease and observes a real loopback TLS
+exchange plus former-client-trust denial. The coordinator requires the exact
+confirmed journal before publication. A retained rollback intent prevents
+forward publication. Activation of Kestrel and the actual target configuration
+receive independent native evidence. [Managed listener cutover](../deployment/management-tls-cutover.md)

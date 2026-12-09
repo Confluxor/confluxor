@@ -14,6 +14,8 @@ Delegated provider restrictions intersect current workspace authority with insta
 
 V06 continuation admission and incident administration use the PostgreSQL scheduler authority lock and mandatory governance evidence. A separate read-only checkpoint validates the Build lease and accounting before local verification. Credential epochs bind selected public artifacts to one Worker lifetime. The NTFS archive set keeps inventory and rotation in a private, exclusively held custody directory. [Implementation and gaps](../verification/v06-native-closure-progress.md)
 
+An enrolled POSIX TLS listener holds an exclusive process lease through Kestrel disposal. While the Worker is fenced, the operator must obtain that lease and validate the exact selected loopback leaf before the coordinator can publish activation or rollback. [Credential activation diagram](diagrams.md#v06-continuation-and-credential-activation-boundaries)
+
 The management cancellation, incident and reporting write paths pass
 the current HTTP identity into their trusted effect boundary. Native
 Windows single-archive recipient rotation reuses the existing private NTFS

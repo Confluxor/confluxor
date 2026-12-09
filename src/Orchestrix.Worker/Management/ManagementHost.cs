@@ -217,16 +217,14 @@ public static class ManagementHost
                 new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin, ownerRegistration, identity?.Owner);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
-            var protocols = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") switch
+            var minimumTls = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MIN_TLS") ?? "1.2";
+            var protocols = minimumTls switch
             {
-                null or "1.2" => SslProtocols.Tls12 | SslProtocols.Tls13,
+                "1.2" => SslProtocols.Tls12 | SslProtocols.Tls13,
                 "1.3" => SslProtocols.Tls13,
                 _ => throw new InvalidOperationException("Invalid management TLS policy.")
             };
             var engineeringFault = 0;
-            using var certificate = LoadEpochListener(epoch);
-            if (epoch?.Selects("management-tls") == true)
-                epoch.RequireArtifact("management-tls", certificate.RawData);
             var stateDirectory = AbsolutePath("STATE_DIR");
             using var queue = new QueueState(stateDirectory, capacity);
             var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
@@ -238,6 +236,10 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
+            using var certificate = LoadEpochListener(epoch);
+            if (epoch?.Selects("management-tls") == true)
+                epoch.RequireArtifact("management-tls", certificate.RawData);
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
             if (ingressEpoch != null && ingressPort == 0)
                 throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");

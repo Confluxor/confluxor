@@ -1574,4 +1574,10 @@ flowchart LR
     Host --> OIDC[Verified identity configuration bytes]
     Host --> TLS[Verified listener certificate bytes]
     Host --> Root[VerifyFull CA bundle held by Npgsql]
+    TLS --> Lease[Optional POSIX listener lifetime lease]
+    Fence[Approved credential fence] --> Drain[Wait for listener lease and port]
+    Lease --> Drain
+    Drain --> Observe[Actual loopback TLS and former trust denial]
+    Observe --> Receipt[Confirmed private observation]
+    Receipt --> Epoch
 ```

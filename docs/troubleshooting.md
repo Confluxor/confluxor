@@ -580,3 +580,16 @@ checks. [Retained diagnostic interpretation](verification/v06-native-closure-pro
 ### Enrolled model catalogue and workspace naming
 
 If the catalogue action is absent, inspect the current installation grants and provider list using the same identity. The Worker requires both provider scopes, an enrolled metadata adapter and a current deployment without a stop for that provider. A concurrent discovery returns 409. A malformed or unavailable adapter response leaves the original request in the governance journal. A workspace-name conflict requires a fresh read of both the committed workspace settings and naming policy revision. [Provider discovery](frontend/v06.1/provider-model-discovery.md) · [Managed naming](deployment/managed-workspace-names.md)
+
+
+### Managed listener observation refused
+
+A fenced Worker can still be draining connections when the operator tries to
+bind the same port. Wait for the enrolled process to exit. Verify that the
+approved endpoint is free, then repeat the exact observation approval. If the
+former client trust still accepts the selected leaf, the managed root-changing
+procedure keeps the epoch fenced. Check the independent trust bundles and
+retained listener materials. On a managed macOS sandbox, a temporary Keychain
+failure prevents the stock Worker from attaching its PEM private key. Use the
+authorized target host for the installed HTTPS test.
+[Managed listener recovery](deployment/management-tls-cutover.md#interruption)

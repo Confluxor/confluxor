@@ -10,6 +10,8 @@ intent and exact response evidence before handing any payload to Kestrel.
 An uncertain result retains the earlier unconfirmed receipt in the existing
 journal. [Self-identity verification and limits](../verification/v06-self-identity-disclosure.md)
 
+The optional POSIX listener operator binds the approved port after Worker drain and observes successful new TLS and former-trust denial. Its exact private receipt gates epoch activation or rollback. This implements the root-changing direct-listener subset of R-SEC-040. Native Worker HTTPS, installed ingress and external custody retain their own gates. [Focused verification](../verification/v06-management-tls-cutover.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS
