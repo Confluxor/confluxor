@@ -51,7 +51,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceGover
                 return previous.Digest == seal && previous.Grant.Authority.Activation == activation &&
                     previous.Grant.Authority.IssuerMembershipRevision == issuer.Revision &&
                     previous.Grant.Authority.RecipientMembershipRevision == recipient.Revision
-                    ? await Finish(200, GovernanceOutcome.Replayed, previous.Grant) : await Finish(409, GovernanceOutcome.Conflict);
+                    ? await Finish(200, GovernanceOutcome.Replayed, previous.Grant with { Binding = policy })
+                    : await Finish(409, GovernanceOutcome.Conflict);
             var latest = await LookupGovernanceGrantAsync(db, workspace, principal, rule, null, ct);
             if ((latest?.Grant.Authority.Revision ?? 0) != command.ExpectedRevision ||
                 !command.Active && latest?.Grant.Authority.Active != true ||
