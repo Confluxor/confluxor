@@ -80,6 +80,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
+            UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
                 WHERE COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL)
@@ -298,6 +299,24 @@ internal static class PortableBoundarySql
                  AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
                  AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
            ))
+           AND (to_regclass('orchestration.bootstrap_owner_fence') IS NULL OR (
+               (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text || ':' || a.attnotnull::text ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.bootstrap_owner_fence') AND a.attnum>0
+                    AND NOT a.attisdropped AND a.attgenerated='' AND a.attidentity='' AND NOT a.atthasdef)
+               = ARRAY['revision:bigint:true','owner_id:uuid:true','receipt_id:uuid:true','previous_receipt:uuid:false',
+                       'declaration_sha256:text:true','operator_sha256:text:true']
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.bootstrap_owner_fence')
+                    AND a.attnum>0 AND NOT a.attisdropped)=6
+               AND NOT EXISTS (
+                   SELECT definition FROM (VALUES ('PRIMARY KEY (revision)'),('UNIQUE (receipt_id)'),('CHECK (revision > 0)'),
+                       ('CHECK ((revision = 1) = (previous_receipt IS NULL))'),
+                       ('CHECK (declaration_sha256 ~ ''^[a-f0-9]{64}$''::text)'),
+                       ('CHECK (operator_sha256 ~ ''^[a-f0-9]{64}$''::text)'),
+                       ('FOREIGN KEY (previous_receipt) REFERENCES orchestration.bootstrap_owner_fence(receipt_id)')
+                   ) required(definition)
+                   EXCEPT SELECT pg_get_constraintdef(c.oid,true) FROM pg_constraint c
+                       WHERE c.conrelid=to_regclass('orchestration.bootstrap_owner_fence') AND c.convalidated AND NOT c.condeferrable)
+           ))
            AND (to_regclass('orchestration.personal_workspace') IS NULL OR (
                (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)
                 FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.personal_workspace') AND a.attnum>0
@@ -340,6 +359,7 @@ internal static class PortableBoundarySql
                      AND pg_get_expr(idx.indpred,idx.indrelid)='(action = ANY (ARRAY[2, 3]))'))
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
                = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
@@ -6,6 +7,13 @@ using Orchestrix.Cli;
 using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Worker.Management;
+
+if (args is ["--probe-activation-lease", var gate])
+{
+    try { using var lease=InstallationGrantActivation.Hold(gate,writer:true); Environment.ExitCode=0; }
+    catch(IOException) { Environment.ExitCode=27; }
+    return;
+}
 
 if (args is ["--native-handoff"])
 {
@@ -59,11 +67,24 @@ try
     store.RejectAdvance = false;
     var fence = await OwnerRevocationActivation.Activate(identity,"uninitialized",approved,store,default);
     Check("identical retry reconciles first owner fence",fence!=Guid.Empty && store.Receipt==fence);
+    async Task<int> ProbeGate()
+    {
+        var process = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute=false };
+        if (Path.GetFileNameWithoutExtension(process.FileName)=="dotnet")
+            process.ArgumentList.Add(typeof(BoundedHandoffChecks).Assembly.Location);
+        process.ArgumentList.Add("--probe-activation-lease");
+        process.ArgumentList.Add(revoked+".bootstrap-owner-v1");
+        using var child = Process.Start(process) ?? throw new InvalidOperationException("Missing test child.");
+        await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        return child.ExitCode;
+    }
     using(var hold=OwnerRevocationActivation.HoldCurrent(identity))
     {
         try { await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),approved,store,default); throw new Exception("Withdrawal crossed an active handoff."); }
         catch(IOException){Check("active owner claim lease serializes activation",true);}
+        Check("separate process cannot acquire withdrawal while claim holds authority", await ProbeGate()==27);
     }
+    Check("separate process obtains withdrawal authority after release",await ProbeGate()==0);
     PersonalWorkspaceApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
     async Task<(int Code,JsonElement? Data)> Request(string method, string token, string? json = null, string? path = null)
@@ -100,6 +121,9 @@ try
     store.Withdraw=true;
     Check("final owner withdrawal conceals prepared status",(await Request("GET",good)).Code==404);
     store.Withdraw=false;
+    store.StaleDatabase=true;
+    Check("obsolete host receipt cannot disclose scope",(await Request("GET",good)).Code==404);
+    store.StaleDatabase=false;
     var operation = Guid.NewGuid();
     string Command(Guid operationId, Guid? expectedOwner = null, string name = "Private workspace", int version = 0)
         => JsonSerializer.Serialize(new { operation=operationId, expectedRevision=version, expectedOwner=expectedOwner??owner, displayName=name });
@@ -173,6 +197,10 @@ try
     Check("denied settings conceal private name",(await Directory(settingsRoute,ordinary,claimed.Workspace)).Code==404);
     Revoke([owner]);
     var withdrawn=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(revoked)));
+    store.LoseAfterCommit=true;
+    try {await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),withdrawn,store,default);throw new Exception("Lost commit acknowledged.");}
+    catch(IOException){Check("uncertain database commit is not acknowledged",store.Receipt!=fence);}
+    store.LoseAfterCommit=false;
     var withdrawalReceipt=await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),withdrawn,store,default);
     Check("acknowledged withdrawal has a distinct matching DB receipt",withdrawalReceipt!=fence && store.Receipt==withdrawalReceipt);
     Check("issuer withdrawal conceals installation", (await Request("GET",good)).Code==404);
@@ -195,12 +223,14 @@ sealed class RouteHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> rou
 sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJournal,IOwnerBootstrapFenceStore
 {
     public Guid? Receipt {get;private set;}
-    public bool RejectAdvance;
+    public bool RejectAdvance, LoseAfterCommit, StaleDatabase;
     public Task<Guid?> CurrentOwnerFenceAsync(Guid owner,CancellationToken ct)=>Task.FromResult(Receipt);
     public Task<bool> AdvanceOwnerFenceAsync(OwnerBootstrapFence fence,CancellationToken ct)
     {
         if(RejectAdvance || Receipt!=fence.Previous && Receipt!=fence.Receipt) return Task.FromResult(false);
-        Receipt=fence.Receipt;return Task.FromResult(true);
+        Receipt=fence.Receipt;
+        if(LoseAfterCommit) throw new IOException("Simulated lost acknowledgment after database commit.");
+        return Task.FromResult(true);
     }
     public int Denials {get;private set;}
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision,SecurityDecision classification,CancellationToken ct)
@@ -217,13 +247,13 @@ sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJour
         Active ? MembershipStatus.Active : MembershipStatus.Disabled) : null;
     public Task<PersonalWorkspaceStatus?> ReadPersonalWorkspaceAsync(Guid actor, Guid receipt, Func<bool> current, CancellationToken ct)
     {
-        lock(gate) return Task.FromResult(current() && receipt==Receipt ? PersonalWorkspaceAuthority.Describe(Prior,Existing,actor,Member):null);
+        lock(gate) return Task.FromResult(current() && !StaleDatabase && receipt==Receipt ? PersonalWorkspaceAuthority.Describe(Prior,Existing,actor,Member):null);
     }
     public Task<PersonalWorkspaceDecision> ClaimPersonalWorkspaceAsync(Guid actor, Guid receipt, PersonalWorkspaceCommand command, Func<bool> current, CancellationToken ct)
     {
         lock(gate)
         {
-            var decision = current() && receipt==Receipt ? PersonalWorkspaceAuthority.Admit(Prior,Existing,actor,Member,command) : new(SchedulingStatus.Denied);
+            var decision = current() && !StaleDatabase && receipt==Receipt ? PersonalWorkspaceAuthority.Admit(Prior,Existing,actor,Member,command) : new(SchedulingStatus.Denied);
             if (decision.Status==SchedulingStatus.Applied) Prior=decision.Claim;
             return Task.FromResult(decision);
         }

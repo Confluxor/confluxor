@@ -40,7 +40,7 @@ for (const portable of [false,true]) {
         if(portable){await db.exec('GRANT CONNECT ON DATABASE template1 TO fixture_migrator');await db.exec(bootstrap);}
         const names=(await readdir(sql)).filter(n=>portable===n.startsWith('portable.')).sort((a,b)=>parseInt(a.replace('portable.',''))-parseInt(b.replace('portable.','')));
         for(const name of names) await db.transaction(async tx=>{await tx.query("SELECT set_config('orchestrix.runtime_role',$1,true)",[runtime]);await tx.exec(await readFile(new URL(name,sql),'utf8'));});
-        check(names.length,21);
+        check(names.map(n=>parseInt(n.replace('portable.',''))),Array.from({length:23},(_,i)=>(portable?1001:1)+i));
         if (portable) {
             // PGlite reserves catalog inspection to the fixture login. The query evaluates
             // the separately bound runtime role's ownership and effective permissions.
@@ -50,6 +50,9 @@ for (const portable of [false,true]) {
             for (const change of [
                 'ALTER TABLE orchestration.personal_workspace DROP CONSTRAINT personal_workspace_singleton_check',
                 'ALTER TABLE orchestration.personal_workspace ADD COLUMN unwanted text',
+                'ALTER TABLE orchestration.bootstrap_owner_fence DROP CONSTRAINT bootstrap_owner_fence_check',
+                'GRANT UPDATE ON orchestration.bootstrap_owner_fence TO fixture_runtime',
+                'ALTER TABLE orchestration.bootstrap_owner_fence ADD COLUMN unrelated text',
                 'GRANT UPDATE ON orchestration.personal_workspace TO fixture_runtime',
                 'CREATE TABLE orchestration.unregistered_table(id uuid)',
                 'DROP INDEX orchestration.membership_directory_by_principal; CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events(workspace_id,principal_id,revision DESC)'
@@ -102,11 +105,30 @@ for (const portable of [false,true]) {
             check(await personal(actor,[newlyVisible]),[]);
             check(await personal(actor,[ws]),[]);
         } finally {await db.exec('ROLLBACK');}
+        const ownerSource=await readFile(new URL('PostgreSqlOwnerBootstrapFence.cs',pg),'utf8');
+        const fenceMatches=literal(ownerSource,'private static async Task<bool> OwnerFenceCurrentAsync');
+        const putFence=literal(ownerSource,'await RequireOneAsync(db,');
+        const oldReceipt=randomUUID(), newReceipt=randomUUID(), sha='4'.repeat(64);
+        const current=(id)=>scalar(db,fenceMatches,[actor,id]);
+        await db.query(putFence,[1,actor,oldReceipt,null,sha,sha]);
+        check(await current(oldReceipt),true);
+        await assert.rejects(db.query(putFence,[2,actor,newReceipt,randomUUID(),sha,sha]),e=>e.code==='23503');verified++;
+        await assert.rejects(db.transaction(async tx=>{
+            await tx.query(putFence,[2,actor,newReceipt,oldReceipt,sha,sha]);
+            throw Error('lost before commit');
+        }),/lost before commit/);verified++;
+        check(await current(oldReceipt),true);
+        await db.query(putFence,[2,actor,newReceipt,oldReceipt,sha,sha]);
+        check(await current(oldReceipt),false);
+        check(await current(newReceipt),true);
+        await assert.rejects(db.query('DELETE FROM orchestration.bootstrap_owner_fence WHERE receipt_id=$1',[newReceipt]),e=>e.code==='42501');verified++;
+        const beforeFence=(await db.query('SELECT * FROM orchestration.bootstrap_owner_fence ORDER BY revision',[],{rowMode:'array'})).rows;
         const verifyRows='SELECT workspace_id,owner_id,operation_id,receipt_id,display_name FROM orchestration.personal_workspace';
         const original=(await db.query(verifyRows,[],{rowMode:'array'})).rows;
         check(original,[[...args,'Personal workspace']]);
         const snapshot=await db.dumpDataDir(); await db.close(); db=new PGlite({loadDataDir:snapshot,database});
         check((await db.query(verifyRows,[],{rowMode:'array'})).rows,original);
+        check((await db.query('SELECT * FROM orchestration.bootstrap_owner_fence ORDER BY revision',[],{rowMode:'array'})).rows,beforeFence);
         console.log(`${fixture} personal workspace SQL and physical snapshot: ${verified} checks passed.`);
     } finally {await db.close();}
 }
