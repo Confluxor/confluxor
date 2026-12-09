@@ -1,0 +1,8 @@
+account_id        = "000000000000"
+region            = "eu-west-2"
+bucket_name       = "replace-with-globally-unique-state-bucket"
+state_access_roles = ["arn:aws:iam::000000000000:role/confluxor-website-infrastructure-role", "arn:aws:iam::000000000000:role/confluxor-website-recovery-role"]
+prefix = "confluxor-website"
+audit_key_admin_roles = ["arn:aws:iam::000000000000:role/confluxor-website-key-custodian-role"]
+audit_reader_roles = ["arn:aws:iam::000000000000:role/confluxor-website-audit-role"]
+notification_email = "replace-with-approved-address@example.invalid"

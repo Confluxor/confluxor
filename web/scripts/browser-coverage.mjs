@@ -1,4 +1,4 @@
-const mandatory = { chromium: 53, firefox: 25, webkit: 25 };
+const mandatory = { chromium: 71, firefox: 32, webkit: 32 };
 export const mandatoryBrowserTests = Object.values(mandatory).reduce(
   (sum, count) => sum + count,
   0,

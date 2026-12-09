@@ -1,70 +1,102 @@
 ---
+import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import Code from "../components/Code.astro";
 import { commands } from "../content/commands";
-import { href } from "../config/publication.mjs";
+import { href, publication } from "../config/publication.mjs";
 ---
 
 <Guide path="cli/">
-  <p class="callout">
-    The standalone engineer CLI is a .NET 10 management client. These examples
-    follow the documented source CLI. Public distribution and live tenant
-    sign-in remain separately qualified.
-  </p>
-  <section class="prose-block">
-    <h2>Pack and authenticate</h2>
-    <Code {...commands.pack} />
-    <p>
-      Put the installed tool directory on your PATH or use its explicit relative
-      path. Obtain a deployment-approved public-client registration containing
-      the management origin, issuer, discovery and authorization endpoints,
-      client ID, redirect URI, resource and scopes. Keep secrets and bearer
-      tokens out of that file.
-    </p>
-    <Code {...commands.login} />
-    <p>
-      Interactive sign-in opens a browser PKCE flow. The short-lived token stays
-      in memory. Use <code>logout</code> to end the session. Automation can use
-      a bounded token from a secure source via standard input. The server still
-      owns authority and machine mode cannot approve a candidate.
-    </p>
-  </section>
-  <section class="prose-block">
-    <h2>Workspaces, tasks and runs</h2>
-    <p>
-      Enter the following commands inside the interactive session. Replace the
-      placeholders with canonical UUIDs from your workspace and task. Supply a
-      caller-chosen run UUID. Use the current authorised mode for the task.
-    </p>
-    <Code {...commands.work} />
-    <p>
-      Use <code>run output TASK_UUID RUN_UUID</code> to read a durable Analyze
-      or Assist result with the engineering profile enabled. A waiting run can
-      require an owner-approved, versioned answer before resumption.
-    </p>
-    <Code {...commands.review} />
-    <p>
-      Candidate approval is a separate interactive action against the exact
-      inspected digest. Publishing is a distinct operation and remains subject
-      to server checks.
-    </p>
-  </section>
-  <section class="prose-block" id="investigation">
-    <h2>Observability, usage and recovery</h2>
-    <p>
-      The example uses illustrative UTC dates. The operational financial view
-      uses an exclusive end date and a window of at most 31 days. Admins with
-      appropriate grants can inspect workspace financial, execution, provider
-      and quality views.
-    </p>
-    <Code {...commands.observe} />
-    <Code {...commands.recovery} />
-    <p>
-      Use the recovery list to find unresolved settlements. An authorised
-      administrator can apply an existing receipt with matching job, dispatch
-      and version. An uncertain publication requires exact reconciliation before
-      another attempt.
-    </p>
-    <a href={href("observability/")}>Read the observability guide</a>
-  </section>
+  {publication.indexable ? (
+    <>
+      <p class="callout">
+        The engineer CLI is the headless client for the management API.
+        Deployment operators qualify sign-in for their chosen identity provider.
+      </p>
+      <section class="prose-block">
+        <h2>Workspaces, tasks and runs</h2>
+        <p>
+          Engineers use workspace-scoped sessions to start work, answer
+          clarification requests and inspect a candidate. Approval binds to its
+          exact digest. The server checks publication authority separately.
+        </p>
+        <Availability resources={["installation", "downloads"]} />
+      </section>
+      <section class="prose-block" id="investigation">
+        <h2>Usage and recovery</h2>
+        <p>
+          Scoped views connect run evidence to consumption, unresolved charges
+          and review outcomes.
+        </p>
+        <a href={href("observability/")}>Explore observability</a>
+      </section>
+    </>
+  ) : (
+    <>
+      <p class="callout">
+        The standalone engineer CLI is a .NET 10 management client. These
+        examples follow the documented source CLI. Public distribution and live
+        tenant sign-in remain separately qualified.
+      </p>
+      <section class="prose-block">
+        <h2>Pack and authenticate</h2>
+        <Code {...commands.pack} />
+        <p>
+          Put the installed tool directory on your PATH or use its explicit
+          relative path. Obtain a deployment-approved public-client registration
+          containing the management origin, issuer, discovery and authorization
+          endpoints, client ID, redirect URI, resource and scopes. Keep secrets
+          and bearer tokens out of that file.
+        </p>
+        <Code {...commands.login} />
+        <p>
+          Interactive sign-in opens a browser PKCE flow. The short-lived token
+          stays in memory. Use <code>logout</code> to end the session.
+          Automation can use a bounded token from a secure source via standard
+          input. The server still owns authority and machine mode cannot approve
+          a candidate.
+        </p>
+      </section>
+      <section class="prose-block">
+        <h2>Workspaces, tasks and runs</h2>
+        <p>
+          Enter the following commands inside the interactive session. Replace
+          the placeholders with canonical UUIDs from your workspace and task.
+          Supply a caller-chosen run UUID. Use the current authorised mode for
+          the task.
+        </p>
+        <Code {...commands.work} />
+        <p>
+          Use <code>run output TASK_UUID RUN_UUID</code> to read a durable
+          Analyze or Assist result with the engineering profile enabled. A
+          waiting run can require an owner-approved, versioned answer before
+          resumption.
+        </p>
+        <Code {...commands.review} />
+        <p>
+          Candidate approval is a separate interactive action against the exact
+          inspected digest. Publishing is a distinct operation and remains
+          subject to server checks.
+        </p>
+      </section>
+      <section class="prose-block" id="investigation">
+        <h2>Observability, usage and recovery</h2>
+        <p>
+          The example uses illustrative UTC dates. The operational financial
+          view uses an exclusive end date and a window of at most 31 days.
+          Admins with appropriate grants can inspect workspace financial,
+          execution, provider and quality views.
+        </p>
+        <Code {...commands.observe} />
+        <Code {...commands.recovery} />
+        <p>
+          Use the recovery list to find unresolved settlements. An authorised
+          administrator can apply an existing receipt with matching job,
+          dispatch and version. An uncertain publication requires exact
+          reconciliation before another attempt.
+        </p>
+        <a href={href("observability/")}>Read the observability guide</a>
+      </section>
+    </>
+  )}
 </Guide>

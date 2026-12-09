@@ -1,0 +1,40 @@
+---
+import { publication } from "../config/publication.mjs";
+import { resourceAvailability } from "../config/availability.mjs";
+interface Props {
+  resources: string[];
+}
+const entries = Astro.props.resources.map((key) => ({
+  key,
+  ...resourceAvailability(key, publication),
+}));
+---
+
+<ul class="availability-list" aria-label="Public availability">
+  {entries.map(({ key, label, available }) => (
+    <li data-resource={key}>
+      <span>{label}</span>
+      <strong>{available ? "Available" : "Coming Soon"}</strong>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .availability-list {
+    list-style: none;
+    padding: 0;
+    margin: 1rem 0;
+  }
+  .availability-list li {
+    display: flex;
+    gap: 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .availability-list strong {
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+</style>

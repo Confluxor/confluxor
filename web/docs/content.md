@@ -26,4 +26,12 @@ The site uses authored guides and a finite navigation allowlist. Product and par
 
 Implemented evidence is scoped to the referenced paths. Move an item from qualification pending only after the exact relevant evidence is adopted. Confirm V06 Core and V06.1 portal acceptance, V07 packaging, V08 native or hosted scope, V09 documentation/inventory reconciliation, V10 release candidate and governance, and V11 assurance before any corresponding publication claim. Keep synthetic results, live provider results and deployment acceptance distinct.
 
-The screenshot replacements should be owner-approved, redacted, locally bundled and reviewed in both themes. Enter the exact dimensions and a useful alt description. The conceptual frames contain no measured results, user records or customer branding. The proposed logo and visual identity await owner approval.
+The screenshot replacements should be owner-approved, redacted, locally bundled and reviewed in both themes. Enter the exact dimensions and a useful alt description. The conceptual frames contain no measured results, user records or customer branding. The [approved Refined Hybrid identity](../brand/README.md) is used on all production pages. The public homepage also identifies actual portal screenshots as Coming Soon.
+
+## Pre-launch editorial review
+
+The homepage explains governed engineering workflows and the target date. Features, architecture, security and observability retain their scoped evidence labels and diagrams. Configuration and getting started describe deployment choices. Installation, CLI, releases and contributions expose availability and conceptual guidance in the public pre-launch state. The docs index distinguishes pre-launch guides from final product documentation. The portal uses labelled concept illustrations and a separate production-screenshot status. The roadmap preserves V11 and the owner release gate. Error pages stay outside search indexing.
+
+A content update must pass the actual public build's file allowlist, canonical and social URL checks, anchor checks, private-content scan and performance budgets. Only independently verified product evidence can change the public claims. Infrastructure configuration, private receipts and identity proposals are maintained outside the public asset tree.
+
+Read-only reconciliation on 9 December 2026 checked the published private main context at `c4088d84b8ce9f28846b138abba3ae5d2a51d727`. It distinguishes implementation, qualification, integration and release approval. No newer public capability or distribution authority was established. The independent integration checkout was left to its owner.

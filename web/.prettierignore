@@ -4,3 +4,12 @@ dist
 .reports
 .delivery
 package-lock.json
+# Terraform and its provider cache have their own formatter and validation.
+infra/.terraform
+infra/**/.terraform
+infra/**/.venv
+infra/**/private
+infra/**/*.tfstate*
+infra/**/*.tfplan
+infra/**/*.plan
+infra/**/*.tfvars

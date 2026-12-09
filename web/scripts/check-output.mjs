@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parse } from "parse5";
 import { resolvePublication } from "../src/config/publication.mjs";
+import { resourceAvailability } from "../src/config/availability.mjs";
 import { routes } from "../src/content/routes.mjs";
 import screenshots from "../src/content/screenshots.json" with { type: "json" };
 import { deployments } from "../src/content/product.ts";
@@ -35,7 +37,10 @@ function* elements(node) {
   if (node.tagName) yield node;
   for (const child of node.childNodes ?? []) yield* elements(child);
 }
-export function checkOutput(root = "dist", config = resolvePublication()) {
+export function checkOutput(
+  root = "dist",
+  config = resolvePublication(process.env),
+) {
   const files = readdirSync(root, {
     recursive: true,
     withFileTypes: true,
@@ -52,15 +57,50 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     ...routes.map(([path]) => path + "index.html"),
     "404.html",
   ]);
+  if (
+    config.mode === "public-prelaunch" &&
+    !resourceAvailability("screenshots", config).available
+  ) {
+    assert.ok(
+      screenshots.every((item) => item.approval === "concept"),
+      "Production imagery requires public availability approval",
+    );
+  }
+  const publicAssets = new Map();
+  if (config.mode === "public-prelaunch") {
+    for (const [file, bytes] of outputs) {
+      if (!file.startsWith("assets/")) continue;
+      const [, digest, ...parts] = file.split("/");
+      assert.equal(
+        createHash("sha256").update(bytes).digest("hex"),
+        digest,
+        file,
+      );
+      const original = parts.join("/");
+      assert.ok(
+        !publicAssets.has(original),
+        `Ambiguous asset name: ${original}`,
+      );
+      publicAssets.set(original, file);
+    }
+  }
+  const assetName = (path) => {
+    if (config.mode !== "public-prelaunch") return path;
+    assert.ok(publicAssets.has(path), `Missing immutable asset: ${path}`);
+    return publicAssets.get(path);
+  };
   const expectedAssets = new Set([
-    ".nojekyll",
-    "mark.svg",
-    "site.js",
-    "images/share.svg",
-    "images/share.png",
     "robots.txt",
-    ...screenshots.map((item) => item.asset),
-    ...diagrams.map((id) => `diagrams/${id}.svg`),
+    ".nojekyll",
+    ...[
+      "mark.svg",
+      "site.js",
+      "countdown.js",
+      "images/share.svg",
+      "images/share.png",
+      ...screenshots.map((item) => item.asset),
+      ...diagrams.map((id) => `diagrams/${id}.svg`),
+    ].map(assetName),
   ]);
   if (config.indexable) expectedAssets.add("sitemap.xml");
   const css = [...outputs.keys()].filter((file) =>
@@ -91,7 +131,9 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     total: 0,
     images: {},
     cssGzip: 0,
-    javascriptGzip: gzip(outputs.get("site.js")),
+    javascriptGzip:
+      gzip(outputs.get(assetName("site.js"))) +
+      gzip(outputs.get(assetName("countdown.js"))),
     largestImage: 0,
     largestPage: 0,
     initialGzip: 0,
@@ -104,7 +146,7 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
       metrics.images[path] = size(buffer);
       metrics.largestImage = Math.max(metrics.largestImage, size(buffer));
     }
-    if (path === "images/share.png") {
+    if (path === assetName("images/share.png")) {
       assert.equal(buffer.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
       assert.equal(buffer.readUInt32BE(16), 1200);
       assert.equal(buffer.readUInt32BE(20), 630);
@@ -113,6 +155,13 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     const body = buffer.toString("utf8");
     assert.doesNotMatch(body, leak, `Sensitive content in ${path}`);
     assert.doesNotMatch(body, fakeClaims, `Unsupported assertion in ${path}`);
+    if (config.mode === "public-prelaunch") {
+      assert.doesNotMatch(
+        body,
+        /github\.com\/mmeshref|ghcr\.io|\/releases\/(?:tag|download)\/|dotnet (?:pack|restore|tool|run)|scripts\/(?:check-portable|doctor)|brew install|docker pull|git clone/i,
+        `Private resource in ${path}`,
+      );
+    }
     if (path.endsWith(".svg")) {
       assert.doesNotMatch(
         body,
@@ -121,6 +170,30 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     }
     if (!expectedPages.has(path)) continue;
     const document = parsed.get(path);
+    const homeLinks = document.filter(
+      ([tag, attrs]) =>
+        tag === "a" &&
+        attrs.class === "brand" &&
+        attrs["aria-label"] === "Confluxor home",
+    );
+    assert.equal(
+      homeLinks.length,
+      2,
+      `Missing header or footer identity in ${path}`,
+    );
+    const approvedSymbol =
+      "M4 6H18L38 26H60V38H38L18 58H4V46H13L21 38H4V26H21L13 18H4Z";
+    assert.equal(
+      document.filter(
+        ([tag, attrs]) => tag === "path" && attrs.d === approvedSymbol,
+      ).length,
+      2,
+      `Incorrect production symbol in ${path}`,
+    );
+    assert.doesNotMatch(
+      body,
+      /(?:branding\/shortlist|Counterproof|Switchyard|private brand review)/i,
+    );
     const indexable = config.indexable && path !== "404.html";
     const robot = document.find(
       ([tag, attrs]) => tag === "meta" && attrs.name === "robots",
@@ -131,12 +204,35 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     );
     const canonical = document.filter(([, attrs]) => attrs.rel === "canonical");
     assert.equal(canonical.length, Number(indexable));
-    if (indexable)
+    if (indexable) {
+      for (const [name, property, expected] of [
+        [
+          "property",
+          "og:image",
+          new URL(assetName("images/share.png"), config.site).href,
+        ],
+        [
+          "name",
+          "twitter:image",
+          new URL(assetName("images/share.png"), config.site).href,
+        ],
+        [
+          "property",
+          "og:url",
+          new URL(path.replace(/index\.html$/, ""), config.site).href,
+        ],
+      ]) {
+        const values = document.filter(
+          ([tag, attrs]) => tag === "meta" && attrs[name] === property,
+        );
+        assert.equal(values.length, 1, property);
+        assert.equal(values[0][1].content, expected, property);
+      }
       assert.equal(
         canonical[0][1].href,
         new URL(path.replace(/index\.html$/, ""), config.site).href,
       );
-    else
+    } else
       assert.doesNotMatch(
         body,
         /property="og:|application\/ld\+json|name="twitter:/,
@@ -157,7 +253,9 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
       assert.ok(!["iframe", "form", "embed", "object"].includes(tag));
       if (tag === "script") {
         assert.ok(
-          attrs.src === config.base + "site.js" ||
+          attrs.src === config.base + assetName("site.js") ||
+            (path === "index.html" &&
+              attrs.src === config.base + assetName("countdown.js")) ||
             (indexable && attrs.type === "application/ld+json"),
           path,
         );
@@ -168,10 +266,10 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
       if (url.origin !== serviceOrigin) {
         assert.equal(tag, "a", `External resource in ${path}`);
         const allowed = new Set([
-          config.repository,
+          ...(config.repository ? [config.repository] : []),
           ...config.downloads.map((item) => item.url),
         ]);
-        if (config.indexable)
+        if (config.mode === "public-release")
           allowed.add(`${config.repository}/releases/tag/${config.version}`);
         assert.ok(
           allowed.has(url.href),
@@ -238,7 +336,7 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
     assert.equal(robots, "User-agent: *\nDisallow: /\n");
     assert.doesNotMatch(
       outputs.get("releases/index.html").toString(),
-      /\/releases\/(?:tag|download)\/|Orchestrix V1 is available/,
+      /\/releases\/(?:tag|download)\/|Confluxor V1 is available/,
     );
   }
   return metrics;
@@ -246,9 +344,9 @@ export function checkOutput(root = "dist", config = resolvePublication()) {
 
 if (import.meta.main) {
   const metrics = checkOutput();
-  mkdirSync(".reports", { recursive: true });
+  mkdirSync(".reports/prelaunch", { recursive: true });
   writeFileSync(
-    ".reports/output.json",
+    ".reports/prelaunch/output.json",
     JSON.stringify({ budgets, metrics }, null, 2) + "\n",
   );
   console.log(metrics);

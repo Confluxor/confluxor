@@ -22,7 +22,7 @@ export const routes = [
   [
     "installation/",
     "Installation",
-    "Source checkout prerequisites and the status of Orchestrix release channels.",
+    "Platform evidence and the availability of Confluxor installation channels.",
   ],
   [
     "configuration/",
@@ -32,12 +32,12 @@ export const routes = [
   [
     "cli/",
     "CLI",
-    "Explore documented engineer CLI commands for sessions, tasks, runs, usage and recovery.",
+    "How engineers use the headless client for sessions, tasks, runs, usage and recovery.",
   ],
   [
     "portal/",
     "Portal",
-    "Explore the intended Admin and User modes of the optional Orchestrix portal.",
+    "Explore the intended Admin and User modes of the optional Confluxor portal.",
   ],
   [
     "security/",
@@ -52,7 +52,7 @@ export const routes = [
   [
     "docs/",
     "Documentation",
-    "A curated index of Orchestrix architecture, setup, workflow and operations guides.",
+    "A curated index of Confluxor architecture, setup, workflow and operations guides.",
   ],
   [
     "roadmap/",
@@ -62,12 +62,12 @@ export const routes = [
   [
     "contributing/",
     "Contributing",
-    "Orchestrix licensing, source access and project contribution principles.",
+    "Confluxor licensing, source access and project contribution principles.",
   ],
   [
     "releases/",
     "Releases",
-    "Orchestrix availability, approved artifacts and public release requirements.",
+    "Confluxor availability, approved artifacts and public release requirements.",
   ],
 ];
 export const navigation = [

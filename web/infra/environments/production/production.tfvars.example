@@ -1,0 +1,15 @@
+# Copy to a private .tfvars file and replace every synthetic value.
+account_id            = "000000000000"
+cloudflare_account_id = "00000000000000000000000000000000"
+zone_id               = "00000000000000000000000000000000"
+prefix                = "confluxor-website"
+notification_email    = "replace@example.invalid"
+domain                = "confluxor.io"
+region                = "eu-west-2"
+ttl                   = 300
+budget_usd            = 75
+enable_dnssec         = false
+manage_site_records   = false
+deployment            = null
+audit_reader_roles = ["arn:aws:iam::000000000000:role/confluxor-website-audit-role"]
+waf_requests_per_five_minutes = 2000

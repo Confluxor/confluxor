@@ -44,12 +44,12 @@ async function probeFirefox() {
     console.error(`Inherited temporary directory inspection: ${error.message}`);
   }
 
-  const attempts = [await probe(firefox, "canonical-temp")];
+  const attempts = [await probe(firefox, "isolated-app-data")];
   if (
     !attempts[0].available &&
     attempts[0].error?.includes("Could not find profile folder")
   ) {
-    attempts.push(await probe(firefox, "isolated-app-data"));
+    attempts.push(await probe(firefox, "canonical-temp"));
   }
   return attempts;
 }
@@ -68,9 +68,9 @@ for (const engine of [chromium, firefox, webkit]) {
   });
 }
 
-mkdirSync(".reports", { recursive: true });
+mkdirSync(".reports/prelaunch", { recursive: true });
 writeFileSync(
-  ".reports/browser-preflight.json",
+  ".reports/prelaunch/browser-preflight.json",
   JSON.stringify(engines, null, 2) + "\n",
 );
 const coverage = browserCoverage(engines);

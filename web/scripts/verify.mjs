@@ -7,14 +7,16 @@ import {
   mandatoryBrowserTests,
 } from "./browser-coverage.mjs";
 
+const propose = process.argv.includes("--propose-visuals");
 const blocked = process.argv.includes("--record-browser-block");
-mkdirSync(".reports", { recursive: true });
+mkdirSync(".reports/prelaunch", { recursive: true });
 const stages = [];
 let browserTests;
 for (const file of ["playwright.json", "browser-preflight.json"]) {
-  rmSync(`.reports/${file}`, { force: true });
+  if (!blocked || file !== "browser-preflight.json")
+    rmSync(`.reports/prelaunch/${file}`, { force: true });
 }
-const reportFile = ".reports/verify";
+const reportFile = ".reports/prelaunch/verify";
 const start = Date.now();
 const cleanEnv = Object.fromEntries(
   Object.entries(process.env).filter(
@@ -53,7 +55,7 @@ async function run(
     error = reason.message;
     code = 1;
   }
-  const log = `.reports/${name.replaceAll(":", "-")}.log`;
+  const log = `.reports/prelaunch/${name.replaceAll(":", "-")}.log`;
   writeFileSync(log, Buffer.concat(output));
   stages.push({
     name,
@@ -65,9 +67,41 @@ async function run(
   });
   return code === 0;
 }
-const script = (name) => run(name, npm, ["run", name]);
+async function script(name) {
+  const ok = await run(name, npm, ["run", name]);
+  const expected = { unit: 25, "test:publication": 7 }[name];
+  if (!ok || !expected) return ok;
+  const stage = stages.at(-1);
+  const tap = readFileSync(stage.log, "utf8");
+  const counts = Object.fromEntries(
+    [
+      ...tap.matchAll(/^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$/gm),
+    ].map(([, key, value]) => [key, Number(value)]),
+  );
+  stage.tests = counts;
+  if (
+    counts.tests !== expected ||
+    counts.pass !== expected ||
+    ["fail", "cancelled", "skipped", "todo"].some((key) => counts[key] !== 0)
+  ) {
+    stage.status = "failed";
+    stage.reason = `The required ${expected} cases must all pass with no skipped or incomplete tests.`;
+    return false;
+  }
+  return true;
+}
 for (const name of ["typecheck", "lint", "format:check", "lock", "unit"])
   await script(name);
+await run(
+  "deployment-contracts",
+  process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3"),
+  ["-B", "scripts/strict-unittest.py", "deployment", "24"],
+);
+await run(
+  "visual-receipts",
+  process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3"),
+  ["-B", "scripts/strict-unittest.py", "tests/receipts", "3"],
+);
 await run("audit", npm, ["audit", "--json", "--audit-level=low"], {
   quiet: true,
 });
@@ -99,7 +133,7 @@ if (!built || blocked) {
     status: "blocked",
     reason: !built
       ? "Production build failed."
-      : "Browser process restrictions recorded in docs/implementation-ledger.md.",
+      : "Native browser launch is restricted in this managed environment. Probes were not repeated. A native reference run is required.",
   });
 } else {
   await run("browser-preflight", process.execPath, [
@@ -109,7 +143,7 @@ if (!built || blocked) {
   let coverage;
   try {
     const engines = JSON.parse(
-      readFileSync(".reports/browser-preflight.json", "utf8"),
+      readFileSync(".reports/prelaunch/browser-preflight.json", "utf8"),
     );
     coverage = browserCoverage(engines);
     if (preflight.exit !== Number(coverage.status === "blocked")) {
@@ -133,6 +167,20 @@ if (!built || blocked) {
     const firefox = coverage.available.find(({ name }) => name === "firefox");
     const env = { ...cleanEnv };
     if (firefox) env.ORCHESTRIX_FIREFOX_LAUNCH_MODE = firefox.selectedMode;
+    if (propose && projects.includes("chromium")) {
+      await run(
+        "propose-visuals",
+        process.execPath,
+        [
+          playwright,
+          "test",
+          "tests/visual",
+          "--project=chromium",
+          "--update-snapshots=missing",
+        ],
+        { env },
+      );
+    }
     await run(
       "playwright",
       process.execPath,
@@ -142,7 +190,7 @@ if (!built || blocked) {
     const playwrightStage = stages.at(-1);
     try {
       const result = JSON.parse(
-        readFileSync(".reports/playwright.json", "utf8"),
+        readFileSync(".reports/prelaunch/playwright.json", "utf8"),
       );
       browserTests = browserResult(result.stats, coverage);
       if (!browserTests.passedAllRunnable) {

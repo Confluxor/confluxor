@@ -13,7 +13,7 @@ const engines = [
   { name: "firefox", available: true },
   { name: "webkit", available: true },
 ];
-const stats = { expected: 103, unexpected: 0, flaky: 0, skipped: 0 };
+const stats = { expected: 135, unexpected: 0, flaky: 0, skipped: 0 };
 
 test("a missing engine keeps all of its mandatory cases visibly blocked", () => {
   const coverage = browserCoverage(
@@ -30,12 +30,12 @@ test("a missing engine keeps all of its mandatory cases visibly blocked", () => 
     ["firefox"],
   );
   assert.equal(coverage.status, "blocked");
-  assert.equal(coverage.blockedTests, 25);
-  assert.deepEqual(browserResult({ ...stats, expected: 78 }, coverage), {
-    passed: 78,
+  assert.equal(coverage.blockedTests, 32);
+  assert.deepEqual(browserResult({ ...stats, expected: 103 }, coverage), {
+    passed: 103,
     failed: 0,
     skipped: 0,
-    blocked: 25,
+    blocked: 32,
     passedAllRunnable: true,
   });
 });
@@ -56,10 +56,10 @@ test("browser result requires all selected cases to pass without skips or flaky 
   assert.equal(coverage.status, "passed");
   assert.equal(browserResult(stats, coverage).passedAllRunnable, true);
   for (const incomplete of [
-    { ...stats, expected: 102 },
-    { ...stats, expected: 102, skipped: 1 },
-    { ...stats, expected: 102, flaky: 1 },
-    { ...stats, expected: 102, unexpected: 1 },
+    { ...stats, expected: 134 },
+    { ...stats, expected: 134, skipped: 1 },
+    { ...stats, expected: 134, flaky: 1 },
+    { ...stats, expected: 134, unexpected: 1 },
   ]) {
     assert.equal(browserResult(incomplete, coverage).passedAllRunnable, false);
   }

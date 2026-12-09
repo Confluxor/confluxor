@@ -1,4 +1,5 @@
 ---
+import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import { articles } from "../content/guides";
 import { href, publication } from "../config/publication.mjs";
@@ -30,13 +31,16 @@ const { sections } = Astro.props;
       )}
     </section>
   ))}
-  {page === "contributing" && (
-    <p>
-      <a href={publication.repository} rel="external">
-        {publication.indexable
-          ? "Source repository on GitHub"
-          : "Private repository on GitHub · access required"}
-      </a>
-    </p>
-  )}
+  {page === "contributing" &&
+    (publication.mode === "public-prelaunch" ? (
+      <Availability resources={["contributing", "source"]} />
+    ) : (
+      <p>
+        <a href={publication.repository} rel="external">
+          {publication.indexable
+            ? "Source repository on GitHub"
+            : "Private repository on GitHub · access required"}
+        </a>
+      </p>
+    ))}
 </Guide>

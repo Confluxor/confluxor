@@ -1,4 +1,5 @@
 ---
+import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import { href, publication } from "../config/publication.mjs";
 ---
@@ -8,7 +9,7 @@ import { href, publication } from "../config/publication.mjs";
     <strong>{publication.label}.</strong> {publication.description}
   </p>
   <section class="prose-block">
-    {publication.indexable ? (
+    {publication.mode === "public-release" ? (
       <>
         <h2>{publication.version}</h2>
         <p>
@@ -43,6 +44,7 @@ import { href, publication } from "../config/publication.mjs";
     ) : (
       <>
         <h2>V1 availability</h2>
+        <Availability resources={["source", "downloads", "artifacts"]} />
         <p>
           The repository is private. Public package downloads and release
           history are pending approval of the exact release candidate.
@@ -55,7 +57,7 @@ import { href, publication } from "../config/publication.mjs";
           </li>
           <li>
             <a href={href("installation/")}>
-              View the documented developer source workflow
+              Check installation channel availability
             </a>
           </li>
         </ul>

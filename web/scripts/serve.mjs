@@ -44,7 +44,7 @@ const notFound = await readFile(resolve(root, "404.html"));
 createServer(async (req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD")
     return send(req, res, 405, types[".txt"], "Method not allowed");
-  const path = new URL(req.url, "http://127.0.0.1").pathname;
+  const { pathname: path, search } = new URL(req.url, "http://127.0.0.1");
   if (
     !path.startsWith(publication.base) ||
     !/^\/[\w./-]*$/.test(path) ||
@@ -67,7 +67,7 @@ createServer(async (req, res) => {
   } else if (!path.endsWith("/")) {
     try {
       await readFile(resolve(file, "index.html"));
-      res.writeHead(308, { ...headers, Location: path + "/" }).end();
+      res.writeHead(308, { ...headers, Location: path + "/" + search }).end();
       return;
     } catch (error) {
       if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;

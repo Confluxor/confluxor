@@ -1,4 +1,5 @@
 ---
+import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import PortalPreview from "../components/PortalPreview.astro";
 import { href } from "../config/publication.mjs";
@@ -9,6 +10,7 @@ import { portalExperience } from "../content/portal";
   <p class="callout">
     <strong>{portalExperience.status}.</strong> {portalExperience.summary}
   </p>
+  <Availability resources={["screenshots"]} />
   <PortalPreview path="portal/" />
   {portalExperience.modes.map((mode) => (
     <section class="prose-block">

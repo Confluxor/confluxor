@@ -1,0 +1,54 @@
+---
+import { href } from "../config/publication.mjs";
+import launch from "../config/launch.json";
+import { describeTarget } from "./launch-date.mjs";
+const target = describeTarget(launch);
+---
+
+<section
+  class="launch-panel"
+  aria-labelledby="launch-heading"
+  data-countdown={target ? "" : undefined}
+  data-target={target?.instant}
+>
+  <div class="launch-heading">
+    <h2 id="launch-heading">V1.0 target launch</h2>
+    {target && (
+      <button
+        type="button"
+        aria-controls="launch-digits"
+        aria-expanded="true"
+        hidden
+      >
+        Hide timer
+      </button>
+    )}
+  </div>
+  {target ? (
+    <>
+      <dl
+        id="launch-digits"
+        class="launch-digits"
+        data-digits
+        hidden
+        aria-live="off"
+      >
+        {["Days", "Hours", "Minutes", "Seconds"].map((unit) => (
+          <div>
+            <dt>{unit}</dt>
+            <dd data-unit>00</dd>
+          </div>
+        ))}
+      </dl>
+      <time datetime={target.instant}>
+        {target.date} <span>· {target.time}</span>
+      </time>
+      <p data-pending hidden>
+        Release is pending final approval.
+      </p>
+      <script is:inline type="module" src={href("countdown.js")}></script>
+    </>
+  ) : (
+    <p>The target launch date awaits confirmation.</p>
+  )}
+</section>
