@@ -27,15 +27,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IFundingAllocat
             latest != null && latest.Effects.All(effect => authorized.Contains(effect.Workspace)) ? latest : null);
     }, token);
 
-    public Task<FundingAllocationResult> ChangeFundingAllocationsAsync(Guid deployment, Guid actor, string grantRevision,
-        FundingAllocationPool pool, FundingAllocationCommand command, Func<bool> current, CancellationToken token) =>
-        UseAsync(async (connection, commit, ct) =>
+    public async Task<FundingAllocationResult> ChangeFundingAllocationsAsync(Guid deployment, Guid actor, string grantRevision,
+        FundingAllocationPool pool, FundingAllocationCommand command, Func<bool> current, CancellationToken token)
+    {
+        var committed = await UseAsync<FundingAllocationResult?>(async (connection, commit, ct) =>
         {
             if (!pool.Valid || !command.Valid) return new FundingAllocationResult(400);
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
-            if (!current()) return new(403);
+            if (!current()) return null;
 
             var funding = await FundingPoolAsync(db, pool, deployment, ct);
             var now = await DirectoryClockAsync(db, ct);
@@ -85,17 +86,26 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IFundingAllocat
                 201 => GovernanceOutcome.Changed, 200 => GovernanceOutcome.Replayed,
                 409 => GovernanceOutcome.Conflict, _ => GovernanceOutcome.Denied
             };
-            var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command, AllocationJson)));
             await AppendOperationalEventsAsync(db, [SecurityEvent(result.Status is 200 or 201 ? SecurityDecision.AuthorityAllowed :
-                SecurityDecision.AuthorizationDenied, null,null,null,null,null,now) with
-                { Governance = new(GovernanceRule.FundingAllocationAuthority,outcome,command.Operation,actor,digest,
-                    grantRevision,Deployment:deployment,Resource:pool.Resource,CapacityScope:CapacityScope.Global) }], ct);
-            if (!current()) return new(403);
+                SecurityDecision.AuthorizationDenied, null, null, null, null, null, now) with
+                { Governance = Attribution(outcome) }], ct);
+            if (!current()) return null;
             ct.ThrowIfCancellationRequested();
             commit();
             await transaction.CommitAsync(ct);
             return result;
         }, token);
+        if (committed is not null) return committed;
+
+        // A lost grant abandons the effect transaction before the denial is durably recorded.
+        await RecordGovernanceDecisionAsync(Attribution(GovernanceOutcome.Denied), SecurityDecision.AuthorizationDenied, token);
+        return new(403);
+
+        GovernanceAttribution Attribution(GovernanceOutcome outcome) => new(GovernanceRule.FundingAllocationAuthority,
+            outcome, command.Operation, actor,
+            Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command, AllocationJson))),
+            grantRevision, Deployment: deployment, Resource: pool.Resource, CapacityScope: CapacityScope.Global);
+    }
 
     private static async Task WakeAllocationWaitersAsync(Session db, FundingAllocationReceipt receipt, ResourceKind resource,
         DateTimeOffset now, CancellationToken ct)
