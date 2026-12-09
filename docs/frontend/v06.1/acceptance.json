@@ -47,6 +47,41 @@
       ]
     },
     {
+      "id": "platform.funding-allocations",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Dedicated installation allocation read/manage, paired platform scope and current workspace administration",
+      "identityScope": "Current linked actor, exact installation grant and current administration of affected workspaces",
+      "interaction": "Read and confirm exact creation, redistribution or reversal in an independently enrolled USD pool",
+      "endpoint": "GET/POST /api/v1/configuration/installation/funding/{metered|prepaid}",
+      "request": "Instrument, operation, expected version, and exact action arguments",
+      "response": "Pool, as-of workspace exposure and current version, or exact receipt",
+      "expectedVisible": "USD ceiling, consumed and held capacity, and separately authorized actions",
+      "durableState": "Append-only allocation ledger and effective canonical scheduler cap",
+      "financialConsequences": "Capacity only within the existing global instrument; all other ceilings and holds remain effective",
+      "governanceEvidence": "Current actor, deployment, pool, exact operation, version, and durable scoped response authorization",
+      "acceptance": {
+        "positive": "Creation, exact transfer and reversal affect the canonical scheduled account capacity",
+        "negative": "Wrong authority, units, foreign workspace, ceiling and unknown exposure deny",
+        "failureRecovery": "Exact replay and one winner for a concurrent expected version"
+      },
+      "automatedTest": "tests/independent/funding-allocations and funding-allocations.unit.tsx",
+      "testClassification": "isolated Kestrel/CLI, PostgreSQL WASM and components",
+      "status": "implemented",
+      "environmentA": "components-and-Kestrel-CLI",
+      "environmentB": "PostgreSQL-WASM-mechanism",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/funding-allocations.unit.tsx :: rejects allocation responses from another funding unit or workspace",
+          "tests/funding-allocations.unit.tsx :: transfers exact approved USD allocation capacity and checks the returned operation",
+          "tests/funding-allocations.unit.tsx :: rejects a substituted allocation receipt",
+          "tests/funding-allocations.unit.tsx :: retries an unconfirmed reversal with the exact operation and version",
+          "tests/funding-allocations.unit.tsx :: changes instrument without presenting mutation controls to a reader"
+        ]
+      }
+    },
+    {
       "id": "auth.pkce",
       "interface": "shared",
       "route": "/console/{user,admin}/…",

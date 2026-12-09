@@ -11,6 +11,7 @@ const bindings = {
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
   WorkspaceProviderDelegations:['workspace.provider-delegation'], DelegationAdmin:['workspace.provider-delegation'],
   TeamWorkspaceCreation:['platform.team-workspace-create'],
+  InstallationFundingAllocations:['platform.funding-allocations'], AllocationActions:['platform.funding-allocations'],
   FundingCeiling:['platform.finance-ceiling'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],

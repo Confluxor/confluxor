@@ -1,8 +1,9 @@
 import { accessDenied, ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { telemetryProfileRead, telemetryProfileManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import { InstallationTelemetryProfiles } from './telemetry-profiles';
+import { InstallationFundingAllocations } from './funding-allocations';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
@@ -109,6 +110,8 @@ export function InstallationAdministration({ access }: { access:Installation }) 
       lifetime={access.session.life.signal}/>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
+    {access.grants.has(allocationRead) && <InstallationFundingAllocations
+      manage={access.grants.has(allocationManage)} actor={access.session.principal!}/>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}

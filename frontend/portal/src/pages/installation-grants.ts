@@ -39,3 +39,5 @@ export const exceptionsGrant = 'installation.governance.exceptions.read';
 
 export const telemetryProfileRead = 'installation.telemetry.profiles.read';
 export const telemetryProfileManage = 'installation.telemetry.profiles.manage';
+export const allocationRead = 'installation.finance.allocations.read';
+export const allocationManage = 'installation.finance.allocations.manage';

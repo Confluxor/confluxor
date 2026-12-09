@@ -70,6 +70,12 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             """, connection, transaction);
         personalIndexes.Parameters.Add(new NpgsqlParameter<bool> {TypedValue=lastMigration >= 1028});
         if (await personalIndexes.ExecuteScalarAsync(token) is not true) return false;
+        using var allocationStage = new NpgsqlCommand("""
+            SELECT (to_regclass('accounting.funding_allocation_events') IS NOT NULL) = $1
+               AND (to_regclass('accounting.funding_allocation_positions') IS NOT NULL) = $1
+            """, connection, transaction);
+        allocationStage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1034 });
+        if (await allocationStage.ExecuteScalarAsync(token) is not true) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,

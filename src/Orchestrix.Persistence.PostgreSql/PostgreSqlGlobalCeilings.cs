@@ -41,6 +41,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IGlobalFundingC
                 { DeclaredCeiling = rows.GetDecimal(2), Version = previous?.Version ?? 0 };
 
             var change = GlobalFundingCeilings.Decide(deployment, actor, command, account, previous, replay);
+            if (change.Status == 201 && (await AllocationBalancesAsync(db, command.Account, ct)).Sum(row => row.Limit) > command.Ceiling)
+                change = new(422);
             var time = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct) ?? throw new InvalidOperationException()));
             if (change is { Status: 201, Receipt: { } receipt })
             {

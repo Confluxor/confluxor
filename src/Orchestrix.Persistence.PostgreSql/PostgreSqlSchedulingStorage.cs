@@ -226,7 +226,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 capacity, initial_consumed, consumed, reserved, starts_at, ends_at,
                 CASE WHEN scope=0 AND resource_kind IN (0,1) THEN
                     (SELECT c.ceiling FROM accounting.global_funding_ceilings c
-                     WHERE c.account_id=capacity_accounts.account_id ORDER BY c.version DESC LIMIT 1) END
+                     WHERE c.account_id=capacity_accounts.account_id ORDER BY c.version DESC LIMIT 1)
+                WHEN scope=2 AND resource_kind IN (0,1) AND currency='USD' AND scope_id LIKE '@workspace:%' THEN
+                    (SELECT p.ceiling FROM accounting.funding_allocation_positions p
+                     WHERE p.account_id=capacity_accounts.account_id ORDER BY p.version DESC LIMIT 1) END
                 FROM accounting.capacity_accounts
             """;
         var accountWorkspaces = workspaces.Select(id => id.ToString("N")).ToArray();
