@@ -12,7 +12,7 @@ static async Task<int> MainAsync(string[] args)
     if (args is ["help"] or [])
     {
         Console.WriteLine(usage);
-        Console.WriteLine("Commands: workspace list [--after UUID] [--limit N]; workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run graph TASK RUN; observe execution|financial|self-financial|quality|providers FROM UNTIL (UTC dates, up to 31 days); observe run TASK RUN [CURSOR]; observe incidents|policies; observe incident RULE; observe policy RULE AFTER_VERSION; observe ack RULE REVISION; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; recovery list [--after JOB] [--limit N]; recovery resolve JOB DISPATCH VERSION; candidate show|manifest|approve TASK RUN; candidate publish|reconcile TASK RUN DIGEST; report self|self-financial|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
+        Console.WriteLine("Commands: bootstrap status; bootstrap personal-workspace OPERATION OWNER DISPLAY_NAME; platform capabilities|configuration|observability|providers; workspace list [--after UUID] [--limit N]; workspace UUID; task list|show UUID; run start TASK RUN Analyze|Assist|Build; run show TASK RUN; run output TASK RUN; run graph TASK RUN; observe execution|financial|self-financial|quality|providers FROM UNTIL (UTC dates, up to 31 days); observe run TASK RUN [CURSOR]; observe incidents|policies; observe incident RULE; observe policy RULE AFTER_VERSION; observe ack RULE REVISION; run history TASK [RUN]; run continue TASK RUN; questions list|answer RUN FILE; assist continue TASK RUN; balance; usage FROM TO; recovery list [--after JOB] [--limit N]; recovery resolve JOB DISPATCH VERSION; candidate show|manifest|approve TASK RUN; candidate publish|reconcile TASK RUN DIGEST; report self|self-financial|aggregate WEEK; report member MEMBER WEEK; report task TASK; report outcome TASK FILE (interactive confirmation only); logout. WEEK is a Monday yyyy-MM-dd UTC. Read commands allow --poll 1..20. Approval requires interactive login.");
         return 0;
     }
     try
@@ -50,7 +50,7 @@ static async Task<int> MainAsync(string[] args)
             return Failure(usage, args.Contains("--json", StringComparer.Ordinal));
         var json = args[commandIndex] == "--json";
         var commandArgs = args[(commandIndex + (json ? 1 : 0))..];
-        if (!scoped && commandArgs is not ["workspace", "list", ..]) return Failure(usage, json);
+        if (!scoped && commandArgs is not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list", ..] and not ["platform", "capabilities" or "configuration" or "observability" or "providers", ..]) return Failure(usage, json);
         if (commandArgs is ["candidate", "approve", ..])
         {
             if (json) Console.WriteLine("{\"version\":1,\"status\":\"interactive-approval-required\",\"httpStatus\":403,\"data\":null}");

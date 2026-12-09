@@ -78,12 +78,36 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["workspace", "list"])
+            if (workspace == Guid.Empty && args is not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers"])
                 return Emit("workspace-required", 400, null, json);
             if (paging.Count > 0 && args is not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
+                case ["bootstrap", "status"]:
+                    path = "api/v1/bootstrap/status"; break;
+                case ["bootstrap", "personal-workspace", var operation, var owner, var name]
+                    when Id(operation, out var operationId) && Id(owner, out var ownerId) && name.Length is > 0 and <= 128:
+                    method = HttpMethod.Post;
+                    path = "api/v1/bootstrap/personal-workspace";
+                    using (var payload = new MemoryStream())
+                    {
+                        using (var writer = new Utf8JsonWriter(payload))
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("operation", operationId);
+                            writer.WriteNumber("expectedRevision", 0);
+                            writer.WriteString("expectedOwner", ownerId);
+                            writer.WriteString("displayName", name);
+                            writer.WriteEndObject();
+                        }
+                        body = payload.ToArray();
+                    }
+                    break;
+                case ["platform", "capabilities"]:
+                    path = "api/v1/session/capabilities"; break;
+                case ["platform", "configuration" or "observability" or "providers"]:
+                    path = $"api/v1/platform/{args[1]}"; break;
                 case ["workspace", "list"]:
                     path = "api/v1/session/workspaces"; break;
                 case ["recovery", "list"]:
