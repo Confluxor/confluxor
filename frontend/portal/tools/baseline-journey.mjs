@@ -537,9 +537,12 @@ async function terminalReceipt() {
   const row = page.getByRole('row').filter({ hasText:recovery.job });
   await expect(row).toContainText(recovery.dispatch);
   await row.getByRole('button', { name:'Inspect receipt', exact:true }).click();
-  const path = root + '/reconciliation/' + recovery.job + '/receipts/' + recovery.dispatch;
-  const response = await assertStatus(page, 'POST', path, 200, () => confirm(page, 'Apply recorded receipt'));
-  const version = Number(new URL(response.url()).searchParams.get('version'));
+  const billing=journey==='billing-recovery';
+  const path=billing?'/api/v1/platform/billing/reconciliation':root+'/reconciliation/'+recovery.job+'/receipts/'+recovery.dispatch;
+  const response=await assertStatus(page,'POST',path,200,()=>confirm(page,billing?'Reconcile recorded billing receipt':'Apply recorded receipt'));
+  const version=billing?response.request().postDataJSON().expectedVersion:Number(new URL(response.url()).searchParams.get('version'));
+  if(billing)assert.deepEqual(response.request().postDataJSON(),{version:1,operation:recovery.dispatch,workspace,job:recovery.job,
+    receipt:recovery.dispatch,expectedVersion:recovery.version,reason:'terminal-receipt'});
   assert.equal(version, recovery.version);
   const result = await response.json();
   assert.equal(result.status, 'Applied');
@@ -562,7 +565,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, credentials:credentialReferences, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
+  const journeys = { workflow, team, credentials:credentialReferences, 'billing-recovery':terminalReceipt, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

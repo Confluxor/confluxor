@@ -58,6 +58,7 @@ CRITICAL_MODULES = {
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
     "src/pages/provider-models.tsx": "explicit metadata discovery authority",
     "src/pages/credential-references.tsx": "scoped public credential selection and validation",
+    "src/pages/billing-reconciliation.ts": "dual-authority terminal receipt reconciliation",
     "src/pages/workspace-name.tsx": "managed workspace naming authority",
     "src/pages/personal-cases.tsx": "exact attributed unresolved run dispatches",
     "src/pages/personal-governance.tsx": "exact principal and run personal decision evidence",
@@ -166,7 +167,7 @@ def blocked_cases(name, selected, reason):
 
 def disposable_backend(lane, env=None, *, integrated_revision=None):
     name = "baseline" if lane == "browser" else "headless"
-    selected = (9 if integrated_revision else 4) if lane == "browser" else 1
+    selected = (10 if integrated_revision else 4) if lane == "browser" else 1
     if not all(shutil.which(program) for program in ("dotnet", "openssl", "initdb", "postgres", "pg_ctl", "psql")):
         blocked_cases(name, selected, "Missing .NET, OpenSSL or PostgreSQL 17 fixture executables.")
         return
@@ -372,7 +373,7 @@ def run_native(env, install_browsers, integrated_revision=None):
     postgres = step("postgres-prerequisites", ["python3", "-I", "-B", "-c", postgres_code, str(ROOT / "scripts")], browser_env)
     if postgres:
         if unavailable:
-            blocked_cases("baseline", 9 if integrated_revision else 4, unavailable)
+            blocked_cases("baseline", 10 if integrated_revision else 4, unavailable)
         else:
             if integrated_revision:
                 disposable_backend("browser", browser_env, integrated_revision=integrated_revision)
@@ -383,7 +384,7 @@ def run_native(env, install_browsers, integrated_revision=None):
         else:
             disposable_backend("headless")
     else:
-        blocked_cases("baseline", 9 if integrated_revision else 4, "PostgreSQL prerequisite unavailable.")
+        blocked_cases("baseline", 10 if integrated_revision else 4, "PostgreSQL prerequisite unavailable.")
         blocked_cases("headless", 1, "PostgreSQL prerequisite unavailable.")
     if integrated_revision:
         with tempfile.TemporaryDirectory(prefix="orchestrix-integrated-worker-") as directory:
