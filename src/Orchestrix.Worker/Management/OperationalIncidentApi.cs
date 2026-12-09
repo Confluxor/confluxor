@@ -69,8 +69,9 @@ internal static class OperationalIncidentApi
             var actor = Actor(context);
             var decision = new OperationalDisclosure(workspace, actor, view, resource, []);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(value, serializer);
-            var sent = await store.DeliverOperationalResponseAsync(decision, bytes, () => currentAdmin(context) == actor,
-                ct => BoundedResponseHandoff.WriteAsync(context, bytes, ct), context.RequestAborted);
+            bool Current() => currentAdmin(context) == actor;
+            var sent = await store.DeliverOperationalResponseAsync(decision, bytes, Current,
+                ct => BoundedResponseHandoff.WriteAsync(context, bytes, Current, ct), context.RequestAborted);
             return sent ? Results.Empty : Results.NotFound();
         }
         routes.MapPost("/incidents/{rule:guid}/ack", async (HttpContext context, Guid workspace, Guid rule, long revision) =>
