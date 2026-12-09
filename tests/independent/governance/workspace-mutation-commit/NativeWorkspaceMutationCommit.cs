@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Text.Json;
 using Npgsql;
 using Orchestrix.Core.Observability;
@@ -40,6 +39,18 @@ internal static class NativeWorkspaceMutationCommit
         await using var observerConnections = Connect(PostgreSqlConnectionPurpose.TestRuntime);
         var store = new PostgreSqlOrchestrationPersistence(connections);
         var observer = new PostgreSqlOrchestrationPersistence(observerConnections);
+        // Use a separate disposable archive observer. READ COMMITTED gives each audit query a fresh snapshot.
+        await using var auditObserver = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
+        {
+            Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator,
+            Password = password, SslMode = SslMode.Disable, Pooling = false
+        }.ConnectionString);
+        await auditObserver.OpenAsync(token);
+        await using var auditRead = await auditObserver.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        await using var auditRole = new NpgsqlCommand(
+            "SET TRANSACTION READ ONLY; SET LOCAL ROLE " + identifiers.QuoteIdentifier(identity.Test.Owner), auditObserver, auditRead);
+        await auditRole.ExecuteNonQueryAsync(token);
         await using var fixture = await WorkspaceFixture.Start(store, token);
 
         var workspace = fixture.Workspace;
@@ -56,11 +67,11 @@ internal static class NativeWorkspaceMutationCommit
             () => fixture.Identity.InvitationTargetCurrent = false);
         Check(rejectedInvite == (404, "") && await Revision() == original &&
             (await observer.ReadAsync(token)).MembershipEvents.All(row => row.Membership.Principal != fixture.Invited) &&
-            (await Events()).All(row => row.SourceId != fixture.Invited), "late invite target withdrawal leaves no membership or success audit");
+            (await AuditEvents(fixture.Invited)).Count == 0, "late invite target withdrawal leaves no membership or success audit");
 
         fixture.Identity.InvitationTargetCurrent = true;
         Check(await fixture.Send(HttpMethod.Put, membershipRoute) == (204, "") &&
-            (await Events()).Single(row => row.SourceId == fixture.Invited) is
+            (await AuditEvents(fixture.Invited)).Single() is
                 { SourceVersion: 1, Governance: { Rule: GovernanceRule.MembershipAuthority, Outcome: GovernanceOutcome.Changed, Actor: var inviter } } &&
             inviter == fixture.Administrator && await Revision() == original + 1,
             "restored invitation commits exact actor, target and revision once");
@@ -70,12 +81,12 @@ internal static class NativeWorkspaceMutationCommit
             () => fixture.Identity.Withdraw("manager"));
         Check(rejectedGrant == (404, "") && await Revision() == invitedRevision &&
             (await observer.ReadAsync(token)).Accounts.All(row => row.Definition.Id != grant) &&
-            (await Events()).All(row => row.SourceId != grant), "late legacy credit actor withdrawal rolls back allowance and success audit");
+            (await AuditEvents(grant)).Count == 0, "late legacy credit actor withdrawal rolls back allowance and success audit");
 
         fixture.Identity.Restore();
         Check(await fixture.Send(HttpMethod.Post, legacyRoute, grantBody) == (204, "") &&
             await fixture.Send(HttpMethod.Post, legacyRoute, grantBody) == (204, "") && await Revision() == invitedRevision + 1 &&
-            (await Events()).Single(row => row.SourceId == grant && row.Kind == "member-credit").Governance is
+            (await AuditEvents(grant)).Single(row => row.Kind == "member-credit").Governance is
                 { Outcome: GovernanceOutcome.Changed, Actor: var granter, Request: var grantedOperation } &&
             granter == fixture.Administrator && grantedOperation == grant,
             "exact legacy command commits once and retains its original acknowledgement");
@@ -85,7 +96,7 @@ internal static class NativeWorkspaceMutationCommit
             () => fixture.Identity.Withdraw("manager"));
         Check(rejectedTopUp == (404, "") && await Revision() == balanceRevision &&
             (await observer.ReadAsync(token)).MemberCreditEvents.All(row => row.Command.Operation != topUp) &&
-            (await Events()).All(row => row.SourceId != topUp), "late client credit actor withdrawal rolls back adjustment and success audit");
+            (await AuditEvents(topUp)).Count == 0, "late client credit actor withdrawal rolls back adjustment and success audit");
 
         fixture.Identity.Restore();
         var adjusted = await fixture.Send(HttpMethod.Post, clientRoute, topUpBody);
@@ -93,7 +104,7 @@ internal static class NativeWorkspaceMutationCommit
             Check(adjusted.Code == 200 && receipt.RootElement.GetProperty("version").GetInt64() == 2 &&
                 receipt.RootElement.GetProperty("before").GetProperty("availableUsd").GetDecimal() == 25m &&
                 receipt.RootElement.GetProperty("after").GetProperty("availableUsd").GetDecimal() == 35m &&
-                (await Events()).Single(row => row.SourceId == topUp && row.Kind == "member-credit").Governance is
+                (await AuditEvents(topUp)).Single(row => row.Kind == "member-credit").Governance is
                     { Outcome: GovernanceOutcome.Changed, Request: var committed, Actor: var creditedBy } &&
                 committed == topUp && creditedBy == fixture.Administrator,
                 "exact client retry commits one adjustment and returns canonical before and after");
@@ -117,8 +128,21 @@ internal static class NativeWorkspaceMutationCommit
 
         Console.WriteLine($"Native workspace mutation {chain}: {count} passed, 0 failed, 0 skipped.");
 
-        Task<ImmutableArray<OperationalEvent>> Events() =>
-            observer.ReadEventsAsync(workspace, null, 0, 512, DateTimeOffset.UtcNow.AddMinutes(-10), token);
+        async Task<List<(string Kind, long? SourceVersion, GovernanceAttribution? Governance)>> AuditEvents(Guid source)
+        {
+            await using var query = new NpgsqlCommand("""
+                SELECT kind, source_version, governance::text FROM observability.governance_archive
+                WHERE workspace_id=$1 AND source_id=$2 ORDER BY sequence
+                """, auditObserver, auditRead);
+            query.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = workspace });
+            query.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = source });
+            await using var rows = await query.ExecuteReaderAsync(token);
+            var results = new List<(string, long?, GovernanceAttribution?)>();
+            while (await rows.ReadAsync(token))
+                results.Add((rows.GetString(0), rows.IsDBNull(1) ? null : rows.GetInt64(1), rows.IsDBNull(2) ? null :
+                    JsonSerializer.Deserialize<GovernanceAttribution>(rows.GetString(2), JsonSerializerOptions.Web)));
+            return results;
+        }
         async Task<long> Revision() => (await observer.ObserveWorkspaceResourceAsync(
             _ => new WorkspaceResourceValue<bool>(true), token)).SchedulerVersion;
 

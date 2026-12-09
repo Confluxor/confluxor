@@ -117,10 +117,32 @@ internal static class NativeFinanceDelivery
             SchedulingStatus.Applied &&
             await Deliver(new WorkspaceProjection.Finance.Balance(workspace, member, false, prior), member) == SchedulingStatus.Denied &&
             received == 2, "late self member disable sends no balance through the real store");
-        var audit = await store.ReadEventsAsync(workspace, null, 0, 200, DateTimeOffset.UtcNow.AddMinutes(-10), token);
-        Check(audit.Any(row => row.Governance is { Request: var operation, Rule: GovernanceRule.FinancialAuthority,
-            Outcome: GovernanceOutcome.Resolved, Recipient: var recipient } && operation == grant && recipient == actor),
-            "durable successful receipt journals the exact operation and recipient");
+        // The runtime reader omits attribution. The disposable migrator can assume the archive owner in this read-only transaction.
+        await using var auditObserver = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
+        {
+            Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator,
+            Password = password, SslMode = SslMode.Disable, Pooling = false
+        }.ConnectionString);
+        await auditObserver.OpenAsync(token);
+        await using var auditRead = await auditObserver.BeginTransactionAsync(token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        await using var auditRole = new NpgsqlCommand(
+            "SET TRANSACTION READ ONLY; SET LOCAL ROLE " + identifiers.QuoteIdentifier(identity.Test.Owner), auditObserver, auditRead);
+        await auditRole.ExecuteNonQueryAsync(token);
+        await using var receiptAudit = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT FROM observability.governance_archive
+                WHERE workspace_id=$1 AND kind='security-decision' AND governance->>'workspace'=$1::uuid::text
+                  AND governance->>'request'=$2::uuid::text AND governance->>'actor'=$3::uuid::text
+                  AND governance->>'recipient'=$3::uuid::text AND governance->>'rule'=$4::integer::text
+                  AND governance->>'outcome'=$5::integer::text)
+            """, auditObserver, auditRead);
+        receiptAudit.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = workspace });
+        receiptAudit.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = grant });
+        receiptAudit.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = actor });
+        receiptAudit.Parameters.Add(new NpgsqlParameter<int> { TypedValue = (int)GovernanceRule.FinancialAuthority });
+        receiptAudit.Parameters.Add(new NpgsqlParameter<int> { TypedValue = (int)GovernanceOutcome.Resolved });
+        Check(await receiptAudit.ExecuteScalarAsync(token) is true, "durable successful receipt journals the exact operation and recipient");
         Console.WriteLine($"Native financial delivery {chain}: {count} passed, 0 failed, 0 skipped.");
 
         async Task<long> Revision() => (await store.ObserveWorkspaceResourceAsync(
