@@ -134,9 +134,10 @@ public static class WorkspaceClientApi
                 }
                 catch (JsonException) { return Results.BadRequest(); }
                 if (command is null || command.Version < 0) return Results.BadRequest();
-                var result = await storage.TransactAsync(tx => Actor(context, "workspace:admin") == actor
-                    ? Adjust(tx, workspace, actor.PrincipalId, principal, command)
-                    : (Status: SchedulingStatus.NotFound, Receipt: (ClientCreditReceipt?)null), context.RequestAborted);
+                var result = await WorkspaceApi.CommitMutationAsync(storage,
+                    tx => Adjust(tx, workspace, actor.PrincipalId, principal, command),
+                    () => CurrentActor(context, "workspace:admin") == actor,
+                    (Status: SchedulingStatus.NotFound, Receipt: (ClientCreditReceipt?)null), context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
                     actor.PrincipalId, command.Operation, result.Status, app.Lifetime.ApplicationStopping);
                 return result.Status switch

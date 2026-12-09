@@ -66,3 +66,5 @@ cover governed inference only.
   found no new concrete provider or OS dependency. The opt-in workspace
   programme and administrator-configurable grant preserve the subscription-first
   default. Independence checks are pending.
+
+The legacy and client credit routes recheck the requesting authority after staging the allowance event, balance change and success audit. The scheduler writer protects current administrator and target membership. Exact credit retries preserve the operation ID, command and original acknowledgement shape. [Commit authority evidence](../verification/v06-workspace-mutation-commit.md)

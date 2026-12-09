@@ -130,3 +130,5 @@ reference remains the default. Provider and platform independence checks
 remain pending. Review the [architecture diagrams](../architecture/diagrams.md#t01-draft-boundaries),
 [configuration](../configuration.md#workspace-identity-draft) and
 [workspace decision](../adr/0026-workspace-membership-authority.md).
+
+Membership mutations recheck the current requesting identity and, for invitations, the verified recipient link under the existing PostgreSQL scheduler writer before commit. A withdrawn request receives an empty 404 and the attempted revision remains unapplied. [Commit authority evidence](../verification/v06-workspace-mutation-commit.md)

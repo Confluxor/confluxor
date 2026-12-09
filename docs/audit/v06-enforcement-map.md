@@ -208,3 +208,5 @@ The hosted reporting GETs now seal responses under the current recipient, report
 The three reporting mutation receipts bind the originating actor, operation, task,
 policy, scheduler revision and outgoing body digest. The current receipt grant and
 committed event are checked through the bounded handoff. [Mutation receipt evidence](../verification/v06-report-mutation-receipts.md)
+
+Membership and both credit mutation routes use the current requesting actor and the scheduler commit gate. The writer lock protects roles and memberships while the final callback checks current request trust. A withdrawal rolls back the prepared domain change, scheduler revision and success evidence together. [Commit authority evidence](../verification/v06-workspace-mutation-commit.md)

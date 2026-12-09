@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Recheck current workspace membership and credit mutation authority immediately before PostgreSQL commits the change and audit. [Evidence](docs/verification/v06-workspace-mutation-commit.md)
+
 - Gate outcome, annotation and redaction receipts separately against current reporting authority and the exact committed operation. [Evidence](docs/verification/v06-report-mutation-receipts.md)
 
 - Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.
