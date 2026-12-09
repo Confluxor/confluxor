@@ -511,3 +511,68 @@ it('filters the incident queue, uses exact current-policy fallback and clears in
   expect(screen.queryByRole('region',{name:'Incident evidence and acknowledgement'})).toBeNull();
   expect(screen.queryByRole('button',{name:/Inspect incident/})).toBeNull();
 });
+
+it('uses one diagnostic ID for submission, status and optional task telemetry', async () => {
+  const calls: [string,string][] = [];
+  scoped(<Platform route={{mode:'admin',workspace:'',page:'incidents',args:[]}}/>, (url, init) => {
+    if (url.pathname.endsWith('/operations')) return response({version:1,history:[],timings:[],latest:{scheduler:{reconciliation:3}},activeAlerts:2});
+    calls.push([init?.method ?? 'GET',url.pathname]);
+    return response(url.pathname.endsWith('/telemetry') ? {span:'Captured span'} : {state:init?.method === 'PUT' ? 'Accepted' : 'Completed'});
+  });
+  const submit = screen.getByRole('button',{name:'Submit queue check'}) as HTMLButtonElement;
+  const status = screen.getByRole('button',{name:'Check status'}) as HTMLButtonElement;
+  expect(status.disabled).toBe(true);
+  const diagnostic = screen.getByLabelText('Diagnostic ID') as HTMLInputElement;
+  fireEvent.change(diagnostic,{target:{value:'not-a-uuid'}});
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(diagnostic,{target:{value:''}});
+  fireEvent.click(submit);
+  await screen.findByText('Accepted');
+  expect(diagnostic.value).toMatch(/^[a-f0-9-]{36}$/);
+  const path = '/api/v1/tasks/'+diagnostic.value;
+  fireEvent.click(status);
+  await screen.findByText('Completed');
+  fireEvent.click(screen.getByRole('button',{name:'View task telemetry'}));
+  await screen.findByText('Captured span');
+  expect(calls).toEqual([['PUT',path],['GET',path],['GET',path+'/telemetry']]);
+  fireEvent.change(diagnostic,{target:{value:member}});
+  expect(screen.queryByText('Captured span')).toBeNull();
+  expect(screen.queryByText('Completed')).toBeNull();
+});
+
+it.each(['overview','providers','governance'] as const)('uses scope-appropriate readiness and retained measurements in %s', async page => {
+  const calls: {path:string;authorization:boolean}[] = [];
+  scoped(<Platform route={{mode:'admin',workspace:'',page,args:[]}}/>, (url,init) => {
+    calls.push({path:url.pathname,authorization:new Headers(init?.headers).has('authorization')});
+    if (url.pathname.startsWith('/health/')) return response({profile:'Transport fixture'});
+    return response({version:1,source:'Evidence A',freshness:'Current',history:[],timings:[],activeAlerts:2,latest:{
+      observedAt:'2026-12-08T10:00:00Z',providers:[{name:'Qualified local provider'}],scheduler:{queued:5,running:2,paused:false,activeLeases:1,reconciliation:0,retryClaims:0},
+      authenticationDenials:5,authorizationDenials:6,databaseHealth:'Available',schemaReadiness:'Current'}});
+  });
+  if (page === 'overview') await screen.findByText('Ready',{exact:true});
+  if (page === 'providers') await screen.findByText('Qualified local provider');
+  if (page === 'governance') await screen.findByText('Transport fixture');
+  expect(calls.filter(call => call.path.startsWith('/health/')).every(call => !call.authorization)).toBe(true);
+  expect(calls.filter(call => call.path.startsWith('/api/'))).toEqual([{path:'/api/v1/observability/operations',authorization:true}]);
+});
+
+it('rechecks telemetry freshness, handles an empty worker sample and rejects malformed measurements', async () => {
+  let malformed = false;
+  scoped(<Platform route={{mode:'admin',workspace:'',page:'operations',args:[]}}/>, () =>
+    response(malformed ? {version:2,history:[],timings:[],latest:null} : {version:1,history:[],timings:[],latest:null}));
+  await screen.findByText('Waiting for the first retained sample.');
+  fireEvent.change(screen.getByLabelText('Refresh interval'),{target:{value:'300000'}});
+  malformed = true;
+  fireEvent.click(screen.getByRole('button',{name:'Refresh now'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Invalid instance telemetry');
+  expect(screen.queryByText('Waiting for the first retained sample.')).toBeNull();
+});
+
+it.each([['configuration','Optional telemetry export'],['finance','Global funding and usage']])('keeps the retained %s guidance read-only without machine credentials', (page, heading) => {
+  const {fetch} = scoped(<Platform route={{mode:'admin',workspace:'',page,args:[]}}/>, () => {
+    throw new Error('Unexpected machine management call');
+  });
+  expect(screen.getByRole('heading',{name:heading})).toBeTruthy();
+  expect(screen.getByRole('table',{name:'Platform configuration availability'})).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+});

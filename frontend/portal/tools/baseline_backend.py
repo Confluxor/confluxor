@@ -154,6 +154,33 @@ class BaselineBrowser(BaselineFixture):
             WHERE payload->>'Workspace'='{self.workspace}' AND payload->>'Member'='{self.outsider}'""").stdout.strip()
         self.assertEqual("1", credits)
 
+    def test_integrated_directory_onboarding_and_withdrawal(self):
+        report = self.browser_journey("directory", "cognito")
+        directory = "/api/v1/session/workspaces?limit=50"
+        status, owner = self.api("GET", directory)
+        self.assertEqual(200, status)
+        self.assertEqual(report["ownerEntries"], owner["entries"])
+        self.assertEqual(owner["entries"], self.cli("workspace", "list")["entries"])
+        self.assertIsNone(owner["nextAfter"])
+        self.assertEqual(401, self.api("GET", directory, subject=None)[0])
+        status, withdrawn = self.api("GET", directory, subject="outsider")
+        self.assertEqual((200, [], None), (status, withdrawn["entries"], withdrawn["nextAfter"]))
+        self.assertEqual(404, self.api("GET", f"/api/v1/workspaces/{self.workspace}/membership", subject="outsider")[0])
+
+        # Exercise workspace-less CLI discovery with the same withdrawn canonical identity.
+        command = [self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+                   "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
+                   "--token-stdin", "--json", "workspace", "list", "--limit", "1"]
+        cli = subprocess.run(command, input=self.jwt("outsider") + "\n", capture_output=True, text=True,
+                             timeout=15, cwd=self.root, env={"PATH": os.defpath, "HOME": str(self.root)})
+        self.assertEqual(0, cli.returncode, "CLI directory read failed for the withdrawn identity")
+        self.assertEqual([], json.loads(cli.stdout)["data"]["entries"])
+        transitions = self.sql("orchestrix_test", f"""
+            SELECT revision || ':' || member_status || ':' || actor_id
+            FROM orchestration.workspace_membership_events
+            WHERE workspace_id='{self.workspace}' AND principal_id='{self.outsider}' ORDER BY revision""").stdout.splitlines()
+        self.assertEqual([f"1:0:{self.owner}", f"2:1:{self.outsider}", f"3:2:{self.owner}"], transitions)
+
     def provision_sole_owner(self, base):
         owner = self.api("GET", base + "/membership")[1]
         if owner["role"] == 0:

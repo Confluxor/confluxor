@@ -33,7 +33,7 @@ async function signIn(subject, mode, path) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.name));
-  await page.goto(origin + '/console/' + mode + '/' + workspace + '/' + path);
+  await page.goto(origin + '/console/' + mode + (path === undefined ? '' : '/' + workspace + '/' + path));
   const popup = page.waitForEvent('popup');
   await button(page, 'Sign in').click();
   await popup;
@@ -222,6 +222,53 @@ async function team() {
   return { fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
 }
 
+async function directoryOnboarding() {
+  const directory = '/api/v1/session/workspaces';
+  step = 'owner discovers personal workspace with current canonical identity';
+  const owner = await signIn('owner', 'admin');
+  await heading(owner.page, 'Your workspaces').waitFor();
+  const refresh = async page => (await (await assertStatus(page, 'GET', directory, 200,
+    () => button(page, 'Refresh directory').click())).json()).entries;
+  const ownerEntries = await refresh(owner.page);
+  assert.ok(ownerEntries.some(row => row.id === workspace && row.relation === 'active'));
+  await button(owner.page, workspace).click();
+  await heading(owner.page, 'Workspace overview').waitFor();
+  await link(owner.page, 'Members & access').click();
+  const outsiderSession = await signIn('outsider', 'user');
+  const visitor = outsiderSession.page;
+  await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
+  await expect(button(visitor, workspace)).toHaveCount(0);
+  step = 'invitation alters directory but engineering content requires acceptance';
+  await owner.page.getByLabel('Verified principal ID').fill(outsider);
+  const member = root + '/members/' + outsider;
+  await assertStatus(owner.page, 'PUT', member + '/invitation', 204, () => confirm(owner.page, 'Create invitation'));
+  assert.deepEqual(await refresh(visitor), [{ id:workspace, relation:'invited', membershipRevision:1 }]);
+  await button(visitor, workspace).click();
+  await heading(visitor, 'Workspace invitation').waitFor();
+  await expect(link(visitor, 'My work')).toHaveCount(0);
+  await assertStatus(visitor, 'POST', root + '/invitations/accept', 204, () => button(visitor, 'Accept invitation').click());
+  await heading(visitor, 'Engineering overview').waitFor();
+  await expect(link(visitor, 'Admin mode')).toHaveCount(0);
+  await link(visitor, 'Switch workspace').click();
+  assert.deepEqual(await refresh(visitor), [{ id:workspace, relation:'active', membershipRevision:2 }]);
+  step = 'owner withdraws membership and active session loses directory and direct entry';
+  const members = owner.page.getByRole('region', { name:'Workspace members', exact:true });
+  await button(members, 'Refresh').click();
+  const row = members.getByRole('row').filter({ hasText:outsider });
+  await expect(row).toContainText('Active');
+  await row.getByRole('button', { name:/Manage member/ }).click();
+  await assertStatus(owner.page, 'PUT', member+'/disabled', 204, () => confirm(owner.page, 'Disable membership'));
+  assert.deepEqual(await refresh(visitor), []);
+  await expect(button(visitor, workspace)).toHaveCount(0);
+  await visitor.getByLabel('Workspace ID').fill(workspace);
+  await assertStatus(visitor, 'GET', root + '/membership', 404, () => button(visitor, 'Open workspace').click());
+  await heading(visitor, 'Workspace unavailable').waitFor();
+  await expect(link(visitor, 'My work')).toHaveCount(0);
+  assert.deepEqual(owner.errors, []);
+  assert.deepEqual(outsiderSession.errors, []);
+  return { ownerEntries };
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
@@ -249,7 +296,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt };
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();
