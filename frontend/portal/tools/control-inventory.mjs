@@ -18,7 +18,7 @@ const bindings = {
   WorkspaceName:['workspace.name-managed'],
   PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],
-  FoundationalRules:['platform.installation-governance'], InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
+  InstallationInfrastructure:['platform.installation-infrastructure'], FoundationalRules:['platform.installation-governance'], InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],
   Paged:['engineer.task-list','engineer.runs','workspace.backlog','workspace.sources','workspace.mapping','workspace.recovery','workspace.members'],

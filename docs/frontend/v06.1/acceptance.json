@@ -1613,7 +1613,7 @@
       "endpoint": "No baseline browser contract",
       "request": "Proposed versioned command or scoped read",
       "response": "Proposed authoritative evidence",
-      "expectedVisible": "Availability and source documented",
+      "expectedVisible": "Public running infrastructure inventory is bound separately; storage, backups, maintenance evidence and deployment provisioning controls remain unavailable.",
       "durableState": "Required backend implementation",
       "financialConsequences": "None",
       "governanceEvidence": "Existing API scope and outcome evidence",
@@ -2280,6 +2280,46 @@
         "unit": [
           "tests/installation-governance.unit.tsx :: renders bounded retention and clears earlier content when a refresh is empty or unavailable",
           "tests/installation-governance.unit.tsx :: renders all eight current consequences and clears foundational rules on denied refresh"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ]
+      }
+    },
+    {
+      "id": "platform.installation-infrastructure",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.infrastructure.read with platform:infrastructure:read",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Read configuration, execution topology, host measures and recorded maintenance readiness",
+      "endpoint": "GET /api/v1/platform/infrastructure",
+      "request": "No administrative inputs",
+      "response": "Current configuration revision and public rendering of the running execution composition and observed host",
+      "expectedVisible": "Public host metrics, containment and topology with unverified maintenance and unavailable location and memory ceiling",
+      "durableState": "Read-only observation of the installed configuration and host",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current installation grant and running configuration checked at disclosure",
+      "acceptance": {
+        "positive": "Match CLI and portal running configuration and host observations, preserving timestamps and unavailable values",
+        "negative": "Withhold infrastructure without its distinct grant and after withdrawal",
+        "failureRecovery": "Reject inconsistent mechanism, topology, source and readiness projections and remove prior data"
+      },
+      "automatedTest": "installation-infrastructure.unit.tsx, installation authority browser journey and test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-infrastructure.unit.tsx :: removes previously observed infrastructure when current scope cannot disclose it"
         ],
         "baseline": [
           "test_integrated_directory_onboarding_and_withdrawal"

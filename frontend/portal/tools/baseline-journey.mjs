@@ -317,7 +317,7 @@ async function directoryOnboarding() {
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
   step = 'independent installation grants disclose only the approved host and configuration fields';
-  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse] = await Promise.all([
+  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse, infraResponse] = await Promise.all([
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/providers'),
@@ -325,9 +325,10 @@ async function directoryOnboarding() {
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/runtime'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance/rules'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/infrastructure'),
     link(visitor, 'Installation administration').click(),
   ]);
-  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse]) {
+  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse, infraResponse]) {
     assert.equal(reply.status(), 200);
     assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
   }
@@ -345,6 +346,18 @@ async function directoryOnboarding() {
   await runtimePanel.getByText('Resident memory data and accessible chart alternative').click();
   const observed=runtimePanel.getByRole('table',{name:'Resident memory (bytes)'}).getByRole('row').filter({hasText:common.observedAtUtc});
   await expect(observed.filter({hasText:common.residentBytes===null?'Unavailable':String(common.residentBytes)}).first()).toBeVisible();
+  const infra=await infraResponse.json(),reference=directoryMaterial.cliInfrastructure;
+  for(const field of ['version','revision','owner','execution','readiness'])assert.deepEqual(infra[field],reference[field]);
+  const {observedAtUtc:hostTime,...host}=infra.observed;
+  const {observedAtUtc:prior,...cliHost}=reference.observed;
+  assert.ok(Number.isFinite(Date.parse(hostTime)) && Number.isFinite(Date.parse(prior)));
+  assert.deepEqual(host,cliHost);
+  assert.deepEqual(infra.readiness,{state:'unverified',maintenanceEvidence:null});
+  assert.equal(infra.execution.hostLocation,null);
+  assert.equal(infra.execution.memoryLimitBytes,null);
+  const inventory=visitor.getByRole('region',{name:'Installation infrastructure'});
+  await expect(inventory).toContainText(infra.execution.topology);
+  await expect(inventory).toContainText(host.processArchitecture);
   const rules=await rulesResponse.json();
   assert.deepEqual(rules,directoryMaterial.cliRules);
   assert.equal(rules.policyVersion,1);
@@ -416,7 +429,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.discover','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.infrastructure.read','installation.observability.read','installation.providers.discover','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -456,6 +469,7 @@ async function directoryOnboarding() {
   await expect(visitor.getByRole('region',{name:'Global financial accounts'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Recent installation governance decisions'})).toHaveCount(0);
   await expect(safeguards).toHaveCount(0);
+  await expect(inventory).toHaveCount(0);
   await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);

@@ -236,13 +236,13 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.runtime.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.infrastructure.read", "installation.observability.read", "installation.runtime.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -313,7 +313,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual([f"1|{self.outsider}|{self.directory_material['fundingOperation']}|90",
                           f"2|{self.outsider}|{report['ceilingOperation']}|80.123456"],finance_events)
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
-        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules"):
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules", "/api/v1/platform/infrastructure"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
             self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
@@ -536,7 +536,7 @@ class BaselineBrowser(BaselineFixture):
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
             if journey == "directory":
-                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules"):
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules", "/api/v1/platform/infrastructure"):
                     status, projection = self.api("GET", path, subject="outsider")
                     self.assertEqual(200, status)
                     serialized = json.dumps(projection)
@@ -549,6 +549,11 @@ class BaselineBrowser(BaselineFixture):
                     cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,model_cli.returncode,"Explicit synthetic model catalog CLI read failed")
                 self.directory_material["cliModels"]=json.loads(model_cli.stdout)["data"]
+                infrastructure_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                    "--origin",application_origin,"--token-stdin","--json","platform","infrastructure"],input=self.jwt("outsider")+"\n",
+                    text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
+                self.assertEqual(0,infrastructure_cli.returncode,"Headless installation infrastructure read failed")
+                self.directory_material["cliInfrastructure"]=json.loads(infrastructure_cli.stdout)["data"]
                 rules_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
                     "--origin",application_origin,"--token-stdin","--json","platform","governance-rules"],input=self.jwt("outsider")+"\n",
                     text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)

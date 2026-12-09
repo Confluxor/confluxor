@@ -1776,6 +1776,21 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "3aab9d765cd6-1",
+      "component": "InstallationInfrastructure",
+      "source": "pages/installation-infrastructure.tsx",
+      "line": 39,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
+      "capabilityIds": [
+        "platform.installation-infrastructure"
+      ],
+      "authoredScenarios": [
+        "installation-infrastructure.unit.tsx, installation authority browser journey and test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "00d4cd647260-1",
       "component": "Members",
       "source": "pages/membership-admin.tsx",
