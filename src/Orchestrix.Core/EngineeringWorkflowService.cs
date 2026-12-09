@@ -276,8 +276,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         return inspected?.Review;
     }
 
-    private async Task<(ReviewedBuild Review, EngineeringSubmissionPlan Plan)?> InspectReviewAsync(
-        Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token, EngineeringCandidate? prepared = null)
+    private async Task<(ReviewedBuild Review, EngineeringSubmissionPlan Plan, DraftPublicationPlan? Publication)?> InspectReviewAsync(
+        Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token, EngineeringCandidate? prepared = null,
+        bool preparePublication = false, DraftPublicationPlan? prior = null)
     {
         var candidate = prepared ?? await ReadCandidateAsync(workspace, task, principal, run, token);
         if (candidate is null || (build is null && generatedCandidates is null)) return null;
@@ -287,41 +288,57 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (review is null) return null;
         var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null || authority.Scope.Revision != candidate.TaskRevision) return null;
-        var plan = await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
+        var publication = preparePublication && plans is IDraftPublicationPlans draftPlans
+            ? await draftPlans.PrepareDraftPublicationAsync(authority, run, token) : prior;
+        var plan = preparePublication ? publication?.Initial : prior is not null ? await prior.Recheck(authority, token) :
+            await plans.PrepareAsync(authority, WorkflowMode.Build, run, token);
         if (plan is null || plan.Work.Id != run || plan.Work.WorkVersion != candidate.TaskRevision ||
             plan.Action.Mode != WorkflowMode.Build || plan.Step.Inputs.Mode != WorkflowMode.Build ||
             !plan.Action.Repositories.SetEquals(candidate.BaseRevisions.Keys) ||
             !plan.Action.Repositories.IsSubsetOf(plan.Step.Repositories)) return null;
-        return (review, plan);
+        return (review, plan, publication);
     }
 
     public Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
         Guid run, CancellationToken token) => PrepareDraftAsync(workspace,task,principal,run,token,null);
 
     private async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
-        Guid run, CancellationToken token, EngineeringPresentationRows? presentation)
+        Guid run, CancellationToken token, EngineeringPresentationRows? presentation) =>
+        (await PrepareDraftDetailsAsync(workspace, task, principal, run, token, presentation))?.Manifest;
+
+    private sealed record PreparedDraft(DraftReviewManifest Manifest, DraftPublicationPlan? Publication);
+
+    private async Task<PreparedDraft?> PrepareDraftDetailsAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token, EngineeringPresentationRows? presentation = null,
+        bool preparePublication = false, PreparedDraft? prior = null)
     {
         if (gitReviews is null) return null;
         var candidate = presentation == null ? null : await ReadAcceptedCandidateAsync(presentation,token);
         if (presentation != null && candidate == null) return null;
-        if (await InspectReviewAsync(workspace, task, principal, run, token, candidate) is not { } inspected) return null;
-        var (review, plan) = inspected;
+        if (await InspectReviewAsync(workspace, task, principal, run, token, candidate, preparePublication,
+                prior?.Publication) is not { } inspected) return null;
+        var (review, plan, publication) = inspected;
         if (!review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
             executableCheck is not null && !review.Candidate.Checks.Any(c => c.Name == IEngineeringExecutableCheck.EvidenceName) ||
             !plan.Step.RequiredChecks.SetEquals(plan.Action.Checks)) return null;
         using var publicationSpan = EngineTrace.Start(EngineOperation.PublicationPreparation, run, workspace, task);
-        var git = await gitReviews.VerifyAsync(workspace, principal, review, token);
+        var git = prior is null ? await gitReviews.VerifyAsync(workspace, principal, review, token) :
+            gitReviews is ICurrentDraftReview current && await current.IsCurrentAsync(prior.Manifest, token)
+                ? prior.Manifest.Git : null;
         if (git is null) return null;
         var report = DraftReviewManifest.Report(review.Candidate);
         var policy = plan.ComputePolicyDigest();
         var requiredChecks = executableCheck is null ? plan.Step.RequiredChecks :
             plan.Step.RequiredChecks.Add(IEngineeringExecutableCheck.EvidenceName);
         var checks = requiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
-        var reference = presentation == null
-            ? await storage.TransactAsync(tx => tx.PublicationEvidence(workspace,task,principal,run,review.Candidate.TaskRevision,policy),token)
-            : presentation.Binding.Policy==policy ? presentation.Binding.CandidateReference : null;
-        return reference == null ? null : new DraftReviewManifest(workspace, task, run, principal,
-            review.Candidate.TaskRevision, git, review.Candidate.DiffDigest, report, policy, reference, checks);
+        var reference = presentation is not null
+            ? presentation.Binding.Policy == policy ? presentation.Binding.CandidateReference : null
+            : storage is IDraftPublicationEvidenceReader reader
+                ? await reader.ReadPublicationEvidenceAsync(workspace, task, principal, run, review.Candidate.TaskRevision, policy, token)
+                : await storage.TransactAsync(tx => tx.PublicationEvidence(workspace, task, principal, run,
+                    review.Candidate.TaskRevision, policy), token);
+        return reference == null ? null : new(new(workspace, task, run, principal,
+            review.Candidate.TaskRevision, git, review.Candidate.DiffDigest, report, policy, reference, checks), publication);
     }
 
     public Task<DraftReviewManifest?> PresentDraftReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
@@ -386,8 +403,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }
         var draft = await scheduler.ReadDraftHistoryAsync(digest, token);
         var intent = draft.Intents.SingleOrDefault(i => i.Digest == digest);
+        var checkedPublisher = publisher as IEffectCheckedDraftPublisher;
+        var useScopedChecks = checkedPublisher is not null && plans is IDraftPublicationPlans && gitReviews is ICurrentDraftReview;
+        PreparedDraft? prepared = null;
         if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
-            intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !await StillApproved(token))
+            intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !Controls.PublicationEnabled || !hasCurrentIdentity() ||
+            (prepared = await PrepareDraftDetailsAsync(workspace, task, principal, run, token, preparePublication: useScopedChecks))?.Manifest.Seal() != digest ||
+            !Controls.PublicationEnabled || !hasCurrentIdentity())
         {
             await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
@@ -401,13 +423,15 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
         var continuation = publisher as IContinuableDraftPublisher;
-        var result = continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
-            await continuation.ContinueAsync(intent, claimed, draft.Continuations.Select(e => e.Stage).ToHashSet(),
-                StillApproved, ClaimBranch, Advance, token);
+        var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
+        var result = useScopedChecks
+            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent, StillApproved, ClaimBranch, Advance, token)
+            : continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
+                await continuation.ContinueAsync(intent, claimed, stages, StillApproved, ClaimBranch, Advance, token);
 
         async Task<bool> ClaimBranch(CancellationToken ct)
         {
-            if (claimed) return false;
+            if (claimed || useScopedChecks && !await StillApproved(ct)) return false;
             claimed = (await scheduler.ApplyAsync(new SchedulingMutation.ClaimDraft(run, digest,
                 () => Controls.PublicationEnabled && hasCurrentIdentity(), request) { Continuable = continuation is not null },
                 ct)).Status == SchedulingStatus.Applied;
@@ -444,9 +468,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             DraftPublishState? state, GovernanceOutcome outcome) =>
             JournalDraftAsync(stage, manifest, state, GovernanceRule.DraftPublication, outcome, principal, request, token);
 
-        async Task<bool> StillApproved(CancellationToken ct) =>
+        Task<bool> StillCurrent(CancellationToken ct) => CheckApproval(ct, useScopedChecks ? prepared : null);
+        Task<bool> StillApproved(CancellationToken ct) => CheckApproval(ct, null);
+
+        async Task<bool> CheckApproval(CancellationToken ct, PreparedDraft? prior) =>
             Controls.PublicationEnabled && hasCurrentIdentity() &&
-            (await PrepareDraftAsync(workspace, task, principal, run, ct))?.Seal() == digest &&
+            (await PrepareDraftDetailsAsync(workspace, task, principal, run, ct, prior: prior))?.Manifest.Seal() == digest &&
             Controls.PublicationEnabled && hasCurrentIdentity();
     }
 

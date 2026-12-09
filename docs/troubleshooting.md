@@ -558,6 +558,8 @@ portable checkout and both publication assertions. The retained focused
 result reached readiness with the qualified catalog before both failing
 proxy restarts. [V06 evidence](verification/v06-execution-recovery-completion.md)
 
+A refused Git scratch or changed source approval can prevent publication. A run-detail 409 with an empty body indicates its view changed before delivery. Within a bounded polling window, use a fresh observation and require a completed run before arming the acknowledgement proxy. Keep the claim and receipt predicates tied to the same digest. [Publication evidence](verification/v06-native-closure-progress.md#stock-publication-remediation)
+
 A refused Git scratch or Docker receipt requires exact custody and inactivity
 evidence. Keep the receipt and check the approved root, effective service
 ownership, native lifetime and exact scope before removing any residue.

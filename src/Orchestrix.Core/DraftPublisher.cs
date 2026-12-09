@@ -17,6 +17,15 @@ public interface IContinuableDraftPublisher : IDraftPublisher
         Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token);
 }
 
+/// <summary>Checks current publication scope at reads and performs full verification at mutation handoff.</summary>
+public interface IEffectCheckedDraftPublisher : IContinuableDraftPublisher
+{
+    Task<DraftPublishResult> ContinueWithEffectChecksAsync(DraftPublicationIntent intent, bool hasClaim,
+        IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
+        Func<CancellationToken, Task<bool>> verifyEffect, Func<CancellationToken, Task<bool>> claimBranch,
+        Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token);
+}
+
 public enum DraftPublishState { Published, Conflict, Retry, Unavailable }
 
 // Values 0 and 1 are reserved for the persisted publication claim and receipt.

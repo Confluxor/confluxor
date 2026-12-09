@@ -31,7 +31,8 @@ public sealed record EngineeringPresentationBinding(Guid Workspace, Guid TaskId,
         var cutoff=sourceExpiry;
         if (kind==EngineeringPresentationKind.PublicationManifest)
         {
-            if (checkpoint.Kind!=ClarificationEventKind.Dispatched) return null;
+            if (checkpoint.Kind!=ClarificationEventKind.Dispatched || inputs.Authority.Owner != authority.Owner ||
+                inputs.Authority.Delegates.IsDefault || !inputs.Authority.Delegates.SequenceEqual(authority.Delegates)) return null;
             var evaluated=inputs.Evaluate(WorkflowBoundary.PreparePublication,time);
             if (!evaluated.Covered) return null;
             var ages=inputs.Definition.Requirements.ToDictionary(rule=>rule.Key,rule=>rule.MaximumAge,StringComparer.Ordinal);

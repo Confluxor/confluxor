@@ -40,7 +40,7 @@ internal sealed record EngineeringPrompt(string Mode, string Title, string Descr
 [JsonSerializable(typeof(EngineeringPrompt))]
 internal partial class StockEngineeringJson : JsonSerializerContext;
 
-public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngineeringWorkflowEstimate, IGeneratedEngineeringCatalog, IEngineeringStagePlans
+public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans, IEngineeringWorkflowEstimate, IGeneratedEngineeringCatalog, IEngineeringStagePlans, IDraftPublicationPlans
 {
     private readonly StockEngineeringSettings settings;
     public EngineeringOperationalControls Controls { get; } = new();
@@ -290,7 +290,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         if (settings.DraftTarget is { } target &&
             (settings.Checks.Length == 0 || !Segment(target.RepositoryId) || target.Repository is null ||
             target.Repository.Split('/') is not [var owner, var name] || !Segment(owner) || !Segment(name) ||
-            target.TargetBranch is null || target.TargetBranch.Length > 128 || !target.TargetBranch.Split('/').All(Segment) ||
+            target.TargetBranch is null || target.TargetBranch.Length > 128 ||
+            !target.TargetBranch.Split('/').All(part => Segment(part) &&
+                !part.Contains("..", StringComparison.Ordinal) && !part.EndsWith(".lock", StringComparison.Ordinal)) ||
             target.Reviewers is not { Length: > 0 and <= 64 } || target.Reviewers.Contains(Guid.Empty) ||
             target.Reviewers.Distinct().Count() != target.Reviewers.Length))
             throw new InvalidDataException("Invalid engineering draft preparation target.");
@@ -386,10 +388,66 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     public Task<EngineeringSubmissionPlan?> PrepareStageAsync(StepInputAuthority authority, Guid child, Guid parent,
         CancellationToken token, string? role) => PrepareAsync(authority, WorkflowMode.Analyze, child, parent, token, role);
 
-    private async Task<EngineeringSubmissionPlan?> PrepareAsync(StepInputAuthority requester, WorkflowMode mode,
-        Guid run, Guid? parent, CancellationToken token, string? role = null)
+    public async Task<DraftPublicationPlan?> PrepareDraftPublicationAsync(StepInputAuthority authority, Guid run, CancellationToken token)
     {
-        var item = await CurrentItemAsync(requester, token);
+        var item = await CurrentItemAsync(authority, token);
+        if (item is null) return null;
+        // A changed issue or assignment has a different task revision. Keep the
+        // exact issue and verified blob bytes for this request while each check
+        // supplies current authority and recalculates routing decisions.
+        ImmutableArray<EngineeringSourceText> sources = default;
+        string? sourceConfig = null;
+        async Task<ImmutableArray<EngineeringSourceText>> ReadSources(CancellationToken ct)
+        {
+            var currentConfig = await SourceConfigDigest(ct);
+            if (currentConfig is null)
+                return sources.IsDefault ? await ReadSourcesAsync(authority, run, null, null, ct) : [];
+            if (sourceConfig is not null && sourceConfig != currentConfig) return [];
+            if (sources.IsDefault)
+            {
+                var verified = await ReadSourcesAsync(authority, run, null, null, ct);
+                if (verified.IsDefaultOrEmpty || await SourceConfigDigest(ct) != currentConfig) return [];
+                sources = verified;
+                sourceConfig = currentConfig;
+            }
+            return sources;
+        }
+
+        async Task<string?> SourceConfigDigest(CancellationToken ct)
+        {
+            var path = Path.Combine(settings.BareRepository, "config");
+            try
+            {
+                using var file = OperatingSystem.IsWindows() ? Management.WindowsManagementStorage.OpenPrivateFile(path) :
+                    Management.PosixPrivateStorage.OpenDeploymentFile(path);
+                var length = file.Length;
+                if (length is not (> 0 and <= 64 * 1024)) return null;
+                var bytes = new byte[(int)length];
+                await file.ReadExactlyAsync(bytes, ct);
+                return file.ReadByte() == -1 ? Convert.ToHexString(SHA256.HashData(bytes)) : null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException ||
+                OperatingSystem.IsWindows() && error is InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        Task<EngineeringSubmissionPlan?> Check(StepInputAuthority current, CancellationToken ct) =>
+            current.Scope == authority.Scope && current.Requester == authority.Requester && current.Owner == authority.Owner &&
+                current.Delegates.SequenceEqual(authority.Delegates)
+                ? PrepareAsync(current, WorkflowMode.Build, run, null, ct, publicationSources: ReadSources, publicationItem: item)
+                : Task.FromResult<EngineeringSubmissionPlan?>(null);
+
+        return await Check(authority, token) is { } initial ? new(initial, Check) : null;
+    }
+
+    private async Task<EngineeringSubmissionPlan?> PrepareAsync(StepInputAuthority requester, WorkflowMode mode,
+        Guid run, Guid? parent, CancellationToken token, string? role = null,
+        Func<CancellationToken, Task<ImmutableArray<EngineeringSourceText>>>? publicationSources = null,
+        BacklogItem? publicationItem = null)
+    {
+        var item = publicationItem ?? await CurrentItemAsync(requester, token);
         if (item?.Issue is not { } issue || !Enum.IsDefined(mode) || run == Guid.Empty) return null;
         int mandatoryBytes = 0;
         IReadOnlySet<string>? available = null;
@@ -397,7 +455,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         EngineeringStageGraph? existingGraph = null;
         if (gateways?.RanksAlternatives == true)
         {
-            var files = await ReadSourcesAsync(requester, run, parent, null, token);
+            var files = publicationSources is null ? await ReadSourcesAsync(requester, run, parent, null, token) :
+                await publicationSources(token);
             if (files.IsDefaultOrEmpty) return null;
             // Necessary lower bound before selection. Dispatch checks the entire serialized envelope, including stage handoffs.
             var checkpoint = await storage.TransactAsync(tx =>
@@ -448,7 +507,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
                 InferenceFunding = granted?.Service.Funding };
         if (mode == WorkflowMode.Build)
         {
-            var policy = await ResolveBuildPolicyAsync(requester, run, token);
+            var policy = await ResolveBuildPolicyAsync(requester, run, token, publicationSources, publicationItem is not null);
             if (policy is null) return null;
             if (reviewedAuthors is not null || settings.ParallelAuthorPaths is not null || gateways?.HasStageGrants(run) == true)
             {
@@ -583,10 +642,16 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         }, token);
     }
 
-    public async Task<GeneratedBuildPolicy?> ResolveBuildPolicyAsync(StepInputAuthority authority, Guid run, CancellationToken token)
+    public Task<GeneratedBuildPolicy?> ResolveBuildPolicyAsync(StepInputAuthority authority, Guid run, CancellationToken token) =>
+        ResolveBuildPolicyAsync(authority, run, token, null, false);
+
+    private async Task<GeneratedBuildPolicy?> ResolveBuildPolicyAsync(StepInputAuthority authority, Guid run, CancellationToken token,
+        Func<CancellationToken, Task<ImmutableArray<EngineeringSourceText>>>? publicationSources, bool exactItemRead)
     {
-        if ((!IsOfflineRehearsal && gateways?.Resolve(authority, WorkflowMode.Build, run, null, clock.GetUtcNow()) is null) || Verifier is null || run == Guid.Empty || await CurrentItemAsync(authority, token) is null) return null;
-        var sources = await ReadSourcesAsync(authority, run, null, null, token);
+        if ((!IsOfflineRehearsal && gateways?.Resolve(authority, WorkflowMode.Build, run, null, clock.GetUtcNow()) is null) ||
+            Verifier is null || run == Guid.Empty || !exactItemRead && await CurrentItemAsync(authority, token) is null) return null;
+        var sources = publicationSources is null ? await ReadSourcesAsync(authority, run, null, null, token) :
+            await publicationSources(token);
         if (sources.IsDefaultOrEmpty) return null;
         var files = sources.ToImmutableDictionary(f => f.Path, f => Encoding.UTF8.GetBytes(f.Text).ToImmutableArray(),
             StringComparer.Ordinal);

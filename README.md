@@ -16,6 +16,7 @@ A workspace Administrator with the matching installation grant can delegate a me
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
+Stock draft publication checks current authority at repository reads and independently verifies exact Git evidence at publication effects. Installed acknowledgement qualification remains open. [Publication evidence](docs/verification/v06-native-closure-progress.md#stock-publication-remediation)
 
 Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)
 

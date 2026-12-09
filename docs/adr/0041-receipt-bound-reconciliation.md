@@ -27,3 +27,7 @@ never attempted the draft effect. Current authority and one acknowledged
 draft intent precede the POST. A negative lookup on a legacy or uncertain
 draft claim cannot authorise another attempt.
 [Verification scope](../verification/v06-execution-recovery-completion.md)
+
+## Stock publication checks
+
+Stock publication can reuse immutable source bytes after Git object identity and content verification in the same request. Repository reads re-evaluate the current approved source and policy, verify Git configuration and mutable refs, and use the scheduler writer fence for exact publication evidence. Full proofs precede the durable branch claim, branch handoff, durable draft intent and draft POST. Reconciliation uses the existing claim and authorizes disclosure separately. [Publication evidence](../verification/v06-native-closure-progress.md#stock-publication-remediation)

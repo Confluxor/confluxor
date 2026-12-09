@@ -1340,10 +1340,11 @@ flowchart TD
   unknown -->|Qualified read-only lookup available| receipt
   receipt --> match[Match workspace, dispatch, lease and reservation]
   match --> settle[Settle known dimensions and retain unknowns]
-  review[Verified exact Build and human approval] --> claim[Durable branch intent]
-  claim --> branch[Exact remote branch independently confirmed]
-  branch -->|Current approval and authority| draftIntent[Single acknowledged draft intent]
-  draftIntent --> draft[Draft request]
+  review[Verified exact Build and human approval] --> reads[Current policy and refs at repository reads]
+  reads -->|Full proof| claim[Durable branch intent]
+  claim -->|Full proof at branch handoff| branch[Exact remote branch independently confirmed]
+  branch -->|Full proof| draftIntent[Single acknowledged draft intent]
+  draftIntent -->|Full proof before POST| draft[Draft request]
   claim -->|Uncertain acknowledgement| lookup[Read-only exact publication lookup]
   draft -->|Uncertain result| lookup
   draft -->|Confirmed result| stored[Persist exact draft receipt]

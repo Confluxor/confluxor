@@ -13,6 +13,21 @@ public interface IGitReviewBindings
     Task<GitReviewBinding?> VerifyAsync(Guid workspace, Guid reviewer, ReviewedBuild build, CancellationToken token);
 }
 
+/// <summary>Checks mutable Git references and custody for a manifest verified in the current request.</summary>
+public interface ICurrentDraftReview : IGitReviewBindings
+{
+    Task<bool> IsCurrentAsync(DraftReviewManifest manifest, CancellationToken token);
+}
+
+/// <summary>Rebuilds current policy using only request-local, content-verified source bytes.</summary>
+public interface IDraftPublicationPlans
+{
+    Task<DraftPublicationPlan?> PrepareDraftPublicationAsync(StepInputAuthority authority, Guid run, CancellationToken token);
+}
+
+public sealed record DraftPublicationPlan(EngineeringSubmissionPlan Initial,
+    Func<StepInputAuthority, CancellationToken, Task<EngineeringSubmissionPlan?>> Recheck);
+
 public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Guid Reviewer, string TaskRevision,
     GitReviewBinding Git, string DiffDigest, string ReportDigest, string PolicyDigest, string AcceptedEvidence,
     ImmutableArray<string> RequiredChecks)

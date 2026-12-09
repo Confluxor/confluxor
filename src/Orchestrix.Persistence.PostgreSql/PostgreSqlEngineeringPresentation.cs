@@ -1,10 +1,24 @@
+using System.Data;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPresentationReader
+public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPresentationReader, IDraftPublicationEvidenceReader
 {
+    public Task<string?> ReadPublicationEvidenceAsync(Guid workspace, Guid task, Guid actor, Guid run,
+        string revision, string policy, CancellationToken token) =>
+        UseAsync<string?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, ct);
+            if (await ReadBacklogWindowAsync(db, workspace, task, actor, ct) is not { } source) return null;
+            var binding = await ReadPresentationBindingAsync(db, workspace, task, actor, run,
+                EngineeringPresentationKind.PublicationManifest, source.Authority, source.Until, ct);
+            return binding?.Revision == revision && binding.Policy == policy ? binding.CandidateReference : null;
+        }, token);
+
     public Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid workspace, Guid task, Guid actor, Guid run,
         EngineeringPresentationKind kind, CancellationToken token) =>
         ReadEngineeringAsync<EngineeringPresentationRows?>(async (db,ct) =>

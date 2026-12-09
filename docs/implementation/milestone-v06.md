@@ -6,6 +6,8 @@ The standalone CLI uses the same workspace-free command grammar for interactive 
 
 The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
+Stock publication reuses content-verified source bytes for the duration of one request. Each repository read checks current source revision, reviewer, policy, Git configuration and refs against the approved manifest. The durable claim, branch handoff, draft intent and POST each retain full verification. [Publication evidence](../verification/v06-native-closure-progress.md#stock-publication-remediation)
+
 Direct user and service self-identity disclosure now revalidates the exact
 bearer at bounded HTTP handoff. Governed deployments require acknowledged
 intent and exact response evidence before handing any payload to Kestrel.

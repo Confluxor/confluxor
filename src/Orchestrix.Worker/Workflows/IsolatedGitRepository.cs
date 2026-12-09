@@ -241,21 +241,74 @@ internal sealed class IsolatedGitRepository : IDisposable
     internal async Task<string?> SourceRefAsync(string name, CancellationToken token)
     {
         if (await RunAsync(token, "check-ref-format", name) is null) return null;
+        return await ReadConfiguredSourceRefAsync(name, token);
+    }
+
+    internal Task<string?> ReadConfiguredSourceRefAsync(string name, CancellationToken token) =>
+        ReadValidatedSourceRefAsync(source, name, token);
+
+    // The stock catalog admits only validated branch names.
+    internal static async Task<string?> ReadVerifiedSourceRefAsync(string source, string name, CancellationToken token)
+    {
+        source = Path.TrimEndingDirectorySeparator(source);
+        using var held = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(source) : null;
+        if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyPrivateTree(source, token);
+        CheckObjectSource(source);
+        return await ReadValidatedSourceRefAsync(source, name, token);
+    }
+
+    private static async Task<string?> ReadValidatedSourceRefAsync(string source, string name, CancellationToken token)
+    {
         var path = Path.Combine(source, name.Replace('/', Path.DirectorySeparatorChar));
         for (var parent = new DirectoryInfo(Path.GetDirectoryName(path)!); parent.FullName != source; parent = parent.Parent!)
             if (parent.LinkTarget is not null) return null;
-        if (File.Exists(path))
+        var loose = new FileInfo(path);
+        if (loose.LinkTarget is not null || Directory.Exists(path)) return null;
+        if (loose.Exists)
         {
-            if (new FileInfo(path) is { LinkTarget: not null } or { Length: > 128 }) return null;
-            // Symbolic refs are not supported review pins. Fail closed rather than following another grant.
-            return (await File.ReadAllTextAsync(path, token)).TrimEnd();
+            // Symbolic refs are not supported review pins. The caller compares the exact object ID.
+            return (await ReadRefFileAsync(path, 128, token))?.TrimEnd();
         }
+
         var packed = Path.Combine(source, "packed-refs");
         if (!File.Exists(packed)) return null;
-        if (new FileInfo(packed) is { LinkTarget: not null } or { Length: > 8 * 1024 * 1024 }) return null;
-        var matches = (await File.ReadAllLinesAsync(packed, token))
-            .Where(line => line.EndsWith(" " + name, StringComparison.Ordinal)).ToArray();
-        return matches.Length == 1 ? matches[0].Split(' ')[0] : null;
+        if (await ReadRefFileAsync(packed, 8 * 1024 * 1024, token) is not { } content) return null;
+        var encodedName = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(name));
+        string? selected = null;
+        using var lines = new StringReader(content);
+        while (lines.ReadLine() is { } line)
+        {
+            token.ThrowIfCancellationRequested();
+            if (line.StartsWith('#') || line.StartsWith('^')) continue;
+            var candidate = line.TrimEnd(' ', '\t');
+            var delimiter = candidate.Length - encodedName.Length - 1;
+            if (delimiter < 0 || candidate[delimiter] is not (' ' or '\t') ||
+                !candidate.EndsWith(encodedName, StringComparison.Ordinal)) continue;
+            var oid = candidate[..delimiter];
+            if (candidate != line || candidate[delimiter] != ' ' || selected is not null ||
+                oid.Length is not (40 or 64) || !oid.All(char.IsAsciiHexDigit)) return null;
+            selected = oid;
+        }
+        return selected;
+    }
+
+    private static async Task<string?> ReadRefFileAsync(string path, int limit, CancellationToken token)
+    {
+        try
+        {
+            using var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) :
+                PosixPrivateStorage.OpenDeploymentFile(path);
+            var length = file.Length;
+            if (length <= 0 || length > limit) return null;
+            var bytes = new byte[(int)length];
+            await file.ReadExactlyAsync(bytes, token);
+            return file.ReadByte() == -1 ? Encoding.Latin1.GetString(bytes) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException ||
+            OperatingSystem.IsWindows() && error is InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     public void Dispose()

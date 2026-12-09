@@ -6,7 +6,7 @@ using Orchestrix.Worker.Management;
 namespace Orchestrix.Worker.Workflows;
 
 /// <summary>Builds and revalidates a local candidate commit. No source ref or hosted credential is writable.</summary>
-internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewBindings
+internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDraftReview
 {
     private readonly StockEngineeringCatalog catalog;
     private readonly FileEngineeringCandidateStore store;
@@ -48,8 +48,26 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         return await store.StageReviewAsync(build, token);
     }
 
-    private string HeadPath(ReviewedBuild build) => Path.Combine(catalog.OutputDirectory,
-        $"{build.Candidate.Run:N}-{build.Candidate.DiffDigest}.head");
+    private string HeadPath(ReviewedBuild build) => HeadPath(build.Candidate.Run, build.Candidate.DiffDigest);
+
+    private string HeadPath(Guid run, string diff) => Path.Combine(catalog.OutputDirectory, $"{run:N}-{diff}.head");
+
+    public async Task<bool> IsCurrentAsync(DraftReviewManifest manifest, CancellationToken token)
+    {
+        var git = manifest.Git;
+        if (manifest.Workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
+            !target.Reviewers.Contains(manifest.Reviewer) || git.RepositoryKey != catalog.RepositoryKey ||
+            git.Repository != target.Repository || git.RepositoryId != target.RepositoryId ||
+            git.TargetBranch != target.TargetBranch || manifest.DiffDigest is not { Length: 64 } diff ||
+            !diff.All(char.IsAsciiHexDigit) || git.BaseCommit.Length is not (40 or 64) ||
+            !git.BaseCommit.All(char.IsAsciiHexDigit) || !PrivateObjects()) return false;
+
+        using var privateObjects = HoldWindowsObjects(token);
+        var head = await store.ReadArtifactAsync(HeadPath(manifest.Run, diff), git.BaseCommit.Length, git.BaseCommit.Length, token);
+        return head is not null && Encoding.ASCII.GetString(head) == git.CandidateCommit &&
+            await IsolatedGitRepository.ReadVerifiedSourceRefAsync(catalog.BareRepository,
+                "refs/heads/" + target.TargetBranch, token) == git.BaseCommit;
+    }
 
     public async Task<GitReviewBinding?> VerifyAsync(Guid workspace, Guid reviewer, ReviewedBuild build, CancellationToken token)
     {
@@ -68,12 +86,17 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, IGitReviewB
         using var git = await IsolatedGitRepository.OpenAsync(catalog.GitExecutable, catalog.BareRepository,
             revision.Length, time.Token, new(workspace, build.Candidate.Run, "verify-candidate", build.Candidate.DiffDigest),
             catalog.OutputDirectory);
-        if (await git.SourceRefAsync("refs/heads/" + target.TargetBranch, time.Token) != revision ||
-            (await git.RunWithInputAsync(default, objects, time.Token, "rev-list", "--parents", "-1", head))?.TrimEnd() != head + " " + revision)
+        if (await git.ReadConfiguredSourceRefAsync("refs/heads/" + target.TargetBranch, time.Token) != revision)
             return null;
-        var raw = await git.RunWithInputAsync(default, objects, time.Token, "diff-tree", "--raw", "--no-abbrev", "--no-renames",
-            "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "-r", "-t", "-z", revision, head, "--");
-        return raw is not null && LocalGitReviewBindings.Matches(raw, changes, revision.Length)
+        var result = await git.RunWithInputAsync(default, objects, time.Token, "diff-tree", "--always",
+            "--format=format:%H%x20%P", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv",
+            "--ignore-submodules=none", "-r", "-t", "-z", head, "--");
+        if (result is null) return null;
+        var newline = result.IndexOf('\n');
+        var endOfParents = newline < 0 ? result.Length : newline;
+        if (result[..endOfParents] != head + " " + revision) return null;
+        var raw = newline < 0 ? "" : result[(newline + 1)..];
+        return LocalGitReviewBindings.Matches(raw, changes, revision.Length)
             ? new(catalog.RepositoryKey, target.RepositoryId, target.Repository, target.TargetBranch, revision, head) : null;
     }
 

@@ -17,7 +17,7 @@ public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func
     public bool BranchContinuationApproved { get; init; }
 }
 
-public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPublicationLookup, IEngineeringExecutionRecovery, IDisposable
+public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftPublicationLookup, IEngineeringExecutionRecovery, IDisposable
 {
     private readonly Dictionary<(Guid, string), GitHubPublishTarget> targets;
     private readonly HttpClient http;
@@ -53,18 +53,25 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
     public Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly = false) =>
-        PublishCoreAsync(intent, stillApproved, claimCreate, token, reconcileOnly, false, null);
+        PublishCoreAsync(intent, stillApproved, null, claimCreate, token, reconcileOnly, false, null);
 
     public Task<DraftPublishResult> ContinueAsync(DraftPublicationIntent intent, bool hasClaim,
         IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
         Func<CancellationToken, Task<bool>> claimBranch,
         Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token) =>
-        PublishCoreAsync(intent, stillApproved, claimBranch, token,
+        ContinueWithEffectChecksAsync(intent, hasClaim, stages, stillApproved, null, claimBranch, advance, token);
+
+    public Task<DraftPublishResult> ContinueWithEffectChecksAsync(DraftPublicationIntent intent, bool hasClaim,
+        IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
+        Func<CancellationToken, Task<bool>>? verifyEffect, Func<CancellationToken, Task<bool>> claimBranch,
+        Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token) =>
+        PublishCoreAsync(intent, stillApproved, verifyEffect, claimBranch, token,
             hasClaim && (!stages.Contains(DraftContinuationStage.BranchIntent) ||
                 stages.Contains(DraftContinuationStage.DraftIntent)), hasClaim, advance);
 
     private async Task<DraftPublishResult> PublishCoreAsync(DraftPublicationIntent intent,
-        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
+        Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>>? verifyEffect,
+        Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly, bool hasClaim,
         Func<DraftContinuationStage, CancellationToken, Task<bool>>? advance)
     {
@@ -122,9 +129,13 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
                     configured.Current?.Invoke() == false || !await stillApproved(token)) return new(DraftPublishState.Retry);
                 if (branches is GitCreateDraftBranch gitBranch)
                     await gitBranch.CreateAuthorizedAsync(target, intent, branch, branchCredential!,
-                        async ct => await stillApproved(ct) && (configured.Current?.Invoke() ?? true), token);
+                        async ct => await (verifyEffect ?? stillApproved)(ct) && (configured.Current?.Invoke() ?? true), token);
                 else
+                {
+                    if (verifyEffect is not null && (!await verifyEffect(token) || configured.Current?.Invoke() == false))
+                        return new(DraftPublishState.Retry);
                     await branches.CreateAsync(target, intent, branch, branchCredential!, token);
+                }
                 if (advance is not null && !await advance(DraftContinuationStage.BranchAcknowledged, token))
                     return new(DraftPublishState.Retry);
                 remote = await Ref(branch);
@@ -211,7 +222,8 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
 
             async Task<HttpResponseMessage> Send(HttpMethod method, string path, GitHubDraftRequest? body = null)
             {
-                if (configured.Current?.Invoke() == false || !await stillApproved(token))
+                var authorize = method == HttpMethod.Post ? verifyEffect ?? stillApproved : stillApproved;
+                if (configured.Current?.Invoke() == false || !await authorize(token) || configured.Current?.Invoke() == false)
                     throw new IOException("Publication authority changed before the repository operation.");
                 using var request = new HttpRequestMessage(method, path);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);

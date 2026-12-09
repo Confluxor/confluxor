@@ -16,6 +16,7 @@ Installation incident observation reads the configured instance-metric aggregate
 Workspace response finalization handles client closure after a completed body. The native refusal receipt and publication effect attribution gates remain open. [Verification](docs/verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
+Stock publication now scopes repeated repository read checks to the approved run and recalculates current policy. The claim, branch, draft intent and submission continue to require full proofs. Exact installed acknowledgement tests remain open. [Publication evidence](docs/verification/v06-native-closure-progress.md#stock-publication-remediation)
 
 Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)
 

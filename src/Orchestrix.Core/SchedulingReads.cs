@@ -64,6 +64,13 @@ public sealed partial class DurableScheduling
     }
 }
 
+/// <summary>Fresh publication authority and accepted evidence under the scheduler writer fence.</summary>
+public interface IDraftPublicationEvidenceReader
+{
+    Task<string?> ReadPublicationEvidenceAsync(Guid workspace, Guid task, Guid actor, Guid run,
+        string revision, string policy, CancellationToken token);
+}
+
 public interface IDraftSchedulingReader
 {
     Task<DraftSchedulingHistory> ReadDraftHistoryAsync(string digest, CancellationToken token);
