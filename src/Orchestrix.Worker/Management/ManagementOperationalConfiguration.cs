@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using System.Security.Cryptography;
-using System.Text;
 using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Management;
@@ -13,6 +11,28 @@ public sealed class ManagementOperationalConfiguration
     public bool PublicationEnabled { get; }
     public ImmutableArray<string> DisabledProviders { get; }
     internal Guid? Deployment { get; }
+    internal InstallationStopPolicy Values => new(AdmissionEnabled, DispatchEnabled, PublicationEnabled, DisabledProviders.ToArray());
+    internal InstallationStopPolicy? ManagedBaseline { get; private init; }
+    internal long LoadedVersion { get; private init; }
+
+    internal async Task<ManagementOperationalConfiguration> AtStartup(string? ownership,
+        IInstallationStopPolicyStore? store, CancellationToken token)
+    {
+        if (ownership is null or "deployment") return this;
+        if (ownership != "managed" || store == null || Deployment is not { } deployment)
+            throw new InvalidOperationException("Managed stop configuration requires an identified deployment and durable configuration storage.");
+        var selected = (await store.ReadStopPolicyAsync(deployment, token)).Selected;
+        var baseline = Values;
+        var overlay = selected?.Value ?? baseline;
+        // External settings always impose the outer envelope, even after an operator changes that
+        // envelope between selection and a later restart. Live process stops remain monotonic.
+        var effective = new InstallationStopPolicy(AdmissionEnabled && overlay.AdmissionEnabled,
+            DispatchEnabled && overlay.DispatchEnabled, PublicationEnabled && overlay.PublicationEnabled,
+            DisabledProviders.Union(overlay.DisabledProviders, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+        if (!effective.Valid) throw new InvalidDataException("Combined deployment and managed stops exceed the supported bound.");
+        return new(effective.AdmissionEnabled, effective.DispatchEnabled, effective.PublicationEnabled,
+            effective.DisabledProviders.ToImmutableArray(), deployment) { ManagedBaseline = baseline, LoadedVersion = selected?.Version ?? 0 };
+    }
 
     private ManagementOperationalConfiguration(bool admission, bool dispatch, bool publication, ImmutableArray<string> providers, Guid? deployment)
     { AdmissionEnabled = admission; DispatchEnabled = dispatch; PublicationEnabled = publication; DisabledProviders = providers; Deployment = deployment; }
@@ -42,9 +62,7 @@ public sealed class ManagementOperationalConfiguration
         return new(admission, dispatch, publication, providers, identity);
     }
 
-    internal string PolicyDigest() => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-        string.Join('\n', "orchestrix-management-controls-v1", AdmissionEnabled.ToString(), DispatchEnabled.ToString(),
-            PublicationEnabled.ToString(), string.Join(',', DisabledProviders.Order(StringComparer.Ordinal))))));
+    internal string PolicyDigest() => Values.Revision;
 
     public void Apply(EngineeringOperationalControls controls)
     {
