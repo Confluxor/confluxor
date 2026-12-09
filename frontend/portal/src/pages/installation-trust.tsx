@@ -1,6 +1,6 @@
-import { ApiError, record } from '../api';
+import { utcTimestamp, ApiError, record } from '../api';
 import { useRead } from '../session';
-import { Facts, Feedback, Panel } from '../ui';
+import { Refresh, Facts, Feedback, Panel } from '../ui';
 
 export { trustGrant } from './installation-grants';
 
@@ -15,8 +15,7 @@ function count(value: unknown) {
   return value;
 }
 function observedAt(value: unknown) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|\+00:00)$/.test(value) ||
-      !Number.isFinite(Date.parse(value))) throw invalid();
+  if (!utcTimestamp(value)) throw invalid();
   return value;
 }
 
@@ -59,8 +58,7 @@ const sourceLabels = { 'worker-listener': 'Worker listener', 'authenticated-ingr
 export function InstallationTrust() {
   const view = useRead('/api/v1/platform/trust', trustPage);
   const page = view.error ? undefined : view.data;
-  return <Panel title="Installation trust" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh trust evidence</button>}>
+  return <Panel title="Installation trust" actions={<Refresh query={view}>Refresh trust evidence</Refresh>}>
     <Feedback error={view.error} pending={view.isPending}/>
     {page && <>
       <h3>Installed identity policy</h3>

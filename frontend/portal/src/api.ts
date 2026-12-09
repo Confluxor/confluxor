@@ -6,6 +6,9 @@ export const uuid = (value: unknown): value is string =>
   value !== '00000000-0000-0000-0000-000000000000';
 export const digest = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+export const utcTimestamp = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(value) &&
+  Number.isFinite(Date.parse(value));
 export const sameId = (first: unknown, second: unknown) =>
   uuid(first) && uuid(second) && first.toLowerCase() === second.toLowerCase();
 export const record = (value: unknown): Row => {

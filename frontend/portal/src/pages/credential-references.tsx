@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ApiError,digest,record,rows,sameId,uuid} from '../api';
+import { utcTimestamp,ApiError,digest,record,rows,sameId,uuid} from '../api';
 import {useAction,useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
@@ -8,13 +8,12 @@ export { credentialValidate } from './installation-grants';
 const route='/api/v1/platform/credential-references';
 const invalid=()=>new ApiError(0,'Credential selection metadata could not be verified.');
 const hash=(value:unknown):value is string=>digest(value) && value===value.toLowerCase();
-const timestamp=(value:unknown):value is string=>typeof value==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
 export function credentialSelection(raw:unknown){
   const r=record(raw);
   if(!hash(r.ref) || !hash(r.recipient) || !hash(r.receipt) || !uuid(r.version) ||
     typeof r.provider!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(r.provider) ||
     r.owner!=='deployment' || r.state!=='enrolled' || r.upstreamValidity!=='unknown' ||
-    r.expiresAtUtc!==null || r.qualifiedAtUtc!==null || !timestamp(r.routeQualifiedAtUtc) || !timestamp(r.routeExpiresAtUtc) ||
+    r.expiresAtUtc!==null || r.qualifiedAtUtc!==null || !utcTimestamp(r.routeQualifiedAtUtc) || !utcTimestamp(r.routeExpiresAtUtc) ||
     Date.parse(r.routeExpiresAtUtc)<=Date.parse(r.routeQualifiedAtUtc))throw invalid();
   const instrument=r.mechanism==='instrument-issuer-bearer';
   const purposes=instrument?['authorize-native-inference','settle-native-inference']:['gateway-inference'];

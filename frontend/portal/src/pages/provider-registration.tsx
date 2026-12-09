@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
-import { Confirm, Facts, Feedback, Panel } from '../ui';
+import { Refresh, Confirm, Facts, Feedback, Panel } from '../ui';
 
 export { providerRegistrationRead, providerRegistrationManage } from './installation-grants';
 
@@ -96,8 +96,7 @@ function RegistrationActions({ state, actor }: { state: State; actor: string }) 
 export function ProviderRegistration({ manage, actor }: { manage: boolean; actor: string }) {
   const view = useRead(route, registrationState);
   const state = view.error ? undefined : view.data;
-  return <Panel title="Provider registrations" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh provider registrations</button>}>
+  return <Panel title="Provider registrations" actions={<Refresh query={view}>Refresh provider registrations</Refresh>}>
     <Feedback pending={view.isPending} error={view.error}/>
     {state && <>
       <Facts data={{ runningGeneration: state.runningGeneration, loadedVersion: state.loadedVersion,

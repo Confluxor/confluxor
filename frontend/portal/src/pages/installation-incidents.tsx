@@ -1,6 +1,6 @@
-import { ApiError, record } from '../api';
+import { utcTimestamp, ApiError, record } from '../api';
 import { useRead } from '../session';
-import { Facts, Feedback, Panel } from '../ui';
+import { Refresh, Facts, Feedback, Panel } from '../ui';
 
 export { incidentGrant } from './installation-grants';
 
@@ -18,8 +18,7 @@ function invalid() {
 }
 
 function utc(value: unknown) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|\+00:00)$/.test(value) ||
-      !Number.isFinite(Date.parse(value))) throw invalid();
+  if (!utcTimestamp(value)) throw invalid();
   return value;
 }
 
@@ -44,8 +43,7 @@ export function incidentObservation(input: unknown) {
 export function InstallationIncidents() {
   const view = useRead('/api/v1/platform/observability/incidents', incidentObservation);
   const observation = view.error ? undefined : view.data;
-  return <Panel title="Installation incidents" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh incidents</button>}>
+  return <Panel title="Installation incidents" actions={<Refresh query={view}>Refresh incidents</Refresh>}>
     <Feedback error={view.error} pending={view.isPending}/>
     {observation && <>
       <p>{labels[observation.coverage]}</p>

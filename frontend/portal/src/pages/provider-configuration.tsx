@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, type Row, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
-import { Confirm, Facts, Feedback, Panel, Table } from '../ui';
+import { Refresh, Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
 const route = '/api/v1/platform/provider-configuration';
 export { providerConfigurationGrant } from './installation-grants';
@@ -170,8 +170,7 @@ function Profiles({ state, grants, actor }: { state: Managed; grants: Set<string
 export function ProviderConfiguration({ grants, actor }: { grants: Set<string>; actor: string }) {
   const view = useRead(route, providerConfiguration);
   const state = view.error ? undefined : view.data;
-  return <Panel title="Provider and model configuration" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh provider configuration</button>}>
+  return <Panel title="Provider and model configuration" actions={<Refresh query={view}>Refresh provider configuration</Refresh>}>
     <Feedback pending={view.isPending} error={view.error}/>
     {state?.owner === 'deployment' && <p>The deployment owns provider and model configuration.</p>}
     {state?.owner === 'managed' && <>

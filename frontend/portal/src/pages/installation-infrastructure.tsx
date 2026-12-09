@@ -1,4 +1,4 @@
-import {ApiError,digest,record} from '../api';
+import { utcTimestamp,ApiError,digest,record} from '../api';
 import {useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
@@ -28,8 +28,7 @@ export function infrastructure(raw:unknown) {
   if(typeof operatingSystem!=='string' || !['macos','linux','windows','other'].includes(operatingSystem) ||
     !architecture(processArchitecture) || !architecture(osArchitecture) || typeof logicalProcessors!=='number' ||
     !Number.isSafeInteger(logicalProcessors) || logicalProcessors<1 || typeof process64Bit!=='boolean' ||
-    typeof observedAtUtc!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(observedAtUtc) ||
-    !Number.isFinite(Date.parse(observedAtUtc)))throw invalid();
+    !utcTimestamp(observedAtUtc))throw invalid();
   return {revision,execution:{state:e.state,mechanism,source,topology,containment,parallelAuthor,workerSlots,requiredHostOs:e.requiredHostOs,guestOs:e.guestOs},
     observed:{operatingSystem,processArchitecture,osArchitecture,logicalProcessors,process64Bit,observedAtUtc}};
 }

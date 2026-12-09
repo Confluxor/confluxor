@@ -1,6 +1,6 @@
-import { ApiError, record, version } from '../api';
+import { utcTimestamp, ApiError, record, version } from '../api';
 import { useRead } from '../session';
-import { Facts, Feedback, MetricCards, Panel } from '../ui';
+import { Refresh, Facts, Feedback, MetricCards, Panel } from '../ui';
 
 export { queueGrant } from './installation-grants';
 
@@ -9,9 +9,7 @@ export function queueObservation(value: unknown) {
   const { capacity, completedChecks, observedAtUtc, queuedChecks, ready } = observation;
   if (observation.version !== 1 || !version(capacity) || capacity < 1 || capacity > 4096 ||
       !version(queuedChecks) || !version(completedChecks) || queuedChecks + completedChecks > capacity ||
-      typeof ready !== 'boolean' || typeof observedAtUtc !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|\+00:00)$/.test(observedAtUtc) ||
-      !Number.isFinite(Date.parse(observedAtUtc))) {
+      typeof ready !== 'boolean' || !utcTimestamp(observedAtUtc)) {
     throw new ApiError(0, 'Queue observation could not be verified.');
   }
   return { capacity, completedChecks, observedAtUtc, queuedChecks, ready };
@@ -20,8 +18,7 @@ export function queueObservation(value: unknown) {
 export function InstallationQueue() {
   const view = useRead('/api/v1/platform/queue', queueObservation);
   const page = view.error ? undefined : view.data;
-  return <Panel title="Installation diagnostic queue" actions={<button type="button" disabled={view.isFetching}
-    onClick={() => void view.refetch()}>Refresh queue observation</button>}>
+  return <Panel title="Installation diagnostic queue" actions={<Refresh query={view}>Refresh queue observation</Refresh>}>
     <p>Retained synthetic checks on this Worker. Completed checks count toward capacity.</p>
     <Feedback error={view.error} pending={view.isPending}/>
     {page && <>

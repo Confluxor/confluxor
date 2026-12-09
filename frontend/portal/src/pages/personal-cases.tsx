@@ -1,19 +1,18 @@
-import {ApiError,query,record,rows,sameId,uuid,version,workspacePath} from '../api';
+import { utcTimestamp,ApiError,query,record,rows,sameId,uuid,version,workspacePath} from '../api';
 import {useRead,useScope} from '../session';
 import {Feedback,Panel,Table} from '../ui';
 
 const reasons=new Set('None InvalidInput MissingCapacity MissingEstimate CapacityExhausted NotEligible LeaseExpired StaleLease AttemptLimit UnknownConsumption UncertainDispatch ResourceOverrun PolicyDenied PolicyDeferred WorkUnavailable Replay Cancelled'.split(' '));
-const utc=(v:unknown):v is string=>typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(v) && Number.isFinite(Date.parse(v));
 const invalid=()=>new ApiError(0,'Personal recovery cases could not be verified.');
 export function currentCases(raw:unknown,workspace:string,task:string,run:string) {
   const page=record(raw);
   if (!sameId(page.workspace,workspace) || !sameId(page.task,task) || !sameId(page.run,run) ||
-      !utc(page.watermark) || page.nextAfter!==null || page.coverage!=='current-personal-run-dispatches' ||
+      !utcTimestamp(page.watermark) || page.nextAfter!==null || page.coverage!=='current-personal-run-dispatches' ||
       page.suppression!=='unattributed-and-other-recipients-excluded')throw invalid();
   let prior='';
   const entries=rows(page.rows).map(({job,dispatch,version:revision,reason,openedAtUtc})=>{
     if(!uuid(job) || job.toLowerCase()<=prior || !uuid(dispatch) || !version(revision) || revision<1 ||
-        typeof reason!=='string' || !reasons.has(reason) || !utc(openedAtUtc))throw invalid();
+        typeof reason!=='string' || !reasons.has(reason) || !utcTimestamp(openedAtUtc))throw invalid();
     prior=job.toLowerCase();
     return {job,dispatch,version:revision,reason,openedAtUtc};
   });

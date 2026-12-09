@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError, digest, record, rows, sameId, uuid, version, type Row } from '../api';
 import { useAction, useRead } from '../session';
-import { Confirm, Facts, Feedback, Panel, Table } from '../ui';
+import { Refresh, Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
 const prefix = '/api/v1/configuration/installation/';
 const invalid = () => new ApiError(0, 'Engineering configuration could not be verified.');
@@ -99,8 +99,7 @@ export function EngineeringRouting({ manage, actor, execution = false }: { manag
   const route = prefix + family + '/engineering';
   const view = useRead<Routing & { host?: Row }>(route, execution ? executionView : routingView);
   const state = view.error ? undefined : view.data;
-  return <Panel title={execution ? 'Engineering execution' : 'Engineering routing'} actions={<button type="button"
-    disabled={view.isFetching} onClick={() => void view.refetch()}>Refresh {family}</button>}>
+  return <Panel title={execution ? 'Engineering execution' : 'Engineering routing'} actions={<Refresh query={view}>Refresh {family}</Refresh>}>
     <Feedback pending={view.isPending} error={view.error}/>
     {state && <>
       <Facts data={state.host ? { mechanism: String(state.running.order?.priority), ...state.host,

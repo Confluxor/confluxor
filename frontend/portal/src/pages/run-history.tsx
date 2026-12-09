@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ApiError,rows,uuid} from '../api';
+import { utcTimestamp,ApiError,rows,uuid} from '../api';
 import {useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
@@ -12,9 +12,7 @@ export function historyEntries(raw:unknown,after:number|null) {
   let previous=after??0;
   return events.map(({id,kind,version,recordedAt,actor,revision})=>{
     if(!uuid(id) || typeof kind!=='string' || !kinds.has(kind) || typeof version!=='number' ||
-       !Number.isSafeInteger(version) || version<=previous || typeof recordedAt!=='string' ||
-       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(recordedAt) ||
-       !Number.isFinite(Date.parse(recordedAt)) || !(actor===null || uuid(actor)) ||
+       !Number.isSafeInteger(version) || version<=previous || !utcTimestamp(recordedAt) || !(actor===null || uuid(actor)) ||
        typeof revision!=='string' || !revision)throw invalid();
     previous=version;
     return {id,kind,version,recordedAt,actor,revision};

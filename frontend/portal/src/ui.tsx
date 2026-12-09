@@ -35,6 +35,9 @@ export function Panel({ title, children, actions, className = '' }: { title: str
   const identifier = useId();
   return <section className={'panel ' + className} aria-labelledby={identifier}><header className="panel-heading"><h2 id={identifier}>{title}</h2>{actions}</header>{children}</section>;
 }
+export function Refresh({ query, children }: { query: { isFetching: boolean; refetch: () => Promise<unknown> }; children: ReactNode }) {
+  return <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>{children}</button>;
+}
 export function Feedback({ error, pending, empty }: { error?: Error | null; pending?: boolean; empty?: string }) {
   if (error) return <p className="notice error" role="alert">{error.message}</p>;
   if (pending) return <p className="notice" role="status">Loading…</p>;

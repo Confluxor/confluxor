@@ -1,4 +1,4 @@
-import { ApiError, digest, record, rows, uuid } from '../api';
+import { utcTimestamp, ApiError, digest, record, rows, uuid } from '../api';
 import { useRead } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
@@ -11,8 +11,7 @@ export function auditEvidence(value:unknown) {
       page.hasMore && decisions.length !== 100) throw invalid();
   const entries = decisions.map(entry => {
     const {request,rule,outcome,observedAtUtc,policyDigest,artifactDigest} = entry;
-    if (!uuid(request) || !code(rule) || !code(outcome) || typeof observedAtUtc !== 'string' ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(observedAtUtc) || !Number.isFinite(Date.parse(observedAtUtc)) ||
+    if (!uuid(request) || !code(rule) || !code(outcome) || !utcTimestamp(observedAtUtc) ||
         !(policyDigest === null || digest(policyDigest)) || !(artifactDigest === null || digest(artifactDigest))) throw invalid();
     return {request,rule,outcome,observedAtUtc,policyDigest,artifactDigest};
   });

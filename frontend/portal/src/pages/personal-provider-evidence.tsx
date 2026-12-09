@@ -1,12 +1,10 @@
-import { ApiError, query, record, rows, sameId, text, uuid, workspacePath } from '../api';
+import { utcTimestamp, ApiError, query, record, rows, sameId, text, uuid, workspacePath } from '../api';
 import { useRead, useScope } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
 const outcomes = new Set(('Succeeded Cancelled TimedOut StartFailed AuthenticationUnavailable ProcessFailed AgentFailed InvalidOutput ' +
   'PolicyUnavailable UnsupportedExecutionMode RateLimited InvalidProviderRequest ProviderUnavailable UnsupportedModel ContextOverflow ' +
   'PartialOutput UnknownProviderOutcome FundingUnavailable').split(' '));
-const utc = (value: unknown): value is string => typeof value === 'string' &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
 const identifier = (value: unknown): value is string | null =>
   value === null || typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value);
 const invalid = () => new ApiError(0, 'The provider evidence could not be verified for this run.');
@@ -14,13 +12,13 @@ const invalid = () => new ApiError(0, 'The provider evidence could not be verifi
 export function providerEvidence(raw: unknown, workspace: string, task: string, run: string) {
   const page = record(raw);
   if (!sameId(page.workspace, workspace) || !sameId(page.task, task) || !sameId(page.run, run) ||
-      !utc(page.watermark) || page.nextAfter !== null || page.coverage !== 'operational-window-personal-run-provider-evidence' ||
+      !utcTimestamp(page.watermark) || page.nextAfter !== null || page.coverage !== 'operational-window-personal-run-provider-evidence' ||
       page.suppression !== 'unattributed-and-other-recipients-excluded') throw invalid();
   let previous = '';
   const dispatches = new Set<string>();
   const entries = rows(page.rows).map(({ job, dispatch, provider, model, modelRevision, providerOutcome, observedAtUtc }) => {
     if (!uuid(job) || job.toLowerCase() <= previous || !uuid(dispatch) || dispatches.has(dispatch.toLowerCase()) ||
-        !identifier(provider) || !identifier(model) || !identifier(modelRevision) || !utc(observedAtUtc) ||
+        !identifier(provider) || !identifier(model) || !identifier(modelRevision) || !utcTimestamp(observedAtUtc) ||
         (providerOutcome !== null && (typeof providerOutcome !== 'string' || !outcomes.has(providerOutcome))) ||
         (model === null) !== (modelRevision === null) ||
         (model !== null && provider === null) || (provider !== null && providerOutcome === null)) throw invalid();

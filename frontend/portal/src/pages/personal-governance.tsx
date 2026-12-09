@@ -1,23 +1,21 @@
 import { useState } from 'react';
-import { ApiError, query, record, rows, sameId, uuid, workspacePath } from '../api';
+import { utcTimestamp, ApiError, query, record, rows, sameId, uuid, workspacePath } from '../api';
 import { useRead, useScope } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
 const rules = new Set('EngineeringAdmission EngineeringContinuation DraftReview DraftApproval DraftPublication DraftReconciliation Cancellation WorkspaceAuthorization GuardrailEligibility DeploymentControls SourceAuthority MembershipAuthority FinancialAuthority DispatchAuthority ClarificationAuthority RouteScope ManagedTool OperationalMonitoring OutcomeReporting PrerequisiteAuthority DeliveryAuthority EngineeringDisclosure'.split(' '));
 const outcomes = new Set('Allowed Denied Conflict Unconfirmed Resolved Changed Replayed Unavailable'.split(' '));
-const utc = (value:unknown):value is string => typeof value === 'string' &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
 const invalid = () => new ApiError(0,'The returned governance evidence does not match this request.');
 
 export function personalEvidence(raw:unknown, workspace:string, task:string, run:string, after:string|undefined) {
   const page = record(raw);
   if (!sameId(page.workspace,workspace) || !sameId(page.task,task) || !sameId(page.run,run) ||
       page.coverage !== 'operational-window-personal-run-decisions' || page.suppression !== 'unattributed-and-other-recipients-excluded' ||
-      !utc(page.watermark)) throw invalid();
+      !utcTimestamp(page.watermark)) throw invalid();
   let prior = after?.toLowerCase() ?? '';
   const entries = rows(page.rows).map(({request,rule,outcome,observedAtUtc}) => {
     if (!uuid(request) || request.toLowerCase() <= prior || typeof rule !== 'string' || !rules.has(rule) ||
-        typeof outcome !== 'string' || !outcomes.has(outcome) || !utc(observedAtUtc)) throw invalid();
+        typeof outcome !== 'string' || !outcomes.has(outcome) || !utcTimestamp(observedAtUtc)) throw invalid();
     prior = request.toLowerCase();
     return {request,rule,outcome,observedAtUtc};
   });
