@@ -26,7 +26,7 @@ internal sealed partial class InstallationManagementApi
         [Audit] = "platform:governance:read",
         [ReconcileBilling] = "platform:finance:reconcile", [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
-        [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
+        [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
@@ -58,6 +58,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
     [JsonSerializable(typeof(StopPolicy))]
+    [JsonSerializable(typeof(RuntimePage))]
     [JsonSerializable(typeof(Telemetry))]
     internal sealed partial class Wire : JsonSerializerContext;
 
@@ -126,6 +127,7 @@ internal sealed partial class InstallationManagementApi
 
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null)
         {
+            context.Response.Headers.CacheControl = "no-store";
             var namesCredential = operation is ReadCredentials or ValidateCredentials;
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation is ManageFunding or ValidateCredentials) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
@@ -177,13 +179,14 @@ internal sealed partial class InstallationManagementApi
                     Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
+                    (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
                     (op is not (ReadCredentials or ValidateCredentials) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
                 var target = namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe or RuntimeRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
@@ -334,6 +337,7 @@ internal sealed partial class InstallationManagementApi
                 {
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
+                    RuntimeRead => JsonSerializer.SerializeToUtf8Bytes(ProjectRuntime(telemetry), Wire.Default.RuntimePage),
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
                         : null), Wire.Default.Telemetry),
@@ -386,6 +390,7 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/engineering/activate", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringActivate,true)));
         app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
+        app.MapGet("/api/v1/platform/runtime", (Func<HttpContext, Task<IResult>>)(c => Handle(c, RuntimeRead)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)
             (context => Handle(context, DiscoverModels, provider: context.Request.RouteValues["provider"] as string)));

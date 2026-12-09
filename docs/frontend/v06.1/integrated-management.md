@@ -28,6 +28,7 @@ The local operator must have access to the protected service directory. A succes
 | CLI command | Worker route | Token scope and additional authority |
 | --- | --- | --- |
 | `platform capabilities` | `GET /api/v1/session/capabilities` | `identity:read`. Each operation listed also requires its token scope and installation grant. |
+| `platform runtime` | `GET /api/v1/platform/runtime` | `platform:observe` plus both `installation.observability.read` and `installation.runtime.read`. Returns up to 60 timestamped aggregate CPU, resident memory and scheduler measurements. Missing observations remain unknown. |
 | `platform observability` | `GET /api/v1/platform/observability` | `platform:observe` and `installation.observability.read`. Returns service readiness, time and a nullable infrastructure sample. |
 | `platform configuration` | `GET /api/v1/platform/configuration` | `platform:configuration:read` and `installation.configuration.read`. Returns effective startup admission, dispatch, publication and disabled-provider settings with their policy digest. |
 | `platform providers` | `GET /api/v1/platform/providers` | `platform:providers:read` and `installation.providers.read`. Reads registered capabilities and a known configured model without acquiring a provider or contacting a service. |

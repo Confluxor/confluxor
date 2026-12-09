@@ -97,9 +97,11 @@ try
     Grants(permission);
     Check((await Post(command)).Code==403 && lookups==0,"withdrawn read grant denies before receipt lookup");
     Grants(permission,read);
-    foreach (var bad in new[]{command with {Operation=Guid.NewGuid()},command with {Workspace=Guid.Empty},
-         command with {Receipt=Guid.Empty},command with {Version=2},command with {ExpectedVersion=0},command with {Reason="invoice"}})
-        Check((await Post(bad)).Code==400 && lookups==0,"invalid terminal receipt command denied before accounting");
+    foreach (var (bad, field) in new[]{(command with {Operation=Guid.NewGuid()}, "mismatched operation"),
+        (command with {Workspace=Guid.Empty}, "empty workspace"), (command with {Receipt=Guid.Empty}, "empty receipt"),
+        (command with {Version=2}, "unsupported schema"), (command with {ExpectedVersion=0}, "invalid case version"),
+        (command with {Reason="invoice"}, "unsupported reason")})
+        Check((await Post(bad)).Code==400 && lookups==0, field+" denied before accounting");
     var json=JsonSerializer.Serialize(command,InstallationManagementApi.BillingWire.Default.BillingRequest);
     Check((await Post(command,raw:json[..^1]+",\"amount\":0}")).Code==400,"caller cannot supply an amount");
     Check((await Post(command,raw:json[..^1]+",\"version\":1}")).Code==400,"duplicate JSON field denied");
