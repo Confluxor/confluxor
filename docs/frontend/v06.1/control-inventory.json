@@ -431,8 +431,12 @@
       "line": 71,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={values[field]} onChange={e => setValues({...values,[field]:e.target.checked})}/>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -442,8 +446,12 @@
       "line": 73,
       "element": "input",
       "labelHint": "<input value={ids} onChange={e => setIds(e.target.value)} maxLength={4352}/>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -453,8 +461,12 @@
       "line": 74,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Stage settings\" disabled={!disabled} action={() => {if (disabled) perform('stage',0,{admissionEnabled:values.admissionEnabled,dispatch",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -464,8 +476,12 @@
       "line": 79,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Activate staged settings\" disabled={tx.busy} action={() => perform('activate',source.version,null)}>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -475,8 +491,12 @@
       "line": 84,
       "element": "input",
       "labelHint": "<input inputMode=\"numeric\" value={rollback} onChange={e => setRollback(e.target.value)}/>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -486,8 +506,12 @@
       "line": 85,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Select rollback version\" disabled={!version(selectedVersion) || selectedVersion >= state.selected.version} action={() => perform('roll",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -497,8 +521,12 @@
       "line": 98,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setOpen(true)}>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
@@ -508,8 +536,12 @@
       "line": 99,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
-      "capabilityIds": [],
-      "authoredScenarios": [],
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
       "verification": "control-level execution pending"
     },
     {
