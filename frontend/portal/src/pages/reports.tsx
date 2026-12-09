@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError, digest, id, metric, object, query, record, rows, sameId, text, uuid, version, type Row } from '../api';
 import { Link } from '../app';
 import { href } from '../routes';
@@ -34,21 +34,36 @@ export function reportEnvelope(value: unknown, workspace: string, scope: string,
     throw new ApiError(0, 'Weekly report data does not match the selected scope or interval.');
   return { state: text(envelope.state), report, week, scope };
 }
+type ReportSelection = { week: string; kind: string; member: string };
+
+function useWeeklyReport(week: string | undefined, submitted: ReportSelection | undefined, base: string,
+  workspace: string, principal: string | undefined, scope: ReturnType<typeof useScope>) {
+  const path = week && submitted ? base + '/reports/' +
+    (submitted.kind === 'member' ? 'members/' + id(submitted.member) : submitted.kind) + query({ week }) : null;
+  return useQuery({
+    queryKey: [scope.generation, path], enabled: path !== null,
+    queryFn: ({ signal }) => scope.request(path!, value => reportEnvelope(value, workspace, submitted!.kind,
+      week!, submitted!.kind === 'member' ? submitted!.member : principal), { signal }),
+  });
+}
+
 export function WeeklyReports({ workspace, principal, admin = false }: { workspace: string; principal?: string; admin?: boolean }) {
   const base = useWorkspace();
   const scope = useScope();
   const [selection,setSelection] = useState(currentMonday);
   const [kind,setKind] = useState(admin ? 'aggregate' : 'self');
   const [member,setMember] = useState('');
-  const [submitted,setSubmitted] = useState<{ week: string; kind: string; member: string }>();
+  const [submitted,setSubmitted] = useState<ReportSelection>();
   const [costWeek,setCostWeek] = useState('');
   const members = useRead(admin && kind === 'member' ? base + '/members?limit=50' : null, rows);
-  const reportQueries = useQueries({ queries: (submitted ? weeks(submitted.week) : []).map(week => {
-    const suffix = submitted!.kind === 'member' ? 'members/' + id(submitted!.member) : submitted!.kind;
-    const path = base + '/reports/' + suffix + query({ week });
-    return { queryKey: [scope.generation, path], queryFn: ({ signal }: { signal: AbortSignal }) => scope.request(path,
-      value => reportEnvelope(value, workspace, submitted!.kind, week, submitted!.kind === 'member' ? submitted!.member : principal), { signal }) };
-  }) });
+  const intervals = submitted ? weeks(submitted.week) : [];
+  // Report history has four fixed intervals, so it can share the single-query observer.
+  const reportQueries = [
+    useWeeklyReport(intervals[0], submitted, base, workspace, principal, scope),
+    useWeeklyReport(intervals[1], submitted, base, workspace, principal, scope),
+    useWeeklyReport(intervals[2], submitted, base, workspace, principal, scope),
+    useWeeklyReport(intervals[3], submitted, base, workspace, principal, scope),
+  ].slice(0, intervals.length);
   const cost = useRead(costWeek ? base + '/reports/self/financial' + query({ week: costWeek }) : null, record);
   const error = reportQueries.find(result => result.error)?.error;
   const pending = reportQueries.some(result => result.isPending);
