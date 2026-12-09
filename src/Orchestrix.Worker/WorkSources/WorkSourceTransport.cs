@@ -4,8 +4,8 @@ using System.Security.Cryptography;
 
 namespace Orchestrix.Worker.WorkSources;
 
-// Each request owns one connection. After the stock TLS handshake the underlying
-// socket cannot emit a record without a fresh source-authority decision.
+// Each request owns one connection. After the verified TLS handshake each
+// application write needs a fresh source-authority decision.
 internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, CancellationToken requestLifetime)
 {
     internal static readonly HttpRequestOptionsKey<WorkSourceTransport> Connection = new("Orchestrix.WorkSource.Connection");
@@ -17,10 +17,13 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
     private int armed;
     private int writes;
     private int writtenBytes;
+    private int writeStarted;
 
     internal Exception? Denial => Volatile.Read(ref denial);
+    internal bool WriteStarted => Volatile.Read(ref writeStarted) != 0;
 
     internal sealed class CompatibleClient(HttpMessageHandler inner) : HttpClient(inner);
+    internal sealed class HybridClient(WorkSourceHybridHandler inner) : HttpClient(inner);
 
     internal sealed class UnsupportedHybridClient() : HttpClient(new UnsupportedHybridInvocation());
 
@@ -73,6 +76,19 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     internal bool Armed => Volatile.Read(ref armed) == 1;
 
+    internal void BeginHybridConnection()
+    {
+        if (authority == null || Interlocked.Exchange(ref connected, 1) != 0)
+            throw RefuseHybridConnection();
+    }
+
+    internal WorkSourceInvocationDenied RefuseHybridConnection()
+    {
+        var failure = new WorkSourceInvocationDenied();
+        Interlocked.CompareExchange(ref denial, failure, null);
+        return failure;
+    }
+
     internal void Arm()
     {
         if (authority == null || Interlocked.Exchange(ref armed, 1) != 0) throw new WorkSourceInvocationDenied();
@@ -89,7 +105,8 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
                 throw new WorkSourceInvocationDenied();
             await authority.WriteAsync(() =>
             {
-                if (send(record) != record.Length) throw new IOException("Incomplete source TLS record write.");
+                Volatile.Write(ref writeStarted, 1);
+                if (send(record) != record.Length) throw new IOException("Incomplete source HTTPS write.");
             }, lifetime.Token);
         }
         catch (Exception failure)

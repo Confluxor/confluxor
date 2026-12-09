@@ -5,6 +5,10 @@ dependency closure outside repository and agent write authority. The Worker
 requires the exact absolute library path and independently supplied SHA-256.
 The built bridge also verifies the loaded OpenSSL backend and exact versions.
 The exact bridge pin is libcurl 8.23.0 and OpenSSL 4.1.1 with asynchronous DNS.
+The signed gateway uses the original single-transfer export. Strict typed
+GitHub and Jira use separate version-1 connection, send, receive and close
+exports in the qualified artifact. A gateway-only build cannot authorize a
+strict typed source transfer.
 Use a current independently qualified patched build before distributing a
 release. Updating the accepted tuple requires rebuilding and verifying each
 applicable platform artifact and peer behavior.

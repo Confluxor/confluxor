@@ -23,13 +23,11 @@ Connector results can commit only through the existing current-authority import
 path. [Plaintext filter](https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.plaintextstreamfilter)
 · [Nonblocking socket](https://learn.microsoft.com/dotnet/api/system.net.sockets.socket.blocking)
 
-The installed optional hybrid curl ABI has no scoped admission callback for
-WorkSources. Selecting `hybrid-required` keeps the operator's library pin and
-denies source requests before scheduling native transfer. The existing signed
-provider gateway still uses its own bridge contract. A qualified bridge must
-gate its native pre-request boundary, preserve credential exclusion before
-admission, enforce one request, and support a bounded timeout and abort
-contract. Cancellation alone supplies no proof of an external outcome.
+An older gateway-only bridge has no scoped send lifecycle for WorkSources.
+Selecting `hybrid-required` with that artifact denies source requests before
+native transfer. The signed provider gateway continues to use its original
+export. The typed work-source bridge has its own versioned connection and
+bounded I/O lifecycle under the same library trust policy.
 
 The independent fixture exercises the actual Jira and GitHub adapter paths.
 Eleven deterministic cases pass with synthetic HTTP and socket callbacks. These
@@ -55,40 +53,55 @@ Run the loopback check with
 
 ## Versioned native bridge assessment
 
-The existing bridge already checks negotiated TLS, peer verification and the
-optional certificate pin in its libcurl pre-request callback. That callback
-runs after connection establishment and can veto the request. Returning success
-does not acknowledge a socket write. Extending the existing export with an
-authority callback and releasing the database fence on callback return would
-reintroduce the gap. Holding the fence through `curl_easy_perform` would hold a
-scheduler writer across remote processing. The debug callback has no veto and
-may expose raw authorization headers, so it cannot supply the missing control.
-[Pre-request callback](https://curl.se/libcurl/c/CURLOPT_PREREQFUNCTION.html)
-· [Debug callback](https://curl.se/libcurl/c/CURLOPT_DEBUGFUNCTION.html)
+Guarded strict GitHub and Jira HTTPS is in the approved ADR 0046 scope. The
+gateway-only bridge checks negotiated TLS, peer verification and the optional certificate pin on the
+connection used by libcurl. The upstream pre-request callback runs after TLS
+and before the HTTP request. Its return allows or aborts the transfer and
+provides no acknowledgment of the physical write. Releasing the authority
+fence when the callback returns loses that protection. Holding the scheduler
+writer across the entire transfer does not preserve the bounded per-write
+contract. The progress callback is periodic and the debug callback provides
+observation without veto. [Pre-request callback](https://curl.se/libcurl/c/CURLOPT_PREREQFUNCTION.html)
 
-A separately versioned, operator-pinned bridge can connect without transferring
-HTTP data, verify the exact negotiated connection, then expose a bounded
-nonblocking write for one bodyless request. The current workspace/source check
-must hold while that write executes and returns. A partial write, pending result
-or cancellation is terminal for that connection. Dispose it with no replay and
-record uncertainty if any bytes may have left. Read the response outside the
-scheduler fence through a vetted HTTP framing implementation. An alternative
-would require a separately reviewed, version-pinned libcurl write-path hook
-that preserves curl's existing HTTP framing and refuses any deferred write
-after custody ends. The native transfer timeout and cancellation callback
-support lifecycle cleanup but do not establish that handoff.
+A separate versioned ABI preserves the same libcurl/OpenSSL TLS owner. In
+the retained libcurl 8.23.0 source, the pre-request callback runs before the
+`CONNECT_ONLY=1` branch skips HTTP. Verify the host, peer and negotiated group
+inside that callback while the TLS session is attached. Keep the verified
+easy handle and its physical connection for subsequent use. Setup takes only
+the exact connector endpoint and approved trust. It does not take the bearer
+or HTTP bytes.
+
+The WorkSource handler feeds the verified session to stock .NET HTTP/1.1
+framing through a required in-process stream adapter. Public connector
+identity remains the validated HTTPS origin. The internal framing URI enables
+HTTP framing over the already protected stream. The only connection callback
+opens the exact allowed HTTPS origin on the native bridge. There is no
+plaintext socket or alternate connection path. The bridge exposes a bounded
+nonblocking `curl_easy_send` for each
+write of the one bodyless request. The workspace/source writer and shared
+credential rotation lease must hold while that call executes and returns.
+Short writes, would-block, cancellation or send errors close the handle
+without replay and retain uncertainty if application bytes may have left.
+Use `curl_easy_recv` for the bounded response outside the writer. Keep any
+read waiting outside the scheduler and credential fences, and prove that no
+authenticated bytes are written after custody ends.
 [Connect-only mode](https://curl.se/libcurl/c/CURLOPT_CONNECT_ONLY.html)
 · [Nonblocking send](https://curl.se/libcurl/c/curl_easy_send.html)
-· [Transfer timeout](https://curl.se/libcurl/c/CURLOPT_TIMEOUT_MS.html)
 
-Qualify any new export independently of the existing gateway export against
-both disposable database lineages and a synthetic loopback TLS peer. Compare
-server application bytes across first-send and between-send withdrawals,
-checkpoint changes, stalled and partial writes, timeouts, repeated/late
-callbacks, positive Jira and GitHub flows, exact peer negotiation, and
-unsupported library pins. Cancellation must prevent a new write after expiry.
-An admitted write may already have produced a remote effect and needs an
-uncertain outcome when delivery cannot be established. No new native artifact
-or native runtime evidence accompanies this source review.
+The eight disposable strict TLS checks cover positive Jira and GitHub, the
+independently negotiated approved group, actor withdrawal and busy epoch with
+zero HTTP bytes, a withdrawn subsequent GitHub handoff, wrong host and group,
+and unresolved response closure without replay. The guarded write calls
+the actual POSIX shared lease and excludes an exclusive rotation writer.
+The existing 13 connector checks retain the compatible and partial-write
+contracts. An artifact with only the original gateway export retains the
+definitive strict refusal. The compiled native fixture has distinct legacy
+and portable cases and uses a second physical connection to probe the actual
+scheduler writer. Native PostgreSQL and exact installed artifacts remain
+unqualified.
 
-The installed strict client identifies its deterministic local refusal before the service enters the generic HTTP handoff. The durable decision for an otherwise authorized request ends in Denied. A transport that might already have issued a request still retains Unconfirmed. The physical peer fixture verifies both a completed compatible request and zero HTTP application bytes after withdrawal. The POSIX custody fixture requires a private temporary directory reached without a symlink, matching the operator lock contract.
+Run the strict synthetic loopback check with
+`python3 -I -B tests/independent/governance/work-source-invocation/test_hybrid_loopback.py ASSEMBLY EXACT_SPLIT_BRIDGE`.
+The test peer requires a Python/OpenSSL combination exposing its negotiated
+group. The POSIX custody fixture requires a private temporary directory
+reached without a symlink.

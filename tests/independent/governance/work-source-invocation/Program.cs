@@ -10,7 +10,7 @@ using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 var ct = timeout.Token;
 PostgreSqlConnectionSource? runtime = null;
 PostgreSqlOrchestrationPersistence? raw = null;
-if (args is ["native", var name, var portText] && int.TryParse(portText, out var port) &&
+if (args is ["native", var name, var portText, .. var remainder] && int.TryParse(portText, out var port) &&
     port is >= 1024 and <= 65535 && Console.IsInputRedirected)
 {
     var lineage = name switch
@@ -35,9 +35,27 @@ if (args is ["native", var name, var portText] && int.TryParse(portText, out var
     }
     runtime = Connect(PostgreSqlConnectionPurpose.TestRuntime);
     raw = new PostgreSqlOrchestrationPersistence(runtime);
+    args = remainder;
 }
-else if (args.Length != 0 && args is not (["loopback-tls", _, _, _] or ["coordinated-epoch"])) throw new ArgumentException("Unexpected fixture invocation.");
 await using var database = runtime;
+if (args is ["hybrid-tls", var hybridPort, var hybridRoot, var hybridCase] &&
+    int.TryParse(hybridPort, out var tlsPort) && tlsPort is >= 1024 and <= 65535)
+{
+    if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("POSIX rotation lease fixture required.");
+    await using var observer = runtime is null ? null : await runtime.OpenConnectionAsync(ct);
+    await HybridSourceWire.RunAsync(tlsPort, hybridRoot, hybridCase, raw, observer, ct);
+    return;
+}
+if (args is ["legacy-hybrid-curl"])
+{
+    using var client = WorkSourceConfiguration.CreateClient();
+    if (client is not WorkSourceTransport.UnsupportedHybridClient)
+        throw new InvalidOperationException("A gateway-only artifact unexpectedly provided a typed source transport.");
+    Console.WriteLine("PASS gateway-only bridge keeps the strict source refusal");
+    return;
+}
+if (args.Length != 0 && args is not (["loopback-tls", _, _, _] or ["coordinated-epoch"]))
+    throw new ArgumentException("Unexpected fixture invocation.");
 
 var checks = 0;
 var clock = TimeProvider.System;

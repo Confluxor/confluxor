@@ -21,10 +21,13 @@ Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hyb
 
 Managed Jira and GitHub sync uses `ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY=compatible`
 by default. The scheduler holds current source authority across each nonblocking request write. A
-WorkSources deployment selecting `hybrid-required` with the installed bridge
-denies sync before native transfer. The bridge requires a qualified, versioned
-pre-request authority handoff to support this operation. The strict gateway path
-continues to use its existing configuration. [Source invocation](../verification/v06-work-source-invocation.md)
+WorkSources deployment selecting `hybrid-required` requires a pinned bridge
+with the version-1 source connection, send, receive and close exports.
+GitHub and Jira keep stock HTTP/1.1 framing. The bridge establishes only a
+verified HTTPS connection before the scheduler and credential epoch authorize
+its actual writes. Gateway-only artifacts still refuse strict source sync.
+The strict gateway path uses its existing transfer export.
+[Source invocation](../verification/v06-work-source-invocation.md)
 
 The qualification build linked exact libcurl 8.23.0 and OpenSSL 4.1.1. The
 deployment input record covers source, licence and local runtime dependencies.

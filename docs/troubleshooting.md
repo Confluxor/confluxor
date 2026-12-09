@@ -638,3 +638,13 @@ replacement against the upstream authority before producing the separate
 activation approval. If the terminal checkpoint was written before marker
 publication was interrupted, replay the exact activation.
 [Provider retirement procedure](deployment/v06-approved-mechanisms.md#retire-one-posix-provider-version)
+
+### Strict GitHub or Jira source request refused
+
+Confirm the trusted bridge has the version-1 source exports and the configured
+artifact pin. A gateway-only bridge refuses this profile. Check the exact
+registered HTTPS origin and selected group, then current workspace authority
+and credential epoch. The coordinator can refuse the write while rotation
+owns its lock. If a write may already have reached the service, its recorded
+outcome remains unconfirmed and the connection is closed.
+[Work-source transport](verification/v06-work-source-invocation.md)

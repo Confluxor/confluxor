@@ -8,6 +8,7 @@ The separately granted Admin trust read reports the installed identity policy, v
 The Admin console and CLI can declare and activate one approved provider registration at a time for Worker restart. [Provider registrations](docs/frontend/v06.1/provider-registration.md)
 Installation administrators can validate and select approved provider and model configurations for the next Worker start. [Enrolled provider configuration](docs/frontend/v06.1/provider-configuration.md)
 Clarification and backlog reads use current workspace authority and source freshness at response handoff. [Verification](docs/verification/v06-clarification-backlog-delivery.md)
+GitHub and Jira sync can use a pinned hybrid HTTPS bridge with current authority through the request write. [Transport settings](docs/deployment/v06-approved-mechanisms.md#https-and-the-management-hop)
 An installation can grant a linked human permission to create a named team workspace from Admin or the headless CLI. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
 A workspace Administrator with the matching installation grant can delegate a member's read of effective provider eligibility. [Recipient scope](docs/frontend/v06.1/workspace-provider-delegations.md)
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)

@@ -76,7 +76,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         request.Headers.ConnectionClose = true;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        var ownsPhysicalWrite = http is WorkSourceTransport.CompatibleClient;
+        var ownsPhysicalWrite = http is WorkSourceTransport.CompatibleClient or WorkSourceTransport.HybridClient;
         var transport = new WorkSourceTransport(ownsPhysicalWrite ? invocation : null, deadline.Token);
         request.Options.Set(WorkSourceTransport.Connection, transport);
         request.Headers.Authorization = credential;
