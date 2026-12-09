@@ -36,3 +36,6 @@ export const recoveryGrant = 'installation.recovery.read';
 
 export const deliveryGrant = 'installation.telemetry.deliveries.read';
 export const exceptionsGrant = 'installation.governance.exceptions.read';
+
+export const allocationRead = 'installation.finance.allocations.read';
+export const allocationManage = 'installation.finance.allocations.manage';

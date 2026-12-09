@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid } from '../api';
 import { createScope } from '../session';
-import { recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
+  allocationRead, allocationManage,
   recoveryGrant, deliveryGrant, exceptionsGrant, infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
   discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, executionRead, executionManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
@@ -27,7 +28,7 @@ function grantState(value: unknown, principal: string) {
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
   for (const [read, dependent] of [
     [observabilityGrant,runtimeGrant], [financeGrant,billingGrant], [routingRead,routingManage],
-    [executionRead,executionManage], [providerRegistrationRead,providerRegistrationManage],
+    [executionRead,executionManage], [allocationRead,allocationManage], [providerRegistrationRead,providerRegistrationManage],
     [providerGrant,credentialRead], [credentialRead,credentialValidate],
   ] as const)
     if (!grants.has(read) || revisions.get(read) !== revisions.get(dependent)) grants.delete(dependent);

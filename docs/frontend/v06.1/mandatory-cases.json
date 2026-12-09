@@ -1,5 +1,10 @@
 {
   "unit": {
+    "tests/funding-allocations.unit.tsx :: rejects allocation responses from another funding unit or workspace": 1,
+    "tests/funding-allocations.unit.tsx :: transfers exact approved USD allocation capacity and checks the returned operation": 1,
+    "tests/funding-allocations.unit.tsx :: rejects a substituted allocation receipt": 1,
+    "tests/funding-allocations.unit.tsx :: retries an unconfirmed reversal with the exact operation and version": 1,
+    "tests/funding-allocations.unit.tsx :: changes instrument without presenting mutation controls to a reader": 1,
     "tests/recovery-receipt.unit.tsx :: retrieves the exact terminal receipt without enabling settlement": 1,
     "tests/recovery-receipt.unit.tsx :: withholds a mismatched or withdrawn recovery receipt": 1,
     "tests/installation-purpose-observations.unit.tsx :: displays durable delivery status and withholds noninstallation traffic": 1,

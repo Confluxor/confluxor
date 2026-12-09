@@ -524,7 +524,7 @@ public sealed partial class SchedulingTransaction
         {
             var prior = outside.GetValueOrDefault(account.Definition.Id);
             Validate(account.Definition);
-            if (account.ManagedCeiling is {} cap && (!GlobalFundingCeilings.Supported(account.Definition) ||
+            if (account.ManagedCeiling is {} cap && (!GlobalFundingCeilings.Supported(account.Definition) && !FundingAllocationPool.Supports(account.Definition) ||
                 cap < 0 || cap > account.Definition.Limit || decimal.Round(cap,6) != cap))
                 throw new InvalidOperationException("Invalid durable financial ceiling.");
             var rows = reservationsByAccount[account.Definition.Id].ToArray();

@@ -1751,6 +1751,96 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "2b109a7b8648-1",
+      "component": "AllocationActions",
+      "source": "pages/funding-allocations.tsx",
+      "line": 78,
+      "element": "select",
+      "labelHint": "<select value={action} onChange={e => { setAction(e.target.value); setTo(''); }}>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "41817e5ecdd4-1",
+      "component": "AllocationActions",
+      "source": "pages/funding-allocations.tsx",
+      "line": 82,
+      "element": "select",
+      "labelHint": "<select value={from} onChange={e => setFrom(e.target.value)}>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "f2a7473a0254-1",
+      "component": "AllocationActions",
+      "source": "pages/funding-allocations.tsx",
+      "line": 87,
+      "element": "select",
+      "labelHint": "<select value={to} onChange={e => setTo(e.target.value)}>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "4797f4e23be0-1",
+      "component": "AllocationActions",
+      "source": "pages/funding-allocations.tsx",
+      "line": 90,
+      "element": "input",
+      "labelHint": "<input inputMode=\"decimal\" value={amount} maxLength={31} onChange={e => setAmount(e.target.value)}/>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "4edffaaf15bc-1",
+      "component": "AllocationActions",
+      "source": "pages/funding-allocations.tsx",
+      "line": 92,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Apply funding allocation\" disabled={request.busy || !valid} action={submit}>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "3d93a35266d4-1",
+      "component": "InstallationFundingAllocations",
+      "source": "pages/funding-allocations.tsx",
+      "line": 105,
+      "element": "select",
+      "labelHint": "<select value={resource} onChange={e => setResource(e.target.value)}>",
+      "capabilityIds": [
+        "platform.funding-allocations"
+      ],
+      "authoredScenarios": [
+        "tests/independent/funding-allocations and funding-allocations.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "808f43a52ecc-1",
       "component": "FundingCeiling",
       "source": "pages/funding-ceiling.tsx",

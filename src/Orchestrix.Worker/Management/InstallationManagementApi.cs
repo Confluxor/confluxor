@@ -31,6 +31,7 @@ internal sealed partial class InstallationManagementApi
         [TrustRead] = "platform:trust:read",
         [IncidentsRead] = IncidentsScope,
         [DeliveryRead] = DeliveryScope, [ExceptionsRead] = ExceptionsScope,
+        [AllocationRead] = AllocationReadScope, [AllocationManage] = AllocationManageScope,
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
@@ -143,6 +144,12 @@ internal sealed partial class InstallationManagementApi
         };
         if (fundingManaged && (path == null || journal is not IGlobalFundingCeilings))
             throw new InvalidOperationException("Managed financial ceilings require installation grants and durable accounting.");
+        var allocationPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_FILE");
+        var allocationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256");
+        if ((allocationPath is null) != (allocationPin is null) || allocationPath != null &&
+            (path == null || config.Deployment == null || journal is not (IFundingAllocations and IWorkspaceResponseDelivery)))
+            throw new InvalidOperationException("Funding allocations require a pinned inventory and durable workspace authority.");
+        var allocations = allocationPath == null ? null : new FundingAllocationEnrollment(allocationPath, allocationPin!, config.Deployment!.Value);
         var discovery = ModelDiscoveryEnrollment.Read(Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY"));
         if (discovery.Any(id => path == null || providers?.HasModelDiscovery(id) != true))
             throw new InvalidOperationException("Model discovery requires a registered metadata adapter and installation grants.");
@@ -253,6 +260,8 @@ internal sealed partial class InstallationManagementApi
                 bool Permits(string op) => PurposeCurrent(op) && current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
+                    (op is not (AllocationRead or AllocationManage) || allocations?.Current() == true && Authorize("workspace:admin") == actor) &&
+                    (op != AllocationManage || current.Grants.Contains(new(actor.PrincipalId, AllocationRead)) && Authorize(AllocationReadScope) == actor) &&
                     (op != RecoveryRead || CanReadRecovery()) &&
                     (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
@@ -569,6 +578,9 @@ internal sealed partial class InstallationManagementApi
             }
         }
 
+        if (allocations != null)
+            MapFundingAllocations(app, identity, CurrentTransport, config.Deployment!.Value, path!, allocations,
+                (IFundingAllocations)journal!, (IWorkspaceResponseDelivery)journal!, journal!, holdRegistrationEpoch);
         if (path != null && config.Deployment is {} teamDeployment && teamWorkspaces != null)
             TeamWorkspaceApi.Map(app, teamWorkspaces, identity, path, teamDeployment, CurrentTransport);
         if (path != null && billing?.ResponseDelivery is {} billingDelivery && journal != null && config.Deployment is {} billingDeployment)

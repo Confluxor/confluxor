@@ -82,6 +82,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'engineering_generation' WHERE to_regclass('orchestration.engineering_generation') IS NOT NULL
             UNION ALL SELECT 'accounting','global_funding_ceilings' WHERE to_regclass('accounting.global_funding_ceilings') IS NOT NULL
+            UNION ALL SELECT 'accounting','funding_allocation_events' WHERE to_regclass('accounting.funding_allocation_events') IS NOT NULL
+            UNION ALL SELECT 'accounting','funding_allocation_positions' WHERE to_regclass('accounting.funding_allocation_positions') IS NOT NULL
             UNION ALL SELECT 'accounting','funding_wake_progress' WHERE to_regclass('accounting.funding_wake_progress') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_provider_policy_events' WHERE to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_name_events' WHERE to_regclass('orchestration.workspace_name_events') IS NOT NULL
@@ -364,6 +366,32 @@ internal static class PortableBoundarySql
                    'CHECK (length(display_name) >= 1 AND length(display_name) <= 128 AND btrim(display_name) = display_name)']))
                    FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.workspace_name_events'))
            ))
+           AND (to_regclass('accounting.funding_allocation_events') IS NULL OR (
+               SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                  AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)=
+                    ARRAY['pool_id:uuid','version:bigint','operation_id:uuid','deployment_id:uuid','receipt:jsonb']
+               FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.funding_allocation_events') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=5 AND bool_and(c.convalidated AND NOT c.condeferrable
+                 AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY['CHECK (version > 0)', 'CHECK (jsonb_typeof(receipt) = ''object''::text)',
+                   'PRIMARY KEY (pool_id, version)', 'UNIQUE (operation_id)',
+                   'FOREIGN KEY (pool_id) REFERENCES accounting.capacity_accounts(account_id) ON DELETE RESTRICT']))
+                 FROM pg_constraint c WHERE c.conrelid=to_regclass('accounting.funding_allocation_events')))
+           AND (to_regclass('accounting.funding_allocation_positions') IS NULL OR (
+               SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                  AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)=
+                    ARRAY['account_id:uuid','pool_id:uuid','version:bigint','workspace_id:uuid','ceiling:numeric']
+               FROM pg_attribute a WHERE a.attrelid=to_regclass('accounting.funding_allocation_positions') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=6 AND bool_and(c.convalidated AND NOT c.condeferrable
+                 AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY['CHECK (version > 0)',
+                   'CHECK (ceiling >= 0::numeric AND ceiling < ''Infinity''::numeric AND scale(ceiling) <= 6)',
+                   'PRIMARY KEY (account_id, version)', 'UNIQUE (pool_id, version, workspace_id)',
+                   'FOREIGN KEY (account_id) REFERENCES accounting.capacity_accounts(account_id) ON DELETE RESTRICT',
+                   'FOREIGN KEY (pool_id, version) REFERENCES accounting.funding_allocation_events(pool_id, version) ON DELETE RESTRICT']))
+                 FROM pg_constraint c WHERE c.conrelid=to_regclass('accounting.funding_allocation_positions'))
+               AND EXISTS (SELECT FROM pg_index i WHERE i.indrelid=to_regclass('accounting.funding_allocation_positions')
+                 AND i.indexrelid=to_regclass('accounting.funding_allocation_positions_pool') AND i.indisvalid AND i.indisready
+                 AND i.indislive AND NOT i.indisunique AND i.indpred IS NULL AND i.indnkeyatts=3 AND i.indkey::text='2 1 3'
+                 AND i.indoption::text='0 0 3'))
            AND (to_regclass('accounting.funding_wake_progress') IS NULL OR (
                (SELECT count(*)=5 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -479,6 +507,8 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.engineering_generation') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.global_funding_ceilings') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('accounting.funding_allocation_events') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('accounting.funding_allocation_positions') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.funding_wake_progress') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_name_events') IS NOT NULL THEN 1 ELSE 0 END

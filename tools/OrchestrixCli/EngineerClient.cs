@@ -82,7 +82,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or "governance-decisions" or "governance-exceptions" or "telemetry-deliveries"])
+            if (workspace == Guid.Empty && args is not ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or "governance-decisions" or "governance-exceptions" or "telemetry-deliveries"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -250,6 +250,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     char.IsAsciiLetterOrDigit(provider[0]) && provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'):
                     method = HttpMethod.Post;
                     path = $"api/v1/platform/providers/{provider}/models"; break;
+                case ["platform", "allocation", "metered" or "prepaid", .. var allocationArgs]:
+                    path = "api/v1/configuration/installation/funding/" + args[2];
+                    if (allocationArgs.Length != 0)
+                    {
+                        body = FundingAllocation.Encode(allocationArgs);
+                        method = HttpMethod.Post;
+                    }
+                    break;
                 case ["platform", "capabilities"]:
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "governance-decisions" or "governance-exceptions"]:

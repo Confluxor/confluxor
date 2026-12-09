@@ -191,7 +191,7 @@ public static partial class OperationalIntelligence
         var effects = entries.Select(e => e.Effect).ToArray();
         var limits = requester is null && task is null ? snapshot.Accounts.Where(a => a.Definition.WorkspaceFundingOwner == workspace)
             .Select(a => new OperationalLimit(a.Definition.Resource.Kind.ToString(), a.Definition.Resource.Currency,
-                a.Definition.Limit, a.Consumed, a.Reserved, Math.Max(0, a.Definition.Limit - a.Consumed - a.Reserved))).ToImmutableArray() : [];
+                a.EffectiveLimit, a.Consumed, a.Reserved, Math.Max(0, a.EffectiveLimit - a.Consumed - a.Reserved))).ToImmutableArray() : [];
         var paidEffects = effects.Where(e => e.Metered).ToArray();
         var unknown = paidEffects.Count(e => !e.ActualUsd.HasValue && (e.Dispatch.HasValue || e.HeldUsd > 0));
         var known = paidEffects.Sum(e => e.ActualUsd ?? 0);
