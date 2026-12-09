@@ -14,6 +14,8 @@ Budget engineering time and model credits. Use deterministic tools for mechanica
 
 ## Proportional engineering verification
 
+For the remainder of V1, reuse historical platform qualification under the owner's 9 December 2026 acceptance of residual platform regression risk. Preserve the tested revision and scope. Keep compatibility and remediate demonstrated defects. Do not launch further cross-platform or additional container qualification, provision environments for it, or introduce another platform matrix. This rule governs platform-dependent verification through V11 and public V1 acceptance. Continue the approved reference-Mac cumulative qualification and the practical V08 deployment exercises. [Owner disposition and retained evidence](verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
+
 During ordinary development use incremental builds, focused regression, additive tests where needed, targeted diagnostics, lightweight evidence and small reviewable commits. Resolve routine decisions autonomously. Repeat a failed statistical workload only after a documented change or a separately authorized protocol. Reuse existing verification tooling and still-valid exact-input evidence. Scope investigation to the defect and risk.
 
 At milestone closure run full applicable cumulative correctness regression, verify exact candidate and integration tree, immutable migrations, protected test integrity, security, financial correctness and applicable performance. Require independent acceptance evidence, record exits and actual counts, and identify every outstanding risk. Never waive product security, funding controls, tenant isolation, data integrity, exact approval, delivery, durable recovery or mandatory audit.

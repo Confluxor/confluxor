@@ -4,6 +4,8 @@ These planning contracts apply prospectively from the 227-requirement V05 stack 
 
 ## V06 architecture and preventive prerequisites
 
+**Platform acceptance amendment, 9 December 2026.** For R-PLT-001–008 and platform portions of other V1 gates, the owner accepts the accumulated evidence and residual regression risk through public V1 acceptance. The historical target allocations below describe compatibility and earlier work. The reference-Mac cumulative run and practical V08 deployments retain their existing scope. Apply this amendment to later milestone gates that refer to the original target list. [Binding acceptance disposition](../verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
+
 Keep the original six native and two container lifecycle targets and the deployment/recovery gates. Inspect the V05 implementation of identity, accounting, approval, crypto policy and recovery before selecting production adapters. Record platform-specific limits and deny a requested strict profile when the deployed capability is absent. The architecture owner implements every preventive dependency before the first effect it controls, including live acceptance. V10 independently verifies that implementation. Use maintained standards-compliant libraries throughout.
 
 | New ID | Implement | Scope | Acceptance at the stated milestone |

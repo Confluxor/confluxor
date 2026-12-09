@@ -1,5 +1,7 @@
 # External qualification and real-world acceptance
 
+The 9 December 2026 owner decision closes V1 cross-platform qualification with the historical receipts and explicit residual-risk acceptance. The approved reference-Mac cumulative run continues. V08.1 and V08.2 retain the practical Mac and EC2 deployment exercises. [Platform acceptance disposition](platform-acceptance.md#v1-owner-disposition-9-december-2026)
+
 V08.3 closure feeds V09 cleanup and V10 deterministic governance and exact private candidate freeze, followed by mandatory V11 independent cybersecurity assurance. All live and provisioning authority is operation-specific. [Current acceptance contracts](../audit/v1-qualification-contracts.md)
 
 The operator moved real-provider and deployment acceptance behind integrated local acceptance (V08). Keep eight independent statuses for each candidate: implementation, deterministic verification, local infrastructure integration, native verification, provider qualification, live provider acceptance, live deployment acceptance and public release eligibility. A fixture may exercise a supported wire contract. Qualification must cover the actual endpoint, model, credentials, data boundary, capacity and funding terms.
