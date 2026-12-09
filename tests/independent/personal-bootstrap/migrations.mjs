@@ -57,11 +57,7 @@ for (const portable of [false,true]) {
                 'CREATE TABLE orchestration.unregistered_table(id uuid)',
                 'DROP INDEX orchestration.membership_directory_by_principal; CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events(workspace_id,principal_id,revision DESC)'
             ]) {
-                if(process.argv.includes('--member-pages')) {
-            const {verifyMemberPage}=await import('./member-pages.mjs');
-            await verifyMemberPage(db,new URL('PostgreSqlWorkspaceMembership.cs',pg),fixture);
-        }
-        await db.exec('BEGIN');
+                await db.exec('BEGIN');
                 try {
                     await db.exec(change);
                     check(await scalar(db,checkSchema,release),false);
@@ -80,6 +76,10 @@ for (const portable of [false,true]) {
         await db.transaction(async tx=>{await tx.query(member,[ws,actor]);await tx.query(insert,args);});
         await assert.rejects(db.query(insert,[ws,actor,randomUUID(),randomUUID()]),e=>e.code==='23505');verified++;
         await assert.rejects(db.exec('DELETE FROM orchestration.personal_workspace'),e=>e.code==='42501');verified++;
+        if (process.argv.includes('--member-pages')) {
+            const {verifyMemberPage} = await import('./member-pages.mjs');
+            await verifyMemberPage(db,new URL('PostgreSqlWorkspaceMembership.cs',pg),fixture);
+        }
         await db.exec('BEGIN');
         try {
             const foreign = randomUUID(), stranger=randomUUID(), guest=randomUUID();
