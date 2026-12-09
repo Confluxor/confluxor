@@ -1,7 +1,5 @@
 # Content maintenance
 
-The `integrated:` references in the private claims inventory point to files reviewed in the combined backend, portal and website checkout. The integrated intake used backend revision `2e9cc28f9087017b27dd37c8bc963bb6c141721f` and portal handoff `bb3f4f8ba80e1968b194ba75872d033d492f8575`. Recheck outstanding capability statements against the final product revision before publication.
-
 The site uses authored guides and a finite navigation allowlist. Product and partner checkouts are input to editorial review only. The static build reads website-owned files and does not import or index the repository documentation directory.
 
 | Input                                  | Authority and update procedure                                                                                                                                                                                                                                                                           |

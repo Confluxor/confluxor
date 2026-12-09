@@ -289,7 +289,7 @@ export const milestones = [
   [
     "V06",
     "Core implementation",
-    "Development covers durable recovery, scoped governance receipts and selectable transport profiles. Effect-time enforcement, credential cutover and native qualification remain open.",
+    "Governance, durable execution, security and exact-candidate qualification.",
   ],
   [
     "V06.1",

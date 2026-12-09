@@ -34,11 +34,7 @@ z.record(
   z.strictObject({
     status,
     sources: z
-      .array(
-        z
-          .string()
-          .regex(/^(?:snapshot|base|owner|integrated):[a-zA-Z0-9/_.#-]+$/),
-      )
+      .array(z.string().regex(/^(?:snapshot|base|owner):[a-zA-Z0-9/_.#-]+$/))
       .min(1),
     scope: nonempty,
   }),
