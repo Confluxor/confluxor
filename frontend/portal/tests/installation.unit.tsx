@@ -136,3 +136,32 @@ it('projects only granted registration fields and clears them on provider-specif
   await waitFor(() => expect(screen.queryByRole('region',{name:'Registered providers'})).toBeNull());
   expect(new Set(calls)).toEqual(new Set(['/api/v1/session/capabilities','/api/v1/platform/providers']));
 });
+
+it.each(['withdrawn','unavailable','replaced'])('rechecks a mutating grant before posting when the session declaration is %s',async condition => {
+  const stage='installation.configuration.stage', rollback='installation.configuration.rollback';
+  const session=login();
+  let stale=false;
+  const writes:string[]=[];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async(input,init)=>{
+    const path=new URL(String(input)).pathname;
+    if(path.endsWith('/capabilities')){
+      if(!stale)return response(capabilities(config,stage));
+      if(condition==='unavailable')return response({},503);
+      return response(condition==='replaced'?capabilities(config,rollback):capabilities());
+    }
+    if(path.endsWith('/configuration'))return response(configuration);
+    if(path.endsWith('/lifecycle'))return response({owner:'managed',version:0,loadedVersion:0,baseRevision:revision,
+      runningRevision:revision,selected:null,latest:null,rollbackVersions:[]});
+    if(init?.method==='POST')writes.push(path);
+    return response({},403);
+  });
+  render(<Page session={session}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'View configuration lifecycle'}));
+  const button=await screen.findByRole('button',{name:'Stage settings'});
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  fireEvent.click(button);stale=true;
+  fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
+  await screen.findByText('Workspace entry');
+  expect(writes).toEqual([]);
+});

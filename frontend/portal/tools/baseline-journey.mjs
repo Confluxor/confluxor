@@ -400,6 +400,25 @@ async function personalBootstrap() {
   return { workspace:claim.workspace, receipt:claim.receipt };
 }
 
+async function managedLifecycle() {
+  step = 'inspect the running managed policy';
+  const {page, errors} = await signIn('owner','admin');
+  const state = await (await assertStatus(page,'GET','/api/v1/platform/configuration/lifecycle',200,
+    () => button(page,'View configuration lifecycle').click())).json();
+  assert.equal(state.owner,'managed');
+  if (journey === 'managed-loaded') {
+    await expect(page.getByText('Selected settings loaded by this Worker.')).toBeVisible();
+    assert.deepEqual(errors,[]);
+    return state;
+  }
+  await page.getByLabel('Allow admission').uncheck();
+  const event = await (await assertStatus(page,'POST','/api/v1/platform/configuration/stage',201,
+    () => confirm(page,'Stage settings'))).json();
+  await button(page,'Activate staged settings').waitFor();
+  assert.deepEqual(errors,[]);
+  return event;
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
@@ -427,7 +446,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap };
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

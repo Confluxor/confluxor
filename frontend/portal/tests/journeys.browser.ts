@@ -600,3 +600,22 @@ test('@critical @responsive installation read authority opens independent of wor
   await expect(page.getByRole('region',{name:'Installation health'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Open workspace'})).toBeVisible();
 });
+
+test('@critical @responsive managed settings require distinct stage, activation and rollback decisions', async ({page,request}) => {
+  await fixture(request,{installationGrant:true,managedLifecycle:true});
+  await signIn(page,'/console/admin',request,'admin');
+  await page.getByRole('button',{name:'View configuration lifecycle'}).click();
+  await page.getByLabel('Allow admission').uncheck();
+  await confirm(page,'Stage settings');
+  await expect(page.getByRole('button',{name:'Activate staged settings'})).toBeVisible();
+  await expect(page.getByText('Selected settings await a Worker restart.')).toHaveCount(0);
+  await confirm(page,'Activate staged settings');
+  await expect(page.getByText('Selected settings await a Worker restart.')).toBeVisible();
+  await page.getByLabel('Prior activation version').fill('0');
+  await confirm(page,'Select rollback version');
+  await expect(page.getByText('rollback',{exact:true})).toBeVisible();
+  await a11y(page);
+  await fixture(request,{installationGrant:false});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('heading',{name:'Configuration lifecycle'})).toHaveCount(0);
+});

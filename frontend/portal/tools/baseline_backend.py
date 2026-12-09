@@ -506,6 +506,13 @@ class BaselineBootstrap(BaselineFixture):
         self.personal_fixture.exercise(self, installed, BrowserStartupUnavailable)
 
 
+class BaselinePolicyLifecycle(BaselineBootstrap):
+    log_directory = "v06-1/managed-lifecycle"
+
+    def test_integrated_managed_policy_restart_and_rollback(self):
+        self.personal_fixture.exercise(self, installed, BrowserStartupUnavailable, managed=True)
+
+
 class BaselinePublication(BaselineBrowser):
     log_directory = "v06-1/portal-publication"
 
@@ -645,9 +652,9 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed"} for name in lane):
+        raise SystemExit("Choose browser, directory, bootstrap, managed or headless")
+    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
@@ -658,12 +665,14 @@ if __name__ == "__main__":
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
     if INTEGRATION and ("browser" in lane or "bootstrap" in lane):
         cases.append(BaselineBootstrap("test_integrated_personal_workspace_bootstrap"))
+    if INTEGRATION and ("browser" in lane or "managed" in lane):
+        cases.append(BaselinePolicyLifecycle("test_integrated_managed_policy_restart_and_rollback"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
     result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))
