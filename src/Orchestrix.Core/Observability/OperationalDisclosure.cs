@@ -37,14 +37,14 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
 /// finish under the resource grant. A failed or incomplete handoff leaves the intent uncertain.</summary>
 public static class OperationalResponseDelivery
 {
-    public static async Task<bool> RunAsync(Func<GovernanceOutcome, Func<Task>?, Task<bool>> mediate,
-        Func<Task> write, Func<Task> recordCompletion)
+    public static async Task<bool> RunAsync(Func<GovernanceOutcome, Func<CancellationToken,Task>?, Task<bool>> mediate,
+        Func<CancellationToken,Task> write, Func<Task> recordCompletion)
     {
         if (!await mediate(GovernanceOutcome.Unconfirmed, null)) return false;
         var delivered = false;
-        if (!await mediate(GovernanceOutcome.Allowed, async () =>
+        if (!await mediate(GovernanceOutcome.Allowed, async token =>
         {
-            await write();
+            await write(token);
             delivered = true;
         })) return false;
         if (!delivered) throw new InvalidOperationException("Missing response delivery handoff.");
