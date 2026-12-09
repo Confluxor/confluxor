@@ -29,19 +29,18 @@ internal sealed partial class EngineeringGenerations
     private EngineeringGenerations(string path, EngineeringGenerationInventory approved, View[] views, StockEngineeringCatalog running, Guid id, long version)
         => (manifestPath, Approved, Views, Running, RunningGeneration, LoadedVersion) = (path, approved, views, running, id, version);
 
-    internal bool CurrentFiles()
+    internal static bool FileMatches(string path, string revision, int limit)
     {
-        bool Matches(string path, string revision, int limit)
-        {
-            using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : PosixPrivateStorage.OpenDeploymentFile(path);
-            if (input.Length is < 1 || input.Length > limit) return false;
-            var bytes = new byte[(int)input.Length];
-            input.ReadExactly(bytes);
-            return input.ReadByte() == -1 && Convert.ToHexStringLower(SHA256.HashData(bytes)) == revision;
-        }
-        return Matches(manifestPath, Approved.Revision, 8192) && Views.All(v => Matches(
-            Path.Combine(Path.GetDirectoryName(manifestPath)!, v.Generation.ToString("N") + ".json"), v.Revision, 65536));
+        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : PosixPrivateStorage.OpenDeploymentFile(path);
+        if (input.Length is < 1 || input.Length > limit) return false;
+        var bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        return input.ReadByte() == -1 && Convert.ToHexStringLower(SHA256.HashData(bytes)) == revision;
     }
+
+    internal bool CurrentFiles() =>
+        FileMatches(manifestPath, Approved.Revision, 8192) && Views.All(v => FileMatches(
+            Path.Combine(Path.GetDirectoryName(manifestPath)!, v.Generation.ToString("N") + ".json"), v.Revision, 65536));
 
     internal static async Task<EngineeringGenerations> Load(string path, string pin, Guid deployment, string defaultFile,
         IAtomicSchedulingStorage storage, IEngineeringGenerationStore store, bool rehearsal, string? gatewayTrustKey,

@@ -64,6 +64,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         _ => CodexProvider.Descriptor.ProviderId
     };
 
+    internal string RunningFileDigest => revision.ToLowerInvariant();
+    internal string BuildMechanism => settings.WindowsExecutableBuild is null ? "declarative" : "windows-isolated";
+    internal bool ParallelAuthorEnabled => settings.ParallelAuthorPaths != null;
+
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
     internal string? ConfiguredModel(string provider)
@@ -122,8 +126,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal Management.EngineeringGenerations.View GenerationView(EngineeringGeneration item, ProviderRegistry registry) =>
         new(item.Id, item.Revision, settings.Profile, settings.Gateways?.Routing?.Priority.ToString() ?? "deployment-default",
-            (settings.WindowsExecutableBuild == null ? "declarative" : "windows-isolated") +
-                (settings.ParallelAuthorPaths == null ? "" : "-parallel-author"),
+            BuildMechanism + (ParallelAuthorEnabled ? "-parallel-author" : ""),
             (settings.Gateways?.Runs ?? []).Select(r => r.Role).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             registry.ListRegistered().OrderBy(r => r.Capabilities.ProviderId, StringComparer.Ordinal).Select(r =>
                 new Management.EngineeringGenerations.ProviderView(r.Capabilities.ProviderId, ConfiguredModel(r.Capabilities.ProviderId),
