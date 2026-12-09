@@ -1,7 +1,7 @@
 import { accessDenied, ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import { InstallationTelemetryProfiles } from './telemetry-profiles';
 import { InstallationFundingAllocations } from './funding-allocations';
 import type { Installation } from './installation-access';
@@ -24,6 +24,7 @@ import { TeamWorkspaceCreation } from './team-workspace-creation';
 import { InstallationIncidents } from './installation-incidents';
 import { EngineeringRouting } from './engineering-routing';
 import { RecoveryReceiptLookup } from './recovery-receipt';
+import { InstallationQuality, InstallationDrift } from './installation-evaluation';
 import { InstallationDeliveries, InstallationExceptionEligibility } from './installation-purpose-observations';
 import { ProviderRegistration } from './provider-registration';
 
@@ -96,7 +97,7 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
 }
 const installationPanels = [
   [infrastructureGrant, InstallationInfrastructure], [runtimeGrant, RuntimeHistory],
-  [queueGrant, InstallationQueue], [recoveryGrant, RecoveryReceiptLookup], [deliveryGrant, InstallationDeliveries],
+  [queueGrant, InstallationQueue], [recoveryGrant, RecoveryReceiptLookup], [deliveryGrant, InstallationDeliveries], [qualityGrant, InstallationQuality], [driftGrant, InstallationDrift],
   [exceptionsGrant, InstallationExceptionEligibility], [incidentGrant, InstallationIncidents], [trustGrant, InstallationTrust],
 ] as const;
 export function InstallationAdministration({ access }: { access:Installation }) {

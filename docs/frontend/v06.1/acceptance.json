@@ -10,6 +10,39 @@
   },
   "capabilities": [
     {
+      "id": "platform.installation-evaluation",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Dedicated installation quality or drift read and active operations workspace administrator membership",
+      "identityScope": "Current linked human subject, exact operations workspace, policy digest and installation grant",
+      "interaction": "Read bounded approved installation-purpose quality or drift evidence",
+      "endpoint": "GET /api/v1/platform/observability/quality or drift",
+      "request": "Dedicated read, no selectable scope or other parameters",
+      "response": "As-of enrollment coverage and bounded eligible measurement or drift classification",
+      "expectedVisible": "Exact measured fraction or drift classification for an enrolled operations cohort; unknowns withheld",
+      "durableState": "Canonical incident policy/evaluation and exact response authorization journal",
+      "financialConsequences": "None",
+      "governanceEvidence": "Exact grant, recipient, source and delivered bytes",
+      "acceptance": {
+        "positive": "Expose only a current approved operations quality fraction or drift classification",
+        "negative": "Deny cross-scope/query substitutions, missing authority or superseded cohort evidence",
+        "failureRecovery": "Suppress stale or insufficient observations and abort if authority changes during handoff"
+      },
+      "automatedTest": "tests/independent/installation-evaluation and installation-evaluation.unit.tsx",
+      "testClassification": "Kestrel/CLI, PostgreSQL WASM and components",
+      "status": "implemented",
+      "environmentA": "components-and-Kestrel-CLI",
+      "environmentB": "postgresql-wasm-mechanism",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-evaluation.unit.tsx :: renders enrolled quality and withheld drift without inferring zero",
+          "tests/installation-evaluation.unit.tsx :: rejects cross-scope, substituted metric, stale value and fabricated cohort evidence",
+          "tests/installation-evaluation.unit.tsx :: checks drift evidence classification and preserves explicit insufficient coverage"
+        ]
+      }
+    },
+    {
       "id": "platform.telemetry-profiles",
       "interface": "admin",
       "route": "/console/admin",

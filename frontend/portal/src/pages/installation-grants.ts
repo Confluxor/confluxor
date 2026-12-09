@@ -41,3 +41,5 @@ export const telemetryProfileRead = 'installation.telemetry.profiles.read';
 export const telemetryProfileManage = 'installation.telemetry.profiles.manage';
 export const allocationRead = 'installation.finance.allocations.read';
 export const allocationManage = 'installation.finance.allocations.manage';
+
+export const qualityGrant = 'installation.telemetry.quality.read', driftGrant = 'installation.telemetry.drift.read';
