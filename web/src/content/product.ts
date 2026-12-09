@@ -294,7 +294,7 @@ export const milestones = [
   [
     "V06.1",
     "Optional portal",
-    "One Admin/User portal and its management workflows, followed by frontend acceptance.",
+    "The unified Admin/User frontend is implemented. Native and integrated acceptance, identity qualification and additional management contracts remain open.",
   ],
   [
     "V07",

@@ -1,10 +1,13 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 
 const blocked = process.argv.includes("--record-browser-block");
 mkdirSync(".reports", { recursive: true });
 const stages = [];
+for (const file of ["playwright.json", "browser-preflight.json"]) {
+  rmSync(`.reports/${file}`, { force: true });
+}
 const reportFile = ".reports/verify";
 const start = Date.now();
 const cleanEnv = Object.fromEntries(
@@ -57,6 +60,9 @@ for (const name of ["typecheck", "lint", "format:check", "lock", "unit"])
 await run("audit", npm, ["audit", "--json", "--audit-level=low"], {
   quiet: true,
 });
+await run("registry-signatures", npm, ["audit", "signatures", "--json"], {
+  quiet: true,
+});
 const built = await script("build");
 if (built) {
   await script("output:check");
@@ -82,14 +88,34 @@ if (!built || blocked) {
   const canLaunch = await run("browser-preflight", process.execPath, [
     "scripts/browser-preflight.mjs",
   ]);
-  if (canLaunch)
-    await run("playwright", process.execPath, [playwright, "test"]);
-  else
+  if (canLaunch) {
+    const engines = JSON.parse(
+      readFileSync(".reports/browser-preflight.json", "utf8"),
+    );
+    const active = engines
+      .filter((engine) => engine.available)
+      .map((engine) => engine.name);
+    for (const engine of engines.filter((engine) => !engine.available)) {
+      stages.push({
+        name: `Playwright ${engine.name}`,
+        status: "blocked",
+        reason: "Browser preflight failed. See .reports/browser-preflight.log.",
+      });
+    }
+    if (active.length)
+      await run("playwright", process.execPath, [
+        playwright,
+        "test",
+        "--project",
+        ...active,
+      ]);
+  } else {
     stages.push({
       name: "Playwright suites",
       status: "blocked",
-      reason: "Browser preflight failed. See .reports/browser-preflight.log.",
+      reason: "Browser preflight could not report engine status.",
     });
+  }
 }
 const report = {
   publication: "private-preview",

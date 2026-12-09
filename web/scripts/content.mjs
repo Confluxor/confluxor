@@ -14,6 +14,7 @@ import {
   workflow,
   milestones,
 } from "../src/content/product.ts";
+import { portalExperience } from "../src/content/portal.ts";
 import { articles } from "../src/content/guides.ts";
 import { channels, commands } from "../src/content/commands.ts";
 import claims from "../src/content/claims.json" with { type: "json" };
@@ -82,6 +83,21 @@ z.record(
     )
     .min(1),
 ).parse(articles);
+z.strictObject({
+  status: nonempty,
+  summary: nonempty,
+  modes: z
+    .array(
+      z.strictObject({
+        title: z.enum(["Admin", "User"]),
+        mapped: nonempty,
+        pending: nonempty,
+        claims: claimList,
+      }),
+    )
+    .length(2),
+  identity: strings,
+}).parse(portalExperience);
 z.array(z.tuple([slug, nonempty, nonempty])).parse(routes);
 z.array(z.strictObject({ label: nonempty, routes: z.array(slug).min(1) }))
   .min(1)

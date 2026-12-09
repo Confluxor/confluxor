@@ -163,5 +163,12 @@
       "snapshot:README.md#licence"
     ],
     "scope": "Apache-2.0 intent and contribution policy. Access remains private."
+  },
+  "portal-acceptance": {
+    "status": "verification",
+    "sources": [
+      "owner:v06.1-unified-portal-and-acceptance-remediation-phase-report"
+    ],
+    "scope": "Frontend implementation and mapped API journeys. Native and integrated acceptance, identity provider qualification and installation-wide management authority remain open."
   }
 }
