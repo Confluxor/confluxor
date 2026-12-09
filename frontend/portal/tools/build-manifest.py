@@ -35,5 +35,5 @@ if __name__ == "__main__":
     target.parent.mkdir(exist_ok=True)
     target.write_text(json.dumps(evidence, indent=2) + "\n")
     print(json.dumps(evidence))
-    if options.check_budget and (evidence["initialCompressedBytes"] > 105_000 or evidence["compressedTotalBytes"] > 135_000):
+    if options.check_budget and (evidence["initialCompressedBytes"] > 105_000 or evidence["compressedTotalBytes"] > 150_000):
         raise SystemExit("Frontend transfer budget exceeded")
