@@ -265,10 +265,14 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         return true;
     }
 
-    public void Register(ProviderRegistry registry)
+    public void Register(ProviderRegistry registry) => Register(registry, null);
+
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
     {
+        if (custody != null && (gateways == null || settings.NativeRoutes is { Length: > 0 }))
+            throw new InvalidDataException("A provider epoch requires qualified gateway custody for all configured inference routes.");
         foreach (var route in settings.NativeRoutes ?? []) route.Register(registry);
-        if (gateways is not null) gateways.Register(registry);
+        if (gateways is not null) gateways.Register(registry, custody);
         else if (IsOfflineRehearsal) OfflineEngineeringProvider.Register(registry);
         else if (ProviderId == AppleFoundationModelsProvider.ProviderId) AppleFoundationModelsProvider.RegisterDisabled(registry);
         else CodexProvider.Register(registry, enabled: false);

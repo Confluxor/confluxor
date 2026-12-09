@@ -124,6 +124,13 @@ public static class ManagementHost
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
                 (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
                 throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
+            var providerManifest = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
+            var providerCustody = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
+            if ((providerManifest != null || providerCustody != null || epoch?.Selects("provider") == true) &&
+                (providerManifest == null || providerCustody == null || epoch?.Selects("provider") != true || engineeringFile == null))
+                throw new InvalidOperationException("Provider credential versions require a selected provider epoch, private custody and engineering catalog.");
+            var providerCredentials = providerManifest is null ? null :
+                new Orchestrix.Worker.Inference.ProviderEpochCredentials(epoch!,providerManifest,providerCustody!);
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
@@ -138,7 +145,7 @@ public static class ManagementHost
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
-                catalog.Register(engineeringProviders!);
+                catalog.Register(engineeringProviders!,providerCredentials);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)

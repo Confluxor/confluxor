@@ -25,6 +25,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
 
     private readonly QualifiedGateway gateway;
     private readonly Func<HttpMessageHandler> transport;
+    internal ProviderEpochCredentials? EpochCredentials { get; init; }
     private readonly Func<string?> credential;
     private readonly Func<Uri, HttpMessageHandler> nativeTransport;
     public ProviderCapabilities Capabilities { get; }
@@ -106,7 +107,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         try
         {
             budget.Token.ThrowIfCancellationRequested();
-            var raw = credential();
+            using var epochLease = EpochCredentials?.HoldInvocation();
+            var raw = EpochCredentials is {} custody ? custody.Read(gateway.Route.ProviderId,gateway.Route.Model,gateway.CredentialVariable) : credential();
             if (raw is not { Length: > 0 and <= 8192 }
                 || JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is not { } auth
                 || auth.Endpoint != gateway.Endpoint.AbsoluteUri || auth.CertificateSha256 != gateway.Evidence.CertificateSha256
@@ -136,6 +138,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (!OperatingSystem.IsMacOS())
                 message.Headers.ConnectionClose = true;
             message.Content.Headers.ContentType = new("application/json");
+            if (!gateway.Current) return Failure(ExecutionStatus.PolicyUnavailable);
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"

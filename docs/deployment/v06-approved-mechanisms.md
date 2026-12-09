@@ -133,3 +133,15 @@ the verified bytes for backend composition. Preserve separate OIDC withdrawal
 evidence, exact listener identity, and independent PostgreSQL server-side
 authentication and session removal. Early v1 fence-only markers can still
 withdraw an old process. [Credential and trust rules](../adr/0047-archive-and-credential-epochs.md)
+
+### Qualified gateway credential versions
+
+On POSIX the Worker selects a provider custody inventory with the existing credential epoch's public `provider` digest. Configure `ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS` with the canonical absolute public inventory path, and `ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY` with a separate, private 0700 directory. The active epoch uses the existing `credential-epoch.json` and `rotation.lock` in its private coordinator directory. The versions inventory contains only public binding data.
+
+```json
+{"version":1,"routes":[{"provider":"example","model":"example-model","binding":"ORCHESTRIX_GATEWAY_TOKEN_<64 uppercase hex>","credentialVersion":"33c22246-778f-476a-8264-ee96cf7e2b95"}]}
+```
+
+Use the signed gateway route's existing credential binding. The custodian stages the adapter's private credential envelope as `<credential UUID without hyphens>.json`, a service-owned regular file with one link and mode 0600. Assign fresh UUIDs to replacements and retain earlier versions according to custody policy. Every signed route must have one exact matching provider, model and binding. A selected provider epoch refuses unsupported catalog or storage combinations. An invocation with missing, withdrawn or unusable custody does not fall back to an environment token.
+
+The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence only after these local readers release it. Before activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. A local version selection cannot prove the upstream issuer revoked a token. Server-side credential administration and Windows custody still require their own mechanisms and qualification. No provider sign-in or live request is needed for the disposable custody fixture.

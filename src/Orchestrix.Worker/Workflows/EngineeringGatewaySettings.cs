@@ -237,9 +237,10 @@ internal sealed class EngineeringGatewayRoutes
             Authorized(c, actor, parent.HasValue ? WorkflowMode.Build : mode, now));
     }
 
-    internal void Register(ProviderRegistry registry)
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody = null)
     {
-        foreach (var service in services.Values) service.Register(registry);
+        custody?.RequireCoverage(services.Values);
+        foreach (var service in services.Values) service.Register(registry, custody);
     }
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)

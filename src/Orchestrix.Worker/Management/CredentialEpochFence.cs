@@ -41,6 +41,21 @@ internal sealed class CredentialEpochFence
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
     }
 
+    internal IDisposable HoldProviderInvocation()
+    {
+        if (OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json" || !Selects("provider"))
+            throw new InvalidOperationException("A provider invocation requires the supported credential epoch coordinator.");
+        using var parent = PosixPrivateStorage.OpenDirectory(Path.GetDirectoryName(path)!);
+        var gate = PosixPrivateStorage.OpenReceipt(parent, "rotation.lock") ?? throw new IOException("Missing credential rotation lease.");
+        try
+        {
+            if (!PosixPrivateStorage.TryLock(gate, shared:true) || !Current())
+                throw new InvalidOperationException("Provider cutover or withdrawal is active.");
+            return gate;
+        }
+        catch { gate.Dispose(); throw; }
+    }
+
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
 
     internal void RequireArtifact(string backend, ReadOnlySpan<byte> bytes)
