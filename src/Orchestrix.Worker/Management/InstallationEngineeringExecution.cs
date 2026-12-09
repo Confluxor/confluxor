@@ -34,11 +34,11 @@ internal sealed partial class InstallationManagementApi
         new(generation.Id, generation.Revision,
             catalog.BuildMechanism + (catalog.ParallelAuthorEnabled ? "-parallel-author" : ""), catalog.ExecutionPartitionSize);
 
-    private static async Task<(int Status, byte[]? Payload)> EngineeringExecutionLifecycle(HttpContext context, string? effect,
+    private static async Task<GenerationReply> EngineeringExecutionLifecycle(HttpContext context, string? effect,
         Guid deployment, Guid actor, string grant, EngineeringGenerations? enrolled, IEngineeringExecutionChangeStore? store,
         Func<bool> current, Func<IDisposable> hold, Func<IDisposable>? holdEpoch, Func<CancellationToken, Task<bool>> ready)
     {
-        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return (409, null);
+        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return new(409);
         if (effect != null)
             return await ApplyEngineeringVariant(context, effect, "execution", actor, enrolled, IsExecutionVariant, current, hold,
                 holdEpoch, (inventory, command, consent, check, token) =>
@@ -48,7 +48,7 @@ internal sealed partial class InstallationManagementApi
         var ct = context.RequestAborted;
         var state = await store.ReadEngineeringGenerationsAsync(deployment, ct);
         var selected = state.Selected?.Generation ?? enrolled.Approved.Default;
-        if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return (409, null);
+        if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return new(409);
         var running = enrolled.Views.Single(view => view.Generation == enrolled.RunningGeneration);
         var choices = enrolled.Views.Select(view => new EngineeringGeneration(view.Generation, view.Revision))
             .Where(target => IsExecutionVariant(enrolled, selected, target))
@@ -59,6 +59,6 @@ internal sealed partial class InstallationManagementApi
                 OperatingSystem.IsLinux() ? "linux" : "unknown", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
             enrolled.Running.BuildMechanism == "windows-isolated" ? "configured-isolated-guest" : "worker-managed",
             await ready(ct), "management-listener", choices);
-        return (200, JsonSerializer.SerializeToUtf8Bytes(page, ExecutionWire.Default.ExecutionPage));
+        return new(200, JsonSerializer.SerializeToUtf8Bytes(page, ExecutionWire.Default.ExecutionPage));
     }
 }

@@ -81,17 +81,17 @@ internal sealed partial class InstallationManagementApi
             catalog.BuildMechanism + (catalog.ParallelAuthorEnabled ? "-parallel-author" : ""));
     }
 
-    private static async Task<(int Status, byte[]? Payload)> EngineeringRoutingLifecycle(HttpContext context, string? effect,
+    private static async Task<GenerationReply> EngineeringRoutingLifecycle(HttpContext context, string? effect,
         Guid deployment, Guid actor, string grant, EngineeringGenerations? enrolled, IEngineeringRoutingChangeStore? store,
         Func<bool> current, Func<IDisposable> hold, Func<IDisposable>? holdEpoch)
     {
-        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return (409, null);
+        if (enrolled == null || store == null || !enrolled.CurrentFiles()) return new(409);
         var ct = context.RequestAborted;
         if (effect == null)
         {
             var state = await store.ReadEngineeringGenerationsAsync(deployment, ct);
             var selected = state.Selected?.Generation ?? enrolled.Approved.Default;
-            if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return (409, null);
+            if (!enrolled.Approved.CanFollow(state.Latest?.Inventory) || !enrolled.Approved.Approved(selected)) return new(409);
             var choices = enrolled.Views.Select(view => new EngineeringGeneration(view.Generation, view.Revision))
                 .Where(target => IsRoutingVariant(enrolled, selected, target))
                 .Select(target => ProjectRouting(target, enrolled.Catalogs[target.Id])).ToArray();
@@ -100,7 +100,7 @@ internal sealed partial class InstallationManagementApi
             var page = new RoutingPage(1, "engineering", state.Version, enrolled.Approved.Revision, selected.Id,
                 enrolled.RunningGeneration, enrolled.LoadedVersion, running.Revision, running.RoleBindings, running.EligibleModels,
                 running.RouteOrder, running.FundingRules, running.Fallback, running.RecipientPolicy, running.ExecutionProfileRef, choices);
-            return (200, JsonSerializer.SerializeToUtf8Bytes(page, RoutingWire.Default.RoutingPage));
+            return new(200, JsonSerializer.SerializeToUtf8Bytes(page, RoutingWire.Default.RoutingPage));
         }
 
         return await ApplyEngineeringVariant(context, effect, "routing", actor, enrolled, IsRoutingVariant, current, hold,
@@ -112,7 +112,7 @@ internal sealed partial class InstallationManagementApi
         EngineeringGenerationInventory inventory, EngineeringGenerationCommand command, EngineeringRoutingConsent consent,
         Func<bool> current, CancellationToken token);
 
-    private static async Task<(int Status, byte[]? Payload)> ApplyEngineeringVariant(HttpContext context, string effect,
+    private static async Task<GenerationReply> ApplyEngineeringVariant(HttpContext context, string effect,
         string family, Guid actor, EngineeringGenerations enrolled,
         Func<EngineeringGenerations, EngineeringGeneration, EngineeringGeneration, bool> isVariant,
         Func<bool> current, Func<IDisposable> hold, Func<IDisposable>? holdEpoch, ApplyVariant apply)
@@ -126,7 +126,7 @@ internal sealed partial class InstallationManagementApi
             (declaring ? request.Declaration.HasValue || request.SourceVersion.HasValue :
                 request.SourceVersion is not > 0 || request.Declaration == null || request.Declaration == Guid.Empty ||
                 request.Declaration == request.Operation))
-            return (400, null);
+            return new(400);
         var operation = VariantOperation(family, request.Operation);
         var command = new EngineeringGenerationCommand(operation, request.ExpectedVersion, request.ExpectedInventory,
             declaring ? InstallationControlAction.Stage : InstallationControlAction.Activate,
@@ -145,18 +145,18 @@ internal sealed partial class InstallationManagementApi
                     (declaring || declaration?.Operation == exactDeclaration && declaration.Actor == actor);
             });
         using var grantLease = hold();
-        if (!current()) return (403, null);
-        if (!enrolled.CurrentFiles()) return (409, null);
+        if (!current()) return new(403);
+        if (!enrolled.CurrentFiles()) return new(409);
         IDisposable? epochLease;
         try { epochLease = holdEpoch?.Invoke(); }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
-        { return (403, null); }
+        { return new(403); }
         using (epochLease)
         {
             var result = await apply(allowed, command,
                 new(VariantSeal(family, request, declaring), declarationSeal), () => current() && enrolled.CurrentFiles(), ct);
-            return result.Event is not { } saved ? (result.Status, null) :
-                (result.Status, JsonSerializer.SerializeToUtf8Bytes(new RoutingReceipt(1, request.Operation, actor, effect,
+            return GenerationReply.Complete(result, operation, saved =>
+                JsonSerializer.SerializeToUtf8Bytes(new RoutingReceipt(1, request.Operation, actor, effect,
                     saved.Version, saved.Generation.Id, saved.Generation.Revision, saved.Inventory, request.ExpectedBase,
                     request.Declaration, request.SourceVersion, !declaring), RoutingWire.Default.RoutingReceipt));
         }
