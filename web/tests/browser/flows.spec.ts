@@ -227,6 +227,17 @@ test("layout reflows at 320 CSS pixels across the site", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   for (const [path] of routes) {
     await page.goto(path || "./");
+    if (path === "portal/") {
+      await page.locator("main figure img").evaluateAll(async (images) => {
+        await Promise.all(
+          images.map(async (element) => {
+            const image = element as HTMLImageElement;
+            image.loading = "eager";
+            await image.decode();
+          }),
+        );
+      });
+    }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
       path,
