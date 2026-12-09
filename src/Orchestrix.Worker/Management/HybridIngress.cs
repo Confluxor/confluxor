@@ -19,19 +19,31 @@ internal sealed class HybridIngress : IDisposable
     private readonly Dictionary<Guid, long> nonces = [];
     private readonly X509Certificate2 trustRoot;
     private readonly byte[] clientPin;
+    private readonly CredentialEpochFence? trustEpoch;
     private bool unavailable;
 
     internal int Port { get; }
 
-    internal HybridIngress(int port, string state, string rootPath, string pin)
+    internal HybridIngress(int port, string state, string rootPath, string pin) : this(port, state, rootPath, pin, null) { }
+
+    internal HybridIngress(int port, string state, string rootPath, string pin, CredentialEpochFence? epoch)
     {
         if (!Path.IsPathFullyQualified(rootPath) || pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))
             throw new InvalidOperationException("The ingress requires a trusted root and exact client certificate pin.");
         Port = port;
+        trustEpoch = epoch;
         clientPin = Convert.FromHexString(pin);
         trustRoot = X509Certificate2.CreateFromPem(File.ReadAllText(rootPath));
         try
         {
+            if (epoch != null)
+            {
+                // Bind the actual root object used by the chain engine and the exact forwarding peer.
+                var descriptor = System.Text.Encoding.ASCII.GetBytes("orchestrix-ingress-trust-v1\n" +
+                    Convert.ToHexStringLower(SHA256.HashData(trustRoot.RawData)) + "\n" +
+                    Convert.ToHexStringLower(clientPin) + "\n");
+                epoch.RequireArtifact("ingress-trust", descriptor);
+            }
             journal = OpenJournal(Path.Combine(state, "ingress-nonces-v1"));
             try
             {
@@ -77,7 +89,7 @@ internal sealed class HybridIngress : IDisposable
 
     private bool AuthenticateClient(X509Certificate2 client)
     {
-        if (!CryptographicOperations.FixedTimeEquals(client.GetCertHash(HashAlgorithmName.SHA256), clientPin))
+        if (trustEpoch?.Current() == false || !CryptographicOperations.FixedTimeEquals(client.GetCertHash(HashAlgorithmName.SHA256), clientPin))
             return false;
         using var chain = new X509Chain();
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;

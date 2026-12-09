@@ -32,7 +32,7 @@ internal sealed class CredentialEpochFence
             throw new InvalidOperationException("The credential epoch has invalid artifacts.");
         foreach (var artifact in selected.EnumerateObject())
         {
-            if (artifact.Name is not ("postgres-login" or "postgres-trust" or "management-tls" or "oidc" or "provider") ||
+            if (artifact.Name is not ("postgres-login" or "postgres-trust" or "management-tls" or "ingress-trust" or "oidc" or "provider") ||
                 artifact.Value.ValueKind != JsonValueKind.String ||
                 artifact.Value.GetString() is not { Length: 64 } pin || !pin.All(char.IsAsciiHexDigit))
                 throw new InvalidOperationException("The credential epoch has an invalid artifact.");

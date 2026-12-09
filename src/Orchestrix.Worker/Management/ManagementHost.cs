@@ -206,9 +206,12 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
+            if (ingressEpoch != null && ingressPort == 0)
+                throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
             using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
                 AbsolutePath("INGRESS_ROOT_PEM"),
-                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "");
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "", ingressEpoch);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,

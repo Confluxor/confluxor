@@ -42,6 +42,8 @@ across distinct Workers, qualify shared replay authority. The ingress evidence
 covers the downstream TLS connection and the authenticated forwarding hop;
 consumer authorization remains separate. [Envoy template](../../deploy/management/envoy-hybrid.yaml)
 
+For a managed ingress trust rollover, include the `ingress-trust` backend in the operator credential epoch. Its artifact is SHA-256 of the ASCII lines `orchestrix-ingress-trust-v1`, lowercase SHA-256 of the DER issuing certificate and lowercase SHA-256 of the DER forwarding client certificate, each terminated by LF. The chain engine and peer pin use those same loaded inputs. Each handshake and forwarded request checks the process epoch. A fenced process cannot resume under a later epoch. Activate or roll back through the credential coordinator with independent receipts for former-hop drain, old-root and peer denial, new-peer acceptance and request-bound evidence. Installed Envoy and cross-platform negotiation still require native qualification.
+
 The current Npgsql 10.0.4 option callback receives .NET's
 `SslClientAuthenticationOptions`. The supported surface has protocol and
 cipher policy but lacks a named-group restriction or negotiated-group accessor
