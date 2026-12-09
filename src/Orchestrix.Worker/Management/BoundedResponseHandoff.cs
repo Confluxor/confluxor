@@ -1,0 +1,34 @@
+using Microsoft.AspNetCore.Http;
+
+namespace Orchestrix.Worker.Management;
+
+/// <summary>Begin and finish a bounded local HTTP handoff while the caller holds resource
+/// authority. A stalled client is disconnected before the caller releases its grant.</summary>
+internal static class BoundedResponseHandoff
+{
+    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(750));
+        var token = deadline.Token;
+        try
+        {
+            context.Response.ContentType = "application/json; charset=utf-8";
+            context.Response.ContentLength = bytes.Length;
+            // Kestrel exposes its own response pipe after StartAsync. No custom awaitable
+            // write can defer the actual copy beyond the authority check.
+            await context.Response.StartAsync(token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            var writer = context.Response.BodyWriter;
+            bytes.CopyTo(writer.GetMemory(bytes.Length));
+            writer.Advance(bytes.Length);
+            var flush = await writer.FlushAsync(token).AsTask().WaitAsync(token);
+            if (flush.IsCanceled || flush.IsCompleted) throw new IOException("Response handoff is uncertain.");
+        }
+        catch
+        {
+            context.Abort();
+            throw;
+        }
+    }
+}
