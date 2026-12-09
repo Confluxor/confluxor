@@ -6,6 +6,8 @@ The optional static console and the CLI use the same Worker identity boundary. I
 
 Installation administrators with a separate queue grant can read the local Worker’s bounded diagnostic counts through the same durable disclosure boundary. The protected machine API retains exact diagnostic submissions and receipt lookups. [Queue authority and data flow](../frontend/v06.1/installation-queue.md)
 
+The installation trust read uses the Worker’s configured identity policy and request-local transport evidence. It projects optional sampled 401/403 responses separately from durable audit decisions. [Trust authority and data flow](../frontend/v06.1/installation-trust.md)
+
 Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
 
 Delegated provider restrictions intersect current workspace authority with installation routing. A short PostgreSQL scheduler lease orders allowlist, membership and job state changes against provider acquisition and invocation. Gateway adapters use the same lease at later credential and transport handoffs. [Provider eligibility diagram and runtime contract](../frontend/v06.1/workspace-provider-policy.md#runtime-and-storage)

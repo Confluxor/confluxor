@@ -548,7 +548,7 @@
       "id": "53a90f5b7b94-1",
       "component": "ConfigurationPlan",
       "source": "pages/configuration-plan.tsx",
-      "line": 63,
+      "line": 67,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={toggles[key]} onChange={event => { preview.clear(); setToggles({...toggles,[key]:event.target.checked}); }}/>",
       "capabilityIds": [
@@ -563,7 +563,7 @@
       "id": "25124eefdf74-1",
       "component": "ConfigurationPlan",
       "source": "pages/configuration-plan.tsx",
-      "line": 66,
+      "line": 70,
       "element": "input",
       "labelHint": "<input value={raw} maxLength={4352} onChange={event => {preview.clear();setRaw(event.target.value);}}/>",
       "capabilityIds": [
@@ -578,7 +578,7 @@
       "id": "c69aa8937a9e-1",
       "component": "ConfigurationPlan",
       "source": "pages/configuration-plan.tsx",
-      "line": 69,
+      "line": 73,
       "element": "button",
       "labelHint": "<button type=\"submit\" disabled={preview.busy || !disabled}>",
       "capabilityIds": [
@@ -1802,6 +1802,21 @@
       ],
       "authoredScenarios": [
         "installation-queue.unit.tsx and independent installation-queue stock Worker and CLI fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "8837521dea28-1",
+      "component": "InstallationTrust",
+      "source": "pages/installation-trust.tsx",
+      "line": 62,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.trust"
+      ],
+      "authoredScenarios": [
+        "installation-trust.unit.tsx and independent installation-trust Worker and CLI fixtures"
       ],
       "verification": "control-level execution pending"
     },

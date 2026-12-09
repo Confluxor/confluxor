@@ -2,6 +2,7 @@
 
 ## Private V06 and V06.1 integration
 
+- Add an independently granted installation trust observation in Admin, the CLI and the Worker API. [Trust access](docs/frontend/v06.1/installation-trust.md)
 - Add a granted installation diagnostic queue observation in Admin, the CLI and the Worker API. [Queue access](docs/frontend/v06.1/installation-queue.md)
 - Add a bounded personal provider evidence view for exact assigned runs across the Worker, CLI and portal. [Assigned-run provider evidence](docs/frontend/v06.1/personal-provider-evidence.md)
 - Order delegated provider credential acquisition, adapter launch and staged gateway sends against committed workspace and membership withdrawals. Keep uncertain consumption under existing reconciliation.

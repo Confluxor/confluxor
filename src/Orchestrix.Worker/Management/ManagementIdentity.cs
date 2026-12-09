@@ -69,6 +69,7 @@ public sealed partial class ManagementIdentity
     }
 
     internal int PolicyVersion => boundary.PolicyVersion;
+    internal (CryptoRequirement Transport, CryptoRequirement Signature) CryptoRequirements => boundary.CryptoRequirements;
 
     internal ApiCryptoStatus DescribeCrypto(CryptoEvidence transport) =>
         boundary.Describe(transport, CryptoEvidence.Unverified);

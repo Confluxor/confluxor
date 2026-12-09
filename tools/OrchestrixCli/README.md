@@ -12,6 +12,8 @@ dotnet tool install Orchestrix.Engineer.Cli --add-source /tmp/orchestrix-package
 
 Use `orchestrix platform queue` before workspace selection to inspect the local Worker’s diagnostic queue. This command requires the current human installation grant and queue-read token scope. [Queue access and response](../../docs/frontend/v06.1/installation-queue.md)
 
+Use `orchestrix platform trust` before workspace selection to inspect the installed identity policy, current request transport evidence and optional retained 401/403 counts. [Trust access and response](../../docs/frontend/v06.1/installation-trust.md)
+
 The macOS tool package includes the .NET 10 outbound TLS startup setting. Keep the published runtime configuration beside the executable when using an unpacked build. [Transport prerequisites](../../docs/adr/0044-macos-client-transport-initialization.md)
 
 Use a private deployment's pinned **public** registration JSON containing `origin`,

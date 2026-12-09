@@ -663,7 +663,7 @@ public static class ManagementHost
         }
     }
 
-    private static CryptoEvidence Transport(HttpContext context) =>
+    internal static CryptoEvidence Transport(HttpContext context) =>
         context.Features.Get<HybridIngress>() is not null ? CryptoEvidence.VerifiedHybrid :
         context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
             ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
