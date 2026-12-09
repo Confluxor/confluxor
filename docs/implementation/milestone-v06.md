@@ -4,7 +4,7 @@ The private integration adds signed owner bootstrap, current-recipient checks fo
 
 The standalone CLI uses the same workspace-free command grammar for interactive and headless execution. Installation evaluation, managed sampling profiles and the three separately authorised provider evidence operations reach their existing handlers in published builds. [Offline evidence and native limit](../frontend/v06.1/installation-evaluation.md#headless-cli-verification)
 
-The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
+The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The reference Mac passed both installed publication acknowledgement-loss cases at `c42e456cdc77`. Effect attribution and portal acceptance remained open on that revision. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
 Stock publication reuses content-verified source bytes for the duration of one request. Each repository read checks current source revision, reviewer, policy, Git configuration and refs against the approved manifest. The durable claim, branch handoff, draft intent and POST each retain full verification. [Publication evidence](../verification/v06-native-closure-progress.md#stock-publication-remediation)
 

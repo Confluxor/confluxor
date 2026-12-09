@@ -16,15 +16,15 @@ A workspace Administrator with the matching installation grant can delegate a me
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
-Stock draft publication checks current authority at repository reads and independently verifies exact Git evidence at publication effects. Installed acknowledgement qualification remains open. [Publication evidence](docs/verification/v06-native-closure-progress.md#stock-publication-remediation)
+Stock draft publication checks current authority at repository reads and independently verifies exact Git evidence at publication effects. Both acknowledgement-loss cases passed on the reference Mac at qualification `c42e456cdc77`. [Publication evidence](docs/verification/v06-native-closure-progress.md#stock-publication-remediation)
 
 Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)
 
-The PostgreSQL workspace response journal now retains the allowed and completed handoff evidence together after the full body is sent. Installed qualification remains open. [Verification](docs/verification/v06-residual-closure.md#completed-workspace-response-evidence)
+The PostgreSQL workspace response journal now retains the allowed and completed handoff evidence together after the full body is sent. The installed refusal-receipt test passed at `c42e456cdc77`. [Verification](docs/verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
 Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
 
-The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)
+The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. The supported V1 configurations require final integrated qualification. [Current evidence](docs/verification/v06-native-closure-progress.md)
 
 The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the four remaining partial requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)
 

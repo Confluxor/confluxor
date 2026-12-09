@@ -2,6 +2,9 @@
 
 ## Private V06 and V06.1 integration
 
+- Commit operational disclosure authorization and completion in the same workspace stream after a full response handoff.
+- Preserve the accent background and readable text on a hovered primary portal button.
+
 - Commit allowed and completed PostgreSQL workspace response evidence together after a successful bounded HTTP handoff, including when the client immediately closes.
 - Share the CLI command check for signed-in and headless installation operations so the published executable can reach its existing evaluation, telemetry profile and provider evidence handlers. [Verification](docs/frontend/v06.1/installation-evaluation.md#headless-cli-verification)
 - Expose scoped local provider custody, versioned model discovery and on-demand model qualification in Admin. [Provider model qualifications](docs/frontend/v06.1/provider-model-qualification.md)
