@@ -2,7 +2,7 @@ import { ApiError, record } from '../api';
 import { useRead } from '../session';
 import { Facts, Feedback, Panel } from '../ui';
 
-export const trustGrant = 'installation.trust.read';
+export { trustGrant } from './installation-grants';
 
 const invalid = () => new ApiError(0, 'Installation trust evidence could not be verified.');
 function requirement(value: unknown): keyof typeof requirementLabels {

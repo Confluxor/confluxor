@@ -13,7 +13,7 @@ import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directo
 import { PageBoundary } from './page-boundary';
 
 const Engineer = lazy(() => import('./pages/engineer'));
-const Workspace = lazy(() => import('./pages/workspace'));
+const Workspace = lazy(() => import('./pages/administration'));
 const Navigation = createContext<(url: string) => void>(() => undefined);
 export const useNavigate = () => useContext(Navigation);
 export function Link({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {

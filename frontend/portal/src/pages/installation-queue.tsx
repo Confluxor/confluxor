@@ -2,7 +2,7 @@ import { ApiError, record, version } from '../api';
 import { useRead } from '../session';
 import { Facts, Feedback, MetricCards, Panel } from '../ui';
 
-export const queueGrant = 'installation.queue.read';
+export { queueGrant } from './installation-grants';
 
 export function queueObservation(value: unknown) {
   const observation = record(value);

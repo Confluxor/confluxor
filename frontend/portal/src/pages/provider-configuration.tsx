@@ -4,7 +4,7 @@ import { useAction, useRead } from '../session';
 import { Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
 const route = '/api/v1/platform/provider-configuration';
-export const providerConfigurationGrant = 'installation.providers.configure';
+export { providerConfigurationGrant } from './installation-grants';
 const invalid = () => new ApiError(0, 'Provider configuration could not be verified.');
 const sha = (value: unknown): value is string => digest(value) && value === value.toLowerCase();
 const label = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);

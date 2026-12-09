@@ -43,3 +43,9 @@ Open `frontend/portal/evidence/index.html` for the consolidated report, `fronten
 The integrated procedure builds the published Worker and CLI from the frozen three-workstream revision. The browser lane retains the original four journeys and adds installation grant activation and withdrawal, first-owner personal workspace provisioning, and managed startup configuration. The approved engineering-generation case exercises a second catalog against the same durable fixture and checks running provider selection after restart and prior selection after rollback. The terminal billing reconciliation and credential-reference custody journeys exercise separate grants and verify durable effects. All ten Worker browser journeys and the separate headless case are pinned in `mandatory-cases.json`. The integrated visual gate additionally requires at least twenty reviewed portal PNGs at the exact browser baseline location.
 
 The managed configuration journey owns a fresh synthetic identity issuer, grant declarations, a PostgreSQL database and its Worker. It stages through the production portal, activates through the CLI, checks version conflict, denied access and exact replay, then restarts the Worker against the same database. It reads the running configuration through the portal, rolls back through the CLI, restarts again and checks the database event count, actors, operations, source versions and admission flags. Its independently invocable selector is `managed` in `frontend/portal/tools/baseline_backend.py`. Full native qualification remains outstanding until these cases enter and pass on the frozen candidate.
+
+The production portal loads the workspace administration and installation
+management panels after the corresponding authorized view first renders.
+The static production build and all deferred assets count toward the
+135,000-byte compressed total limit. The initial document, stylesheet and
+entry script retain the 105,000-byte compressed limit.

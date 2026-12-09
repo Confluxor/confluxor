@@ -1,22 +1,28 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
-import { EngineeringGenerations, engineeringChanges, engineeringRead } from './engineering-generations';
+import { engineeringChanges, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant } from './installation-grants';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
 import {RuntimeHistory,runtimeGrant} from './runtime-history';
-import { InstallationQueue, queueGrant } from './installation-queue';
-import { InstallationTrust, trustGrant } from './installation-trust';
 import {billingGrant} from './billing-reconciliation';
 import {CredentialReferences,credentialRead,credentialValidate} from './credential-references';
 import { ProviderModels } from './provider-models';
-import { ProviderConfiguration, providerConfigurationGrant } from './provider-configuration';
-import { FoundationalRules, InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
+
+const EngineeringGenerations = lazy(() => import('./administration').then(module => ({default: module.EngineeringGenerations})));
+const ProviderConfiguration = lazy(() => import('./administration').then(module => ({default: module.ProviderConfiguration})));
+
+const FoundationalRules = lazy(() => import('./administration').then(module => ({default: module.FoundationalRules})));
+const InstallationGovernance = lazy(() => import('./administration').then(module => ({default: module.InstallationGovernance})));
+
+const InstallationQueue = lazy(() => import('./administration').then(module => ({default: module.InstallationQueue})));
+
+const InstallationTrust = lazy(() => import('./administration').then(module => ({default: module.InstallationTrust})));
 
 const auditGrant = 'installation.governance.read';
 const financeManage = 'installation.finance.manage';
@@ -27,6 +33,11 @@ const discoveryGrant='installation.providers.discover';
 const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
+const installationOperations = new Set([
+  infrastructureGrant, queueGrant, trustGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
+  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, planGrant,
+  financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
+]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
@@ -40,7 +51,7 @@ function grantState(value: unknown, principal: string) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
     if (revisions.has(grant.operation)) throw invalid();
     revisions.set(grant.operation,grant.revision);
-    if (grant.operation === infrastructureGrant || grant.operation === queueGrant || grant.operation === trustGrant || grant.operation === runtimeGrant || grant.operation === billingGrant || grant.operation === credentialRead || grant.operation === credentialValidate || grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === providerConfigurationGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
+    if (installationOperations.has(grant.operation)) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
@@ -178,17 +189,17 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
 }
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
-    {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
+    {access.grants.has(engineeringRead) && <Suspense fallback={<Feedback pending/>}><EngineeringGenerations grants={access.grants} actor={access.session.principal!}/></Suspense>}
     {access.grants.has(infrastructureGrant) && <InstallationInfrastructure/>}
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
-    {access.grants.has(queueGrant) && <InstallationQueue/>}
-    {access.grants.has(trustGrant) && <InstallationTrust/>}
+    {access.grants.has(queueGrant) && <Suspense fallback={<Feedback pending/>}><InstallationQueue/></Suspense>}
+    {access.grants.has(trustGrant) && <Suspense fallback={<Feedback pending/>}><InstallationTrust/></Suspense>}
     {access.grants.has(observabilityGrant) && <Health/>}
-    {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
+    {access.grants.has(auditGrant) && <Suspense fallback={<Feedback pending/>}><InstallationGovernance/><FoundationalRules/></Suspense>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
-    {access.grants.has(providerConfigurationGrant) && <ProviderConfiguration grants={access.grants} actor={access.session.principal!}/>}
+    {access.grants.has(providerConfigurationGrant) && <Suspense fallback={<Feedback pending/>}><ProviderConfiguration grants={access.grants} actor={access.session.principal!}/></Suspense>}
     {access.grants.has(configurationGrant) && <Configuration grants={access.grants} actor={access.session.principal!}/>}
   </DataScope>;
 }

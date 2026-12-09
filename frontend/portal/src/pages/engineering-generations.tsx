@@ -1,3 +1,5 @@
+import { engineeringChanges } from './installation-grants';
+export { engineeringChanges, engineeringRead } from './installation-grants';
 import { useRef, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
@@ -8,8 +10,6 @@ const fail = () => new ApiError(0,'The engineering generation could not be verif
 const sha = (v:unknown):v is string => digest(v) && v === v.toLowerCase();
 const label = (v:unknown):v is string => typeof v === 'string' && v.length <= 512 && v.trim().length > 0 && !/\p{Cc}/u.test(v);
 type Action = 'stage'|'activate'|'rollback';
-export const engineeringRead = 'installation.engineering.read';
-export const engineeringChanges = ['stage','activate','rollback'].map(v => 'installation.engineering.'+v);
 function generation(input:unknown) {
   const g=record(input);
   if (!uuid(g.generation) || !sha(g.revision) || !label(g.profile) || !label(g.routing) || !label(g.execution) ||
