@@ -252,7 +252,8 @@ public static class ManagementHost
                 RuntimeTelemetryConfiguration.Load(observabilityFile, out var currentObservability), AbsolutePath("STATE_DIR"), workerCount,
                 database, scheduling as IOperationalEventDeliveryStore, () => engineeringProviders?.ListRegistered()
                     .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [],
-                currentExport: () => currentObservability() && epoch?.Current() != false)
+                currentExport: () => currentObservability() && epoch?.Current() != false,
+                holdExportEpoch: epoch is null ? null : epoch.HoldActiveEpoch)
                 { ManagementReadiness = () => queue.Ready };
 
             var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });

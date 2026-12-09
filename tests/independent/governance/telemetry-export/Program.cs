@@ -16,6 +16,8 @@ var old=Environment.GetEnvironmentVariable(credential);
 try
 {
     Environment.SetEnvironmentVariable(credential,"loopback-only-synthetic-fixture");
+    if (!OperatingSystem.IsWindows())
+        await ExportEpochHeaderChecks.VerifyAsync(root.FullName, cfg);
     var profile=Path.Combine(root.FullName,"observability.json");
     var declaration=JsonSerializer.SerializeToUtf8Bytes(cfg,RuntimeTelemetryConfiguration.Json);
     File.WriteAllBytes(profile,declaration);
