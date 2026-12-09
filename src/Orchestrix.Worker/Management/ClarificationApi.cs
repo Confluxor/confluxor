@@ -1,4 +1,9 @@
 using Orchestrix.Core.Observability;
+using System.Security.Cryptography;
+using System.Net.Http.Json;
+using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -9,7 +14,7 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Worker.Management;
 
-public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requireMembership = false)
+public sealed partial class ClarificationApi(IAtomicSchedulingStorage storage, bool requireMembership = false)
 {
     public void Map(WebApplication app, Func<HttpContext, CryptoEvidence> transport, ManagementIdentity identity)
     {
@@ -25,19 +30,11 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             return question is null ? Results.NotFound() : Results.Json(new { question.Id, question.Version, question.Gaps });
         });
         app.MapPost(route + "/answer", (HttpContext context, Guid id) =>
-            Mutate<Answer>(context, id, "question:answer", (tx, command, actor) =>
-                tx.AnswerQuestion(id, command.Version, command.Scope, actor, command.Values)));
+            Mutate(context,id,"question:answer",ClarificationWire.Default.Answer,command=>new ClarificationChange.Answer(command.Values)));
         app.MapPost(route + "/assignment", (HttpContext context, Guid id) =>
-            Mutate<Assignment>(context, id, "question:assign", (tx, command, actor) =>
-                identity.IsVerifiedUser(command.Owner) && !command.Delegates.IsDefault &&
-                    Member(tx, command.Scope.Workspace, command.Owner) &&
-                    command.Delegates.All(principal => identity.IsVerifiedUser(principal) && Member(tx, command.Scope.Workspace, principal))
-                    ? tx.AssignQuestion(id, command.Version, command.Scope, actor, command.Owner, command.Delegates)
-                    : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)));
-
+            Mutate(context,id,"question:assign",ClarificationWire.Default.Assignment,command=>new ClarificationChange.Assignment(command.Owner,command.Delegates)));
         app.MapPost(route + "/supersede", (HttpContext context, Guid id) =>
-            Mutate<Supersession>(context, id, "question:supersede", (tx, command, actor) =>
-                tx.Supersede(id, command.Version, command.Scope, actor, command.ReplacementRevision)));
+            Mutate(context,id,"question:supersede",ClarificationWire.Default.Supersession,command=>new ClarificationChange.Supersession(command.ReplacementRevision)));
 
         bool Member(SchedulingTransaction tx, string workspace, Guid principal) =>
             !requireMembership || Guid.TryParse(workspace, out var id) && tx.IsActiveMember(id, principal);
@@ -46,7 +43,7 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             identity.Authorize(context.Request.Headers.Authorization, scope, ApiIdentityKind.User, transport(context));
 
         async Task<IResult> Mutate<T>(HttpContext context, Guid id, string scope,
-            Func<SchedulingTransaction, T, Guid, SchedulingResult> operation) where T : QuestionCommand
+            JsonTypeInfo<T> wire,Func<T,ClarificationChange> change) where T : QuestionCommand
         {
             var actor = Actor(context, scope);
             if (actor is null) return Results.Unauthorized();
@@ -57,27 +54,43 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false } bodyLimit)
                 return Results.StatusCode(503);
             bodyLimit.MaxRequestBodySize = limit;
+            var bytes=new byte[(int)context.Request.ContentLength.Value];
             T? command;
             try
             {
-                command = await context.Request.ReadFromJsonAsync<T>(cancellationToken: context.RequestAborted);
+                await context.Request.Body.ReadExactlyAsync(bytes, context.RequestAborted);
+                using var content = new ByteArrayContent(bytes);
+                content.Headers.ContentType = MediaTypeHeaderValue.Parse(context.Request.ContentType!);
+                command = await content.ReadFromJsonAsync(wire, context.RequestAborted);
             }
-            catch (JsonException)
+            catch (Exception error) when (error is JsonException or EndOfStreamException or InvalidOperationException or FormatException) { return Results.BadRequest(); }
+            if (command?.Scope is null || command is Answer { Values:null }) return Results.BadRequest();
+            bool Current() => Actor(context,scope)==actor;
+            using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            digest.AppendData(System.Text.Encoding.UTF8.GetBytes($"clarification/v1/{scope}/{id:D}\n"));
+            digest.AppendData(bytes);
+            var decision=new ClarificationDecision(Guid.NewGuid(),id,actor.PrincipalId,command.Version,command.Scope,
+                Convert.ToHexStringLower(digest.GetHashAndReset()),requireMembership,change(command));
+            SchedulingResult result;
+            if (storage is IClarificationDecisionStore durable)
+                result=await durable.DecideClarificationAsync(decision,Current,identity.IsVerifiedUser,context.RequestAborted);
+            else
             {
-                return Results.BadRequest();
+                try
+                {
+                    result=await storage.TransactAsync(tx=>
+                    {
+                        var evaluated=decision.Apply(tx,Current,identity.IsVerifiedUser);
+                        if (evaluated.Status is not (SchedulingStatus.Denied or SchedulingStatus.NotFound) &&
+                            !decision.Current(Current,identity.IsVerifiedUser)) throw new ClarificationGrantWithdrawn();
+                        return evaluated;
+                    },context.RequestAborted);
+                }
+                catch(ClarificationGrantWithdrawn) { result=new(SchedulingStatus.Denied,SchedulingReason.PolicyDenied); }
+                if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.Deferred) && storage is IGovernanceDecisionJournal journal)
+                    await journal.RecordGovernanceDecisionAsync(decision.Evidence(result,default).Governance!,SecurityDecision.AuthorityDenied,
+                        app.Lifetime.ApplicationStopping);
             }
-            if (command?.Scope is null || command is Answer { Values: null })
-                return Results.BadRequest();
-            var result = await storage.TransactAsync(tx =>
-                Actor(context, scope) == actor && Member(tx, command.Scope.Workspace, actor.PrincipalId)
-                    ? operation(tx, command, actor.PrincipalId)
-                    : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), context.RequestAborted);
-            if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.Deferred) &&
-                storage is IGovernanceDecisionJournal journal)
-                await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.ClarificationAuthority,
-                    result.Status == SchedulingStatus.Conflict ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied,
-                    Guid.NewGuid(), actor.PrincipalId, After: (int)result.Reason),
-                    SecurityDecision.AuthorityDenied, app.Lifetime.ApplicationStopping);
             return result.Status switch
             {
                 SchedulingStatus.Applied => Results.NoContent(),
@@ -87,6 +100,14 @@ public sealed class ClarificationApi(IAtomicSchedulingStorage storage, bool requ
             };
         }
     }
+
+    private sealed class ClarificationGrantWithdrawn : Exception;
+
+    [JsonSourceGenerationOptions(JsonSerializerDefaults.Web,AllowDuplicateProperties=false)]
+    [JsonSerializable(typeof(Answer))]
+    [JsonSerializable(typeof(Assignment))]
+    [JsonSerializable(typeof(Supersession))]
+    private sealed partial class ClarificationWire : JsonSerializerContext;
 
     public abstract record QuestionCommand(long Version, StepInputScope Scope);
     public sealed record Answer(long Version, StepInputScope Scope, Dictionary<string, string> Values)

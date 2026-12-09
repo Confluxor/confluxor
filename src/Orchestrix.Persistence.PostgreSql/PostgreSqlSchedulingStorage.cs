@@ -30,7 +30,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
         CancellationToken cancellationToken, SchedulingMutation? operation = null,
-        Func<T, DateTimeOffset, OperationalEvent>? acknowledged = null, Action<T>? beforeCommit = null)
+        Func<T, DateTimeOffset, OperationalEvent>? acknowledged = null, Action<T>? beforeCommit = null,
+        Func<Session,T,CancellationToken,Task>? checkBeforeCommit = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -64,6 +65,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             }
             if (audit is not null) await AppendOperationalEventsAsync(db, [audit], token);
             token.ThrowIfCancellationRequested();
+            if (checkBeforeCommit!=null) await checkBeforeCommit(db,result,token);
             beforeCommit?.Invoke(result);
             markCommitting();
             await transaction.CommitAsync(token);
