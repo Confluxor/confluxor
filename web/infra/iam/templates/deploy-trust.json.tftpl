@@ -6,6 +6,8 @@
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {"StringEquals": {
       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+      "token.actions.githubusercontent.com:job_workflow_ref": "${job_workflow_ref}"
+    }, "StringLike": {
       "token.actions.githubusercontent.com:sub": "${subject}"
     }}
   }]

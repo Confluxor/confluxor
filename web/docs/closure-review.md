@@ -1,0 +1,9 @@
+# Confluxor V1.0 website review
+
+The permanent pages describe the intended V1.0 product. The public pre-launch banner, date and availability controls explain when source, packages and installation channels can open. The product-facing roadmap replaces internal milestone commentary. Product scope follows the owner-approved amendment at `8f083285f0f23ddbdb968697cc7b178385068c02`, including typed deployment defaults and the scoped Admin responsibilities for custody, discovery and model eligibility.
+
+The portal page uses two 1920 × 1080 captures of the integrated V06.1 app at `34abcc8019eb01a97eebe67bad7fd3b7647784fb`. The capture ran against a loopback synthetic data fixture, with the Refined Hybrid palette and wordmark applied to the capture session. The Admin Overview shows execution controls and workflow activity. The User Engineering Workspace shows assigned work, run states and available credit. Both images link to their full-size files and have design-preview captions. Qualified production screenshots remain Coming Soon.
+
+The new [visual review gallery](../tests/visual/refined-hybrid-v1-portal/index.html) uses the same viewport and deterministic date as the two historical baseline sets. The [initial public deployment receipt](deployment-receipt-2026-12-09.md) records the independently verified live revision. The [maintenance procedure](../deployment/README.md) explains the exact update review, temporary credentials, rollback and operator recovery. This website branch changes website paths and the two existing website workflow files. Product engineering and acceptance are owned by the lead product agent.
+
+Owner review covers homepage positioning, the intended capability and deployment descriptions, the revised roadmap, portal image availability and the newly captured visual proposal. Public publication uses the exact qualified artifact after owner approval.

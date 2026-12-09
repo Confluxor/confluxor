@@ -10,7 +10,6 @@ The site uses authored guides and a finite navigation allowlist. Product and par
 | `guides.ts`                            | Curated operating guidance. Identify scope and authoritative evidence before editing.                                                                                                                                                                                                                    |
 | `commands.ts`                          | Documented source command syntax with environment and claim identifier. After V07, separate released package workflows from source checkout commands.                                                                                                                                                    |
 | `release-artifacts.json`               | Public download records only. Provide verified commands, immutable artifact identity and SHA-256. Gate all release-dependent links using the publication configuration.                                                                                                                                  |
-| `screenshots.json`                     | Stable placement, caption, alternative text, natural dimensions, source and approval. Follow the replacement instructions for each slot.                                                                                                                                                                 |
 | `routes.mjs` and `docs-allowlist.json` | Titles, descriptions and locally authored routes. Add only reviewed content. Also reconcile the generated output allowlist.                                                                                                                                                                              |
 
 ## Claims and surfaces
@@ -26,7 +25,7 @@ The site uses authored guides and a finite navigation allowlist. Product and par
 
 Implemented evidence is scoped to the referenced paths. Move an item from qualification pending only after the exact relevant evidence is adopted. Confirm V06 Core and V06.1 portal acceptance, V07 packaging, V08 native or hosted scope, V09 documentation/inventory reconciliation, V10 release candidate and governance, and V11 assurance before any corresponding publication claim. Keep synthetic results, live provider results and deployment acceptance distinct.
 
-The screenshot replacements should be owner-approved, redacted, locally bundled and reviewed in both themes. Enter the exact dimensions and a useful alt description. The conceptual frames contain no measured results, user records or customer branding. The [approved Refined Hybrid identity](../brand/README.md) is used on all production pages. The public homepage also identifies actual portal screenshots as Coming Soon.
+The portal page shows the Admin Overview and User Engineering Workspace rendered by the integrated V06.1 application against isolated synthetic records. Both are captioned as design previews and link to the full 1920 × 1080 images. The preview applies the approved Refined Hybrid colours and wordmark at capture time. Publish only owner-reviewed images and replace them with qualified production captures when available.
 
 ## Pre-launch editorial review
 

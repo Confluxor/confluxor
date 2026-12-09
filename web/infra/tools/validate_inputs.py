@@ -114,7 +114,7 @@ def validate_inputs(root_name, vars_path, aws_account, region):
     deployment = data.get("deployment")
     if deployment is not None:
         patterns = {"owner_actor_id": r"[1-9][0-9]*", "repository_id": r"[1-9][0-9]*",
-                    "controller_branch": r"[a-zA-Z0-9/_-]+", "controller_sha": r"[0-9a-f]{40}"}
+                    "controller_branch": r"main", "controller_sha": r"[0-9a-f]{40}"}
         require(isinstance(deployment, dict) and patterns.keys() <= deployment.keys() <= patterns.keys() | {"repository_name"}
                 and deployment.get("repository_name", "orchestrix") in ("orchestrix", "confluxor")
                 and all(matches(pattern, deployment[key]) for key, pattern in patterns.items()), "deployment")

@@ -31,7 +31,9 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   bucket = aws_s3_bucket.this.id
   rule {
-    bucket_key_enabled = var.state_kms == null ? null : var.state_kms.bucket_key_enabled
+    # Match the S3 default explicitly so refresh cannot plan away this protection.
+    blocked_encryption_types = ["SSE-C"]
+    bucket_key_enabled       = var.state_kms == null ? false : var.state_kms.bucket_key_enabled
     apply_server_side_encryption_by_default {
       sse_algorithm     = var.state_kms == null ? "AES256" : "aws:kms"
       kms_master_key_id = var.state_kms == null ? null : var.state_kms.arn

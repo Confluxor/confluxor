@@ -3,7 +3,7 @@ export const articles = {
     {
       title: "Choose your deployment",
       paragraphs: [
-        "For individual use, start with CLI and configuration. For browser access, the intended V1 portal adds Admin and User modes. Team deployments use the same runtime with workspace membership, role grants and shared management APIs.",
+        "For individual use, start with CLI and configuration. For browser access, the optional portal adds Admin and User modes. Team deployments use the same runtime with workspace membership, role grants and shared management APIs.",
       ],
       links: [
         ["Compare deployment topologies", "architecture/#deployments"],
@@ -14,7 +14,7 @@ export const articles = {
     {
       title: "Prepare a provider route",
       paragraphs: [
-        "Identify the model, provider recipient, provider credential, execution mechanism and available funding. Qualify the exact combination under your deployment policy before permitting dispatch.",
+        "Identify the model, provider recipient, provider credential, execution mechanism and available funding. Enable combinations that meet your deployment’s capabilities, controls and funding policy.",
       ],
       links: [
         ["Configure providers and identity", "configuration/"],
@@ -25,7 +25,7 @@ export const articles = {
     {
       title: "Check installation availability",
       paragraphs: [
-        "Release qualification covers the client, packaging and deployment prerequisites. Each installation channel has its own availability status.",
+        "See the installation page for available channels and supported options.",
       ],
       links: [
         ["Installation and availability", "installation/"],
@@ -49,7 +49,7 @@ export const articles = {
     {
       title: "Configure provider and model",
       paragraphs: [
-        "Choose the adapter, exact recipient and model identity. Record allowed capabilities and request limits, independently qualify the route, and enable only the applicable disclosure and execution permissions.",
+        "Choose the adapter, exact recipient and model identity. Record allowed capabilities and request limits, validate the route against your deployment policy, and enable only the applicable disclosure and execution permissions.",
         "Supply provider credentials through the selected trusted host credential mechanism. Store secrets outside client configuration and source control. Model selection, provider sign-in and funding each have separate requirements.",
       ],
       links: [["Provider paths", "features/#providers"]],
@@ -66,7 +66,7 @@ export const articles = {
     {
       title: "Configure workspace sign-in",
       paragraphs: [
-        "Deployments configure their organisation-facing identity integration separately from model access. The intended reference identity provider is Amazon Cognito. Auth0, organisation-managed and in-house identity systems are candidates when their contracts meet deployment requirements.",
+        "Deployments configure their organisation-facing identity integration separately from model access. Amazon Cognito is the reference identity provider. Alternative identity systems must meet the same deployment contract.",
       ],
       links: [
         ["Admin and User modes", "portal/"],
@@ -104,12 +104,12 @@ export const articles = {
       claims: ["security", "crypto"],
     },
     {
-      title: "Recovery and assurance",
+      title: "Recover from uncertain outcomes",
       paragraphs: [
-        "After an uncertain external effect, reconcile the original provider settlement or publication intent against attributable evidence. Recover only under current authority. Deployment-level controls, recovery, performance and independent cybersecurity assurance are tracked as release work.",
+        "After an uncertain external effect, reconcile the original provider settlement or publication intent against attributable evidence. Recover only under current authority.",
       ],
       links: [
-        ["Release gates", "roadmap/"],
+        ["Product roadmap", "roadmap/"],
         ["Investigating run evidence", "observability/"],
       ],
       claims: ["recovery", "distribution"],
@@ -136,14 +136,14 @@ export const articles = {
       title: "Measure quality and drift",
       paragraphs: [
         "Report check outcomes, independent review and publication evidence separately. Reviewed outcomes can add human acceptance, rework, confirmed regressions and adoption signals.",
-        "Compare qualified model revisions only across compatible inputs and limits. Show sample counts, missing evidence and known costs alongside outcome rates. A drift policy evaluates a defined baseline and threshold for its cohort. Rule breaches support investigation and incident handling.",
+        "Compare identified model revisions only across compatible inputs and limits. Show sample counts, missing evidence and known costs alongside outcome rates. A drift policy evaluates a defined baseline and threshold for its cohort. Rule breaches support investigation and incident handling.",
       ],
       claims: ["observability", "drift", "outcomes"],
     },
     {
       title: "Keep exports optional",
       paragraphs: [
-        "Deployment operators can configure scoped OTLP or Prometheus-compatible outputs for selected signals. Operational projections have scoped evidence. Full installation, load, native recovery and live acceptance remain separate qualification gates.",
+        "Deployment operators can configure scoped OTLP or Prometheus-compatible outputs for selected signals.",
       ],
       links: [["Observability data flow", "architecture/#signals"]],
       claims: ["observability", "recovery"],
@@ -160,7 +160,7 @@ export const articles = {
     {
       title: "Engineering contributions",
       paragraphs: [
-        "Keep provider and platform specifics behind adapters. Use synthetic fixtures for offline changes, retain meaningful behavioural coverage and document implementation and verification scope.",
+        "Keep provider and platform specifics behind adapters. Document changes to behaviour and include regression coverage where it is needed.",
         "Review candidate changes for private data. Project contributors with repository access use the private security reporting process.",
       ],
       claims: ["license", "architecture"],

@@ -1,22 +1,14 @@
-export const evidence = {
-  implemented: "Implemented · scoped evidence",
-  verification: "Implemented · qualification pending",
-  target: "Intended for V1",
-  future: "Future direction",
-} as const;
-
 export const features = [
   {
     id: "providers",
-    title: "Choose your execution route",
+    title: "Route across providers and models",
     summary:
       "Provider adapters keep model choice, credentials and funding separate from orchestration.",
     points: [
-      "The Core evaluates registered capabilities before ranking eligible destinations. A route is bound to the qualified recipient, model, execution limits and applicable funding.",
-      "The design accommodates tool-free native inference, managed agents and delegated runtimes. Agent execution requires appropriate filesystem, network, tool and disclosure controls.",
+      "Routing ranks eligible provider and model combinations using capabilities, workspace policy, execution limits and available funding.",
+      "Choose tool-free inference, managed agents or delegated runtimes. Agent execution requires appropriate filesystem, network, tool and disclosure controls.",
       "A fallback needs its own eligible route, authority and funding. An uncertain provider effect enters reconciliation before redispatch.",
     ],
-    status: "verification",
     claims: ["routing", "providers", "recovery"],
   },
   {
@@ -27,7 +19,6 @@ export const features = [
       "Analyze returns evidence, options and open decisions. Assist supports agreed steps with the engineer. Build can prepare an isolated, reviewable candidate.",
       "Dependency graphs coordinate author, reviewer, revision and verification stages. The workflow can pause when an authorised decision is missing and resume after authority is rechecked.",
     ],
-    status: "implemented",
     claims: ["workflow", "clarification"],
   },
   {
@@ -39,43 +30,39 @@ export const features = [
       "Protected checks and independent review capture separate evidence. A candidate binds the repository and base, exact revision, diff and verification report.",
       "An authorised engineer approves the exact publication manifest. Material changes require another review. Permitted publication can create a candidate branch and draft pull request.",
     ],
-    status: "implemented",
     claims: ["checks", "publication"],
   },
   {
     id: "governance",
-    title: "Enforce authority at the boundary",
+    title: "Keep engineers in control",
     summary:
       "Workspace access, tools, disclosure and publication follow explicit policy.",
     points: [
       "Identity, membership, task ownership and operation permissions determine which inputs, effects and evidence are in scope.",
       "Security decisions have durable evidence. Privileged exceptions require explicit authority, bounded scope, expiry and an attributable history.",
     ],
-    status: "verification",
     claims: ["identity", "security", "crypto"],
   },
   {
     id: "accounting",
-    title: "Account for consumption",
+    title: "Control cost and capacity",
     summary:
       "Reserve before dispatch, settle against evidence and keep unknown exposure visible.",
     points: [
       "Subscription entitlement, metered API use, prepaid funds and local capacity have distinct accounting semantics. Eligible work reserves applicable capacity or a preventive upper bound within workspace and member limits.",
       "Provider-attributed settlement uses evidence from the original attempt. Unknown exposure remains open for reconciliation. Personal and workspace reports follow current access rights.",
     ],
-    status: "implemented",
     claims: ["accounting", "recovery"],
   },
   {
     id: "quality",
-    title: "Measure engineering outcomes",
+    title: "See quality, cost and drift",
     summary:
       "Investigate execution, provider behavior, costs and reviewed outcomes together.",
     points: [
       "Operational views cover run transitions, provider results, scheduling and financial evidence. Review and outcome reporting add evidence about accepted work and team adoption.",
-      "Comparisons use qualified model identities, matched inputs and explicit denominators. Drift rules track versioned baselines and surface incidents when comparable evidence meets the rule.",
+      "Comparisons use identified model revisions, matched inputs and explicit denominators. Drift rules track versioned baselines and surface incidents when comparable evidence meets the rule.",
     ],
-    status: "verification",
     claims: ["observability", "drift", "outcomes"],
   },
   {
@@ -87,7 +74,6 @@ export const features = [
       "The same Core and management boundary serve individual and workspace use. Choose a local or hosted topology and compose platform-specific infrastructure at the edges.",
       "The .NET Core runtime and PostgreSQL persistence design are independent of cloud identity, GPU acceleration and specific inference providers.",
     ],
-    status: "verification",
     claims: ["architecture", "platform", "portal"],
   },
   {
@@ -97,66 +83,24 @@ export const features = [
       "Resume durable work from recorded evidence and current authority.",
     points: [
       "Leases and checkpoints track admitted work. There are separate reconciliation paths for uncertain provider charges and draft publication.",
-      "Recovery evaluates exact identifiers and receipts before another effect is authorised. Native recovery and complete candidate qualification remain open.",
+      "Recovery checks identifiers, receipts and current authority before retrying an operation.",
     ],
-    status: "verification",
     claims: ["recovery"],
   },
 ] as const;
 
 export const providers = [
   [
-    "Codex delegated runtime",
-    "CLI adapter and discovery exist. Strict coordinated acquisition remains gated on preventive controls.",
-    "verification",
+    "Subscription-backed execution",
+    "Use an eligible subscription within its authorised entitlement. A paid fallback requires separate approval and limits.",
   ],
   [
-    "Direct ChatGPT subscription",
-    "A distinct adapter and credential flow exist. Stock dispatch remains disabled pending independent upstream limits and live qualification.",
-    "verification",
+    "Metered API and prepaid execution",
+    "Use a separately configured API account or approved prepaid route. Set workspace and member limits and reserve the applicable budget before dispatch.",
   ],
   [
-    "OpenAI commercial and Amazon Bedrock",
-    "Native protocols exist. Metered or prepaid dispatch depends on eligible upstream funding controls and exact deployment evidence.",
-    "verification",
-  ],
-  [
-    "Compatible Chat Completions",
-    "Explicit loopback and qualified native HTTPS paths are documented. Each local or self-hosted runtime and model needs its own evidence.",
-    "verification",
-  ],
-  [
-    "Qualified inference gateway",
-    "Transport and synthetic admission and settlement evidence cover local, metered and prepaid contracts. External deployment qualification remains open.",
-    "verification",
-  ],
-  [
-    "Additional direct integrations",
-    "Dedicated Anthropic, Gemini, Azure AI, Vertex AI and runtime-specific local integrations are future options.",
-    "future",
-  ],
-] as const;
-
-export const platforms = [
-  [
-    "macOS",
-    "ARM64 and x64",
-    "Portable host checks on both. Source bootstrap is ARM64 only. Full qualification is environment-specific.",
-  ],
-  [
-    "Linux",
-    "ARM64 and x64",
-    "Scoped native portable checks and separate container evidence. Historical x64 container evidence includes emulation.",
-  ],
-  [
-    "Windows",
-    "ARM64 and x64",
-    "Scoped native management and portable checks. Full service, containment and recovery acceptance remain separate.",
-  ],
-  [
-    "Containers and hosted",
-    "Selected Linux hosts",
-    "Reference Docker configurations have scoped checks. Production and Kubernetes qualification are separate.",
+    "Local and self-hosted inference",
+    "Use a compatible runtime within local capacity and deployment limits. Commercial-only and local-only configurations can operate without a subscription login.",
   ],
 ] as const;
 
@@ -285,40 +229,28 @@ export const workflow = [
   ],
 ] as const;
 
-export const milestones = [
+export const releaseScope = [
   [
-    "V06",
-    "Core implementation",
-    "Governance, durable execution, security and exact-candidate qualification.",
+    "Routing and capacity",
+    "Select models across eligible local and cloud providers. Govern subscription, metered API, prepaid and local routes separately.",
   ],
   [
-    "V06.1",
-    "Optional portal",
-    "The unified Admin/User frontend is implemented. Native and integrated acceptance, identity qualification and additional management contracts remain open.",
+    "Engineering control",
+    "Use Analyze, Assist and Build with workspace permissions, protected independent verification and explicit human approval.",
   ],
   [
-    "V07",
-    "Packaging and distribution",
-    "Release artifacts, onboarding and standalone CLI distribution.",
+    "Operations and deployment",
+    "Track cost, quality and drift. Recover from interrupted work and deploy for one engineer or an organisation through the CLI, API or optional portal.",
+  ],
+] as const;
+
+export const futureDirections = [
+  [
+    "More provider and runtime integrations",
+    "Extend the adapter model to additional provider protocols and compatible execution runtimes.",
   ],
   [
-    "V08",
-    "Deployment verification",
-    "Integrated local verification, authorised native and hosted exercises, followed by remediation and retest.",
-  ],
-  [
-    "V09",
-    "Documentation and inventory",
-    "Documentation reconciliation and software and cryptographic bill of materials review.",
-  ],
-  [
-    "V10",
-    "Release candidate",
-    "Freeze the exact candidate and independently verify deterministic release governance.",
-  ],
-  [
-    "V11",
-    "Cybersecurity assurance",
-    "Independent review of the complete candidate before explicit owner authorisation for public V1.",
+    "More choices for operators",
+    "Explore new deployment profiles and telemetry integrations as operator needs emerge. Broader browser-based configuration can be considered separately.",
   ],
 ] as const;

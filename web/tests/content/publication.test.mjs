@@ -119,6 +119,42 @@ test("pre-launch output is discoverable and every public resource remains closed
       /property="og:url" content="https:\/\/confluxor.io\/"/,
     );
     assert.match(read("index.html"), /"@type":"WebSite"/);
+    assert.match(
+      read("index.html"),
+      /Orchestrate AI\.\s*<span[^>]*>Keep engineering in control\./,
+    );
+    assert.match(read("roadmap/index.html"), /V1\.0 capabilities/);
+    const portal = read("portal/index.html");
+    assert.equal(
+      (portal.match(/Design preview with synthetic data/g) ?? []).length,
+      2,
+    );
+    assert.match(portal, /portal-admin[\w.-]*\.png/);
+    assert.match(portal, /portal-user[\w.-]*\.png/);
+    assert.doesNotMatch(portal, /portal-(?:admin|user)\.svg/);
+    for (const path of [
+      "index.html",
+      "architecture/index.html",
+      "cli/index.html",
+      "configuration/index.html",
+      "contributing/index.html",
+      "docs/index.html",
+      "features/index.html",
+      "getting-started/index.html",
+      "installation/index.html",
+      "observability/index.html",
+      "portal/index.html",
+      "releases/index.html",
+      "roadmap/index.html",
+      "security/index.html",
+      "404.html",
+    ]) {
+      assert.doesNotMatch(
+        read(path),
+        /\bV(?:0[6-9]|10|11)(?:\.\d+)?\b|qualification pending|acceptance pending|scoped development results/i,
+        path,
+      );
+    }
     assert.doesNotMatch(
       read("cli/index.html") + read("installation/index.html"),
       /<pre\b|data-copy=/,

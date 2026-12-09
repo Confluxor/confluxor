@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 WEB = Path(__file__).resolve().parents[1]
-ROOT = WEB / "tests/visual/refined-hybrid"
+ROOT = WEB / "tests/visual/refined-hybrid-v1-portal"
 IMAGES = ROOT / "darwin-arm64"
 RECORD = ROOT / "proposal.json"
 APPROVAL = ROOT / "owner-approved.sha256"
@@ -61,7 +61,7 @@ def evidence():
     # A later commit can add the exact reviewed images and approval without changing source.
     paths = git("ls-tree", "-r", "-z", "HEAD", "--", "web", ".github/workflows")
     source = [line for line in paths.split(b"\0") if line and
-              b"\tweb/tests/visual/refined-hybrid/" not in line]
+              b"\tweb/tests/visual/refined-hybrid-v1-portal/" not in line]
     return {"source": digest(b"\0".join(source)), "images": hashes,
             "privatePreview": tree_digest(WEB / "dist"),
             "publicPrelaunch": tree_digest(WEB / ".reports/prelaunch/public-dist"),
@@ -79,7 +79,7 @@ def main():
         return
     current = evidence()
     if args.operation == "record":
-        if git("diff", "HEAD", "--", ".", ":(exclude)web/tests/visual/refined-hybrid").strip():
+        if git("diff", "HEAD", "--", ".", ":(exclude)web/tests/visual/refined-hybrid-v1-portal").strip():
             raise ValueError("Source changed during capture")
         with RECORD.open("x") as stream:
             json.dump({"revision": git("rev-parse", "HEAD").decode().strip(), **current}, stream, indent=2)

@@ -531,34 +531,6 @@ time,
   margin: 0.8rem 0;
   color: var(--muted);
 }
-.portal-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.1rem;
-  margin-bottom: 1.25rem;
-}
-.portal-preview img {
-  border: 1px solid #8bad99;
-  border-radius: 8px;
-  width: 100%;
-  aspect-ratio: var(--preview-ratio, auto);
-}
-.portal-preview figcaption {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.55rem;
-}
-.portal-preview figcaption span {
-  color: var(--muted);
-  font: 0.82rem var(--mono);
-}
-.portal-preview p {
-  color: var(--muted);
-  font-size: 0.86rem;
-  margin-top: 0.5rem;
-}
 .home-end {
   display: grid;
   grid-template-columns: 1.2fr 1fr;
@@ -950,7 +922,6 @@ time,
   .footer-layout {
     grid-template-columns: 1fr;
   }
-  .portal-grid,
   .steps {
     grid-template-columns: 1fr;
   }

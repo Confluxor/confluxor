@@ -223,15 +223,16 @@ aws sns list-subscriptions-by-topic --region us-east-1 \
   --topic-arn "arn:aws:sns:us-east-1:$AWS_ACCOUNT:$PREFIX-alerts" --query 'Subscriptions[].SubscriptionArn'
 ```
 
-**GitHub activation is a separate future administrative action.** Both website workflow files must first be reviewed and made dispatchable on the default branch and pinned controller branch through a separately authorised website workflow registration. Product workflows retain their prior states. Read `oidc.before.json` and coordinate every existing repo OIDC consumer before changing the repository-wide subject. The IAM trust requires an immutable subject, exact personal owner ID, manual event, workflow path/ref and workflow SHA. Submit the following OIDC change only under explicit repository-administration approval. [GitHub repository OIDC settings](https://docs.github.com/en/rest/actions/oidc#set-the-customization-template-for-an-oidc-subject-claim-for-a-repository)
+**GitHub activation is a separate future administrative action.** Both website workflow files must first be reviewed and made dispatchable on the default branch through a separately authorised website workflow registration. Product workflows retain their prior states. Read `oidc.before.json` and coordinate every existing repo OIDC consumer before changing the repository-wide subject. The IAM trust requires an immutable subject, exact personal owner ID, manual event, main publication workflow path, and immutable reusable delivery workflow ref. Submit the following OIDC change only under explicit repository-administration approval. [GitHub repository OIDC settings](https://docs.github.com/en/rest/actions/oidc#set-the-customization-template-for-an-oidc-subject-claim-for-a-repository)
 
 ```bash
-read -rp 'Reviewed GitHub controller branch: ' CONTROLLER_BRANCH
-read -rp 'Independently reviewed controller commit: ' CONTROLLER_SHA
+CONTROLLER_BRANCH=main
+read -rp 'Independently reviewed reusable delivery workflow commit: ' CONTROLLER_SHA
 OWNER_ID=$(gh api "repos/$GH_REPO" --jq '.owner.id')
 REPO_ID=$(gh api "repos/$GH_REPO" --jq '.id')
 [[ "$(gh api user --jq '.id')" = "$OWNER_ID" ]]
-[[ "$(git ls-remote "https://github.com/$GH_REPO.git" "refs/heads/$CONTROLLER_BRANCH" | cut -f1)" = "$CONTROLLER_SHA" ]]
+git show "$CONTROLLER_SHA:.github/workflows/website-delivery.yml" >/dev/null
+git show main:.github/workflows/website-publish.yml | grep -F "uses: $GH_REPO/.github/workflows/website-delivery.yml@$CONTROLLER_SHA"
 gh api -X PUT "repos/$GH_REPO/actions/oidc/customization/sub" --input - <<'JSON'
 {"use_default":false,"use_immutable_subject":true,"include_claim_keys":["repo","actor_id","event_name","workflow_ref","workflow_sha"]}
 JSON
@@ -265,13 +266,24 @@ For the owner-approved Confluxor brand, capture proposed images from `web/` usin
 
 ```bash
 read -rp 'Final reviewed website commit: ' REVISION
-gh workflow run website-qualify.yml -R "$GH_REPO" --ref "$CONTROLLER_BRANCH" -f revision="$REVISION"
-# Select this exact manual run from the returned URL or the workflow run list.
-read -rp 'Qualification run ID: ' QUALIFY_RUN
+# Run from the exact clean repository root after native qualification.
+python3 -B - "$PRIVATE/qualification-inputs.json" <<'PYTHON'
+import sys
+from pathlib import Path
+sys.path.insert(0, "web/deployment")
+from maintain import json_bytes, load_candidate, save_blob, sha
+revision, artifact, archive, receipt = load_candidate(Path("web/.reports/prelaunch"))
+Path(sys.argv[1]).write_bytes(json_bytes(dict(
+    revision=revision, artifact_sha=artifact, receipt_sha=sha(receipt),
+    artifact_blob=save_blob(archive.read_bytes()), receipt_blob=save_blob(receipt))))
+PYTHON
+test "$(jq -er .revision "$PRIVATE/qualification-inputs.json")" = "$REVISION"
+gh workflow run website-qualify.yml -R "$GH_REPO" --ref main --json < "$PRIVATE/qualification-inputs.json"
+read -rp 'Exact qualification run ID: ' QUALIFY_RUN
 gh run watch "$QUALIFY_RUN" -R "$GH_REPO" --exit-status
 gh run download "$QUALIFY_RUN" -R "$GH_REPO" -n "website-$REVISION" -D "$PRIVATE/release-$REVISION"
 (cd "$PRIVATE/release-$REVISION" && shasum -a 256 -c SHA256SUMS)
-DIGEST=$(shasum -a 256 "$PRIVATE/release-$REVISION/site.zip" | cut -d' ' -f1)
+DIGEST=$(jq -er .artifact_sha "$PRIVATE/qualification-inputs.json")
 ```
 
 Review and approve staging of this exact envelope. A client deliberately targeting the new edge with the production TLS name could read it after upload. Routine DNS continues to serve the old website. The raw distribution hostname returns 403. The owner dispatches `stage`, watches the exact run, and retains the frozen revision and ZIP digest. The content role has no DNS authority.

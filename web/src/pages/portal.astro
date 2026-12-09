@@ -1,24 +1,50 @@
 ---
 import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
-import PortalPreview from "../components/PortalPreview.astro";
 import { href } from "../config/publication.mjs";
 import { portalExperience } from "../content/portal";
+
+const previews = [
+  {
+    name: "Admin Overview",
+    image: href("images/portal-admin.png"),
+    alt: "Admin workspace showing workflow admissions, execution states, incidents and navigation for financial controls.",
+  },
+  {
+    name: "User Engineering Workspace",
+    image: href("images/portal-user.png"),
+    alt: "Engineer workspace showing assigned tasks, recent runs, clarification requests and available credit.",
+  },
+];
 ---
 
 <Guide path="portal/">
-  <p class="callout">
-    <strong>{portalExperience.status}.</strong> {portalExperience.summary}
-  </p>
-  <Availability resources={["screenshots"]} />
-  <PortalPreview path="portal/" />
-  {portalExperience.modes.map((mode) => (
+  <p class="callout">{portalExperience.summary}</p>
+  {portalExperience.modes.map((mode, index) => (
     <section class="prose-block">
       <h2>{mode.title}</h2>
-      <p>{mode.mapped}</p>
-      <p>{mode.pending}</p>
+      <p>{mode.description}</p>
+      <figure class="portal-preview">
+        <a
+          href={previews[index].image}
+          aria-label={`Open full-size ${previews[index].name} design preview`}
+        >
+          <img
+            src={previews[index].image}
+            alt={previews[index].alt}
+            width="1920"
+            height="1080"
+            loading="lazy"
+            decoding="async"
+          />
+        </a>
+        <figcaption>
+          {previews[index].name} · Design preview with synthetic data
+        </figcaption>
+      </figure>
     </section>
   ))}
+  <Availability resources={["screenshots"]} />
   <section class="prose-block">
     <h2>Identity and headless operation</h2>
     {portalExperience.identity.map((statement) => (
@@ -27,3 +53,25 @@ import { portalExperience } from "../content/portal";
     <a href={href("architecture/#deployments")}>Compare deployment patterns</a>
   </section>
 </Guide>
+
+<style>
+  .portal-preview {
+    margin: 1.25rem 0 0;
+  }
+  .portal-preview a {
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .portal-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .portal-preview figcaption {
+    margin-top: 0.45rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+</style>

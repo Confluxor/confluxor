@@ -1,14 +1,9 @@
 ---
 import Guide from "../layouts/Guide.astro";
-import { evidence, features, providers } from "../content/product";
+import { features, providers } from "../content/product";
 ---
 
 <Guide path="features/">
-  <p class="callout">
-    Evidence labels describe the implementation scope. Scoped checks include
-    deterministic and synthetic verification. Live provider and complete release
-    qualification are tracked separately.
-  </p>
   <nav class="topic-links" aria-label="On this page">
     {features.map((feature) => (
       <a href={`#${feature.id}`}>{feature.title}</a>
@@ -16,7 +11,6 @@ import { evidence, features, providers } from "../content/product";
   </nav>
   {features.map((feature) => (
     <section class="prose-block" id={feature.id}>
-      <div class="evidence">{evidence[feature.status]}</div>
       <h2>{feature.title}</h2>
       <p>{feature.summary}</p>
       <ul>
@@ -26,14 +20,11 @@ import { evidence, features, providers } from "../content/product";
       </ul>
       {feature.id === "providers" && (
         <>
-          <h3>Provider and runtime scope</h3>
+          <h3>Execution and funding options</h3>
           <dl class="definition-list">
-            {providers.map(([name, text, state]) => (
+            {providers.map(([name, text]) => (
               <div>
-                <dt>
-                  {name}
-                  <small>{evidence[state]}</small>
-                </dt>
+                <dt>{name}</dt>
                 <dd>{text}</dd>
               </div>
             ))}

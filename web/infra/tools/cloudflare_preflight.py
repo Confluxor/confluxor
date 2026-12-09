@@ -38,15 +38,31 @@ def names(text, owner):
 
 
 def dig(owner, server=None):
-    command = ["dig", owner, "NS", "+time=3", "+tries=1", "+noall", "+comments", "+answer", "+authority"]
-    if server:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.[a-z]{2,}", server):
-            raise ValueError("Invalid authoritative nameserver.")
-        command += ["@" + server, "+norecurse"]
-    result = subprocess.run(command, text=True, capture_output=True, check=True)
-    if "status: NOERROR," not in result.stdout:
-        raise ValueError(f"No verified NS response for {owner} from {server or 'the configured resolver'}.")
-    return result.stdout
+    query = [owner, "NS", "+time=3", "+noall", "+comments", "+answer", "+authority"]
+    if server is None:
+        command = ["dig", *query, "+tries=1"]
+        result = subprocess.run(command, text=True, capture_output=True, check=True)
+        if "status: NOERROR," not in result.stdout:
+            raise ValueError(f"No verified NS response for {owner} from the configured resolver.")
+        return result.stdout
+
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.[a-z]{2,}", server):
+        raise ValueError("Invalid authoritative nameserver.")
+    command = ["dig", "-4", "@" + server, *query, "+tries=2", "+norecurse"]
+    for transport in (("+notcp", "+ignore"), ("+tcp",)):
+        try:
+            result = subprocess.run(
+                [*command, *transport], text=True, capture_output=True, check=True, timeout=8
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            continue
+        if re.search(r"flags:[^;]*\btc\b", result.stdout):
+            continue
+        # A definitive bad response cannot be replaced by a later favourable one.
+        if "status: NOERROR," not in result.stdout:
+            raise ValueError(f"No verified NS response for {owner} from {server}.")
+        return result.stdout
+    raise ValueError(f"No complete IPv4 DNS response for {owner} from {server} after UDP and TCP.")
 
 
 def verify(account=None, zone_id=None):
@@ -70,7 +86,7 @@ def verify(account=None, zone_id=None):
         raise ValueError("Expected the assigned Cloudflare nameservers.")
     get(f"/zones/{observed_zone}/dns_records?per_page=5", token)
     parents = names(dig("io"), "io")
-    if len(parents) < 2 or any(names(dig(DOMAIN, parent), DOMAIN) != assigned for parent in sorted(parents)):
+    if len(parents) < 4 or any(names(dig(DOMAIN, parent), DOMAIN) != assigned for parent in sorted(parents)):
         raise ValueError("The authoritative .io delegation does not match the assigned Cloudflare nameservers.")
     for server in sorted(assigned):
         response = dig(DOMAIN, server)

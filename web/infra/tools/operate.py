@@ -76,6 +76,7 @@ def check_traffic_plan(root, plan):
     for change in mutations:
         if change["change"]["actions"] not in (["create"], ["update"]):
             raise ValueError("Plan contains deletion, replacement or another unsupported action. Review separately.")
+    return document
 
 
 def backend(args):
@@ -198,7 +199,11 @@ def run(args):
     actual = hashlib.sha256(plan.read_bytes()).hexdigest()
     if actual != args.owner_approved_sha256:
         raise ValueError("The plan differs from the explicitly approved digest.")
-    check_traffic_plan(root, plan)
+    document = check_traffic_plan(root, plan)
+    spec = importlib.util.spec_from_file_location("kms_plan_guard", BASE / "tools/kms_plan_guard.py")
+    kms = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kms)
+    kms.guard(document, args.root, plan, root / ".terraform.lock.hcl", args.key_enrollment)
     terraform(root, "apply", "-input=false", "-lock-timeout=2m", str(plan))
 
 
@@ -218,6 +223,7 @@ def main():
             sub.add_argument("--vars", required=True, type=Path)
         if mode == "apply":
             sub.add_argument("--owner-approved-sha256", required=True)
+            sub.add_argument("--key-enrollment", type=Path, help="Private custody enrollment required for import defaults")
     try:
         run(parser.parse_args())
     except (OSError, ValueError, subprocess.CalledProcessError) as err:

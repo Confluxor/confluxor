@@ -1,8 +1,8 @@
 export const routes = [
   [
     "",
-    "Engineering orchestration",
-    "Provider-independent engineering orchestration with explicit authority, bounded spending and independent verification.",
+    "Orchestrate AI. Keep engineering in control.",
+    "Confluxor coordinates AI models, agents and engineering workflows with governed routing, cost controls and independent verification.",
   ],
   [
     "features/",
@@ -22,7 +22,7 @@ export const routes = [
   [
     "installation/",
     "Installation",
-    "Platform evidence and the availability of Confluxor installation channels.",
+    "Deployment options and the availability of Confluxor installation channels.",
   ],
   [
     "configuration/",
@@ -37,7 +37,7 @@ export const routes = [
   [
     "portal/",
     "Portal",
-    "Explore the intended Admin and User modes of the optional Confluxor portal.",
+    "Explore Admin and User modes in the optional Confluxor portal.",
   ],
   [
     "security/",
@@ -57,7 +57,7 @@ export const routes = [
   [
     "roadmap/",
     "Roadmap",
-    "Follow the planned work from V06 through packaging, qualification and public V1.",
+    "Explore the Confluxor V1.0 capabilities and future product directions.",
   ],
   [
     "contributing/",

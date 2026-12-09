@@ -27,13 +27,14 @@ locals {
   validation = { for option in aws_acm_certificate.viewer.domain_validation_options : option.domain_name => option }
 }
 resource "cloudflare_dns_record" "validation" {
-  for_each = toset([var.domain, "www.${var.domain}"])
-  zone_id  = data.cloudflare_zone.approved.id
-  name     = trimsuffix(local.validation[each.key].resource_record_name, ".")
-  type     = "CNAME"
-  content  = trimsuffix(local.validation[each.key].resource_record_value, ".")
-  ttl      = var.ttl
-  proxied  = false
+  for_each   = toset([var.domain, "www.${var.domain}"])
+  zone_id    = var.zone_id
+  name       = trimsuffix(local.validation[each.key].resource_record_name, ".")
+  type       = "CNAME"
+  content    = trimsuffix(local.validation[each.key].resource_record_value, ".")
+  ttl        = var.ttl
+  proxied    = false
+  depends_on = [data.cloudflare_zone.approved]
   lifecycle { prevent_destroy = true }
 }
 resource "aws_acm_certificate_validation" "viewer" {
@@ -49,19 +50,21 @@ module "site" {
   viewer_certificate_arn = aws_acm_certificate_validation.viewer.certificate_arn
 }
 resource "cloudflare_dns_record" "site" {
-  for_each = var.manage_site_records ? toset([var.domain, "www.${var.domain}"]) : toset([])
-  zone_id  = data.cloudflare_zone.approved.id
-  name     = each.key
-  content  = module.site.distribution_host
-  type     = "CNAME"
-  ttl      = var.ttl
-  proxied  = false
+  for_each   = var.manage_site_records ? toset([var.domain, "www.${var.domain}"]) : toset([])
+  zone_id    = var.zone_id
+  name       = each.key
+  content    = module.site.distribution_host
+  type       = "CNAME"
+  ttl        = var.ttl
+  proxied    = false
+  depends_on = [data.cloudflare_zone.approved]
   lifecycle { prevent_destroy = true }
 }
 resource "cloudflare_zone_dnssec" "signing" {
-  count   = var.enable_dnssec ? 1 : 0
-  zone_id = data.cloudflare_zone.approved.id
-  status  = "active"
+  count      = var.enable_dnssec ? 1 : 0
+  zone_id    = var.zone_id
+  status     = "active"
+  depends_on = [data.cloudflare_zone.approved]
   lifecycle { prevent_destroy = true }
 }
 module "monitoring" {

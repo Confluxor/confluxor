@@ -4,7 +4,6 @@ import Guide from "../layouts/Guide.astro";
 import Code from "../components/Code.astro";
 import { href, publication } from "../config/publication.mjs";
 import { channels, commands } from "../content/commands";
-import { platforms } from "../content/product";
 ---
 
 <Guide path="installation/">
@@ -12,7 +11,7 @@ import { platforms } from "../content/product";
     <strong>{publication.label}.</strong>{" "}
     {publication.version
       ? `Selected release ${publication.version}.`
-      : "Public installation artifacts and supported-version guidance are pending packaging and release approval."}
+      : "Check the release page for approved downloads and supported installation channels."}
   </p>
   <section class="prose-block" id="channels">
     <h2>Installation channels</h2>
@@ -96,22 +95,13 @@ import { platforms } from "../content/product";
     )}
   </section>
   <section class="prose-block">
-    <h2>Platform evidence</h2>
-    <dl class="definition-list">
-      {platforms.map(([label, arch, text]) => (
-        <div>
-          <dt>
-            {label}
-            <small>{arch}</small>
-          </dt>
-          <dd>{text}</dd>
-        </div>
-      ))}
-    </dl>
+    <h2>Choose a deployment</h2>
     <p>
-      These are scoped development results. The supported release platform and
-      package matrix will be recorded with approved artifacts.
+      Run the control plane locally or on hosted infrastructure. The supported
+      platform and package combinations are listed with approved release
+      artifacts.
     </p>
+    <a href={href("architecture/#deployments")}>Compare deployment options</a>
   </section>
   <section class="prose-block">
     <h2>Initial configuration and basic checks</h2>

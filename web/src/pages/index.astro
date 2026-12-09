@@ -5,7 +5,6 @@ import ExecutionDiagram from "../components/ExecutionDiagram.astro";
 import Site from "../layouts/Site.astro";
 import Code from "../components/Code.astro";
 import Diagram from "../components/Diagram.astro";
-import PortalPreview from "../components/PortalPreview.astro";
 import Sign from "../components/Sign.astro";
 import { href, publication } from "../config/publication.mjs";
 import { features, deployments, workflow } from "../content/product";
@@ -37,19 +36,13 @@ const highlights = [
     <section class="hero">
       <div class="hero-copy">
         <h1>
-          {privatePreview ? (
-            <>
-              Orchestrate AI. <span>Keep engineering in control.</span>
-            </>
-          ) : (
-            <>
-              Engineering <span>orchestration.</span>
-            </>
-          )}
+          Orchestrate AI. <span>Keep engineering in control.</span>
         </h1>
         <p>
-          Route work across providers, set execution and spending limits, and
-          verify each candidate before an engineer approves it.
+          Confluxor is an engineering orchestration and governance platform.
+          Coordinate AI models, agents and engineering workflows across local
+          and cloud providers. Control execution, cost, security and quality
+          without surrendering engineering authority.
         </p>
         <div class="actions">
           <a class="button primary" href={href("getting-started/")}>
@@ -92,9 +85,8 @@ const highlights = [
       <header class="section-intro">
         <h2>Engineering controls</h2>
         <p>
-          Each control has its own implementation and qualification status.
-          Explore how authority, verification, spending and evidence fit
-          together.
+          Choose eligible models and funding, set limits for every run, and give
+          engineers independent evidence for review and approval.
         </p>
       </header>
       <div class="capabilities">
@@ -137,8 +129,9 @@ const highlights = [
       <header class="section-intro">
         <h2>Deployment options</h2>
         <p>
-          The deployment design supports a headless CLI and API for individual
-          or team operation. An optional portal adds a browser interface.
+          Run Confluxor locally or on hosted infrastructure. Individuals and
+          organisations can use the headless CLI and API or add the optional
+          browser portal.
         </p>
       </header>
       <div class="deployment-grid">
@@ -155,17 +148,13 @@ const highlights = [
       <header class="section-intro">
         <h2>One optional portal, two modes</h2>
         <p>
-          In the V1 design, Admin configures and operates the installation. User
-          supports personal engineering work, review and investigation. Both use
-          the same management and authorisation boundary.
+          Admin manages workspaces and reviews the installation’s operating
+          state. User brings assigned work, run evidence and engineering review
+          into one place. Both use the same server-side authorisation.
         </p>
       </header>
-      <PortalPreview path="" />
-      {publication.mode === "public-prelaunch" && (
-        <Availability resources={["screenshots"]} />
-      )}
       <a class="text-action" href={href("portal/")}>
-        Explore the intended portal <Sign id="arrow" />
+        Explore the portal <Sign id="arrow" />
       </a>
     </section>
     <section class="home-section home-end">
@@ -178,7 +167,7 @@ const highlights = [
               without acquiring provider or database resources.{" "}
               {publication.indexable
                 ? "Use the installation guide for approved release channels."
-                : "Public packaging is planned for V07."}
+                : "Public installation channels are listed on the installation page."}
             </p>
             <Code {...commands.probe} />
             <a href={href("installation/")}>Read the installation guide</a>
@@ -192,13 +181,12 @@ const highlights = [
         )}
       </div>
       <div>
-        <h2>Open-source intent</h2>
+        <h2>Apache 2.0 licensing</h2>
         <p>
-          Confluxor uses the Apache License, Version 2.0.{" "}
-          {publication.description} The contribution policy asks for reviewable
-          changes, synthetic fixtures and preserved attribution.
+          Confluxor V1.0 is licensed under the Apache License, Version 2.0. See
+          releases for public source and download availability.
         </p>
-        <a href={href("contributing/")}>Contribution status</a>
+        <a href={href("contributing/")}>Licence and contributions</a>
       </div>
     </section>
   </div>

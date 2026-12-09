@@ -13,7 +13,7 @@ const modes = {
   ],
   "public-prelaunch": [
     "Public pre-launch",
-    "Confluxor V1.0 is awaiting release qualification and owner approval.",
+    "Explore Confluxor V1.0 before launch. Public product availability requires a separate release approval.",
   ],
   "public-release": ["Public release", "Confluxor V1 is available."],
 };

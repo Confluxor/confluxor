@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 
 import smoke
-from artifact import DIGEST, DOMAIN, REVISION, inspect, require
+from artifact import ASSET, CSS, DIGEST, DOMAIN, HASHED_ASSET, REVISION, inspect, require
 from publish import AWS, require_activated, require_staged
 
 
@@ -48,7 +48,7 @@ def origin_controls(api, region, account):
 
 
 def readiness(api, phase, revision, digest, region, account, *, check_endpoint=smoke.check_endpoint):
-    require(phase in {"pre-cutover", "post-cutover"}, "Unknown phase")
+    require(phase in {"pre-cutover", "post-cutover", "live"}, "Unknown phase")
     require(REVISION.fullmatch(revision) and DIGEST.fullmatch(digest), "Exact revision and ZIP digest required")
     require(re.fullmatch(r"[0-9]{12}", account) and re.fullmatch(r"[a-z]{2}-[a-z]+-[0-9]+", region),
             "Invalid account or storage region")
@@ -56,7 +56,10 @@ def readiness(api, phase, revision, digest, region, account, *, check_endpoint=s
     # Verify private archive ownership separately before trusting journal or artifact data.
     api.cli("s3api", "head-bucket", "--bucket", api.archive, "--region", region, "--expected-bucket-owner", account)
     state, etag = api.journal()
-    if phase == "post-cutover" and "activation_record" in state:
+    if phase == "live":
+        require(state.get("current") == digest and "pending" not in state and "staged" not in state,
+                "Expected the exact committed live website artifact")
+    elif phase == "post-cutover" and "activation_record" in state:
         require_activated(api, state, revision, digest)
     else:
         require_staged(state, revision, digest)
@@ -65,8 +68,15 @@ def readiness(api, phase, revision, digest, region, account, *, check_endpoint=s
     edge, origin = origin_controls(api, region, account)
     listing = api.cli("s3api", "list-objects-v2", "--bucket", api.site, "--region", region,
                       "--expected-bucket-owner", account)
-    require({o["Key"] for o in listing.get("Contents", [])} == set(files),
-            "Initial origin inventory differs from the exact staged artifact")
+    objects = {obj["Key"] for obj in listing.get("Contents", [])}
+    older_assets = objects - files.keys()
+    if phase == "live":
+        require(all(CSS.fullmatch(key) or
+                    ((match := HASHED_ASSET.fullmatch(key)) and ASSET.fullmatch(match[2]))
+                    for key in older_assets), "Unexpected non-asset object in the live origin")
+    else:
+        require(not older_assets, "Initial origin inventory has objects outside the exact staged artifact")
+    require(files.keys() <= objects, "Origin is missing approved artifact objects")
     for name, expected in files.items():
         require(api.read(api.site, name)[0] == expected, f"Origin bytes differ: {name}")
     # Every artifact member is checked again over HTTP(S) with normal visitor
@@ -81,7 +91,7 @@ def readiness(api, phase, revision, digest, region, account, *, check_endpoint=s
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["pre-cutover", "post-cutover"])
+    parser.add_argument("phase", choices=["pre-cutover", "post-cutover", "live"])
     for arg in ("revision", "digest", "bucket", "archive", "distribution", "region", "account"):
         parser.add_argument("--" + arg, required=True)
     args = parser.parse_args()

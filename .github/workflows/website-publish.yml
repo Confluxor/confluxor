@@ -1,0 +1,44 @@
+name: Website pre-launch publication
+run-name: Website ${{ inputs.operation }} ${{ inputs.revision }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Explicitly authorised operation
+        options: [stage, activate, publish, rollback, recover, verify]
+        required: true
+      revision:
+        description: Reviewed website source commit (40 lowercase hex characters)
+        required: true
+        type: string
+      digest:
+        description: Reviewed site.zip SHA-256 (64 lowercase hex characters)
+        required: true
+        type: string
+      qualification_run:
+        description: Successful website qualification run ID, required for stage and publish
+        type: string
+      approval:
+        description: Enter "approve <operation> confluxor.io <revision> <digest>"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: website-production-content
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: mmeshref/orchestrix/.github/workflows/website-delivery.yml@89d5387485df257649a24cc07cb445dfccad4952
+    with:
+      operation: ${{ inputs.operation }}
+      revision: ${{ inputs.revision }}
+      digest: ${{ inputs.digest }}
+      qualification_run: ${{ inputs.qualification_run }}
+      approval: ${{ inputs.approval }}

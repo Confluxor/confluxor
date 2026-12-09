@@ -36,10 +36,13 @@ def definition(kind, settings, distribution=None):
         name_in_github = config.get("repository_name", "orchestrix")
         if name_in_github not in {"orchestrix", "confluxor"}:
             raise ValueError("Select the approved current or future repository name.")
-        workflow = f"mmeshref/{name_in_github}/.github/workflows/website-publish.yml@refs/heads/{config['controller_branch']}"
-        subject = f"repo:mmeshref@{actor}/{name_in_github}@{repo}:actor_id:{actor}:event_name:workflow_dispatch:workflow_ref:{workflow}:workflow_sha:{config['controller_sha']}"
+        if config["controller_branch"] != "main" or not re.fullmatch(r"[0-9a-f]{40}", config["controller_sha"]):
+            raise ValueError("Use main and the exact approved reusable website workflow commit.")
+        workflow = f"mmeshref/{name_in_github}/.github/workflows/website-publish.yml@refs/heads/main"
+        job = f"mmeshref/{name_in_github}/.github/workflows/website-delivery.yml@{config['controller_sha']}"
+        subject = f"repo:mmeshref@{actor}/{name_in_github}@{repo}:actor_id:{actor}:event_name:workflow_dispatch:workflow_ref:{workflow}:workflow_sha:" + "?" * 40
         name, policy = f"{prefix}-deployment-role", "publish-static-output"
-        trust = document("deploy-trust", account=account, subject=subject)
+        trust = document("deploy-trust", account=account, subject=subject, job_workflow_ref=job)
         permissions = document("deploy-permissions", content=f"arn:aws:s3:::{prefix}-content",
                                archive=f"arn:aws:s3:::{prefix}-archive",
                                distribution=f"arn:aws:cloudfront::{account}:distribution/{distribution}")

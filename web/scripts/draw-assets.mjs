@@ -37,7 +37,7 @@ const system = [
   box(28, 59, 148, 40, "Work item"),
   box(28, 125, 148, 40, "Policy"),
   box(28, 191, 148, 40, "Provider route"),
-  box(246, 112, 152, 66, ["ORCHESTRIX", "CORE"], true),
+  box(246, 112, 152, 66, ["CONFLUXOR", "CORE"], true),
   box(451, 80, 115, 42, "Verification"),
   box(451, 168, 115, 42, "Review"),
   box(608, 124, 72, 42, "Evidence"),
@@ -50,7 +50,13 @@ const system = [
     'text-anchor="end" font-size="11" letter-spacing="1.2"',
   ),
 ];
-write("diagrams/system", 700, 290, system.join(""));
+writeFileSync(
+  new URL("../public/diagrams/system.svg", import.meta.url),
+  svg(700, 290, system.join("")).replace(
+    "<g font-family",
+    '<g text-rendering="geometricPrecision" font-family',
+  ),
+);
 
 const topologyRoutes = {
   local: { heading: "LOCAL CONTROL PLANE", flow: [0, 1, 2], branch: [1, 3] },

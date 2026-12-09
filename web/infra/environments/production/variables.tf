@@ -96,10 +96,10 @@ variable "deployment" {
       can(regex("^[1-9][0-9]*$", var.deployment.owner_actor_id)) &&
       can(regex("^[1-9][0-9]*$", var.deployment.repository_id)) &&
       contains(["orchestrix", "confluxor"], var.deployment.repository_name) &&
-      can(regex("^[a-zA-Z0-9/_-]+$", var.deployment.controller_branch)) &&
+      var.deployment.controller_branch == "main" &&
       can(regex("^[0-9a-f]{40}$", var.deployment.controller_sha))
     )
-    error_message = "Supply an exact numeric owner actor ID, branch and full lowercase commit."
+    error_message = "Supply an exact numeric owner actor ID, main, and the full lowercase reusable workflow commit."
   }
 }
 

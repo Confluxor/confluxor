@@ -20,6 +20,20 @@ variable "budget_usd" { type = number }
 locals {
   alarm_arn   = "arn:aws:cloudwatch:us-east-1:${var.account_id}:alarm:${var.prefix}-edge-5xx"
   log_sources = toset(["content", "archive"])
+  # SNS topic resource policies accept only this service-defined action set.
+  topic_policy_actions = [
+    "sns:AddPermission",
+    "sns:DeleteTopic",
+    "sns:GetDataProtectionPolicy",
+    "sns:GetTopicAttributes",
+    "sns:ListSubscriptionsByTopic",
+    "sns:ListTagsForResource",
+    "sns:Publish",
+    "sns:PutDataProtectionPolicy",
+    "sns:RemovePermission",
+    "sns:SetTopicAttributes",
+    "sns:Subscribe",
+  ]
 }
 module "logs" {
   providers = { aws = aws.storage }
@@ -177,12 +191,14 @@ resource "aws_sns_topic_policy" "ops" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid       = "TopicAccount"
         Effect    = "Allow"
         Principal = { AWS = "arn:aws:iam::${var.account_id}:root" }
-        Action    = "sns:*"
+        Action    = local.topic_policy_actions
         Resource  = aws_sns_topic.ops.arn
       },
       {
+        Sid       = "CloudWatchAlarmPublish"
         Effect    = "Allow"
         Principal = { Service = "cloudwatch.amazonaws.com" }
         Action    = "sns:Publish"
@@ -193,9 +209,10 @@ resource "aws_sns_topic_policy" "ops" {
         }
       },
       {
+        Sid       = "RequireTLS"
         Effect    = "Deny"
         Principal = "*"
-        Action    = "sns:*"
+        Action    = local.topic_policy_actions
         Resource  = aws_sns_topic.ops.arn
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       }

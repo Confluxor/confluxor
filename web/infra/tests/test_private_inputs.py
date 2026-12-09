@@ -49,5 +49,5 @@ class PrivateVariableTests(unittest.TestCase):
 
     def test_adjustable_waf_threshold_and_pinned_deployment_identity(self):
         values = {**self.production, "waf_requests_per_five_minutes": 2500, "deployment":{
-            "owner_actor_id":"1","repository_id":"2","controller_branch":"site-controller","controller_sha":"a"*40}}
+            "owner_actor_id":"1","repository_id":"2","controller_branch":"main","controller_sha":"a"*40}}
         self.assertEqual(self.check("production", values), values)

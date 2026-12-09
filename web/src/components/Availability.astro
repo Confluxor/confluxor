@@ -8,18 +8,34 @@ const entries = Astro.props.resources.map((key) => ({
   key,
   ...resourceAvailability(key, publication),
 }));
+const grouped =
+  entries.length > 1 && entries.every((entry) => !entry.available);
 ---
 
+{grouped && <p class="availability-status">Coming Soon</p>}
 <ul class="availability-list" aria-label="Public availability">
   {entries.map(({ key, label, available }) => (
     <li data-resource={key}>
       <span>{label}</span>
-      <strong>{available ? "Available" : "Coming Soon"}</strong>
+      <strong class:list={{ "visually-hidden": grouped }}>
+        {available ? "Available" : "Coming Soon"}
+      </strong>
     </li>
   ))}
 </ul>
 
 <style>
+  .availability-status {
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+  .visually-hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
   .availability-list {
     list-style: none;
     padding: 0;

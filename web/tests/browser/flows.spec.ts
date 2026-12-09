@@ -179,24 +179,33 @@ test("theme selection persists through navigation and can follow system preferen
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
 });
 
-test("portal previews are local, accessible and clearly conceptual", async ({
+test("portal shows both design previews and distinguishes production availability", async ({
   page,
 }) => {
   await page.goto("portal/");
-  for (const mode of ["admin", "user"]) {
-    const figure = page.locator(`[data-preview="portal-${mode}"]`);
-    await expect(figure).toContainText("Conceptual preview");
-    const media = figure.getByRole("img");
-    await media.scrollIntoViewIfNeeded();
-    await expect(media).toHaveAttribute("alt", /^Conceptual/);
-    await expect
-      .poll(() =>
-        media.evaluate((node: HTMLImageElement) => [
-          node.naturalWidth,
-          node.naturalHeight,
-        ]),
-      )
-      .toEqual([640, 360]);
+  await expect(
+    page.getByRole("heading", { name: "Admin", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "User", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('[data-resource="screenshots"]')).toContainText(
+    "Coming Soon",
+  );
+  const previews = page.locator("main figure");
+  await expect(previews).toHaveCount(2);
+  for (const preview of await previews.all()) {
+    await expect(preview.locator("figcaption")).toContainText(
+      "Design preview with synthetic data",
+    );
+    const image = preview.getByRole("img");
+    await expect(image).toHaveAttribute("width", "1920");
+    await expect(image).toHaveAttribute("height", "1080");
+    const link = preview.getByRole("link", { name: /Open full-size/ });
+    await expect(link).toHaveAttribute(
+      "href",
+      /portal-(?:admin|user)[\w.-]*\.png$/,
+    );
   }
 });
 
@@ -218,6 +227,17 @@ test("layout reflows at 320 CSS pixels across the site", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   for (const [path] of routes) {
     await page.goto(path || "./");
+    if (path === "portal/") {
+      await page.locator("main figure img").evaluateAll(async (images) => {
+        await Promise.all(
+          images.map(async (element) => {
+            const image = element as HTMLImageElement;
+            image.loading = "eager";
+            await image.decode();
+          }),
+        );
+      });
+    }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
       path,
