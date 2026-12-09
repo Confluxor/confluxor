@@ -120,7 +120,7 @@ it('revalidates on refresh and removes previous provider names when the read is 
   expect(screen.queryByText('No effective provider references.')).toBeNull();
 });
 
-it.each([409,422])('requires a fresh recorded state before correcting %i, including after remount', async status => {
+it.each([400,409,422])('requires a fresh recorded state before correcting %i, including after remount', async status => {
   const life = new AbortController();
   const writes: ReturnType<typeof body>[] = [];
   let denyRefresh = false;
@@ -142,7 +142,7 @@ it.each([409,422])('requires a fresh recorded state before correcting %i, includ
   await screen.findByRole('button', { name: 'Grant provider read' });
   updateExpiry('2031-19-21T13:40:00Z');
   expect((grantButton() as HTMLButtonElement).disabled).toBe(true);
-  updateExpiry(laterExpiry);
+  updateExpiry(status === 400 ? '2031-02-31T13:40:00Z' : laterExpiry);
   fireEvent.click(grantButton());
   const refreshLabel = 'Refresh recorded delegation and edit';
   await screen.findByRole('button', { name: refreshLabel });
@@ -151,7 +151,7 @@ it.each([409,422])('requires a fresh recorded state before correcting %i, includ
 
   const second = mountSession(life.signal);
   await screen.findByText(status === 409 ? 'active at revision 2 through ' + laterExpiry : 'unassigned at revision 0');
-  expect((screen.getByLabelText('Member principal UUID') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.queryByLabelText('Optional expiry in UTC')).toBeNull();
   denyRefresh = true;
   fireEvent.click(screen.getByRole('button', { name: refreshLabel }));
   await screen.findByRole('alert');
@@ -263,3 +263,91 @@ it.each([{ workspace: target }, { principal: actor }, { operation: actor }, { re
     expect(screen.queryByText('Delegation recorded at revision 1.')).toBeNull();
   },
 );
+
+it('keeps an inaccessible member’s original command isolated while another target proceeds', async () => {
+  const life = new AbortController();
+  const alternative = '00000000-0000-0000-0000-000000000004';
+  const changedRevision = 'b'.repeat(64);
+  const written: ReturnType<typeof body>[] = [];
+  let disappeared = false;
+  let grantRevision = revision;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+    if (options?.method === 'POST') {
+      const command = body(options);
+      written.push(command);
+      if (written.length === 1) {
+        disappeared = true;
+        return json({}, 422);
+      }
+      return json(receipt(command), 201);
+    }
+    const selected = String(input).split('/').at(-1);
+    if (selected === target && disappeared) return json({}, 404);
+    return json({ ...initial, principal: selected, grantRevision });
+  });
+
+  const first = mountSession(life.signal);
+  setTarget(target);
+  fireEvent.click(viewButton());
+  fireEvent.click(await screen.findByRole('button', { name: 'Grant provider read' }));
+  const refreshLabel = 'Refresh recorded delegation and edit';
+  fireEvent.click(await screen.findByRole('button', { name: refreshLabel }));
+  await screen.findByRole('alert');
+  expect(screen.queryByLabelText('Optional expiry in UTC')).toBeNull();
+
+  setTarget(alternative);
+  fireEvent.click(viewButton());
+  fireEvent.click(await screen.findByRole('button', { name: 'Grant provider read' }));
+  await screen.findByText('Delegation recorded at revision 1.');
+  expect(written[1].principal).toBe(alternative);
+  expect(written[1].operation).not.toBe(written[0].operation);
+  first();
+
+  const second = mountSession(life.signal);
+  expect((screen.getByLabelText('Member principal UUID') as HTMLInputElement).value).toBe(alternative);
+  disappeared = false;
+  grantRevision = changedRevision;
+  setTarget(target);
+  fireEvent.click(viewButton());
+  expect(screen.queryByRole('button', { name: 'Retry delegation command' })).toBeNull();
+  await screen.findByText('unassigned at revision 0');
+  expect(screen.queryByRole('button', { name: 'Grant provider read' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: refreshLabel }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Grant provider read' }));
+  await screen.findByText('Delegation recorded at revision 1.');
+  expect(written[2]).toMatchObject({ principal: target, expectedGrantRevision: changedRevision });
+  expect(written[2].operation).not.toBe(written[0].operation);
+  second();
+  life.abort();
+});
+
+it('does not discard an ambiguous 404 and reselects its exact original recipient for replay', async () => {
+  const life = new AbortController();
+  const alternative = '00000000-0000-0000-0000-000000000004';
+  const commands: ReturnType<typeof body>[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+    if (options?.method === 'POST') {
+      const command = body(options);
+      commands.push(command);
+      return commands.length === 1 ? json({}, 404) : json(receipt(command), 200);
+    }
+    return json({ ...initial, principal: String(input).split('/').at(-1) });
+  });
+
+  const close = mountSession(life.signal);
+  setTarget(target);
+  fireEvent.click(viewButton());
+  fireEvent.click(await screen.findByRole('button', { name: 'Grant provider read' }));
+  await screen.findByRole('alert');
+  setTarget(alternative);
+  fireEvent.click(viewButton());
+  await screen.findByRole('button', { name: 'Grant provider read' });
+  expect(commands).toHaveLength(1);
+  setTarget(target);
+  fireEvent.click(viewButton());
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry delegation command' }));
+  await screen.findByText('Delegation recorded at revision 1.');
+  expect(commands[1]).toEqual(commands[0]);
+  close();
+  life.abort();
+});

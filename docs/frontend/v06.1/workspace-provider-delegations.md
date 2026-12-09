@@ -50,12 +50,15 @@ orchestrix workspace delegated-providers
 ```
 
 Use the exact operation and complete original command when retrying an
-uncertain response. After a 409 conflict, 422 expiry rejection or change to
+uncertain response. After a 400 input rejection, 409 conflict, 422 expiry rejection or change to
 the installation grant, Admin requires **Refresh recorded delegation and
 edit** before replacing the command. The refresh verifies the exact member
 and current revision. A failed refresh keeps the original command. The
-signed-in session retains unresolved commands across ordinary panel
-remounts.
+signed-in session retains unresolved commands for each recipient across
+ordinary panel remounts. If a recipient becomes unavailable, an Administrator
+can select another member without discarding the original command. Returning
+to the first recipient restores only that recipient's command and checks the
+current grant before retry or editing.
 
 ```mermaid
 flowchart LR

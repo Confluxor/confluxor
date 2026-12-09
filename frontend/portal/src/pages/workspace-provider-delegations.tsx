@@ -7,23 +7,31 @@ type State = 'active' | 'withdrawn';
 type Intent = { version: 1; operation: string; principal: string; resource: string; operations: ['workspace.providers.read'];
   expectedRevision: number; expectedGrantRevision: string; state: State; expiresAtUtc?: string };
 const invalid = () => new ApiError(0, 'Provider delegation could not be verified.');
-type PendingCommand = { intent: Intent; rejection?: 409 | 422 };
-const pending = new WeakMap<AbortSignal, Map<string, PendingCommand>>();
+type PendingCommand = { intent: Intent; rejection?: 400 | 409 | 422 };
+type WorkspaceCommands = { selected: string; byRecipient: Map<string, PendingCommand> };
+const pending = new WeakMap<AbortSignal, Map<string, WorkspaceCommands>>();
 
 function remember(lifetime: AbortSignal, key: string, command: PendingCommand) {
   if (lifetime.aborted) return;
-  let commands = pending.get(lifetime);
-  if (!commands) {
-    commands = new Map();
-    pending.set(lifetime, commands);
+  let session = pending.get(lifetime);
+  if (!session) {
+    session = new Map();
+    pending.set(lifetime, session);
     lifetime.addEventListener('abort', () => pending.delete(lifetime), { once: true });
   }
-  commands.set(key, command);
+  const principal = command.intent.principal.toLowerCase();
+  let workspace = session.get(key);
+  if (!workspace) {
+    workspace = { selected: principal, byRecipient: new Map() };
+    session.set(key, workspace);
+  }
+  workspace.byRecipient.set(principal, command);
 }
 
 function forget(lifetime: AbortSignal, key: string, intent: Intent) {
-  const commands = pending.get(lifetime);
-  if (commands?.get(key)?.intent.operation === intent.operation) commands.delete(key);
+  const commands = pending.get(lifetime)?.get(key)?.byRecipient;
+  const principal = intent.principal.toLowerCase();
+  if (commands?.get(principal)?.intent.operation === intent.operation) commands.delete(principal);
 }
 
 function authorityKey(actor: string, workspace: string) { return actor.toLowerCase() + '/' + workspace.toLowerCase(); }
@@ -52,7 +60,7 @@ function decodeReceipt(raw: unknown, intent: Intent) {
   const row = record(raw);
   if (!sameId(row.workspace, intent.resource) || !sameId(row.principal, intent.principal) ||
     !sameId(row.operation, intent.operation) || row.revision !== intent.expectedRevision + 1) throw invalid();
-  return { revision: row.revision };
+  return { revision: row.revision, operation: intent.operation };
 }
 
 export default function WorkspaceProviderDelegations({ workspace, actor, lifetime, administrator }: {
@@ -77,10 +85,11 @@ export default function WorkspaceProviderDelegations({ workspace, actor, lifetim
 
 function DelegationAdmin({ workspace, actor, lifetime, root }: { workspace: string; actor: string; lifetime: AbortSignal; root: string }) {
   const key = authorityKey(actor, workspace);
-  const [saved, setSaved] = useState(() => pending.get(lifetime)?.get(key));
+  const sessionWorkspace = pending.get(lifetime)?.get(key);
+  const [principal, setPrincipal] = useState<string | null>(() => sessionWorkspace?.selected ?? null);
+  const [saved, setSaved] = useState(() => sessionWorkspace?.byRecipient.get(sessionWorkspace.selected));
+  const [target, setTarget] = useState(() => principal ?? '');
   const intent = saved?.intent;
-  const [target, setTarget] = useState(() => intent?.principal ?? '');
-  const [principal, setPrincipal] = useState<string | null>(() => intent?.principal ?? null);
   const [expiry, setExpiry] = useState(() => intent?.expiresAtUtc ?? '');
   const view = useRead(principal ? root + '/' + principal : null,
     value => decodeProviderDelegation(value, workspace, principal!));
@@ -90,12 +99,32 @@ function DelegationAdmin({ workspace, actor, lifetime, root }: { workspace: stri
   const changedGrant = !!intent && !!current && intent.expectedGrantRevision !== current.grant;
   const needsReview = changedGrant || saved?.rejection !== undefined;
   const busy = action.busy || recovery.busy;
+  const targetUnavailable = [view.error, recovery.error, action.error]
+    .some(error => error instanceof ApiError && error.status === 404);
+  const canSelect = !intent || needsReview || targetUnavailable;
   const validTarget = uuid(target) && !sameId(target, actor);
   const validExpiry = expiry === '' || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(expiry) && Number.isFinite(Date.parse(expiry));
 
   useEffect(() => {
-    if (action.result && intent) forget(lifetime, key, intent);
+    if (intent && action.result?.operation === intent.operation) forget(lifetime, key, intent);
   }, [action.result, intent, key, lifetime]);
+
+  function selectTarget() {
+    if (!validTarget || !canSelect || busy) return;
+    if (sameId(target, principal)) {
+      void view.refetch();
+      return;
+    }
+    const selected = target.toLowerCase();
+    const session = pending.get(lifetime)?.get(key);
+    const retained = session?.byRecipient.get(selected);
+    if (session) session.selected = selected;
+    action.clear();
+    recovery.clear();
+    setPrincipal(selected);
+    setSaved(retained);
+    setExpiry(retained?.intent.expiresAtUtc ?? '');
+  }
 
   function change(state: State) {
     if (principal === null || !current || needsReview || lifetime.aborted) return;
@@ -108,7 +137,7 @@ function DelegationAdmin({ workspace, actor, lifetime, root }: { workspace: stri
       try {
         return await request(root + '/changes', value => decodeReceipt(value, command), { method: 'POST', body: command });
       } catch (error) {
-        if (!signal.aborted && error instanceof ApiError && (error.status === 409 || error.status === 422)) {
+        if (!signal.aborted && error instanceof ApiError && (error.status === 400 || error.status === 409 || error.status === 422)) {
           const rejected = { intent: command, rejection: error.status } as const;
           remember(lifetime, key, rejected);
           setSaved(rejected);
@@ -130,14 +159,10 @@ function DelegationAdmin({ workspace, actor, lifetime, root }: { workspace: stri
   }
 
   return <Panel title="Manage workspace provider read grants">
-    <form className="stack narrow" onSubmit={event => {
-      event.preventDefault();
-      if (!validTarget) return;
-      if (sameId(target, principal)) void view.refetch(); else setPrincipal(target);
-    }}>
-      <label>Member principal UUID<input value={target} required disabled={busy || !!intent}
+    <form className="stack narrow" onSubmit={event => { event.preventDefault(); selectTarget(); }}>
+      <label>Member principal UUID<input value={target} required disabled={busy || !canSelect}
         onChange={event => setTarget(event.target.value)}/></label>
-      <button type="submit" disabled={!validTarget || busy || !!intent}>Read member delegation</button>
+      <button type="submit" disabled={!validTarget || busy || !canSelect}>Read member delegation</button>
     </form>
     <Feedback pending={principal !== null && view.isPending || busy} error={recovery.error ?? view.error ?? action.error}/>
     {current && <fieldset disabled={busy || view.isFetching}>
