@@ -1,6 +1,7 @@
 # Orchestrix
 
 The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and provider evidence, and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
+A separately granted installation incident view reports active incidents and evaluation coverage through the Admin console and CLI. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
 Installation administrators with a dedicated grant can also read local diagnostic queue totals through the Admin console or `orchestrix platform queue`. [Queue contract](docs/frontend/v06.1/installation-queue.md)
 Installation reads recheck the current transport credential epoch before returning protected data. [Installation authority](docs/frontend/v06.1/integrated-management.md#installation-reads)
 The separately granted Admin trust read reports the installed identity policy, verified request transport and optional retained access counters. [Trust contract](docs/frontend/v06.1/installation-trust.md)

@@ -418,6 +418,43 @@
       ]
     },
     {
+      "id": "platform.incidents",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.incidents.read and platform:incidents:read",
+      "identityScope": "Current linked user with a dedicated installation grant",
+      "interaction": "Refresh active incident totals and coverage for configured installation rules",
+      "endpoint": "GET /api/v1/platform/observability/incidents",
+      "request": "No query or body",
+      "response": "Version 1 bounded active incident count, UTC evaluation window, coverage and suppression.",
+      "expectedVisible": "Exact healthy zero only with current evaluations; explicit suppression when sources are missing, stale or insufficient.",
+      "durableState": "Read only. The configured operations source is revalidated under the incident writer fence.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current grant, source, credential epoch and identity through exact payload journal and Kestrel handoff.",
+      "acceptance": {
+        "positive": "Read the configured instance-metric aggregate with current evidence.",
+        "negative": "Generic observability, workspace authority and tenant selectors confer no access. Private rows and identifiers remain outside the projection.",
+        "failureRecovery": "Suppress unavailable, stale and insufficient observations. Refresh after a source change; discard prior data on grant withdrawal."
+      },
+      "automatedTest": "installation-incidents.unit.tsx and independent installation-incidents Worker and CLI fixtures",
+      "testClassification": "Component, focused Worker HTTP and CLI, and authored PostgreSQL lineages",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-incidents.unit.tsx :: decodes bounded installation incident counts and keeps unavailable values unknown",
+          "tests/installation-incidents.unit.tsx :: does not request installation incidents with only generic observability authority",
+          "tests/installation-incidents.unit.tsx :: refreshes the installation aggregate and clears it when the scope is withdrawn"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/installation-incidents/Incidents.csproj",
+        "tests/independent/installation-incidents/test_native.py"
+      ]
+    },
+    {
       "id": "engineer.task-list",
       "interface": "user",
       "route": "/console/user/{workspace}/tasks",

@@ -1776,6 +1776,21 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "3b6ee6ba0eec-1",
+      "component": "InstallationIncidents",
+      "source": "pages/installation-incidents.tsx",
+      "line": 47,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.incidents"
+      ],
+      "authoredScenarios": [
+        "installation-incidents.unit.tsx and independent installation-incidents Worker and CLI fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "3aab9d765cd6-1",
       "component": "InstallationInfrastructure",
       "source": "pages/installation-infrastructure.tsx",

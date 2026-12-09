@@ -2,6 +2,8 @@
 
 The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings, personal provisioning, workspace naming, installed provider model discovery and bounded personal-run governance. The authenticated console and headless CLI share Worker operations. The owner reported 119 native website cases passing at `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Branding, final website selection and visual baseline approval remain owner decisions. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)
 
+The installation incident read binds the configured operations source and current installation grant through an exact response handoff. Focused component and HTTP/CLI checks pass. Native PostgreSQL qualification remains open. [Installation incident evidence](frontend/v06.1/installation-incidents.md)
+
 Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. V07–V11 and public release retain their existing gates. [Integrated management](frontend/v06.1/integrated-management.md)
 
 The R-SEC-040 follow-up adds a managed POSIX direct listener lease and durable loopback TLS observation. Focused synthetic evidence covers activation and rollback after a fence. Installed HTTPS remains gated by native qualification. [Procedure and evidence](verification/v06-management-tls-cutover.md)
