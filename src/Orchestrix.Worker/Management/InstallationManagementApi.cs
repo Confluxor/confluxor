@@ -78,7 +78,12 @@ internal sealed partial class InstallationManagementApi
 
     internal static void Map(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
-        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations = null)
+        ProviderRegistry? providers, Func<string, string?> model) =>
+        MapWithGenerations(app, identity, journal, config, telemetry, ready, transport, providers, model, null);
+
+    internal static void MapWithGenerations(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         if (path != null)
