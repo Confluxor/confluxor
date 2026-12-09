@@ -1,0 +1,141 @@
+export type Json = null | boolean | number | string | Json[] | Row;
+export type Row = { [key: string]: Json };
+export type Decoder<T> = (value: unknown) => T;
+export const uuid = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) &&
+  value !== '00000000-0000-0000-0000-000000000000';
+export const digest = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+export const sameId = (first: unknown, second: unknown) =>
+  uuid(first) && uuid(second) && first.toLowerCase() === second.toLowerCase();
+export const record = (value: unknown): Row => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(0, 'Invalid response structure.');
+  return value as Row;
+};
+export const rows = (value: unknown): Row[] => {
+  if (!Array.isArray(value) || value.length > 2_000) throw new ApiError(0, 'Invalid response list.');
+  return value.map(record);
+};
+export const object = (value: unknown): Row | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Row : undefined;
+export const text = (value: unknown) => typeof value === 'string' ? value : '';
+export const metric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+export const version = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+export const query = (values: Record<string, string | number | boolean | undefined>) => {
+  const parameters = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined) parameters.set(key, String(value));
+  return parameters.size ? '?' + parameters.toString() : '';
+};
+export function id(value: unknown): string {
+  if (!uuid(value)) throw new ApiError(0, 'The selected record has no valid identity.');
+  return value.toLowerCase();
+}
+export const workspacePath = (workspace: string) => '/api/v1/workspaces/' + id(workspace);
+export const runPath = (workspace: string, task: string, run: string) =>
+  workspacePath(workspace) + '/backlog/' + id(task) + '/runs/' + id(run);
+
+const errors: Record<number, string> = {
+  400: 'The server rejected this input.',
+  401: 'Session expired or credentials rejected. Sign in again.',
+  403: 'Permission denied by the server.',
+  404: 'The record is unavailable in this scope or the feature is disabled.',
+  409: 'Stale revision or conflicting state. Refresh and review the current record.',
+  422: 'The server denied this request. For a report, try a narrower UTC window or dimension.',
+  429: 'Service capacity reached. Wait before refreshing.',
+  503: 'The service or outcome is unavailable. Verify current state before resubmitting.',
+};
+export class ApiError extends Error {
+  constructor(readonly status: number, message = errors[status] ?? 'Request unavailable.') { super(message); }
+}
+
+export async function bounded(url: string | URL, init: RequestInit = {}, maxBytes = 1_048_576) {
+  const signal = AbortSignal.any([AbortSignal.timeout(15_000), ...(init.signal ? [init.signal] : [])]);
+  const response = await fetch(url, {
+    ...init, signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+  });
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new ApiError(response.status);
+  }
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new ApiError(0, 'Response exceeds the client limit.');
+  }
+  const reader = response.body?.getReader();
+  let body = '';
+  let size = 0;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  try {
+    if (reader) {
+      for (;;) {
+        signal.throwIfAborted();
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > maxBytes) throw new ApiError(0, 'Response exceeds the client limit.');
+        body += decoder.decode(chunk.value, { stream: true });
+      }
+      body += decoder.decode();
+    }
+    signal.throwIfAborted();
+    return { body, status: response.status };
+  } catch (error) {
+    void reader?.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader?.releaseLock();
+  }
+}
+
+export function parse(body: string): unknown {
+  try { return body ? JSON.parse(body) as unknown : null; }
+  catch { throw new ApiError(0, 'The service returned invalid JSON.'); }
+}
+export type Request = <T>(path: string, decode: Decoder<T>, options?: {
+  signal?: AbortSignal; method?: 'GET' | 'POST' | 'PUT'; body?: Row; public?: boolean;
+}) => Promise<T>;
+
+export function scopedRequest(secret: string, lifetime: AbortSignal, rejected: () => void): Request {
+  const pending: Array<() => void> = [];
+  let running = 0;
+  return async (path, decode, options = {}) => {
+    const url = new URL(path, location.origin);
+    if (url.origin !== location.origin || url.username || url.password ||
+      !(url.pathname.startsWith('/api/v1/') || /^\/health\/[a-z-]+$/.test(url.pathname))) {
+      throw new ApiError(0, 'This request is outside the management API.');
+    }
+    const signal = options.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
+    signal.throwIfAborted();
+    if (running < 4) running++;
+    else if (pending.length >= 16) throw new ApiError(429);
+    else await new Promise<void>((resolve, reject) => {
+      const resume = () => { signal.removeEventListener('abort', abort); resolve(); };
+      const abort = () => {
+        const index = pending.indexOf(resume);
+        if (index >= 0) pending.splice(index, 1);
+        reject(signal.reason);
+      };
+      pending.push(resume);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    try {
+      signal.throwIfAborted();
+      const headers = new Headers({ Accept: 'application/json' });
+      if (!options.public && secret) headers.set('Authorization', 'Bearer ' + secret);
+      if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+      const result = await bounded(url, { signal, headers, method: options.method, body: options.body && JSON.stringify(options.body) });
+      signal.throwIfAborted();
+      return decode(parse(result.body));
+    } catch (error) {
+      if (!signal.aborted && error instanceof ApiError && error.status === 401 && !options.public) rejected();
+      if (error instanceof ApiError || signal.aborted) throw error;
+      if (error instanceof DOMException && error.name === 'TimeoutError') throw new ApiError(0, 'Request timed out. Verify current state before resubmitting.');
+      throw new ApiError(0, 'The request could not be completed. Verify current state before resubmitting.');
+    } finally {
+      const next = pending.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}

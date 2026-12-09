@@ -1,0 +1,206 @@
+import { useState } from 'react';
+import { ApiError, id, object, query, record, rows, runPath, sameId, text, uuid, version, type Row } from '../api';
+import { useAction, useRead, useWorkspace } from '../session';
+import { Link, useNavigate } from '../app';
+import { href, type Route } from '../routes';
+import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } from '../ui';
+import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
+import { Investigation, StageGraph } from './execution';
+import { CandidateReview } from './engineering-review';
+import { Finance, Usage } from './financial';
+import { OutcomeEditor, WeeklyReports } from './reports';
+
+const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
+export const taskColumns = [
+  { key: 'task', render: (row: Row) => <><strong>{taskKey(row)}</strong><br/>{taskName(row)}</> },
+  { key: 'status', render: (row: Row) => <Badge value={object(row.issue)?.status ?? row.availability}/> },
+  { key: 'revision' }, { key: 'ownership' },
+];
+function Overview({ workspace }: { workspace: string }) {
+  const base = useWorkspace();
+  const tasks = useRead(base + '/backlog?limit=50', rows);
+  const questions = useRead(base + '/questions?limit=50', rows);
+  const runs = useRead(base + '/runs?limit=50', rows);
+  const balance = useRead(base + '/balance', record);
+  return <><Heading title="Engineering overview" description="Your assigned work, execution activity and outstanding clarification." />
+    <MetricCards entries={[
+      { name: 'Assigned and delegated', value: tasks.error ? null : tasks.data?.length, unit: 'records on first page' },
+      { name: 'Recent runs', value: runs.error ? null : runs.data?.length, unit: 'records on first page' },
+      { name: 'Open clarification', value: questions.error ? null : questions.data?.length, unit: 'records on first page' },
+      { name: 'Available credit', value: balance.error ? null : object(balance.data?.balance)?.availableUsd, unit: 'USD' },
+    ]}/>
+    <div className="grid"><Panel title="Assigned work" actions={<Link to={link(workspace,'tasks')}>View my work</Link>}>
+      <Feedback error={tasks.error} pending={tasks.isPending}/>
+      {!tasks.error && tasks.data?.slice(0, 5).map(task => uuid(task.id) && <p key={task.id}><Link to={link(workspace,'tasks',task.id)}>{taskKey(task)} · {taskName(task)}</Link></p>)}
+      {!tasks.error && tasks.data?.length === 0 && <Feedback empty="No assigned work."/>}</Panel>
+    <Panel title="Recent runs" actions={<Link to={link(workspace,'runs')}>View runs</Link>}>
+      <Feedback error={runs.error} pending={runs.isPending}/>
+      {!runs.error && runs.data?.slice(0, 5).map(run => uuid(run.id) && uuid(run.task) && <p key={run.id}><Link to={link(workspace,'runs',run.task,run.id)}>{String(run.mode)} · {run.id.slice(0, 8)}</Link> <Badge value={run.state}/></p>)}
+      {!runs.error && runs.data?.length === 0 && <Feedback empty="No runs in this workspace."/>}</Panel></div>
+    <div className="link-grid">{[['clarifications','Answer current questions'],['usage','Inspect usage and credits'],['quality','Review engineering outcomes'],['recovery','Recover a draft']].map(([page, title]) =>
+      <Link key={page} className="tile-link" to={link(workspace, page!)}>{title}</Link>)}</div>
+  </>;
+}
+function Task({ workspace, task }: { workspace: string; task: string }) {
+  const base = useWorkspace();
+  const result = useRead(base + '/backlog/' + task, value => {
+    const row = record(value);
+    if (!sameId(row.id, task) || !text(row.revision)) throw new ApiError(0, 'Task identity or revision could not be verified.');
+    return row;
+  });
+  const row = result.error ? undefined : result.data;
+  return <><Heading title={row ? taskName(row) : 'Task detail'} description={row ? taskKey(row) + ' · Source revision ' + text(row.revision) : undefined}
+    actions={<Link to={link(workspace,'tasks')}>Back to my work</Link>}/>
+    <Feedback error={result.error} pending={result.isPending}/>
+    {row && <>
+      <Panel title="Source and ownership"><Facts data={{ task: task, revision: row.revision ?? null, source: row.source ?? null, ownership: row.ownership ?? null,
+        owner: row.owner ?? null, delegate: row.delegate ?? null, status: object(row.issue)?.status ?? null }}/>
+        <details open><summary>Source description and provenance</summary><Value value={object(row.issue)?.description??null}/>
+          <Facts data={object(row.issue) ?? {}} fields={['key','url','updatedAt']}/></details></Panel>
+      <StartRun key={text(row.revision)} workspace={workspace} task={task} revision={text(row.revision)}/>
+      <RunList workspace={workspace} task={task}/>
+      <OutcomeEditor task={task}/>
+    </>}
+  </>;
+}
+function StartRun({ workspace, task, revision }: { workspace: string; task: string; revision: string }) {
+  const base = useWorkspace();
+  const [mode, setMode] = useState('Analyze');
+  const [intent, setIntent] = useState('');
+  const navigate = useNavigate();
+  const action = useAction<Row | null>();
+  function start() {
+    if (intent) return;
+    const run = crypto.randomUUID();
+    setIntent(run);
+    void action.run(async (request, signal) => {
+      const current = await request(base + '/backlog/' + task, record);
+      if (!sameId(current.id, task) || current.revision !== revision) throw new ApiError(409);
+      const result = await request(runPath(workspace, task, run) + query({ mode }), acknowledged, { method: 'POST' });
+      signal.throwIfAborted();
+      navigate(link(workspace,'runs',task,run));
+      return result;
+    });
+  }
+  return <Panel title="Start an engineering run"><div className="actions"><label>Execution mode<select value={mode} onChange={event => setMode(event.target.value)} disabled={!!intent}>
+    <option>Analyze</option><option>Assist</option><option>Build</option>
+  </select></label>
+    <Confirm label={'Start ' + mode} disabled={!!intent || action.busy} action={start}><p>Submit {mode} for the current task revision <code>{revision}</code>.</p></Confirm></div>
+    <Feedback error={action.error} pending={action.busy}/>
+    {intent && action.error && <p><Link to={link(workspace,'runs',task,intent)}>Check the status of the requested run</Link></p>}
+  </Panel>;
+}
+function RunList({ workspace, task }: { workspace: string; task?: string }) {
+  const base = useWorkspace();
+  return <Paged path={base + (task ? '/backlog/' + task : '') + '/runs'} title={task ? 'Task runs' : 'Run history'}
+    columns={keyColumns('id','mode','state','revision','enqueuedAt')} cursor={cursorBy('id')}
+    action={row => uuid(row.id) && uuid(row.task ?? task) && <Link to={link(workspace,'runs',id(row.task ?? task),row.id)}>Inspect run {row.id.slice(0, 8)}</Link>}/>;
+}
+function RunSearch({ workspace }: { workspace: string }) {
+  const base = useWorkspace();
+  const [dates,setDates] = useState(defaultDates);
+  const [search,setSearch] = useState(false);
+  const [after,setAfter] = useState<string>();
+  const result = useRead(search ? base + '/observability/runs' + query({ ...dates, after }) : null, value => {
+    const data = record(value);
+    rows(data.runs);
+    return data;
+  });
+  return <Panel title="Find runs by UTC window"><DateWindow initial={dates} onApply={window => { setAfter(undefined); setDates(window); setSearch(true); }}/>
+    {search && <><Feedback error={result.error} pending={result.isPending}/>
+      {!result.error && result.data && <>{rows(result.data.runs).map(row => uuid(row.task) && uuid(row.run) && <p key={row.run}>
+        <Link to={link(workspace,'runs',row.task,row.run)}>{String(row.mode)} · {row.run.slice(0, 8)}</Link> <Badge value={row.state}/></p>)}
+        {rows(result.data.runs).length === 0 && <Feedback empty="No authorized runs in this interval."/>}
+        <button disabled={!uuid(result.data.nextAfter)} type="button" onClick={() => setAfter(text(result.data?.nextAfter))}>Next matching runs</button></>}</>}
+  </Panel>;
+}
+function Run({ workspace, task, run }: { workspace: string; task: string; run: string }) {
+  const path = runPath(workspace, task, run);
+  const [tab, setTab] = useState('overview');
+  const status = useRead(path, value => {
+    const row = record(value);
+    if (!sameId(row.id, run) || !sameId(row.task, task) || !text(row.revision)) throw new ApiError(0, 'Run identity or revision could not be verified.');
+    return row;
+  }, { poll: 60_000 });
+  const history = useRead(tab === 'history' ? path + '/history' : null, rows);
+  const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => rows(record(value).stages));
+  const mutation = useAction<Row | null>();
+  const binding = status.error ? undefined : status.data;
+  return <><Heading title={binding ? text(binding.mode) + ' run' : 'Run detail'} description={run}
+    actions={<Link to={link(workspace,'tasks',task)}>Open source task</Link>}/>
+    <Feedback error={status.error} pending={status.isPending}/>
+    {binding && <>
+      <Panel title="Current execution" actions={<button type="button" onClick={() => void status.refetch()}>Refresh status</button>}>
+        <Facts data={binding}/>
+        <div className="actions">
+          <Confirm label="Continue run" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding.state))} action={() => {
+            void mutation.run(request => request(path + '/continue', acknowledged, { method: 'POST' }));
+          }}><p>Continue this exact run under its recorded revision and current server authority.</p></Confirm>
+          <Confirm label="Cancel run" disabled={mutation.busy || /^(completed|cancelled)$/i.test(text(binding.state))} action={() => {
+            void mutation.run(request => request(path + '/cancel', acknowledged, { method: 'POST' }));
+          }}><p>Ask the service to cancel this run. Committed effects remain in the execution record.</p></Confirm>
+          <Link to={link(workspace,'clarifications')}>Open clarifications</Link>
+        </div>
+        <Feedback error={mutation.error} pending={mutation.busy}/>{mutation.result && <Facts data={mutation.result}/>}
+      </Panel>
+      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication']].map(([key, title]) =>
+        <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
+      {tab === 'overview' && <Investigation task={task} run={run}/>}
+      {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}
+      {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}
+      {tab === 'history' && <Panel title="Run history"><Feedback error={history.error} pending={history.isPending}/>{!history.error && history.data?.map((event, index) => <details key={index}><summary>{String(event.kind)} · {String(event.recordedAt)}</summary><Facts data={event}/></details>)}</Panel>}
+      {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}
+    </>}
+  </>;
+}
+function Clarifications({ workspace }: { workspace: string }) {
+  const base = useWorkspace();
+  const [selected, setSelected] = useState<Row>();
+  return <><Heading title="Clarifications" description="Answer outstanding questions for the exact recorded scope and task revision."/>
+    <Paged path={base + '/questions'} title="Outstanding clarification" columns={keyColumns('task','run','version','scope')}
+      cursor={cursorBy('run')} action={row => <button type="button" onClick={() => setSelected(row)}>Review questions</button>}/>
+    {selected && <ClarificationForm key={String(selected.run) + ':' + String(selected.version)} item={selected} workspace={workspace} close={() => setSelected(undefined)}/>}
+  </>;
+}
+function ClarificationForm({ item, workspace, close }: { item: Row; workspace: string; close: () => void }) {
+  const action = useAction<Row | null>();
+  const [attempted,setAttempted] = useState(false);
+  const scope = object(item.scope);
+  if (!uuid(item.run) || !uuid(item.task) || !version(item.version) || !scope ||
+    !sameId(scope.workspace, workspace) || !sameId(scope.task, item.task) || !text(scope.revision) || !Array.isArray(item.gaps)) return <Feedback empty="Clarification scope is invalid. Refresh the run." />;
+  const questions = rows(item.gaps);
+  return <Panel title="Answer scoped clarification"><p>Task {item.task} · revision {text(scope.revision)} · question version {item.version}</p>
+    <form className="stack" onSubmit={event => {
+      event.preventDefault();
+      if (attempted) return;
+      const values = Object.fromEntries(new FormData(event.currentTarget));
+      setAttempted(true);
+      void action.run(request => request('/api/v1/runs/' + item.run + '/clarification/answer', acknowledged,
+        { method: 'POST', body: { version: item.version!, scope, values: values as Row } }));
+    }}>
+      {questions.map((question, index) => <label key={index}>{text(question.question)}<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/></label>)}
+      <div className="actions"><button className="primary" disabled={attempted || !questions.length}>Submit scoped answers</button>
+        <button type="button" onClick={close}>Close</button><Link to={link(workspace,'runs',item.task,item.run)}>Open run</Link></div>
+    </form><Feedback error={action.error} pending={action.busy}/>{action.result !== undefined && !action.error && <p role="status">Clarification response recorded. Refresh the run before continuing.</p>}
+  </Panel>;
+}
+export default function Engineer({ route, principal }: { route: Route; principal: string }) {
+  const { workspace, page, args } = route;
+  const [task, run] = args;
+  if (page === 'overview') return <Overview workspace={workspace}/>;
+  if (page === 'tasks') return uuid(task) ? <Task key={task} workspace={workspace} task={task}/> : <><Heading title="My work" description="Assigned and delegated tasks visible to your current membership."/>
+    <TaskList workspace={workspace}/></>;
+  if (page === 'runs') return uuid(task) && uuid(run) ? <Run key={task + run} workspace={workspace} task={task} run={run}/> :
+    <><Heading title="Runs" description="Inspect execution status and retained workflow evidence."/><RunList workspace={workspace}/><RunSearch workspace={workspace}/></>;
+  if (page === 'clarifications') return <Clarifications workspace={workspace}/>;
+  if (page === 'usage') return <><Heading title="Usage and credits" description="Personal allowance, reservations, settlement and resource consumption."/><Finance personal/><Usage personal/></>;
+  if (page === 'quality') return <><Heading title="Quality and outcomes" description="Reviewed outcomes, coverage and weekly personal activity."/><WeeklyReports workspace={workspace} principal={principal}/></>;
+  if (page === 'recovery') return <><Heading title="Personal recovery" description="Open a run and use Candidate & publication to look for an existing draft by its manifest digest."/><RunList workspace={workspace}/></>;
+  return <Heading title="Page unavailable"/>;
+}
+export function TaskList({ workspace, admin = false }: { workspace: string; admin?: boolean }) {
+  const base = useWorkspace();
+  return <Paged path={base + '/backlog'} title={admin ? 'Workspace backlog' : 'Assigned tasks'} columns={taskColumns} cursor={cursorBy('id')}
+    filter={row => [taskKey(row), taskName(row), row.revision, object(row.issue)?.status].join(' ')}
+    action={row => uuid(row.id) && <Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>Open {taskKey(row)}</Link>}/>;
+}

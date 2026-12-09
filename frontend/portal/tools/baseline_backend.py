@@ -1,0 +1,492 @@
+"""Environment B adapter for the unmodified V06 Worker and disposable fixture."""
+import base64
+import hashlib
+import importlib.util
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import shlex
+import signal
+import sys
+import uuid
+from pathlib import Path
+import ssl
+import subprocess
+import threading
+import time
+import unittest
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+PORTAL = Path(__file__).resolve().parents[1]
+ROOT = PORTAL.parents[1]
+BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
+fixture = ROOT / "tests/independent/engineering/test_installed_runtime.py"
+spec = importlib.util.spec_from_file_location("v061_installed", fixture)
+installed = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installed)
+PID_SCOPE = installed.SCOPES + " identity:read workspace:admin workspace:join"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+
+
+def require_baseline():
+    paths = ["src", "tests", "config", "deploy", "scripts", "governance"]
+    for command in (["status", "--porcelain", "--"], ["diff", "--name-only", BASE, "HEAD", "--"]):
+        if subprocess.check_output(["git", *command, *paths], cwd=ROOT).strip():
+            raise SystemExit("Environment B requires the exact baseline backend tree")
+
+
+
+class BrowserStartupUnavailable(RuntimeError):
+    """Stop subsequent cases after a native Chromium startup failure."""
+
+
+class NativeTestResult(unittest.TextTestResult):
+    def startTestRun(self):
+        super().startTestRun()
+        self.handlers = {sig: signal.signal(sig, self.interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def stopTestRun(self):
+        for sig, handler in self.handlers.items():
+            signal.signal(sig, handler)
+        super().stopTestRun()
+
+    def interrupt(self, _signum, _frame):
+        # An ordinary test error lets unittest run the registered fixture cleanups.
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        self.stop()
+        raise InterruptedError("Verification interrupted during disposable fixture work.")
+
+    def addError(self, test, error):
+        super().addError(test, error)
+        if issubclass(error[0], BrowserStartupUnavailable):
+            print("V061_BROWSER_STARTUP_BLOCKED", file=sys.stderr)
+            self.stop()
+
+
+class BaselineFixture(installed.InstalledEngineeringWorker):
+    log_directory = "v06-1/portal-baseline"
+
+    def signed(self, subject, *, issuer=installed.ISSUER, adapter="auth0", overrides=None):
+        original = super().jwt(subject)
+        _, payload, _ = original.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        claims.update(iss=issuer, scope=PID_SCOPE)
+        if adapter == "cognito":
+            claims["token_use"] = "access"
+        claims.update(overrides or {})
+        header = {"alg": "RS256", "typ": "at+jwt" if adapter == "auth0" else "JWT", "kid": "local"}
+        body = ".".join(installed.b64(json.dumps(item).encode()) for item in (header, claims))
+        signature = self.openssl("dgst", "-sha256", "-sign", str(self.signer), data=body.encode())
+        return body + "." + installed.b64(signature)
+
+
+class BaselineBrowser(BaselineFixture):
+    def test_individual_workflow(self):
+        report = self.browser_journey("workflow", "cognito")
+        self.assertEqual({"Analyze", "Assist", "Build"}, set(report["runs"]))
+        base = f"/api/v1/workspaces/{self.workspace}"
+        questions = self.api("GET", base + "/questions")[1]
+        outcome = self.api("GET", base + "/reports/tasks/" + self.task)[1]
+        self.assertTrue(any(row["run"] == report["runs"]["Analyze"] and row["disposition"] == "Accepted"
+                            for row in outcome["outcomes"]))
+        for mode, run in report["runs"].items():
+            self.assertEqual(str(uuid.UUID(run)), run)
+            run_path = f"{base}/backlog/{self.task}/runs/{run}"
+            status, authoritative = self.api("GET", run_path)
+            self.assertEqual(200, status)
+            self.assertEqual(self.task, authoritative["task"])
+            self.assertEqual(mode, authoritative["mode"])
+            self.assertIn("terminal=1", self.state(run))
+            self.assertIn("dispatches=" + ("2" if mode == "Build" else "1"), self.state(run))
+            self.assertEqual(404, self.api("GET", run_path, subject="outsider")[0])
+            self.assertEqual([], [row for row in questions if row["run"] == run])
+            if mode != "Build":
+                self.assertEqual(self.api("GET", run_path + "/output")[1],
+                                 self.cli("run", "output", self.task, run))
+                continue
+            status, review = self.api("GET", run_path + "/candidate/review")
+            self.assertEqual(200, status)
+            self.assertEqual(self.base, review["evidence"]["baseRevisions"]["release"])
+            self.assertEqual(["src/settings.json"], review["evidence"]["changedFiles"])
+            self.assertIn(self.expected, json.dumps(review["changes"]))
+            self.assertEqual(review, self.cli("candidate", "show", self.task, run))
+            digest = report["digest"]
+            self.assertRegex(digest, r"^[A-Fa-f0-9]{64}$")
+            self.assertEqual(digest, self.api("GET", run_path + "/candidate/publication")[1]["digest"])
+            evidence = self.sql("orchestrix_test", f"""SELECT count(*) FILTER (WHERE has_receipt)
+                FROM orchestration.draft_publication_events WHERE digest='{digest}'""").stdout.strip()
+            self.assertEqual("0", evidence)
+
+    def test_team_expansion(self):
+        report = self.browser_journey("team", "auth0")
+        base = f"/api/v1/workspaces/{self.workspace}"
+        statuses = self.api("GET", base + "/members?limit=50", subject="owner")[1]
+        selected = next(row for row in statuses if row["principal"] == self.outsider)
+        self.assertEqual((2, 1, 4), (selected["status"], selected["role"], selected["revision"]))
+        self.assertEqual(404, self.api("GET", base + "/membership", subject="outsider")[0])
+        sql = f"""SELECT governance::text FROM observability.governance_archive
+                  WHERE kind='membership' AND source_id='{self.outsider}' ORDER BY source_version"""
+        evidence = list(map(json.loads, self.sql("orchestrix_test", sql).stdout.splitlines()))
+        self.assertEqual([(self.owner, 0), (self.outsider, 1), (self.owner, 1), (self.owner, 2)],
+                         [(row["actor"], row["after"]) for row in evidence])
+        operation = str(uuid.UUID(report["fundingOperation"]))
+        self.assertEqual(report["fundingOperation"], operation)
+        adjustments = self.sql("orchestrix_test", f"""SELECT count(*) FROM observability.governance_archive
+            WHERE source_id='{operation}' AND workspace_id='{self.workspace}' AND governance->>'rule'='13'
+              AND governance->>'actor'='{self.owner}' AND governance->>'outcome'='1'""").stdout.strip()
+        self.assertEqual("1", adjustments)
+        rule = str(uuid.UUID(report["incidentRule"]))
+        transitions = self.sql("orchestrix_test", f"""SELECT count(*) FROM observability.incident_transitions
+            WHERE workspace_id='{self.workspace}' AND rule_id='{rule}' AND transition='Acknowledged'
+              AND actor_id='{self.owner}' AND policy_version=1""").stdout.strip()
+        self.assertEqual("1", transitions)
+        policies = base + "/observability/policies"
+        policy, = [item for item in self.api("GET", policies)[1] if item["rule"] == rule]
+        self.assertEqual((1, 0), (policy["version"], policy["threshold"]))
+        self.assertEqual(409, self.api("POST", policies + "/" + rule, dict(policy, threshold=2))[0])
+        self.assertEqual(204, self.api("POST", policies + "/" + rule, dict(policy, version=2, threshold=2))[0])
+        versions = self.api("GET", policies + "/" + rule + "/versions")[1]
+        self.assertEqual([(1, 0), (2, 2)],
+                         [(item["policy"]["version"], item["policy"]["threshold"]) for item in versions])
+        credits = self.sql("orchestrix_test", f"""SELECT count(*) FROM accounting.member_credit_events
+            WHERE payload->>'Workspace'='{self.workspace}' AND payload->>'Member'='{self.outsider}'""").stdout.strip()
+        self.assertEqual("1", credits)
+
+    def provision_sole_owner(self, base):
+        owner = self.api("GET", base + "/membership")[1]
+        if owner["role"] == 0:
+            self.assertEqual(204, self.api("PUT", f"{base}/members/{self.owner}/role?role=Administrator&revision={owner['revision']}", subject="admin")[0])
+            admin = self.api("GET", base + "/membership", subject="admin")[1]
+            self.assertEqual(204, self.api("PUT", f"{base}/members/{self.admin}/disabled?revision={admin['revision']}")[0])
+        members = self.api("GET", base + "/members?limit=50")[1]
+        self.assertEqual([self.owner], [row["principal"] for row in members if row["status"] == 1])
+
+    def browser_journey(self, journey, adapter, *, recovery=None):
+        # Both the browser issuers and the separately invoked CLI map into the same fixture principals.
+        identity_path = self.root / "identity.json"
+        identity_bytes = identity_path.read_bytes()
+        self.addCleanup(identity_path.write_bytes, identity_bytes)
+        identity = json.loads(identity_bytes)
+        cli_spec = identity["Issuers"][0]
+        cli_links = list(identity["Links"])
+        original_jwt = self.jwt
+        self.jwt = self.signed
+        self.addCleanup(setattr, self, "jwt", original_jwt)
+        app = self
+        challenge = {}
+        lock = threading.Lock()
+
+        def installed_cookie(header):
+            from http.cookies import SimpleCookie
+            cookies = SimpleCookie(header)
+            value = cookies.get("v061-fixture-user")
+            return value.value if value else ""
+
+        class Bridge(BaseHTTPRequestHandler):
+            def log_message(self, *_parts):
+                return
+
+            def reply(self, status, body=None, content_type="application/json", location=None):
+                self.send_response(status)
+                self.send_header("Content-Security-Policy", CSP)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if location:
+                    self.send_header("Location", location)
+                if body is not None:
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if body is not None:
+                    self.wfile.write(body)
+
+            def json(self, status, value):
+                self.reply(status, json.dumps(value).encode())
+
+            def handle_route(self):
+                path = urlsplit(self.path)
+                origin = "https://127.0.0.1:" + str(self.server.server_port)
+                if self.headers.get("Host") != origin.removeprefix("https://"):
+                    return self.reply(400)
+                issuer = origin + "/issuer"
+                callback = origin + "/console/callback"
+                if path.path == "/console/registration":
+                    return self.json(200, dict(issuer=issuer, discovery=issuer + "/metadata", authorizationEndpoint=issuer + "/authorize",
+                                               tokenEndpoint=issuer + "/token", clientId="fixture-cli", redirectUri=callback,
+                                               resourceParameter="resource", resource=installed.RESOURCE, scope=PID_SCOPE))
+                if path.path == "/issuer/metadata":
+                    return self.json(200, dict(issuer=issuer, authorization_endpoint=issuer + "/authorize", token_endpoint=issuer + "/token",
+                                               code_challenge_methods_supported=["S256"]))
+                if path.path == "/issuer/authorize" and self.command == "GET":
+                    cookie = installed_cookie(self.headers.get("Cookie", ""))
+                    if cookie not in ("owner", "outsider"):
+                        return self.reply(400)
+                    values = parse_qs(path.query)
+                    expected = dict(redirect_uri=[callback], client_id=["fixture-cli"], resource=[installed.RESOURCE],
+                                    response_type=["code"], code_challenge_method=["S256"])
+                    if any(values.get(name) != exact for name, exact in expected.items()):
+                        return self.reply(400)
+                    if not all(len(values.get(name, [])) == 1 and len(values[name][0]) == 43 for name in ("state", "code_challenge")):
+                        return self.reply(400)
+                    code = installed.secrets.token_urlsafe(24)
+                    with lock:
+                        challenge[code] = (values["code_challenge"][0], cookie)
+                    return self.reply(302, location=callback + "?" + urlencode({"code": code, "state": values["state"][0]}))
+                if path.path == "/issuer/token" and self.command == "POST":
+                    fields = parse_qs(self.rfile.read(min(8192, int(self.headers.get("Content-Length", "0")))).decode())
+                    if fields.get("redirect_uri") != [callback] or fields.get("client_id") != ["fixture-cli"]:
+                        return self.reply(400)
+                    code = fields.get("code", [""])[0]
+                    verifier = fields.get("code_verifier", [""])[0]
+                    with lock:
+                        expected, subject = challenge.pop(code, ("", ""))
+                    if installed.b64(hashlib.sha256(verifier.encode()).digest()) != expected:
+                        return self.reply(400)
+                    return self.json(200, {"token_type": "Bearer",
+                        "access_token": app.signed(subject, issuer=issuer, adapter=adapter), "expires_in": 240})
+                if path.path == "/console" or path.path.startswith("/console/"):
+                    index = PORTAL / "dist/index.html"
+                    if path.path.startswith("/console/assets/"):
+                        name = path.path.removeprefix("/console/assets/")
+                        asset = PORTAL / "dist/assets" / name
+                        if asset.parent != PORTAL / "dist/assets" or asset.suffix not in (".js", ".css") or not asset.is_file():
+                            return self.reply(404)
+                        return self.reply(200, asset.read_bytes(), "text/css" if asset.suffix == ".css" else "text/javascript")
+                    return self.reply(200, index.read_bytes(), "text/html; charset=utf-8")
+                if not (path.path.startswith("/api/v1/") or path.path.startswith("/health/")):
+                    return self.reply(404)
+                length = int(self.headers.get("Content-Length", "0"))
+                if length > 8192:
+                    return self.reply(413)
+                headers = {name: self.headers[name] for name in ("Authorization", "Content-Type") if name in self.headers}
+                with closing(installed.http.client.HTTPSConnection("127.0.0.1", app.web_port, context=app.tls, timeout=15)) as upstream:
+                    upstream.request(self.command, self.path, body=self.rfile.read(length) if length else None, headers=headers)
+                    result = upstream.getresponse()
+                    raw = result.read(1_048_577)
+                    if len(raw) > 1_048_576:
+                        return self.reply(502)
+                    return self.reply(result.status, raw if raw else None, result.getheader("Content-Type", "application/json"))
+
+            do_GET = handle_route
+            do_POST = handle_route
+            do_PUT = handle_route
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Bridge) as bridge:
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(str(self.tls_cert), str(self.tls_key))
+            bridge.socket = tls.wrap_socket(bridge.socket, server_side=True)
+            origin = "https://127.0.0.1:" + str(bridge.server_port)
+            issuer = origin + "/issuer"
+            identity["Issuers"].append(dict(cli_spec, Issuer=issuer, Provider=adapter))
+            identity["Links"].extend(dict(link, Issuer=issuer) for link in cli_links)
+            identity_path.write_text(json.dumps(identity))
+            telemetry = self.root / "observability.json"
+            telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=1, historySamples=30,
+                                                  traceCapacity=128, retentionDays=1, batchSize=16,
+                                                  deployment=str(uuid.uuid4()), export=None,
+                                                  operationsWorkspace=self.workspace)))
+            reporting = self.root / "reporting.json"
+            report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
+            report_config["workspaces"][0].update(workspace=self.workspace,
+                humans=[{"principal": self.owner, "human": True}],
+                grants=[{"principal": self.owner, "confirm": True}])
+            reporting.write_text(json.dumps(report_config))
+            engineering = {"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
+                           "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)}
+            if recovery is not None:
+                engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
+            self.start_worker(engineering_env=engineering)
+            base = f"/api/v1/workspaces/{self.workspace}"
+            self.provision_sole_owner(base)
+            if recovery is not None:
+                run = recovery["job"]
+                path = f"{base}/backlog/{self.task}/runs/{run}"
+                self.assertEqual(202, self.api("POST", path + "/cancel")[0])
+                recorded, = [row for row in self.api("GET", base + "/reconciliation")[1] if row["job"] == run]
+                self.assertEqual(recovery["dispatch"], recorded["dispatch"])
+                recovery = {**recovery, "version": recorded["version"]}
+            for claims in ({"iss": "https://invalid.example"}, {"aud": "other"},
+                           {"exp": 1, "iat": 0}, {"client_id": "unregistered"}):
+                token = self.signed("owner", issuer=issuer, adapter=adapter, overrides=claims)
+                with closing(installed.http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)) as upstream:
+                    upstream.request("GET", "/api/v1/identity", headers={"Authorization": "Bearer " + token})
+                    response = upstream.getresponse()
+                    self.assertEqual(401, response.status)
+                    response.read()
+            thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            thread.start()
+            try:
+                public = self.openssl("x509", "-in", str(self.tls_cert), "-pubkey", "-noout")
+                der = self.openssl("pkey", "-pubin", "-outform", "DER", data=public)
+                data = dict(origin=origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
+                            journey=journey, recovery=recovery,
+                            spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
+                result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
+                                        input=json.dumps(data), text=True, capture_output=True, timeout=220)
+                if result.returncode == 75 and "V061_BROWSER_STARTUP_BLOCKED" in result.stderr:
+                    raise BrowserStartupUnavailable("Chromium startup failed. Remaining browser cases stopped.")
+                # Print only the failed predicate label so browser data stays out of verification receipts.
+                self.assertEqual(0, result.returncode, "Baseline browser returned a failed journey: " +
+                                 next((line for line in result.stderr.splitlines() if line.startswith("Journey check: ")), "launch or assertion"))
+                return json.loads(result.stdout)
+            finally:
+                bridge.shutdown()
+                thread.join(timeout=10)
+
+
+class BaselinePublication(BaselineBrowser):
+    log_directory = "v06-1/portal-publication"
+
+    @classmethod
+    def prepare_databases(cls):
+        super().prepare_databases()
+        cls.pilot_connection = str(uuid.uuid4())
+        catalog = cls.root / "engineering.json"
+        settings = json.loads(catalog.read_bytes())
+        settings["connection"] = cls.pilot_connection
+        catalog.write_text(json.dumps(settings))
+        cls.command("dotnet", "publish", str(ROOT / "tests/independent/pilot/SyntheticPilot/SyntheticPilot.csproj"),
+                    "-c", "Release", "--no-self-contained", "--disable-build-servers", "-m:1", "-o", str(cls.root / "pilot"))
+        cls.remote = cls.root / "synthetic-draft"
+        cls.remote.mkdir(mode=0o700)
+        cls.launcher = cls.root / "launch-pilot"
+        arguments = [cls.tools["dotnet"], str(cls.root / "pilot/SyntheticPilot.dll"), str(catalog), str(cls.remote)]
+        cls.launcher.write_text("#!/bin/sh\nexec " + shlex.join(arguments) + "\n")
+        cls.launcher.chmod(0o700)
+
+    def start_worker(self, *args, engineering_env=None, **kwargs):
+        dotnet = self.tools["dotnet"]
+        self.tools["dotnet"] = str(self.launcher)
+        try:
+            super().start_worker(*args, engineering_env={
+                "ORCHESTRIX_MANAGEMENT_PUBLICATION": "enabled", **(engineering_env or {})
+            }, **kwargs)
+        finally:
+            self.tools["dotnet"] = dotnet
+
+    def test_draft_publication_and_recovery(self):
+        self.start_worker()
+        base = f"/api/v1/workspaces/{self.workspace}"
+        source = f"{base}/work-sources/{self.pilot_connection}"
+        query = "?container=team/release"
+        self.assertEqual(200, self.api("POST", source + "/sync" + query + "&reconcile=true", subject="admin")[0])
+        version = self.api("GET", source + query, subject="admin")[1]["version"]
+        self.assertEqual(204, self.api("PUT", source + "/mapping" + query +
+                                     f"&account=17&verifiedPrincipal={self.owner}&version={version}", subject="admin")[0])
+        imported, = [row for row in self.api("GET", base + "/backlog")[1]
+                     if row["source"]["connection"] == self.pilot_connection]
+        self.task = imported["id"]
+        self.stop()
+        observed = self.browser_journey("publication", "auth0")
+        digest = observed["digest"]
+        self.assertRegex(digest, r"^[A-Fa-f0-9]{64}$")
+        run = str(uuid.UUID(observed["runs"]["Build"]))
+        path = f"{base}/backlog/{self.task}/runs/{run}"
+        manifest = self.api("GET", path + "/candidate/publication")[1]
+        self.assertEqual(digest, manifest["digest"])
+        pull_path = self.remote / "pull.json"
+        pull_bytes = pull_path.read_bytes()
+        pull, = json.loads(pull_bytes)
+        self.assertTrue(pull["draft"])
+        self.assertEqual(manifest["manifest"]["git"]["candidateCommit"], pull["head"]["sha"])
+        self.assertIn(digest, pull["body"])
+        self.assertEqual(["branch.json", "pull.json"], sorted(path.name for path in self.remote.iterdir()))
+        self.stop()
+        self.start_worker()
+        status, recovered = self.api("POST", path + "/candidate/publication/" + digest + "/reconcile")
+        self.assertEqual((200, "Published"), (status, recovered["state"]))
+        self.assertEqual(pull_bytes, pull_path.read_bytes())
+        self.assertEqual("1", self.sql("orchestrix_test", f"""SELECT count(*) FROM orchestration.draft_publication_events
+            WHERE digest='{digest}' AND has_receipt""").stdout.strip())
+        self.assertIn("dispatches=2", self.state(run))
+
+
+class BaselineReceipt(BaselineBrowser):
+    log_directory = "v06-1/portal-terminal-receipt"
+
+    def test_operator_terminal_receipt(self):
+        self.start_worker()
+        self.jwt = self.signed
+        workspace = f"/api/v1/workspaces/{self.workspace}"
+        self.provision_sole_owner(workspace)
+        job = str(uuid.uuid4())
+        path = f"{workspace}/backlog/{self.task}/runs/{job}"
+        self.assertEqual(202, self.api("POST", path + "?mode=Analyze")[0])
+        question, = [row for row in self.api("GET", workspace + "/questions")[1] if row["run"] == job]
+
+        # Let exactly this synthetic execution record a provider receipt while preventing settlement.
+        guard = "v061_fixture_hold_settlement"
+        db = "orchestrix_test"
+        self.sql(db, f"""ALTER TABLE observability.governance_archive ADD CONSTRAINT {guard}
+            CHECK (job_id <> '{job}' OR kind <> 'settlement')""")
+        try:
+            answer = {"version": question["version"], "scope": question["scope"],
+                      "values": {"acceptance": "regression"}}
+            self.assertEqual(204, self.api("POST", f"/api/v1/runs/{job}/clarification/answer", answer)[0])
+            deadline = time.monotonic() + 35
+            dispatch = ""
+            while time.monotonic() < deadline:
+                dispatch = self.sql(db, f"""SELECT j.dispatch_id FROM orchestration.scheduled_jobs j
+                    JOIN observability.execution_completions e ON e.execution_id=j.dispatch_id
+                    WHERE j.job_id='{job}'""").stdout.strip()
+                if dispatch:
+                    break
+                time.sleep(0.15)
+            self.assertEqual(str(uuid.UUID(dispatch)), dispatch, "Expected one persisted synthetic dispatch receipt.")
+        finally:
+            self.stop()
+            self.sql(db, f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {guard}")
+
+        observed = self.browser_journey("recovery", "auth0", recovery={"job": job, "dispatch": dispatch})
+        version = observed["version"]
+        self.assertIsInstance(version, int)
+        self.assertGreater(version, 0)
+        state = self.api("GET", path)[1]["state"]
+        self.assertEqual(observed["state"], state)
+        self.assertEqual([], [row for row in self.api("GET", workspace + "/reconciliation")[1] if row["job"] == job])
+        effect = f"{workspace}/reconciliation/{job}/receipts/{dispatch}?version={version}"
+        self.assertEqual(404, self.api("POST", effect, subject="outsider")[0])
+        status, replay = self.api("POST", effect)
+        self.assertEqual((200, "AlreadyApplied"), (status, replay["status"]))
+        ledger = self.sql(db, f"""SELECT governance::text FROM observability.governance_archive
+            WHERE kind='settlement' AND job_id='{job}'""").stdout
+        settlement, = map(json.loads, ledger.splitlines())
+        self.assertEqual((self.owner, 13, 5, 4, 5),
+                         tuple(settlement[key] for key in ("actor", "rule", "outcome", "before", "after")))
+        self.assertIn("dispatches=1", self.state(job))
+
+
+class BaselineHeadless(BaselineFixture):
+    def test_headless_with_cli(self):
+        self.start_worker()
+        base = f"/api/v1/workspaces/{self.workspace}"
+        for path in ("/", "/console/user", "/console/registration", "/console/assets/index.js"):
+            self.assertEqual(404, self.api("GET", path, subject=None)[0])
+        self.assertEqual(200, self.api("GET", "/health/ready", subject=None)[0])
+        task = self.api("GET", base + "/backlog/" + self.task)[1]
+        self.assertEqual(task, self.cli("task", "show", self.task))
+        self.assertEqual(self.api("GET", base + "/balance")[1], self.cli("balance"))
+        # Exercise the protected, released business predicates directly in the no-browser lane.
+        self.stop()
+        self.test_installed_modes_recovery_and_authority()
+
+
+if __name__ == "__main__":
+    lane = sys.argv[1:] or ["headless"]
+    if any(name not in {"browser", "headless"} for name in lane):
+        raise SystemExit("Choose browser and/or headless")
+    if "browser" in lane and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+        raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
+    require_baseline()
+    cases = []
+    if "browser" in lane:
+        cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
+        cases.append(BaselinePublication("test_draft_publication_and_recovery"))
+        cases.append(BaselineReceipt("test_operator_terminal_receipt"))
+    if "headless" in lane:
+        cases.append(BaselineHeadless("test_headless_with_cli"))
+    result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == len(cases) else 1)

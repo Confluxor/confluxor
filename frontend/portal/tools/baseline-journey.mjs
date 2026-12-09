@@ -1,0 +1,267 @@
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { expect } from '@playwright/test';
+import assert from 'node:assert/strict';
+
+if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
+  console.error('Run the baseline browser journey through verify-owner-native.sh in a normal terminal.');
+  process.exit(2);
+}
+
+const { origin, workspace, task, outsider, journey, spki, recovery } = JSON.parse(readFileSync(0, 'utf8'));
+const root = '/api/v1/workspaces/' + workspace;
+let step = 'Chromium launch';
+let browser;
+
+const button = (page, name) => page.getByRole('button', { name, exact:true });
+const link = (page, name) => page.getByRole('link', { name, exact:true });
+const heading = (page, name) => page.getByRole('heading', { name, exact:true });
+const assertStatus = (page, method, path, expected, action) => {
+  const wait = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === origin && url.pathname === path && response.request().method() === method;
+  });
+  return Promise.all([wait, action()]).then(([response]) => {
+    assert.equal(response.status(), expected);
+    return response;
+  });
+};
+
+async function signIn(subject, mode, path) {
+  const context = await browser.newContext();
+  await context.addCookies([{ url:origin, name:'v061-fixture-user', value:subject, secure:true, httpOnly:true, sameSite:'Strict' }]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  await page.goto(origin + '/console/' + mode + '/' + workspace + '/' + path);
+  const popup = page.waitForEvent('popup');
+  await button(page, 'Sign in').click();
+  await popup;
+  return { context, page, errors };
+}
+
+async function confirm(page, name) {
+  await button(page, name).click();
+  await button(page.getByRole('dialog', { name, exact:true }), 'Confirm').click();
+}
+
+async function workflow() {
+  step = 'one authorized owner enters both modes';
+  const { page, errors } = await signIn('owner', 'admin', 'setup');
+  await heading(page, 'System settings').waitFor();
+  await link(page, 'User mode').click();
+  await heading(page, 'Engineering overview').waitFor();
+  await expect(link(page, 'Members & access')).toHaveCount(0);
+  await link(page, 'Admin mode').click();
+  await heading(page, 'Workspace overview').waitFor();
+  await link(page, 'User mode').click();
+  await link(page, 'My work').click();
+  await page.locator('a[href$="/tasks/' + task + '"]').click();
+  const runs = {};
+  let digest;
+  const modes = journey === 'publication' ? [['Build','reproduction']] :
+    [['Analyze','regression'], ['Assist','diagnosis'], ['Build','reproduction']];
+  for (const [mode, answer] of modes) {
+    step = mode + ' admission and clarification';
+    await page.getByLabel('Execution mode').selectOption(mode);
+    await confirm(page, 'Start ' + mode);
+    await heading(page, mode + ' run').waitFor();
+    const run = new URL(page.url()).pathname.split('/').at(-1);
+    await link(page, 'Open clarifications').click();
+    await page.getByRole('row').filter({ hasText:run }).getByRole('button', { name:'Review questions', exact:true }).click();
+    const form = page.getByRole('region', { name:'Answer scoped clarification', exact:true });
+    const fields = await form.getByRole('textbox').all();
+    assert.ok(fields.length > 0);
+    for (const field of fields) await field.fill(answer);
+    await assertStatus(page, 'POST', '/api/v1/runs/' + run + '/clarification/answer', 204,
+      () => button(form, 'Submit scoped answers').press('Enter'));
+    await form.getByText('Clarification response recorded.', { exact:false }).waitFor();
+    await link(form, 'Open run').click();
+    const execution = page.getByRole('region', { name:'Current execution', exact:true });
+    const path = root + '/backlog/' + task + '/runs/' + run;
+    step = mode + ' execution, terminal status and journal projection';
+    await expect.poll(async () => {
+      const response = await assertStatus(page, 'GET', path, 200, () => button(execution, 'Refresh status').click());
+      return (await response.json()).state;
+    }, { timeout:30_000 }).toBe('Completed');
+    if (mode !== 'Build') {
+      await assertStatus(page, 'GET', path + '/output', 200, () => button(page, 'Engineering output').click());
+      await page.getByRole('region', { name:'Engineering output', exact:true }).getByRole('term').first().waitFor();
+      await link(page, 'Open source task').click();
+    } else {
+      step = 'exact review and distinct approval, refused publication and reconciliation';
+      await button(page, 'Candidate & publication').click();
+      const manifest = await assertStatus(page, 'GET', path + '/candidate/publication', 200,
+        () => button(page, 'Load candidate and manifest').click());
+      digest = (await manifest.json()).digest;
+      assert.match(digest, /^[a-f0-9]{64}$/i);
+      await page.getByText('src/settings.json', { exact:true }).waitFor();
+      await expect(button(page, 'Approve exact manifest')).toBeDisabled();
+      await expect(button(page, 'Publish approved draft')).toBeDisabled();
+      await page.getByRole('checkbox', { name:/I reviewed this exact manifest/ }).check();
+      const effect = path + '/candidate/publication/' + digest;
+      await assertStatus(page, 'POST', effect + '/approve', 202, () => button(page, 'Approve exact manifest').click());
+      await page.getByText('Exact manifest approved.', { exact:false }).waitFor();
+      await assertStatus(page, 'POST', effect + '/publish', 503, () => confirm(page, 'Publish approved draft'));
+      await page.getByText('Publication may be unresolved.', { exact:false }).waitFor();
+      const reconciliation = page.waitForResponse(response => new URL(response.url()).pathname === effect + '/reconcile');
+      await button(page, 'Check for existing draft').press('Enter');
+      const result = await reconciliation;
+      if (journey === 'publication') {
+        assert.equal(result.status(), 200);
+        assert.equal((await result.json()).state, 'Published');
+      } else {
+        assert.ok([409, 503].includes(result.status()), 'Reconciliation must refuse without confirmed evidence');
+      }
+    }
+    runs[mode] = run;
+  }
+  if (journey === 'workflow') {
+    step = 'reviewed outcome for an exact completed run';
+    await link(page, 'Open source task').click();
+    const outcome = page.getByRole('region', { name:'Reviewed outcome', exact:true });
+    await button(outcome, 'Load outcome history').click();
+    await outcome.getByLabel('Reviewed run').selectOption(runs.Analyze);
+    await outcome.getByLabel('Disposition').selectOption('Accepted');
+    await outcome.getByRole('checkbox', { name:/I reviewed this exact run/ }).check();
+    await assertStatus(page, 'POST', root + '/reports/tasks/' + task + '/outcomes', 200,
+      () => button(outcome, 'Record reviewed outcome').click());
+  }
+  step = 'personal financial and reviewed outcome evidence';
+  await assertStatus(page, 'GET', root + '/observability/self-financial', 200, () => link(page, 'Usage & credits').click());
+  await heading(page, 'Usage and credits').waitFor();
+  await expect(page.getByText('Known settlement', { exact:true })).toBeVisible();
+  await link(page, 'Quality & outcomes').click();
+  await heading(page, 'Quality and outcomes').waitFor();
+  await button(page, 'View weekly reports').click();
+  await page.getByRole('table', { name:'Reporting interval, freshness and coverage', exact:true }).waitFor();
+  assert.deepEqual(errors, []);
+  return { runs, digest };
+}
+
+async function team() {
+  step = 'owner invites a registered principal';
+  const owner = await signIn('owner', 'admin', 'members');
+  const page = owner.page;
+  await heading(page, 'Members and access').waitFor();
+  await page.getByLabel('Verified principal ID').fill(outsider);
+  const member = root + '/members/' + outsider;
+  await assertStatus(page, 'PUT', member + '/invitation', 204, () => confirm(page, 'Create invitation'));
+  await page.getByText('Invitation recorded.', { exact:true }).waitFor();
+
+  step = 'invitee accepts and stays outside Admin';
+  const invitee = await signIn('outsider', 'user', 'overview');
+  await heading(invitee.page, 'Workspace invitation').waitFor();
+  await assertStatus(invitee.page, 'POST', root + '/invitations/accept', 204, () => button(invitee.page, 'Accept invitation').click());
+  await heading(invitee.page, 'Engineering overview').waitFor();
+  await expect(link(invitee.page, 'Admin mode')).toHaveCount(0);
+  const before = await invitee.page.evaluate(async path =>
+    (await fetch(path, { credentials:'omit', cache:'no-store' })).status, root + '/members');
+  assert.equal(before, 401);
+
+  step = 'delegate and withdraw limited Admin authority on the same signed-in identity';
+  const row = page.getByRole('row').filter({ hasText:outsider });
+  const manage = row.getByRole('button', { name:/Manage member/ });
+  await manage.click();
+  step = 'workspace member credit adjustment and personal balance';
+  await page.getByLabel('Credit operation').selectOption({ label:'Enrol pilot credit' });
+  await page.getByLabel('Amount in USD').fill('20');
+  await page.getByLabel('Reason', { exact:true }).fill('Disposable synthetic team allowance');
+  const receipt = await assertStatus(page, 'POST', member + '/credit-adjustments', 200,
+    () => confirm(page, 'Apply versioned credit change'));
+  assert.equal((await receipt.json()).after.availableUsd, 20);
+  const balance = await assertStatus(invitee.page, 'GET', root + '/balance', 200,
+    () => link(invitee.page, 'Usage & credits').click());
+  assert.equal((await balance.json()).balance.availableUsd, 20);
+  step = 'workspace role delegation and withdrawal';
+  await assertStatus(page, 'PUT', member + '/role', 204, () => confirm(page, 'Change role'));
+  await invitee.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await link(invitee.page, 'Admin mode').click();
+  await heading(invitee.page, 'Workspace overview').waitFor();
+  await expect(link(invitee.page, 'Members & access')).toBeVisible();
+  await expect(invitee.page.getByLabel('Management credential')).toHaveCount(0);
+  await expect(row).toContainText('Administrator');
+  await assertStatus(page, 'PUT', member + '/disabled', 204, () => confirm(page, 'Disable membership'));
+  await invitee.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await heading(invitee.page, 'Workspace unavailable').waitFor();
+  await expect(link(invitee.page, 'Members & access')).toHaveCount(0);
+
+  step = 'workspace funding and browser read-only configuration ownership';
+  await link(page, 'Budgets & usage').click();
+  await page.getByLabel('Limit in USD').fill('10');
+  const funding = page.waitForResponse(response => new URL(response.url()).pathname.startsWith(root + '/funding-allowances/'));
+  await confirm(page, 'Register funding allowance');
+  assert.equal((await funding).status(), 204);
+  await page.getByText('Workspace funding allowance recorded.', { exact:true }).waitFor();
+  step = 'versioned operational rule and real incident acknowledgement';
+  await link(page, 'Policies & audit').click();
+  await page.getByLabel('Metric').selectOption('ReconciliationBacklog');
+  await page.getByLabel('Threshold in metric units').fill('0');
+  await button(page, 'Review rule version').click();
+  const policy = page.waitForResponse(response => response.request().method() === 'POST' &&
+    new URL(response.url()).pathname.startsWith(root + '/observability/policies/'));
+  await confirm(page, 'Record policy version');
+  const policyResult = await policy;
+  assert.equal(policyResult.status(), 204);
+  const rule = new URL(policyResult.url()).pathname.split('/').at(-1);
+  await link(page, 'Incidents').click();
+  const inspect = page.getByRole('button', { name:'Inspect incident ' + rule.slice(0,8), exact:true });
+  await expect.poll(async () => {
+    await button(page, 'Refresh incidents').click();
+    return inspect.count();
+  }, { timeout:18_000 }).toBe(1);
+  await inspect.click();
+  await assertStatus(page, 'POST', root + '/observability/incidents/' + rule + '/ack', 204,
+    () => confirm(page, 'Acknowledge incident'));
+  await expect(page.getByRole('table', { name:'Workspace incidents', exact:true })).toContainText('Acknowledged');
+  await link(page, 'System settings').click();
+  await heading(page, 'System settings').waitFor();
+  await expect(page.getByRole('table', { name:'Platform configuration availability' })).toContainText('Deployment configuration');
+  assert.deepEqual(owner.errors, []);
+  assert.deepEqual(invitee.errors, []);
+  return { fundingOperation:new URL((await funding).url()).pathname.split('/').at(-1), incidentRule:rule };
+}
+
+async function terminalReceipt() {
+  step = 'resolve the exact held execution receipt in Admin';
+  const { page, errors } = await signIn('owner', 'admin', 'recovery');
+  await heading(page, 'Workspace recovery').waitFor();
+  const row = page.getByRole('row').filter({ hasText:recovery.job });
+  await expect(row).toContainText(recovery.dispatch);
+  await row.getByRole('button', { name:'Inspect receipt', exact:true }).click();
+  const path = root + '/reconciliation/' + recovery.job + '/receipts/' + recovery.dispatch;
+  const response = await assertStatus(page, 'POST', path, 200, () => confirm(page, 'Apply recorded receipt'));
+  const version = Number(new URL(response.url()).searchParams.get('version'));
+  assert.equal(version, recovery.version);
+  const result = await response.json();
+  assert.equal(result.status, 'Applied');
+  await expect(row).toHaveCount(0);
+  assert.deepEqual(errors, []);
+  return { version, state:result.state };
+}
+
+const stop = async () => {
+  await browser?.close().catch(() => undefined);
+  process.exit(130);
+};
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+
+try {
+  browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt };
+  step = 'journey selection';
+  assert.ok(Object.hasOwn(journeys, journey));
+  const result = await journeys[journey]();
+  process.stdout.write(JSON.stringify(result));
+} catch (error) {
+  if (!browser && step === 'Chromium launch') {
+    process.stderr.write('V061_BROWSER_STARTUP_BLOCKED\n');
+    process.exitCode = 75;
+  } else {
+    process.stderr.write('Journey check: ' + step + ' (' + error.name + ')\n');
+    process.exitCode = 1;
+  }
+} finally {
+  await browser?.close();
+}

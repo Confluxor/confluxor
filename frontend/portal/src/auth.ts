@@ -1,0 +1,110 @@
+import { ApiError, bounded, parse, record, text, uuid, sameId, version } from './api';
+
+export type Membership = { workspace: string; principal: string; revision: number; administrator: boolean; active: boolean };
+export function membership(value: unknown, workspace: string, principal: string): Membership {
+  const data = record(value);
+  if (!sameId(data.workspace, workspace) || !sameId(data.principal, principal) || !version(data.revision) ||
+    ![0, 1, 'Engineer', 'Administrator'].includes(data.role as string | number) ||
+    ![0, 1, 'Invited', 'Active'].includes(data.status as string | number)) {
+    throw new ApiError(403, 'Current membership could not be verified.');
+  }
+  return {
+    workspace, principal, revision: data.revision,
+    administrator: data.role === 1 || data.role === 'Administrator',
+    active: data.status === 1 || data.status === 'Active',
+  };
+}
+export function principal(value: unknown): string {
+  const actor = record(value);
+  if (!uuid(actor.principalId)) throw new ApiError(0, 'The server did not return a verified user identity.');
+  return actor.principalId;
+}
+const encode = (value: Uint8Array) => btoa(String.fromCharCode(...value)).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
+function secureUrl(value: unknown) {
+  const url = new URL(text(value));
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Invalid issuer URL');
+  return url;
+}
+
+export function callback() {
+  const url = new URL(location.href);
+  history.replaceState(null, '', '/console/callback');
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  if (!window.opener || url.pathname !== '/console/callback' || url.hash ||
+    url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
+    url.searchParams.has('error') || !code || code.length > 4096 || !state || !/^[\w-]{43}$/.test(state)) return false;
+  window.opener.postMessage({ kind: 'orchestrix-console-code', code, state }, location.origin);
+  window.close();
+  return true;
+}
+
+export function callbackCode(event: MessageEvent, origin: string, popup: Window, state: string) {
+  const data = event.data;
+  return event.origin === origin && event.source === popup && data?.kind === 'orchestrix-console-code' &&
+    data.state === state && typeof data.code === 'string' && data.code.length > 0 && data.code.length <= 4096
+    ? data.code as string : null;
+}
+
+export async function signIn(signal: AbortSignal): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
+  const popup = window.open('about:blank', '_blank', 'popup,width=600,height=750');
+  if (!popup) throw new ApiError(0, 'Allow the sign-in popup and try again.');
+  try {
+    const config = record(parse((await bounded('/console/registration', { signal }, 16_384)).body));
+    const issuer = secureUrl(config.issuer);
+    const discovery = secureUrl(config.discovery);
+    const authorization = secureUrl(config.authorizationEndpoint);
+    const token = secureUrl(config.tokenEndpoint);
+    const redirect = secureUrl(config.redirectUri);
+    const resourceParameter = text(config.resourceParameter);
+    const clientId = text(config.clientId);
+    const resource = text(config.resource);
+    const scope = text(config.scope);
+    if (redirect.href !== location.origin + '/console/callback' || discovery.origin !== issuer.origin ||
+      !['resource', 'audience'].includes(resourceParameter) ||
+      [clientId, resource, scope].some(value => !value.trim() || value.length > 2048 || /\p{Cc}/u.test(value))) throw new Error();
+    const metadata = record(parse((await bounded(discovery, { signal }, 65_536)).body));
+    if (metadata.issuer !== config.issuer || metadata.authorization_endpoint !== config.authorizationEndpoint ||
+      metadata.token_endpoint !== config.tokenEndpoint || !Array.isArray(metadata.code_challenge_methods_supported) ||
+      !metadata.code_challenge_methods_supported.includes('S256')) throw new Error();
+
+    const state = encode(crypto.getRandomValues(new Uint8Array(32)));
+    const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+    authorization.search = new URLSearchParams({ response_type: 'code', client_id: clientId,
+      redirect_uri: redirect.href, scope, [resourceParameter]: resource, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+    signal.throwIfAborted();
+    const code = await new Promise<string>((resolve, reject) => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
+      const cleanup = () => {
+        window.removeEventListener('message', receive);
+        deadline.removeEventListener('abort', abort);
+        clearInterval(monitor);
+      };
+      const abort = () => { cleanup(); reject(deadline.reason); };
+      const receive = (event: MessageEvent) => {
+        const code = callbackCode(event, location.origin, popup, state);
+        if (code !== null) { cleanup(); resolve(code); }
+      };
+      const monitor = setInterval(() => {
+        if (popup.closed) { cleanup(); reject(new Error('Sign-in canceled')); }
+      }, 500);
+      window.addEventListener('message', receive);
+      deadline.addEventListener('abort', abort, { once: true });
+      popup.location.replace(authorization.href);
+    });
+    const result = record(parse((await bounded(token, { signal, method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId,
+        redirect_uri: redirect.href, code, code_verifier: verifier }),
+    }, 32_768)).body));
+    if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
+      !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error();
+    const expiry = result.expires_in;
+    return { secret: result.access_token, canReadIdentity: scope.split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
+      ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError(0, 'Sign-in failed. Check the issuer registration or try signing in again.');
+  } finally { popup.close(); }
+}
