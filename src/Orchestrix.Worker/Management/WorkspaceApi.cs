@@ -11,7 +11,7 @@ using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
 
-internal static class WorkspaceApi
+internal static partial class WorkspaceApi
 {
     internal static void Map(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport)
@@ -20,6 +20,8 @@ internal static class WorkspaceApi
         var scheduling = new DurableScheduling(storage);
         const string route = "/api/v1/workspaces/{workspace:guid}";
 
+        MapWorkspaceNames(app,storage,identity,transport);
+        bool NamePolicyCurrent() => storage is not IWorkspaceNameAdministration names || names.CurrentNameAuthority();
         app.MapGet("/api/v1/session/workspaces", async (HttpContext context, Guid? after, int? limit) =>
         {
             var actor = Actor(context, "workspace:read");
@@ -40,7 +42,7 @@ internal static class WorkspaceApi
             var entries = rows.Take(pageSize).Select(row => new DirectoryWorkspace(row.Membership.Workspace,
                 row.Membership.Status == MembershipStatus.Active ? "active" : "invited", row.Membership.Revision, row.DisplayName)).ToArray();
             return await WorkspaceResponse.Write(context, storage, actor.PrincipalId, new WorkspaceProjection.Directory(after ?? Guid.Empty, pageSize + 1, page),
-                () => Actor(context, "workspace:read") == actor, new WorkspaceDirectoryPage(entries,
+                () => Actor(context, "workspace:read") == actor && NamePolicyCurrent(), new WorkspaceDirectoryPage(entries,
                 rows.Length > pageSize ? entries[^1].Id : null, page.AsOfUtc, page.PersonalDefault), LegacyCreditJson.Default.WorkspaceDirectoryPage);
         });
 
@@ -57,7 +59,7 @@ internal static class WorkspaceApi
             ManagementGovernanceHttp.AlreadyRecorded(context);
             if (view == null || Actor(context, "workspace:read") != actor) return Results.NotFound();
             return await WorkspaceResponse.Write(context, storage, actor.PrincipalId, new WorkspaceProjection.Settings(view),
-                () => Actor(context, "workspace:read") == actor, new WorkspaceSettings(view.Workspace, view.Revision, view.Ownership, view.DisplayName), LegacyCreditJson.Default.WorkspaceSettings);
+                () => Actor(context, "workspace:read") == actor && NamePolicyCurrent(), new WorkspaceSettings(view.Workspace, view.Revision, view.Ownership, view.DisplayName) {PolicyRevision=view.PolicyRevision}, LegacyCreditJson.Default.WorkspaceSettings);
         });
 
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>
@@ -236,7 +238,10 @@ internal sealed record DirectoryWorkspace(Guid Id, string Relation, long Members
 internal sealed record WorkspaceDirectoryPage(DirectoryWorkspace[] Entries, Guid? NextAfter, DateTimeOffset AsOfUtc,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DefaultPersonalWorkspace = null);
 internal sealed record WorkspaceSettings(Guid Workspace, long Revision, string Ownership,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PolicyRevision {get;init;}
+}
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(WorkspaceDirectoryPage))]

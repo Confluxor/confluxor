@@ -77,7 +77,10 @@ public static class ManagementHost
             if (!databaseEnabled && (epoch?.Selects("postgres-login") == true || epoch?.Selects("postgres-trust") == true))
                 throw new InvalidOperationException("The selected PostgreSQL credential epoch requires a database.");
             await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
-            scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
+            var namePolicy = WorkspaceNameConfiguration.Read(Environment.GetEnvironmentVariable,operationConfiguration.Deployment);
+            if (namePolicy != null && (database == null || identity == null || Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") != "enabled"))
+                throw new InvalidOperationException("Workspace name ownership requires the durable workspace management topology.");
+            scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database,namePolicy);
             var deploymentConfiguration = operationConfiguration;
             using (var configurationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
                 operationConfiguration = await deploymentConfiguration.AtStartup(

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verifiedMigrationInventory} from '../persistence/migration-inventory.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -40,7 +41,7 @@ for (const portable of [false,true]) {
         if(portable){await db.exec('GRANT CONNECT ON DATABASE template1 TO fixture_migrator');await db.exec(bootstrap);}
         const names=(await readdir(sql)).filter(n=>portable===n.startsWith('portable.')).sort((a,b)=>parseInt(a.replace('portable.',''))-parseInt(b.replace('portable.','')));
         for(const name of names) await db.transaction(async tx=>{await tx.query("SELECT set_config('orchestrix.runtime_role',$1,true)",[runtime]);await tx.exec(await readFile(new URL(name,sql),'utf8'));});
-        check(names.map(n=>parseInt(n.replace('portable.',''))),Array.from({length:26},(_,i)=>(portable?1001:1)+i));
+        check(await verifiedMigrationInventory(migrations, names, portable), true);
         if (portable) {
             // PGlite reserves catalog inspection to the fixture login. The query evaluates
             // the separately bound runtime role's ownership and effective permissions.

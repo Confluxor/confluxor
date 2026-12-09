@@ -18,7 +18,10 @@ public interface IWorkspaceDirectoryReader
 public sealed record NamedMembership(WorkspaceMembership Membership, string? DisplayName);
 public sealed record WorkspaceDirectoryDisclosure(SchedulingStatus Status, ImmutableArray<NamedMembership> Entries,
     Guid? PersonalDefault, DateTimeOffset AsOfUtc);
-public sealed record WorkspaceSettingsView(Guid Workspace, long Revision, string Ownership, string? DisplayName);
+public sealed record WorkspaceSettingsView(Guid Workspace, long Revision, string Ownership, string? DisplayName)
+{
+    public string? PolicyRevision { get; init; }
+}
 public interface IWorkspaceDirectoryDisclosure
 {
     Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> currentIdentity, CancellationToken token);

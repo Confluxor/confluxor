@@ -32,7 +32,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceDirec
                 else
                 {
                     var personal = await ReadVisiblePersonalAsync(db, actor, ids, ct);
-                    entries = original.Select(m => new NamedMembership(m, personal?.Workspace == m.Workspace ? personal.Value.Name : null)).ToImmutableArray();
+                    entries = await IncludeNamesAsync(db,original,personal,ct);
                     if (personal?.Owner == actor) personalDefault = personal.Value.Workspace;
                     status = SchedulingStatus.Applied;
                 }
@@ -59,8 +59,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceDirec
             if (currentIdentity() && await CurrentMembershipAsync(db, workspace, actor, ct) is { Status: MembershipStatus.Active })
             {
                 var personal = await ReadVisiblePersonalAsync(db, actor, [workspace], ct);
-                result = personal?.Workspace == workspace ? new(workspace, 1, "bootstrap", personal.Value.Name)
-                    : new(workspace, 0, "declarative", null);
+                result = (await ReadNameViewsAsync(db,[workspace],personal,ct))[workspace];
             }
             if (!currentIdentity()) result = null;
             await RecordDirectoryDecisionAsync(db, actor, result == null ? null : workspace, result == null ? SchedulingStatus.Denied : SchedulingStatus.Applied,

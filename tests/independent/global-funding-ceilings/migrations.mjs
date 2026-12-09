@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verifiedMigrationInventory} from '../persistence/migration-inventory.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -41,7 +42,7 @@ for (const portable of [false,true]) {
         if(portable){await db.exec('GRANT CONNECT ON DATABASE template1 TO fixture_migrator');await db.exec(bootstrap);}
         const names=(await readdir(sql)).filter(n=>portable===n.startsWith('portable.')).sort((a,b)=>parseInt(a.replace('portable.',''))-parseInt(b.replace('portable.','')));
         for(const name of names) await db.transaction(async tx=>{await tx.query("SELECT set_config('orchestrix.runtime_role',$1,true)",[runtime]);await tx.exec(await readFile(new URL(name,sql),'utf8'));});
-        check(names.length,26);
+        check(await verifiedMigrationInventory(migrations, names, portable), true);
         await db.exec(`RESET ROLE; SET ROLE ${runtime}`);
         const acc=randomUUID(),op=randomUUID(),deployment=randomUUID(),actor=randomUUID(),task=randomUUID();
         const query=(text, params=[])=>db.query(text,params,{rowMode:'array'}).then(r=>r.rows);
