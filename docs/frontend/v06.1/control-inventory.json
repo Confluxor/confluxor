@@ -425,6 +425,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "53a90f5b7b94-1",
+      "component": "ConfigurationPlan",
+      "source": "pages/configuration-plan.tsx",
+      "line": 63,
+      "element": "input",
+      "labelHint": "<input type=\"checkbox\" checked={toggles[key]} onChange={event => { preview.clear(); setToggles({...toggles,[key]:event.target.checked}); }}/>",
+      "capabilityIds": [
+        "platform.configuration-plan"
+      ],
+      "authoredScenarios": [
+        "configuration-plan.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "25124eefdf74-1",
+      "component": "ConfigurationPlan",
+      "source": "pages/configuration-plan.tsx",
+      "line": 66,
+      "element": "input",
+      "labelHint": "<input value={raw} maxLength={4352} onChange={event => {preview.clear();setRaw(event.target.value);}}/>",
+      "capabilityIds": [
+        "platform.configuration-plan"
+      ],
+      "authoredScenarios": [
+        "configuration-plan.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c69aa8937a9e-1",
+      "component": "ConfigurationPlan",
+      "source": "pages/configuration-plan.tsx",
+      "line": 69,
+      "element": "button",
+      "labelHint": "<button type=\"submit\" disabled={preview.busy || !disabled}>",
+      "capabilityIds": [
+        "platform.configuration-plan"
+      ],
+      "authoredScenarios": [
+        "configuration-plan.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "81f4ae2ebdf6-1",
       "component": "Paged",
       "source": "pages/data.tsx",

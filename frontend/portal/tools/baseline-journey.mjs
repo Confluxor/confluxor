@@ -272,10 +272,22 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.read','installation.observability.read','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.observability.read','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
-  step = 'same session loses both installation projections after a fixture-owned policy withdrawal';
+  step = 'read-only startup controls preview and independent reread of unchanged applied policy';
+  const preview = visitor.getByRole('form',{name:'Preview startup configuration'});
+  await preview.getByLabel('Admission',{exact:true}).setChecked(!config.admissionEnabled);
+  const result = await (await assertStatus(visitor,'POST','/api/v1/platform/configuration/plan',200,
+    () => button(preview,'Preview changes').click())).json();
+  assert.deepEqual(result.current,config);
+  assert.equal(result.proposed.admissionEnabled,!config.admissionEnabled);
+  assert.deepEqual(result.changedFields,['admissionEnabled']);
+  assert.equal(result.requiresRestart,true);
+  await expect(preview).toContainText(result.proposed.revision);
+  const unchanged = await (await assertStatus(visitor,'GET','/api/v1/platform/configuration',200,recheck)).json();
+  assert.deepEqual(unchanged,config);
+  step = 'same session loses installation projections after a fixture-owned policy withdrawal';
   renameSync(directoryMaterial.withdrawn, directoryMaterial.active);
   const revoked = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.deepEqual(revoked.installationGrants, []);

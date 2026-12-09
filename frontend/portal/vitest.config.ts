@@ -17,6 +17,7 @@ export default defineConfig({
         'src/app.tsx':criticalThreshold,
         'src/pages/workspace-directory.tsx':criticalThreshold,
         'src/pages/personal-setup.tsx':criticalThreshold,
+        'src/pages/configuration-plan.tsx':criticalThreshold,
         'src/pages/installation.tsx':criticalThreshold,
         'src/pages/workspace.tsx':criticalThreshold,
         'src/pages/workspace-operations.tsx':criticalThreshold,

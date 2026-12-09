@@ -3,6 +3,10 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
+import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
+export { deploymentSettings } from './configuration-plan';
+
+const planGrant = 'installation.configuration.plan';
 const configurationGrant = 'installation.configuration.read';
 const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
@@ -16,8 +20,9 @@ export function installationGrants(value: unknown, principal: string) {
   const grants = new Set<string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant) grants.add(grant.operation);
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant) grants.add(grant.operation);
   }
+  if (!grants.has(configurationGrant)) grants.delete(planGrant);
   return grants;
 }
 
@@ -78,17 +83,6 @@ export function observedHealth(value: unknown) {
   } };
 }
 
-export function deploymentSettings(value: unknown) {
-  const config = record(value);
-  if (config.owner !== 'deployment' || !digest(config.revision) || config.restartRequired !== true ||
-      typeof config.admissionEnabled !== 'boolean' || typeof config.dispatchEnabled !== 'boolean' ||
-      typeof config.publicationEnabled !== 'boolean' || !Array.isArray(config.disabledProviders) ||
-      !config.disabledProviders.every((key): key is string => typeof key === 'string' && key.length > 0)) throw invalid();
-  return {owner:config.owner, revision:config.revision, admissionEnabled:config.admissionEnabled,
-    dispatchEnabled:config.dispatchEnabled, publicationEnabled:config.publicationEnabled,
-    disabledProviders:config.disabledProviders, restartRequired:config.restartRequired};
-}
-
 export function registeredProviders(value: unknown) {
   const seen = new Set<string>();
   return rows(record(value).providers).map(provider => {
@@ -122,7 +116,7 @@ function Health() {
       {view.data.measurement ? <Facts data={view.data.measurement}/> : <p>No retained worker measurement.</p>}</>}
   </Panel>;
 }
-function Configuration() {
+function Configuration({ canPlan }: { canPlan:boolean }) {
   const view = useRead('/api/v1/platform/configuration', deploymentSettings);
   if (withdrawn(view.error)) return null;
   return <Panel title="Installation startup configuration"><Feedback error={view.error} pending={view.isPending}/>
@@ -130,6 +124,7 @@ function Configuration() {
       <Facts data={view.data} fields={['owner','revision','admissionEnabled','dispatchEnabled','publicationEnabled','restartRequired']}/>
       <h3>Disabled providers</h3>{view.data.disabledProviders.length ?
         <ul>{view.data.disabledProviders.map(provider => <li key={provider}>{provider}</li>)}</ul> : <p>No disabled providers.</p>}
+      {canPlan && <ConfigurationPlan key={view.data.revision} current={view.data}/>}
     </>}
   </Panel>;
 }
@@ -137,6 +132,6 @@ export function InstallationAdministration({ access }: { access:Installation }) 
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(providerGrant) && <Providers/>}
-    {access.grants.has(configurationGrant) && <Configuration/>}
+    {access.grants.has(configurationGrant) && <Configuration canPlan={access.grants.has(planGrant)}/>}
   </DataScope>;
 }

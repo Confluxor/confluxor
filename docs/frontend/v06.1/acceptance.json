@@ -1804,6 +1804,32 @@
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
       "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.configuration-plan",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Explicit installation.configuration.read and installation.configuration.plan grants and both OAuth scopes",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Preview changes to the current startup policy",
+      "endpoint": "POST /api/v1/platform/configuration/plan",
+      "request": "Schema version 1, exact startup revision and typed proposed operational settings",
+      "response": "Worker-computed startup and proposed projections, changed fields, restart requirement",
+      "expectedVisible": "Preview changes, changed fields and proposed revision",
+      "durableState": "The current startup policy is preserved. The Worker journals the preview authorization.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "configuration-plan.unit.tsx; test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
     }
   ],
   "previousCandidate": {

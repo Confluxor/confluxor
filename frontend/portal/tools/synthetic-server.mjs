@@ -188,14 +188,24 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.observability.read','installation.providers.read'].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.observability.read','installation.providers.read'].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
-    if (!install || method !== 'GET') return fail(response,404);
+    if (!install) return fail(response,403);
+    const current = {owner:'deployment',revision:'c'.repeat(64),admissionEnabled:true,dispatchEnabled:false,
+      publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true};
+    if (pathname === '/api/v1/platform/configuration/plan' && method === 'POST') {
+      const input = JSON.parse(await read(request));
+      if (input.expectedRevision !== current.revision) return fail(response,409);
+      const changedFields = ['admissionEnabled','dispatchEnabled','publicationEnabled','disabledProviders'].filter(
+        key => JSON.stringify(input.proposed[key]) !== JSON.stringify(current[key]));
+      return json(response,{version:1,owner:'deployment',current,proposed:{...current,...input.proposed,
+        revision:changedFields.length ? 'd'.repeat(64) : current.revision},changedFields,requiresRestart:changedFields.length > 0});
+    }
+    if (method !== 'GET') return fail(response,404);
     if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
       configuredModel:null, modelDiscovery:'Unsupported', funding:'Local', location:'InsideDeployment'}]});
-    if (pathname === '/api/v1/platform/configuration') return json(response,{owner:'deployment',revision:'c'.repeat(64),
-      admissionEnabled:true,dispatchEnabled:false,publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true});
+    if (pathname === '/api/v1/platform/configuration') return json(response,current);
     if (pathname === '/api/v1/platform/observability') return json(response,{observedAtUtc:stamp,ready:true,
       measurement:{observedAt:stamp,residentBytes:2048,processCpuCores:null,readyWorkers:2,busyWorkers:0,databaseHealth:'Healthy'}});
     return fail(response,404);
