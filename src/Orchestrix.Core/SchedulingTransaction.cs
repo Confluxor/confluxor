@@ -421,7 +421,15 @@ public sealed partial class SchedulingTransaction
         WakeCapacityWaiters();
     }
 
-    public void WakeAfterCapacityIncrease() => WakeCapacityWaiters();
+    // Parents may be loaded for event attribution. Only the requested waiters may change.
+    public void WakeAfterCapacityIncrease(IReadOnlySet<Guid> candidates, ExecutionFunding funding)
+    {
+        foreach (var id in candidates)
+            if (jobs.TryGetValue(id, out var job) && job.Work.Funding == funding &&
+                job.State == ScheduledState.Deferred && job.Reason == SchedulingReason.CapacityExhausted &&
+                (job.EligibleAt == null || job.EligibleAt > now))
+                jobs[id] = job with { EligibleAt = now, Version = checked(job.Version + 1) };
+    }
 
     private void WakeCapacityWaiters()
     {

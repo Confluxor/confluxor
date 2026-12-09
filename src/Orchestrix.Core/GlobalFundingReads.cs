@@ -6,6 +6,7 @@ public sealed record GlobalFundingAccount(Guid Id, ResourceKind Resource, string
 {
     public decimal DeclaredCeiling { get; init; } = Ceiling;
     public long Version { get; init; }
+    public Guid? ManagingDeployment { get; init; }
 }
 
 public interface IGlobalFundingReader
