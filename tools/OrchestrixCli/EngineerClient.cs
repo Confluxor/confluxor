@@ -18,6 +18,52 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
     public Guid Workspace => workspace;
 
     public static bool ValidOrigin(Uri uri) => PublicClientSignIn.IsHttps(uri) && uri.AbsolutePath == "/";
+
+    internal static bool AllowsWorkspaceFreeCommand(ReadOnlySpan<string> args, bool includeTrailingOptions = false)
+    {
+        if (includeTrailingOptions)
+        {
+            if (TryReadPoll(args, out _)) args = args[..^2];
+            while (HasPaginationSuffix(args)) args = args[..^2];
+        }
+
+        return args is
+            ["bootstrap", "status"] or ["bootstrap", "personal-workspace", _, _, _] or
+            ["workspace", "list"] or
+            ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or
+                "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or
+                "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift" or
+                "lifecycle" or "provider-config" or "provider-registration" or "routing" or "execution" or
+                "telemetry-profile" or "credentials"] or
+            ["platform", "credential" or "models" or "models-receipt" or "model-qualification", _] or
+            ["platform", "validate-credential" or "verify-credential-custody" or "ceiling" or "billing-reconcile" or
+                "recovery-receipt" or "activate" or "rollback", _, _, _, _] or
+            ["platform", "create-workspace", _, _, _] or
+            ["platform", "plan", _, _, _, _, ..] or ["platform", "stage", _, _, _, _, _, _, ..] or
+            ["platform", "engineering", "generations"] or
+            ["platform", "engineering" or "telemetry-profile", "stage" or "activate" or "rollback", _, _, _, _] or
+            ["platform", "provider-config", "plan", _, _, _] or
+            ["platform", "provider-config", "stage", _, _, _, _, _] or
+            ["platform", "provider-config", "activate" or "rollback", _, _, _, _] or
+            ["platform", "provider-registration", "declare", _, _, _, _, _, _] or
+            ["platform", "provider-registration", "activate", _, _, _, _, _, _, _, _] or
+            ["platform", "routing" or "execution", "declare", _, _, _, _, _] or
+            ["platform", "routing" or "execution", "activate", _, _, _, _, _, _, _] or
+            ["platform", "allocation", "metered" or "prepaid"] or
+            ["platform", "allocation", "metered" or "prepaid", "create", _, _, _, _] or
+            ["platform", "allocation", "metered" or "prepaid", "transfer", _, _, _, _, _] or
+            ["platform", "allocation", "metered" or "prepaid", "reverse", _, _, _];
+    }
+
+    private static bool TryReadPoll(ReadOnlySpan<string> args, out int count)
+    {
+        count = 0;
+        return args.Length > 2 && args[^2] == "--poll" && int.TryParse(args[^1], out count) && count is >= 1 and <= 20;
+    }
+
+    private static bool HasPaginationSuffix(ReadOnlySpan<string> args) =>
+        args.Length >= 4 && args[^2] is "--after" or "--limit" or "--after-version";
+
     public void SignIn(string token)
     {
         if (!ValidOrigin(origin) || token.Length is < 1 or > 8185 || token.Any(char.IsWhiteSpace) || token.Any(char.IsControl))
@@ -69,10 +115,10 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var method = HttpMethod.Get;
             byte[]? body = null;
             var poll = 1;
-            if (args.Length > 2 && args[^2] == "--poll" && int.TryParse(args[^1], out var count) && count is >= 1 and <= 20)
+            if (TryReadPoll(args, out var count))
             { poll = count; args = args[..^2]; }
             var paging = new List<string>();
-            while (args.Length >= 4 && args[^2] is "--after" or "--limit" or "--after-version")
+            while (HasPaginationSuffix(args))
             {
                 var name = args[^2]; var value = args[^1];
                 var field = name=="--after-version" ? "afterVersion" : name[2..];
@@ -83,7 +129,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "models-receipt" or "model-qualification" or "provider-config" or "provider-registration" or "routing" or "execution" or "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"])
+            if (workspace == Guid.Empty && !AllowsWorkspaceFreeCommand(args))
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
