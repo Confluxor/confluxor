@@ -1590,6 +1590,9 @@
         "unit": [
           "tests/engineering-execution.unit.tsx :: validates execution mechanism, partition and listener readiness without exposing source paths",
           "tests/engineering-execution.unit.tsx :: uses the exact execution declaration for portal activation and reports pending Worker restart"
+        ],
+        "baseline": [
+          "test_integrated_execution_profile_parity"
         ]
       },
       "focusedEvidence": [
@@ -3321,6 +3324,16 @@
       "status": "authored-unrun",
       "blockedPredicates": [
         "Real stock catalogs plus published Worker and CLI and one isolated PostgreSQL database across restarts",
+        "Final integrated qualification"
+      ]
+    },
+    {
+      "id": "execution-profile-cross-client",
+      "lane": "integrated-browser",
+      "entry": "BaselineExecution.test_integrated_execution_profile_parity",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Production portal declaration, exact CLI activation and authoritative PostgreSQL ledger after Worker restart",
         "Final integrated qualification"
       ]
     }

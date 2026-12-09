@@ -635,6 +635,26 @@ async function managedLifecycle() {
   return event;
 }
 
+async function executionProfile() {
+  step = 'inspect the active execution profile in the production portal';
+  const {page,errors} = await signIn('owner','admin');
+  const panel = page.getByRole('region',{name:'Engineering execution'});
+  const endpoint = '/api/v1/configuration/installation/execution/engineering';
+  const observed = await (await assertStatus(page,'GET',endpoint,200,
+    () => button(panel,'Refresh execution').click())).json();
+  if (journey === 'engineering-execution-declare') {
+    await panel.getByLabel('Approved execution variant').selectOption(generationMaterial.alternate);
+    const declaration = await (await assertStatus(page,'POST',endpoint+'/declare',201,
+      () => confirm(page,'Declare execution variant'))).json();
+    await button(panel,'Activate execution variant').waitFor();
+    assert.deepEqual(errors,[]);
+    return declaration;
+  }
+  await expect(panel).toContainText(observed.running.mechanism);
+  assert.deepEqual(errors,[]);
+  return observed;
+}
+
 async function engineeringGeneration() {
   step = 'sign in and inspect the actual registered engineering generation';
   const {page,errors} = await signIn('owner','admin');
@@ -706,7 +726,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, credentials:credentialReferences, 'billing-recovery':terminalReceipt, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
+  const journeys = { workflow, team, credentials:credentialReferences, 'billing-recovery':terminalReceipt, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-execution-declare':executionProfile, 'engineering-execution-loaded':executionProfile, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();
