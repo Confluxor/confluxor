@@ -221,52 +221,27 @@ public static class WorkspaceObservabilityApi
             JsonSerializer.Serialize(stream, value, options);
             var payload = stream.GetBuffer().AsMemory(0, checked((int)stream.Length));
 
-            if (storage is PostgreSqlOrchestrationPersistence database)
+            if (storage is not IOperationalResponseDelivery delivery)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            var began = false;
+            try
             {
-                var began = false;
-                try
+                var allowed = await delivery.DeliverWithCurrentAuthorityAsync(decision, payload, Current, (current, authority) =>
                 {
-                    var allowed = await database.DeliverWithCurrentAuthorityAsync(decision, payload, Current, (current,authority) =>
-                    {
-                        began = true;
-                        return BoundedResponseHandoff.WriteAsync(context,payload,current,authority);
-                    }, context.RequestAborted);
-                    return allowed ? Results.Empty : Results.NotFound();
-                }
-                catch when (began)
-                {
-                    // The peer may have received a prefix. Never append an error document or
-                    // classify a partially delivered response as successfully received.
-                    context.Abort();
-                    throw;
-                }
+                    began = true;
+                    return BoundedResponseHandoff.WriteAsync(context, payload, current, authority);
+                }, context.RequestAborted);
+                return allowed ? Results.Empty : Results.NotFound();
             }
-
-            // Custom in-process adapters use their own serialized scheduling transaction. Stock
-            // Worker construction always selects the journal-backed PostgreSQL adapter above.
-            var clock = TimeProvider.System;
-            var start = clock.GetTimestamp();
-            var delivered = await storage.TransactAsync(current =>
+            catch (IOException) when (!began)
             {
-                var member = current.FindMembership(workspace, actor.PrincipalId);
-                if (!Current() || member is not { Status: MembershipStatus.Active } ||
-                    decision.RequiresAdministrator && member.Role != WorkspaceRole.Administrator) return false;
-                DateTimeOffset? expiry = null;
-                foreach (var target in targets)
-                {
-                    if (current.ResolveBacklogAuthority(workspace,target.Task,actor.PrincipalId)?.Scope.Revision != target.Revision ||
-                        current.BacklogSourceFreshUntil(workspace,target.Task) is not { } until) return false;
-                    if (expiry is null || until < expiry) expiry = until;
-                }
-                // This adapter uses the transaction's own clock. The callback must finish while its lock is held.
-                var valid = new OperationalDisclosureWindow(expiry,current.TransactionTime,start,clock);
-                bool CurrentDuringWrite() => Current() && valid.Open;
-                if (!CurrentDuringWrite()) return false;
-                BoundedResponseHandoff.WriteAsync(context,payload,CurrentDuringWrite,context.RequestAborted)
-                    .GetAwaiter().GetResult();
-                return true;
-            }, context.RequestAborted);
-            return delivered ? Results.Empty : Results.NotFound();
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+            catch when (began)
+            {
+                context.Abort();
+                throw;
+            }
 
         }
 

@@ -3,6 +3,15 @@ using System.Text;
 
 namespace Orchestrix.Core.Observability;
 
+/// <summary>Commits intent before one response handoff, holds current resource and recipient authority
+/// through the write, then records its outcome. A retryable state transition cannot perform the write.</summary>
+public interface IOperationalResponseDelivery
+{
+    Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
+        Func<bool> currentIdentity, Func<Func<bool>, CancellationToken, Task> write, CancellationToken token) =>
+        throw new IOException("The adapter cannot establish current resource authority during disclosure.");
+}
+
 public sealed record OperationalRunTarget(Guid Task, Guid Run, string Revision);
 
 public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string View, string Query,

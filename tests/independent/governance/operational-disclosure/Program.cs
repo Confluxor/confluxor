@@ -15,8 +15,17 @@ var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
 builder.WebHost.UseKestrel();
 builder.Services.AddRouting();
 await using var app = builder.Build();
-WorkspaceObservabilityApi.MapViews(app, store, store, null, identity, _ => CryptoEvidence.VerifiedClassical);
+var legacy = new RetryableStore(store);
+WorkspaceObservabilityApi.MapViews(app, args is ["--legacy-dashboard"] ? legacy : store, store, null, identity, _ => CryptoEvidence.VerifiedClassical);
 var checks = 0;
+if (args is ["--legacy-dashboard"])
+{
+    var response = await Get("execution");
+    Check(response is { Status: 503, Length: 0 }, "A retryable-only dashboard store refuses disclosure");
+    Check(legacy.Transitions == 0, "The HTTP handoff never enters a replayable callback");
+    Console.WriteLine($"Legacy dashboard checks: {checks} passed, 0 failed, 0 skipped.");
+    return;
+}
 foreach (var view in new[] { "runs", "execution", "self-financial" })
 {
     principal.Current = true;
@@ -117,8 +126,60 @@ async Task<(int Status, long Length)> Get(string view)
     return (context.Response.StatusCode, response.Length);
 }
 
-sealed class ReportStore : IAtomicSchedulingStorage, IOperationalSnapshotReader, IOperationalEvidenceStore
+sealed class RetryableStore(ReportStore source) : IAtomicSchedulingStorage
 {
+    public int Transitions { get; private set; }
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => source.ReadAsync(token);
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+    {
+        Transitions++;
+        throw new InvalidOperationException("A response write cannot enter a retryable transition.");
+    }
+}
+
+sealed class ReportStore : IAtomicSchedulingStorage, IOperationalSnapshotReader, IOperationalEvidenceStore, IOperationalResponseDelivery
+{
+    private readonly SemaphoreSlim authority = new(1);
+    private readonly List<(Guid Request, Guid Actor, string Digest, GovernanceOutcome Outcome)> disclosures = [];
+    public async Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure scope, ReadOnlyMemory<byte> payload,
+        Func<bool> identity, Func<Func<bool>, CancellationToken, Task> write, CancellationToken token)
+    {
+        if (!scope.Valid || payload.IsEmpty) throw new InvalidDataException("Invalid fixture disclosure.");
+        await authority.WaitAsync(token);
+        try
+        {
+            var request = Guid.NewGuid();
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload.Span));
+            void Record(GovernanceOutcome outcome) => disclosures.Add((request, scope.Actor, digest, outcome));
+            var clock = TimeProvider.System;
+            var started = clock.GetTimestamp();
+            var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, clock);
+            var member = tx.FindMembership(scope.Workspace, scope.Actor);
+            DateTimeOffset? expires = null;
+            var granted = member is { Status: MembershipStatus.Active } &&
+                (!scope.RequiresAdministrator || member.Role == WorkspaceRole.Administrator);
+            foreach (var run in scope.Runs)
+            {
+                if (tx.ResolveBacklogAuthority(scope.Workspace, run.Task, scope.Actor)?.Scope.Revision != run.Revision ||
+                    tx.BacklogSourceFreshUntil(scope.Workspace, run.Task) is not { } until)
+                {
+                    granted = false;
+                    break;
+                }
+                if (expires is null || until < expires) expires = until;
+            }
+            var window = new OperationalDisclosureWindow(expires, tx.TransactionTime, started, clock);
+            bool Current() => identity() && granted && window.Open;
+            if (!Current()) { Record(GovernanceOutcome.Denied); return false; }
+            Record(GovernanceOutcome.Unconfirmed);
+            Record(GovernanceOutcome.Allowed);
+            await write(Current, token);
+            Record(GovernanceOutcome.Resolved);
+            return true;
+        }
+        finally { authority.Release(); }
+    }
+
     private SchedulingSnapshot snapshot = SchedulingSnapshot.Empty;
     public TaskCompletionSource? Pause { get; set; }
     public TaskCompletionSource? Entered { get; set; }
@@ -129,12 +190,17 @@ sealed class ReportStore : IAtomicSchedulingStorage, IOperationalSnapshotReader,
         if (Pause != null) { Entered!.TrySetResult(); await Pause.Task.WaitAsync(token); }
         return captured;
     }
-    public Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> transition, CancellationToken token = default)
+    public async Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> transition, CancellationToken token = default)
     {
-        var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
-        var result = transition(tx);
-        snapshot = tx.Snapshot;
-        return Task.FromResult(result);
+        await authority.WaitAsync(token);
+        try
+        {
+            var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
+            var result = transition(tx);
+            snapshot = tx.Snapshot;
+            return result;
+        }
+        finally { authority.Release(); }
     }
     public Task<ImmutableArray<OperationalEvent>> ReadEventsAsync(Guid w, Guid? task, long after, int limit, DateTimeOffset since, CancellationToken ct) => Task.FromResult(ImmutableArray<OperationalEvent>.Empty);
     public Task<ImmutableArray<OperationalEvent>> ReadRunEventsAsync(Guid w, Guid task, Guid run, long after, int limit, DateTimeOffset since, CancellationToken ct) => Task.FromResult(ImmutableArray<OperationalEvent>.Empty);
