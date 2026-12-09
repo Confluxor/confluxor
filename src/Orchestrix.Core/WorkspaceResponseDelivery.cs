@@ -29,6 +29,18 @@ public abstract record WorkspaceProjection
     public sealed record ProviderPolicy(Guid Workspace, long Revision, Guid? Operation) : WorkspaceProjection;
     public sealed record NameChange(WorkspaceNameReceipt Receipt, string Policy) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
+    public abstract record SchedulerResource(long SchedulerVersion, DateTimeOffset? SourceUntil) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => SourceUntil;
+        public sealed record Clarification(Guid Job, Orchestrix.Core.Workflows.StepInputScope Scope, bool RequireMembership,
+            long Version, DateTimeOffset? Until) : SchedulerResource(Version, Until);
+        public sealed record BacklogPage(Guid Workspace, Guid After, int Limit, long Version, DateTimeOffset? Until) :
+            SchedulerResource(Version, Until);
+        public sealed record BacklogTask(Guid Workspace, Guid Task, long Version, DateTimeOffset? Until) :
+            SchedulerResource(Version, Until);
+        public enum SourceKind { Checkpoint, History, SyncReceipt }
+        public sealed record Source(WorkSourceKey Key, SourceKind Kind, long Version) : SchedulerResource(Version, null);
+    }
     public sealed record BootstrapStatus(PersonalWorkspaceStatus Status, Guid AuthorityReceipt) : WorkspaceProjection;
     public sealed record BootstrapClaim(PersonalWorkspaceClaim Claim, Guid AuthorityReceipt) : WorkspaceProjection;
 }

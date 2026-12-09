@@ -12,6 +12,8 @@ Residual V06 on the private milestone branch adds exact publication acknowledgem
 
 The Worker and CLI implement an exact-workspace delegated provider allowlist over the running installation registry. Offline scheduler, Kestrel and PostgreSQL 17 WASM checks cover the policy slice. Synthetic concurrency checks cover provider handoff and in-flight revocation. Physical PostgreSQL handoff qualification is pending. Portal integration and native qualification remain open. [Workspace provider eligibility](frontend/v06.1/workspace-provider-policy.md)
 
+Clarification and backlog reads now bind existing projections to the same scheduler revision, current recipient and source freshness at the durable response handoff. Source writes retain their current identity and epoch checks through commit. [Clarification and backlog evidence](verification/v06-clarification-backlog-delivery.md)
+
 ## V06 development handoff
 
 Self-identity disclosure keeps separate user and service grants and rechecks

@@ -30,6 +30,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
+            WorkspaceProjection.SchedulerResource.Clarification q => FormattableString.Invariant(
+                $"question:read/{q.Job:N}/{q.RequireMembership}/{q.Scope.Workspace.Length}:{q.Scope.Workspace}/{q.Scope.Task.Length}:{q.Scope.Task}/{q.Scope.Revision.Length}:{q.Scope.Revision}"),
+            WorkspaceProjection.SchedulerResource.BacklogPage p => FormattableString.Invariant($"workspace:read/backlog/{p.Workspace:N}/{p.After:N}/{p.Limit}"),
+            WorkspaceProjection.SchedulerResource.BacklogTask b => $"workspace:read/backlog/{b.Workspace:N}/{b.Task:N}",
+            WorkspaceProjection.SchedulerResource.Source s => FormattableString.Invariant(
+                $"workspace:admin/work-source/{s.Key.Workspace:N}/{s.Key.Connection:N}/{s.Key.Container.Length}:{s.Key.Container}/{s.Kind}"),
             WorkspaceProjection.RegisteredRun r => FormattableString.Invariant($"workflow:run/{r.View.Workspace:N}/{r.View.TaskId:N}/{r.View.Run:N}/{r.View.RegisteredRevision}/{r.View.Version}/{r.View.HistoryVersion}/{r.View.Page?.AfterVersion}/{r.View.Page?.Limit}"),
             WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}"),
             WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
@@ -48,6 +54,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var workspace = projection switch
         {
+            WorkspaceProjection.SchedulerResource.Clarification q when q.RequireMembership && Guid.TryParse(q.Scope.Workspace, out var id) => id,
+            WorkspaceProjection.SchedulerResource.BacklogPage p => p.Workspace,
+            WorkspaceProjection.SchedulerResource.BacklogTask b => b.Workspace,
+            WorkspaceProjection.SchedulerResource.Source s => s.Key.Workspace,
             WorkspaceProjection.RegisteredRun r => r.View.Workspace,
             WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
             WorkspaceProjection.EngineeringOutput e => e.Workspace,
@@ -67,6 +77,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
             WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
             WorkspaceProjection.ProviderPolicy => GovernanceRule.RouteScope,
+            WorkspaceProjection.SchedulerResource.Clarification => GovernanceRule.ClarificationAuthority,
+            WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             _ => GovernanceRule.MembershipAuthority
         };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
@@ -162,6 +174,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.SchedulerResource resource:
+                return await ValidateSchedulerResourceAsync(db, actor, resource, ct);
             case WorkspaceProjection.RegisteredRun registered:
                 return await ValidateWorkspaceRunAsync(db,actor,registered.View,ct);
             case WorkspaceProjection.EngineeringRead presentation:

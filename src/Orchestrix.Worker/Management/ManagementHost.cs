@@ -201,7 +201,8 @@ public static class ManagementHost
             { CredentialEpoch = epoch is null ? null : epoch.Current };
             if (database!=null && scheduling is not IClarificationDecisionStore)
                 throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
-            var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
+            var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled,
+                epoch is null ? null : epoch.Current, requireDurableAuthority: true);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
                 new Uri($"https://127.0.0.1:{port}/team/callback"))
@@ -479,7 +480,8 @@ public static class ManagementHost
                 if (workflow is not null)
                     EngineeringWorkflowApi.Map(app, workflow, identity, Transport, requestEffects.Token);
                 if (backlog is not null)
-                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token);
+                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token,
+                        requireDurableAuthority: true);
             }
             telemetry?.Map(app, api);
             if (recoveredMembership is not null)
