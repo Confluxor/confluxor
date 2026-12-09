@@ -80,7 +80,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "providers" or "finance" or "governance" or "governance-rules"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "providers" or "finance" or "governance" or "governance-rules"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -186,7 +186,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "governance-rules"]:
                     path = "api/v1/platform/governance/rules"; break;
-                case ["platform", "configuration" or "observability" or "infrastructure" or "runtime" or "providers" or "finance" or "governance"]:
+                case ["platform", "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "providers" or "finance" or "governance"]:
                     path = $"api/v1/platform/{args[1]}"; break;
                 case ["workspace", "allowance", var allocation, var funding, var limit, var opening]
                     when Id(allocation, out var allocationId) && funding is "MeteredMonetary" or "PrepaidMonetaryCredit":

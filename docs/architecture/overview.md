@@ -4,6 +4,8 @@ A local owner activation and database fence authorize initial personal-workspace
 
 The optional static console and the CLI use the same Worker identity boundary. Installation grants resolve a linked principal and token scope independently of workspace membership. Catalogue discovery also checks an explicit deployment enrollment. Its bounded adapter returns only public model identifiers and does not acquire an execution-capable provider from the registry. PostgreSQL records scoped disclosure decisions. Provider, authentication, funding, execution, hosting, hardware, OS and topology remain separately selected. [Integrated management](../frontend/v06.1/integrated-management.md)
 
+Installation administrators with a separate queue grant can read the local Worker’s bounded diagnostic counts through the same durable disclosure boundary. The protected machine API retains exact diagnostic submissions and receipt lookups. [Queue authority and data flow](../frontend/v06.1/installation-queue.md)
+
 Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
 
 Delegated provider restrictions intersect current workspace authority with installation routing. The scheduler serializes allowlist revisions with membership and job state transitions and observes the current policy again at the pre-invocation fence. [Provider eligibility diagram and runtime contract](../frontend/v06.1/workspace-provider-policy.md#runtime-and-storage)

@@ -1791,6 +1791,21 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "e3673476fd01-1",
+      "component": "InstallationQueue",
+      "source": "pages/installation-queue.tsx",
+      "line": 23,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.queue"
+      ],
+      "authoredScenarios": [
+        "installation-queue.unit.tsx and independent installation-queue stock Worker and CLI fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "00d4cd647260-1",
       "component": "Members",
       "source": "pages/membership-admin.tsx",
@@ -2212,7 +2227,7 @@
       "element": "input",
       "labelHint": "<input value={task} onChange={event => { setTask(event.target.value); setTelemetry(''); action.clear(); }} maxLength={36}/>",
       "capabilityIds": [
-        "platform.queue"
+        "api-only.machine-queue"
       ],
       "authoredScenarios": [
         "headless machine credential scopes still separate observation and queue effects"
@@ -2227,7 +2242,7 @@
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" disabled={action.busy || !!task && !uuid(task)} onClick={() => send('PUT')}>",
       "capabilityIds": [
-        "platform.queue"
+        "api-only.machine-queue"
       ],
       "authoredScenarios": [
         "headless machine credential scopes still separate observation and queue effects"
@@ -2242,7 +2257,7 @@
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={action.busy || !uuid(task)} onClick={() => send('GET')}>",
       "capabilityIds": [
-        "platform.queue"
+        "api-only.machine-queue"
       ],
       "authoredScenarios": [
         "headless machine credential scopes still separate observation and queue effects"
@@ -2257,7 +2272,7 @@
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!uuid(task)} onClick={() => setTelemetry(task)}>",
       "capabilityIds": [
-        "platform.queue"
+        "api-only.machine-queue"
       ],
       "authoredScenarios": [
         "headless machine credential scopes still separate observation and queue effects"

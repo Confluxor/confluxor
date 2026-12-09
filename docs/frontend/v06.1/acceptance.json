@@ -12,7 +12,7 @@
     {
       "id": "auth.pkce",
       "interface": "shared",
-      "route": "/console/{user,admin}/\u2026",
+      "route": "/console/{user,admin}/…",
       "requiredPermission": "Registered public OAuth client",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Sign in and cancel",
@@ -46,7 +46,7 @@
     {
       "id": "auth.session",
       "interface": "shared",
-      "route": "/console/\u2026",
+      "route": "/console/…",
       "requiredPermission": "Verified OIDC session and current workspace membership",
       "identityScope": "One canonical principal across both modes",
       "interaction": "Sign out, expire, revoke or switch Admin and User mode",
@@ -77,7 +77,7 @@
     {
       "id": "workspace.select",
       "interface": "shared",
-      "route": "/console/{user,admin}/{workspace}/\u2026",
+      "route": "/console/{user,admin}/{workspace}/…",
       "requiredPermission": "workspace:read",
       "identityScope": "Verified current session for the selected application",
       "interaction": "Select from the current session directory, enter a workspace ID or follow a workspace link",
@@ -111,7 +111,7 @@
     {
       "id": "workspace.accept",
       "interface": "user",
-      "route": "/console/{user,admin}/{workspace}/\u2026",
+      "route": "/console/{user,admin}/{workspace}/…",
       "requiredPermission": "workspace:join",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Accept current invitation",
@@ -287,14 +287,52 @@
     {
       "id": "platform.queue",
       "interface": "admin",
-      "route": "Pending canonical installation grant in Admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.queue.read and platform:queue:read",
+      "identityScope": "Current, linked installation administrator with the queue grant",
+      "interaction": "Inspect aggregate synthetic diagnostic queue state and refresh the snapshot",
+      "endpoint": "GET /api/v1/platform/queue",
+      "request": "No query or body",
+      "response": "Version 1 with UTC observation time, readiness, capacity, queued and completed check counts",
+      "expectedVisible": "Bounded totals from the active local queue. No diagnostic identifiers, workspace state or machine credentials.",
+      "durableState": "Read only. Current queue state includes retained completed diagnostics.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current installation grant and identity, exact response digest, durable intent and server-side handoff",
+      "acceptance": {
+        "positive": "Authorized Admin and CLI retrieve the same bounded counts from the real queue.",
+        "negative": "Workspace role, generic observability, machine credentials, and withdrawn grants confer no aggregate read. Human queue access grants no machine effects or receipt lookup.",
+        "failureRecovery": "Refuse when evidence is unavailable, clear prior client data on read failure, and read the retained queue after recovery."
+      },
+      "automatedTest": "installation-queue.unit.tsx and independent installation-queue stock Worker and CLI fixtures",
+      "testClassification": "Component, Kestrel and CLI with real queue storage, and authored native installed Worker and durable journal",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-queue.unit.tsx :: accepts only bounded coherent queue facts and projects away identifiers",
+          "tests/installation-queue.unit.tsx :: loads the queue only with its verified installation grant",
+          "tests/installation-queue.unit.tsx :: refreshes aggregate counts without machine controls and clears them during outages",
+          "tests/installation-queue.unit.tsx :: withdraws the queue panel after the current installation grant is removed"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/installation-queue/Queue.csproj",
+        "tests/independent/installation-queue/installed.py"
+      ]
+    },
+    {
+      "id": "api-only.machine-queue",
+      "interface": "admin",
+      "route": "Protected machine API",
       "requiredPermission": "Management reader/submitter",
       "identityScope": "Instance management credential",
       "interaction": "Submit queue check, check status, view telemetry",
       "endpoint": "PUT, GET /api/v1/tasks/{id}; GET /api/v1/tasks/{id}/telemetry",
       "request": "Exact diagnostic GUID; no body",
       "response": "TaskReceipt or optional telemetry projection",
-      "expectedVisible": "Existing headless result under its existing authority; Admin projection requires the canonical installation contract.",
+      "expectedVisible": "Headless status and telemetry for known local diagnostic receipts.",
       "durableState": "One local check, completed receipt",
       "financialConsequences": "None",
       "governanceEvidence": "Existing API scope and outcome evidence",
@@ -305,10 +343,15 @@
       },
       "automatedTest": "headless machine credential scopes still separate observation and queue effects",
       "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
-      "environmentA": "authoritative-contract-pending",
-      "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "status": "api-only",
+      "environmentA": "synthetic-preexisting-predicate",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: headless machine credential scopes still separate observation and queue effects"
+        ]
+      }
     },
     {
       "id": "platform.provider-observe",

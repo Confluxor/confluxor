@@ -2,6 +2,7 @@
 
 ## Private V06 and V06.1 integration
 
+- Add a granted installation diagnostic queue observation in Admin, the CLI and the Worker API. [Queue access](docs/frontend/v06.1/installation-queue.md)
 - Add a bounded personal provider evidence view for exact assigned runs across the Worker, CLI and portal. [Assigned-run provider evidence](docs/frontend/v06.1/personal-provider-evidence.md)
 - Add versioned workspace provider allowlists through scoped Worker and CLI operations. Recheck the current allowlist before admission, fallback, dispatch and provider invocation.
 - Add installation-controlled metadata discovery, versioned workspace display names and bounded personal run governance across the Worker, CLI and portal.

@@ -5,6 +5,9 @@ namespace Orchestrix.Worker.Management;
 
 public sealed record TaskReceipt(Guid Id, string State);
 
+internal sealed record QueueObservation(int Version, DateTimeOffset ObservedAtUtc, bool Ready,
+    int Capacity, int QueuedChecks, int CompletedChecks);
+
 // One process owns an operator-provisioned local state directory. Each successful
 // replacement publishes the entire bounded snapshot before acknowledging a change.
 public sealed class QueueState : IDisposable
@@ -49,6 +52,16 @@ public sealed class QueueState : IDisposable
     }
 
     public bool Ready { get { lock (gate) return ready && !failed; } }
+
+    internal QueueObservation Observe()
+    {
+        lock (gate)
+        {
+            if (failed) throw new InvalidOperationException("Queue observation is unavailable.");
+            var completed = tasks.Values.Count(entry => entry.Complete);
+            return new(1, DateTimeOffset.UtcNow, ready, capacity, tasks.Count - completed, completed);
+        }
+    }
 
     public void Start()
     {

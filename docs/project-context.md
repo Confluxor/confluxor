@@ -57,6 +57,8 @@ After cce9b1b the owner authorized the exact fixture changes and one isolated po
 
 Development began from private main c4088d8. Scoped Linux fixtures verified governance retention, restored workflow state with replacement credentials, installed cross-client approval and bounded member listing. Keep all intermediate receipts tied to their tested revision. The [development report](implementation/milestone-v06.md) records the active branch, every requirement, protected-test decisions, missing platform evidence and cumulative qualification. The earlier R-OBS-026 and exact-candidate gates remain open.
 
+The V06.1 Admin diagnostic queue reads bounded local totals through the Worker and CLI. Current installation authority and the durable handoff gate the aggregate. Focused verification is distinct from installed Worker and browser qualification. [Queue documentation and evidence](frontend/v06.1/installation-queue.md)
+
 Assigned-run provider evidence links a retained attributed dispatch event to its immutable checkpoint and exact persisted execution. The portal and CLI share the Worker disclosure boundary. Focused HTTP/CLI, SQL and UI fixture checks are separate from native PostgreSQL and integrated browser qualification. [Scope and evidence](frontend/v06.1/personal-provider-evidence.md)
 
 ## Current roadmap authority
