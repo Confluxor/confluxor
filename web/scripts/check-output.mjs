@@ -87,6 +87,8 @@ export function checkOutput(
       "countdown.js",
       "images/share.svg",
       "images/share.png",
+      "images/portal-admin.png",
+      "images/portal-user.png",
       ...diagrams.map((id) => `diagrams/${id}.svg`),
     ].map(assetName),
   ]);
@@ -128,6 +130,9 @@ export function checkOutput(
     internalChecks: 0,
     externalChecks: 0,
   };
+  const portalImages = new Set(
+    ["images/portal-admin.png", "images/portal-user.png"].map(assetName),
+  );
   for (const [path, buffer] of outputs) {
     metrics.total += size(buffer);
     if (path.endsWith(".png") || /\.(?:svg|webp|jpg|avif)$/.test(path)) {
@@ -138,6 +143,11 @@ export function checkOutput(
       assert.equal(buffer.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
       assert.equal(buffer.readUInt32BE(16), 1200);
       assert.equal(buffer.readUInt32BE(20), 630);
+    }
+    if (portalImages.has(path)) {
+      assert.equal(buffer.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.equal(buffer.readUInt32BE(16), 1920);
+      assert.equal(buffer.readUInt32BE(20), 1080);
     }
     if (path.endsWith(".png") || /\.(?:webp|jpg|avif)$/.test(path)) continue;
     const body = buffer.toString("utf8");

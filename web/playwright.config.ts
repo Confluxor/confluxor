@@ -12,7 +12,7 @@ export default defineConfig({
   forbidOnly: true,
   updateSnapshots: "none",
   outputDir: ".reports/prelaunch/playwright-results",
-  snapshotPathTemplate: `{testDir}/visual/refined-hybrid-v1/${process.platform}-${process.arch}/{arg}{ext}`,
+  snapshotPathTemplate: `{testDir}/visual/refined-hybrid-v1-portal/${process.platform}-${process.arch}/{arg}{ext}`,
   reporter: [
     ["list"],
     ["json", { outputFile: ".reports/prelaunch/playwright.json" }],

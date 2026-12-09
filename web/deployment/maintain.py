@@ -52,7 +52,7 @@ def load_candidate(report):
     archive = report / "final-envelope/site.zip"
     artifact = sha(archive.read_bytes())
     inspect(archive.read_bytes(), artifact, revision)
-    proposal_path = WEB / "tests/visual/refined-hybrid-v1/proposal.json"
+    proposal_path = WEB / "tests/visual/refined-hybrid-v1-portal/proposal.json"
     proposal = sha(proposal_path.read_bytes())
     require(proposal_path.with_name("owner-approved.sha256").read_text().strip() == proposal,
             "Exact visual approval is required")

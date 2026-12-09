@@ -48,14 +48,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$REVISION"
           TREE=$(git rev-parse HEAD^{tree})
-          PROPOSAL_SHA=$(cat web/tests/visual/refined-hybrid-v1/owner-approved.sha256)
+          PROPOSAL_SHA=$(cat web/tests/visual/refined-hybrid-v1-portal/owner-approved.sha256)
           [[ "$PROPOSAL_SHA" =~ ^[a-f0-9]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/review"
           gh api "repos/$GITHUB_REPOSITORY/git/blobs/$ARTIFACT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/review/site.zip"
           gh api "repos/$GITHUB_REPOSITORY/git/blobs/$RECEIPT_BLOB" --jq '.content' | base64 -d > "$RUNNER_TEMP/native.json"
           printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip" \
             "$RECEIPT_SHA" "$RUNNER_TEMP/native.json" \
-            "$PROPOSAL_SHA" web/tests/visual/refined-hybrid-v1/proposal.json | sha256sum --check --strict
+            "$PROPOSAL_SHA" web/tests/visual/refined-hybrid-v1-portal/proposal.json | sha256sum --check --strict
           jq -e --arg r "$REVISION" --arg t "$TREE" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
             .revision==$r and .tree==$t and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
             (.infrastructure_sha256|test("^[a-f0-9]{64}$")) and

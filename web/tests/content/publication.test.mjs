@@ -124,10 +124,14 @@ test("pre-launch output is discoverable and every public resource remains closed
       /Orchestrate AI\.\s*<span[^>]*>Keep engineering in control\./,
     );
     assert.match(read("roadmap/index.html"), /V1\.0 capabilities/);
-    assert.doesNotMatch(
-      read("portal/index.html"),
-      /<figure\b|portal-(?:admin|user)\.svg/,
+    const portal = read("portal/index.html");
+    assert.equal(
+      (portal.match(/Design preview with synthetic data/g) ?? []).length,
+      2,
     );
+    assert.match(portal, /portal-admin[\w.-]*\.png/);
+    assert.match(portal, /portal-user[\w.-]*\.png/);
+    assert.doesNotMatch(portal, /portal-(?:admin|user)\.svg/);
     for (const path of [
       "index.html",
       "architecture/index.html",

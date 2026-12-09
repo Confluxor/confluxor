@@ -25,7 +25,7 @@ The site uses authored guides and a finite navigation allowlist. Product and par
 
 Implemented evidence is scoped to the referenced paths. Move an item from qualification pending only after the exact relevant evidence is adopted. Confirm V06 Core and V06.1 portal acceptance, V07 packaging, V08 native or hosted scope, V09 documentation/inventory reconciliation, V10 release candidate and governance, and V11 assurance before any corresponding publication claim. Keep synthetic results, live provider results and deployment acceptance distinct.
 
-Use only exact, owner-approved portal imagery with credible synthetic data, accurate product scope and accessible descriptions. Label generated views as design previews. The older Orchestrix mockups and native fixture captures do not represent the final Confluxor portal. The portal page identifies production screenshots as Coming Soon.
+The portal page shows the Admin Overview and User Engineering Workspace rendered by the integrated V06.1 application against isolated synthetic records. Both are captioned as design previews and link to the full 1920 × 1080 images. The preview applies the approved Refined Hybrid colours and wordmark at capture time. Publish only owner-reviewed images and replace them with qualified production captures when available.
 
 ## Pre-launch editorial review
 
