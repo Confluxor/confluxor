@@ -8,7 +8,7 @@ button,select,input,textarea{border:1px solid var(--line);background:var(--surfa
 button,select{min-height:38px;padding:6px 12px}
 button{cursor:pointer;font-weight:650}
 button:disabled{opacity:.58;cursor:default}
-button:not(:disabled):hover{background:var(--subtle)}
+button:not(:disabled):not(.primary):hover{background:var(--subtle)}
 button.primary{color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
 button.primary:not(:disabled):hover{filter:brightness(.92)}
 button.quiet{background:transparent;border-color:transparent}
