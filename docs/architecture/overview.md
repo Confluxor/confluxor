@@ -30,6 +30,11 @@ An enrolled POSIX identity transition holds the operator epoch while the stock v
 
 An opt-in POSIX provider withdrawal uses the exclusive credential lease to fence local invocation before retiring the selected version. The new epoch retains that UUID while the independent upstream denial evidence gates activation. [Provider withdrawal](../verification/v06-provider-credential-withdrawal.md)
 
+For strict typed work-source HTTPS, libcurl owns the selected TLS connection
+and stock .NET provides HTTP/1.1 framing. The scheduler writer and shared
+credential lease cover each nonblocking send. Response reads run outside the
+writer. [Source transport boundary](../verification/v06-work-source-invocation.md)
+
 The management cancellation, incident and reporting write paths pass
 the current HTTP identity into their trusted effect boundary. Native
 Windows single-archive recipient rotation reuses the existing private NTFS

@@ -166,10 +166,9 @@ internal static class WorkSourceConfiguration
 
     private static HttpClient CreateGuardedHybridClient()
     {
-        // Preserve the deployment's pinned-library admission. The existing transfer ABI
-        // queues native work and offers no acknowledgement before the HTTP request is sent.
-        _ = HybridCurlTransport.RequireConfigured();
-        return new WorkSourceTransport.UnsupportedHybridClient();
+        var source = HybridCurlTransport.RequireConfigured().Source;
+        return source == null ? new WorkSourceTransport.UnsupportedHybridClient() :
+            new WorkSourceTransport.HybridClient(new WorkSourceHybridHandler(source.ConnectAsync));
     }
 
     private static SocketsHttpHandler CreateClassicalHandler() => new()

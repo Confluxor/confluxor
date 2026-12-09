@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+Stock GitHub and Jira reads can select the pinned split libcurl/OpenSSL ABI and hold source and credential authority through actual HTTPS writes. Eight disposable strict wire cases passed. Native PostgreSQL and target artifact custody remain separate. [Typed work-source transport](verification/v06-work-source-invocation.md)
+
 An optional POSIX provider withdrawal records an exact retired UUID and requires an independently pinned upstream denial observation. The strict stock gateway and disposable HTTPS issuer passed the interrupted recovery fixture. Third-party issuer administration and composed ingress remain open. [Provider withdrawal](verification/v06-provider-credential-withdrawal.md)
 
 The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings, personal provisioning, workspace naming, installed provider model discovery and bounded personal-run governance. The authenticated console and headless CLI share Worker operations. The owner reported 119 native website cases passing at `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Branding, final website selection and visual baseline approval remain owner decisions. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)

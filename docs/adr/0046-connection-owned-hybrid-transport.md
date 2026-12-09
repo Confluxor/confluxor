@@ -5,12 +5,18 @@ installed Npgsql path remains the supported driver. An independently maintained
 pre-authentication API must supply the required group before a strict PostgreSQL
 profile can become available. The earlier proposal tables are historical.
 
-The candidate has an optional libcurl/OpenSSL adapter for signed gateway,
-signed native and typed work-source HTTPS, a loopback mutually authenticated
-Envoy hop, and a strict singleton OpenSSH profile for the existing supervised
-guest execution path. Git-owned network protocols have independent qualification.
+The candidate implements optional libcurl/OpenSSL for signed gateway and
+signed native HTTPS, and a distinct split ABI for guarded typed GitHub and
+Jira HTTPS. It also implements a loopback mutually authenticated Envoy hop
+and a strict singleton OpenSSH profile for the existing supervised guest
+execution path. Git-owned network protocols have independent qualification.
+The typed work-source ABI verifies the actual TLS connection before HTTP and
+holds current source and credential authority through each bounded write.
+Older gateway-only bridge artifacts refuse strict work-source requests.
+Independent native ABI and target qualification remain open.
 [Exact approval](../verification/v06-owner-approvals/owner-architecture-approval.txt)
 · [Supported surfaces and evidence](../deployment/v06-approved-mechanisms.md)
+· [Typed source boundary](../verification/v06-work-source-invocation.md#versioned-native-bridge-assessment)
 
 **Historical proposal status** Strict hybrid was unavailable in the earlier routes.
 

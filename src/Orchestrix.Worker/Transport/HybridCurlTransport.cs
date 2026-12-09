@@ -16,8 +16,10 @@ internal sealed class HybridCurlTransport
         Environment.GetEnvironmentVariable("ORCHESTRIX_HYBRID_CURL_SHA256")));
 
     private readonly Transfer transfer;
+    internal HybridCurlSource? Source { get; }
 
-    private HybridCurlTransport(Transfer transfer) => this.transfer = transfer;
+    private HybridCurlTransport(Transfer transfer, HybridCurlSource? source) =>
+        (this.transfer, Source) = (transfer, source);
 
     internal static HybridCurlTransport RequireConfigured() => Configured.Value;
 
@@ -47,7 +49,7 @@ internal sealed class HybridCurlTransport
             var transfer = Marshal.GetDelegateForFunctionPointer<Transfer>(NativeLibrary.GetExport(handle, "ox_curl_transfer"));
             if (initialize() != 1)
                 throw new InvalidOperationException("The native HTTPS library has an unsupported backend or version.");
-            return new(transfer);
+            return new(transfer, HybridCurlSource.TryLoad(handle));
         }
         catch
         {

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#if defined(_WIN32)
+#include <winsock2.h>
+#else
+#include <sys/socket.h>
+#endif
 #include <curl/curl.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -167,4 +172,114 @@ done:
     curl_easy_cleanup(easy);
     curl_slist_free_all(list);
     return result;
+}
+#undef SET
+
+/* Separate ABI for a guarded, bodyless connector request. The caller owns
+ * HTTP framing and retains this exact authenticated connection until close. */
+EXPORT void *ox_curl_source_open_v1(const char *url, const unsigned char *root, int root_length,
+    const char *connect_to, cancel_fn cancel)
+{
+    if (!url || !cancel || root_length < 0 || getenv("SSLKEYLOGFILE"))
+        return NULL;
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return NULL;
+    struct transfer transfer = { easy, NULL, NULL, cancel, 0 };
+    struct curl_blob ca = { (void *)root, (size_t)root_length, CURL_BLOB_COPY };
+    struct curl_slist *destination = NULL;
+    curl_socket_t socket = CURL_SOCKET_BAD;
+    if (connect_to) {
+        destination = curl_slist_append(NULL, connect_to);
+        if (!destination)
+            goto failed;
+    }
+
+#define SET(option, value) do { if (curl_easy_setopt(easy, option, value)) goto failed; } while (0)
+    SET(CURLOPT_URL, url);
+    SET(CURLOPT_PROTOCOLS_STR, "https");
+    SET(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    SET(CURLOPT_CONNECT_ONLY, 1L);
+    SET(CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_3 | CURL_SSLVERSION_MAX_TLSv1_3);
+    SET(CURLOPT_SSL_EC_CURVES, "X25519MLKEM768");
+    SET(CURLOPT_SSL_VERIFYPEER, 1L);
+    SET(CURLOPT_SSL_VERIFYHOST, 2L);
+    if (root_length)
+        SET(CURLOPT_CAINFO_BLOB, &ca);
+    SET(CURLOPT_SSL_SESSIONID_CACHE, 0L);
+    SET(CURLOPT_FRESH_CONNECT, 1L);
+    SET(CURLOPT_FOLLOWLOCATION, 0L);
+    SET(CURLOPT_PROXY, "");
+    SET(CURLOPT_NETRC, CURL_NETRC_IGNORED);
+    SET(CURLOPT_NOSIGNAL, 1L);
+    SET(CURLOPT_CONNECTTIMEOUT_MS, 5000L);
+    SET(CURLOPT_TIMEOUT_MS, 5000L);
+    if (destination)
+        SET(CURLOPT_CONNECT_TO, destination);
+    SET(CURLOPT_PREREQFUNCTION, before_request);
+    SET(CURLOPT_PREREQDATA, &transfer);
+    SET(CURLOPT_NOPROGRESS, 0L);
+    SET(CURLOPT_XFERINFOFUNCTION, check_cancel);
+    SET(CURLOPT_XFERINFODATA, &transfer);
+    if (curl_easy_perform(easy) || !transfer.admitted || cancel() ||
+        curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &socket) || socket == CURL_SOCKET_BAD)
+        goto failed;
+
+    /* No managed callbacks or temporary buffers survive connection setup. */
+    SET(CURLOPT_CONNECT_TO, NULL);
+    SET(CURLOPT_NOPROGRESS, 1L);
+    SET(CURLOPT_XFERINFOFUNCTION, NULL);
+    SET(CURLOPT_XFERINFODATA, NULL);
+    SET(CURLOPT_PREREQFUNCTION, NULL);
+    SET(CURLOPT_PREREQDATA, NULL);
+#undef SET
+    curl_slist_free_all(destination);
+    return easy;
+
+failed:
+    curl_easy_cleanup(easy);
+    curl_slist_free_all(destination);
+    return NULL;
+}
+
+static void abort_source_socket(CURL *easy)
+{
+    curl_socket_t socket = CURL_SOCKET_BAD;
+    if (curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &socket) == CURLE_OK && socket != CURL_SOCKET_BAD) {
+#if defined(_WIN32)
+        shutdown(socket, SD_BOTH);
+#else
+        shutdown(socket, SHUT_RDWR);
+#endif
+    }
+}
+
+EXPORT int ox_curl_source_send_v1(void *handle, const unsigned char *bytes, int length)
+{
+    size_t count = 0;
+    if (!handle || !bytes || length <= 0 || length > 128 * 1024)
+        return -1;
+    CURLcode result = curl_easy_send(handle, bytes, (size_t)length, &count);
+    if (result == CURLE_OK && count == (size_t)length)
+        return length;
+    /* Stop the physical socket before the caller releases custody. Cleanup
+     * cannot flush a partially buffered TLS record after a terminal send. */
+    abort_source_socket(handle);
+    return -1;
+}
+
+EXPORT int ox_curl_source_receive_v1(void *handle, unsigned char *bytes, int length)
+{
+    size_t count = 0;
+    if (!handle || !bytes || length <= 0 || length > 16 * 1024)
+        return -1;
+    CURLcode result = curl_easy_recv(handle, bytes, (size_t)length, &count);
+    return result == CURLE_OK ? (int)count : result == CURLE_AGAIN ? -2 : -1;
+}
+
+EXPORT void ox_curl_source_close_v1(void *handle)
+{
+    if (handle)
+        abort_source_socket(handle);
+    curl_easy_cleanup(handle);
 }
