@@ -78,7 +78,13 @@ internal static class WorkspaceApi
             var actor = Actor(context, "workspace:admin");
             if (actor is null) return Results.Unauthorized();
             var history = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
-            return history.HasValue ? Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent) : await HiddenDenial(context, actor.PrincipalId);
+            if (!history.HasValue) return await HiddenDenial(context, actor.PrincipalId);
+            context.Response.Headers.CacheControl = "no-store";
+            if (storage is IWorkspaceResponseDelivery)
+                return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
+                    new WorkspaceProjection.History(workspace, history.Value.Length), () => Actor(context, "workspace:admin") == actor,
+                    history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent);
+            return Results.Json(history.Value, LegacyCreditJson.Default.ImmutableArrayMembershipEvent);
         });
 
         app.MapPost(route + "/invitations/accept", (HttpContext context, Guid workspace, long revision) =>

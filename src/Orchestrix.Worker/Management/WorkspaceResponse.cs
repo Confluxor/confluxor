@@ -17,7 +17,8 @@ internal static class WorkspaceResponse
         try
         {
             var status = await delivery.DeliverWorkspaceResponseAsync(actor, projection, bytes, currentIdentity, BeginWrite, context.RequestAborted);
-            return status switch { SchedulingStatus.Applied => Results.Empty, SchedulingStatus.Conflict => Results.Conflict(), _ => Results.NotFound() };
+            return status switch { SchedulingStatus.Applied => Results.Empty, SchedulingStatus.Conflict => Results.Conflict(),
+                SchedulingStatus.Deferred => Results.StatusCode(503), _ => Results.NotFound() };
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or PostgreSqlPersistenceException)
         {

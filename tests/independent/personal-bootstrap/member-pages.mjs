@@ -38,3 +38,30 @@ export async function verifyMemberPage(db, sourceUrl, lineage) {
     }
     return passed;
 }
+
+export async function verifyHistoryCheckpoint(db, sourceUrl, lineage) {
+    const source = await readFile(sourceUrl, 'utf8');
+    const code = source.split('private static async Task<HistoryCheckpoint> HistoryCheckpointAsync')[1];
+    const query = code.match(/"""\s*([\s\S]*?)\s*"""/)[1];
+    const workspace = randomUUID(), owner = randomUUID(), other = randomUUID();
+    const read = async () => (await db.query(query, [workspace], {rowMode:'array'})).rows[0].map(Number);
+    const append = (id, person, role, actor) => db.query(
+        'INSERT INTO orchestration.workspace_membership_events VALUES($1,$2,1,$3,1,$4,clock_timestamp())',
+        [id,person,role,actor]);
+    const advance = () => db.exec('UPDATE orchestration.scheduler_state SET version=version+1 WHERE singleton');
+    const check = (name, actual, expected) => {
+        assert.deepEqual(actual,expected,name);
+        console.log('PASS membership history '+lineage+' '+name);
+    };
+    await db.exec('BEGIN');
+    try {
+        const [revision, count] = await read();
+        check('empty scoped history',count,0);
+        await append(workspace,owner,1,null); await advance();
+        check('initial captured revision and event count',await read(),[revision+1,1]);
+        await append(other,randomUUID(),1,null); await advance();
+        check('unrelated changes require a new observation without changing the page',await read(),[revision+2,1]);
+        await append(workspace,randomUUID(),0,owner); await advance();
+        check('later workspace event invalidates prior complete history',await read(),[revision+3,2]);
+    } finally { await db.exec('ROLLBACK'); }
+}

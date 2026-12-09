@@ -16,6 +16,9 @@ internal static class BoundedHandoffChecks
         builder.WebHost.UseKestrel(o=>o.Listen(IPAddress.Loopback,0));
         await using var server=builder.Build();
         server.MapGet("/sealed",(HttpContext ctx)=>BoundedResponseHandoff.WriteAsync(ctx,bytes));
+        var large = new byte[2*1024*1024+7];
+        new Random(506).NextBytes(large);
+        server.MapGet("/history", (HttpContext ctx)=>BoundedResponseHandoff.WriteAsync(ctx,large));
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(8));
         await server.StartAsync(deadline.Token);
         try
@@ -25,6 +28,9 @@ internal static class BoundedHandoffChecks
             var received=await http.GetByteArrayAsync(address+"/sealed",deadline.Token);
             if(!bytes.SequenceEqual(received)) throw new InvalidOperationException("Loopback transport lost sealed bytes.");
             Console.WriteLine("PASS real loopback Kestrel receives exact sealed response");
+            var stream=await http.GetByteArrayAsync(address+"/history",deadline.Token);
+            if(!large.SequenceEqual(stream)) throw new InvalidOperationException("Large history boundary changed bytes.");
+            Console.WriteLine("PASS complete multimegabyte historical response across bounded writes");
         }
         finally { await server.StopAsync(deadline.Token); }
 
