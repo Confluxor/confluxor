@@ -45,7 +45,9 @@ through a digest. The response gate separately requires current authority
 and active Administrator membership before returning those receipt fields.
 
 If the response is uncertain, retry the same command while its authority
-is current. If the grant has changed, inspect the normal workspace directory
+is current. Admin keeps its unresolved command for the same signed-in human
+and exact grant activation when routine authorization refreshes remount the
+panel. Signing out clears it. If the grant has changed, inspect the normal workspace directory
 with the currently verified membership before submitting new work. The
 original receipt cannot be requested under stale or withdrawn authority.
 

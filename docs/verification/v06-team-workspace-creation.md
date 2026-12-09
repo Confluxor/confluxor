@@ -17,7 +17,8 @@ funding defaults or existing migration bytes were changed.
   refusal, stale conflicts, withdrawal after commit, absent cross-actor
   receipt, and client parity.
 - The portal fixture verifies grant selection, exact receipt decoding and
-  retry of a lost response with the original operation.
+  retry of a lost response with the original operation, including after a
+  panel remount and across independent authority boundaries.
 - PostgreSQL 17 WASM exercises both migration variants, the exact canonical
   membership and name inserts, replay lookup and name projection, runtime
   access limits, rollback of overlapping receipt and workspace conflicts,
@@ -36,8 +37,8 @@ npm --prefix frontend/portal run build
 The focused .NET build exited 0 with eight project outputs, two existing
 NuGet warnings and zero compiler warnings or errors. The loopback and CLI
 fixture exited 0 with 10 checks passed. Both PostgreSQL 17.5 WASM migration
-variants passed 12 SQL checks each. The portal suite exited 0 with 720 tests
-passed, including the three focused team creation cases. Portal build and
+variants passed 12 SQL checks each. The portal suite exited 0 with 721 tests
+passed, including the four focused team creation cases. Portal build and
 lint exited 0. Asset-budget qualification belongs to the integrated portal.
 
 On paths with symlinked macOS temporary directories, use an existing private

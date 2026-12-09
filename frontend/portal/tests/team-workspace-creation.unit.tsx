@@ -35,8 +35,7 @@ it('retries the same normalized, exactly bound request after an unavailable resu
     return writes.length === 1 ? new Response(null, { status: 503 }) :
       new Response(JSON.stringify({ operation: body.operation, workspace, revision: 1 }), { status: 200 });
   });
-  const boundary = createScope('synthetic', '', vi.fn(), new AbortController().signal);
-  render(<DataScope scope={boundary.scope}><TeamWorkspaceCreation grantRevision={revision}/></DataScope>);
+  openPanel(new AbortController().signal);
   fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: ' R&D ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
   await screen.findByRole('alert');
@@ -48,4 +47,50 @@ it('retries the same normalized, exactly bound request after an unavailable resu
     expectedGrantRevision: revision, displayName: 'R&D',
   });
   expect(writes[1]).toEqual(writes[0]);
+});
+
+
+function openPanel(lifetime: AbortSignal, actor = principal, grantRevision = revision) {
+  const boundary = createScope('synthetic', '', vi.fn(), lifetime);
+  const panel = render(<DataScope scope={boundary.scope}>
+    <TeamWorkspaceCreation lifetime={lifetime} principal={actor} grantRevision={grantRevision}/>
+  </DataScope>);
+  return () => { panel.unmount(); boundary.dispose(); };
+}
+
+it('reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority', async () => {
+  const writes: unknown[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, options) => {
+    const body = JSON.parse(String(options?.body));
+    writes.push(body);
+    if (writes.length === 1) return new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
+    });
+    return new Response(JSON.stringify({ operation: body.operation, workspace, revision: 1 }), { status: 200 });
+  });
+  const life = new AbortController();
+  const initial = openPanel(life.signal);
+  fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Unconfirmed team' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  initial();
+
+  for (const [actor, grant, lifetime] of [
+    [workspace, revision, life.signal], [principal, 'c'.repeat(64), life.signal],
+    [principal, revision, new AbortController().signal],
+  ] as const) {
+    const other = openPanel(lifetime, actor, grant);
+    expect(screen.queryByRole('button', { name: 'Retry creation' })).toBeNull();
+    expect((screen.getByLabelText('Workspace name') as HTMLInputElement).value).toBe('');
+    other();
+  }
+
+  const revalidated = openPanel(life.signal);
+  expect((screen.getByLabelText('Workspace name') as HTMLInputElement).value).toBe('Unconfirmed team');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry creation' }));
+  await screen.findByText(workspace);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  revalidated();
+  life.abort();
 });

@@ -181,7 +181,8 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
     {access.grants.has(queueGrant) && <InstallationQueue/>}
     {access.grants.has(trustGrant) && <InstallationTrust/>}
-    {access.grants.has(teamWorkspaceGrant) && <TeamWorkspaceCreation grantRevision={access.revisions.get(teamWorkspaceGrant)!}/>}
+    {access.grants.has(teamWorkspaceGrant) && <TeamWorkspaceCreation grantRevision={access.revisions.get(teamWorkspaceGrant)!}
+      principal={access.session.principal!} lifetime={access.session.life.signal}/>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
