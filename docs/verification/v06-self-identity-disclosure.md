@@ -51,7 +51,7 @@ or inference is involved.
 
 ```sh
 dotnet build tests/independent/self-identity-disclosure/SelfIdentityDisclosureChecks.csproj \
-  --disable-build-servers -m:1 --artifacts-path /tmp/orchestrix-self-identity -p:NuGetAudit=false
+  --disable-build-servers -m:1 --artifacts-path /tmp/orchestrix-self-identity
 dotnet /tmp/orchestrix-self-identity/bin/SelfIdentityDisclosureChecks/debug/Orchestrix.Workflows.Tests.dll
 ```
 

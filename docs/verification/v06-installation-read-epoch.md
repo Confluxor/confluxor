@@ -30,7 +30,7 @@ zero body bytes after withdrawal at response start.
 
 ```sh
 dotnet build tests/independent/installation-read-epoch/InstallationReadEpochChecks.csproj \
-  --disable-build-servers -m:1 --artifacts-path /tmp/orchestrix-installation-read-epoch -p:NuGetAudit=false
+  --disable-build-servers -m:1 --artifacts-path /tmp/orchestrix-installation-read-epoch
 TMPDIR=/private/tmp dotnet /tmp/orchestrix-installation-read-epoch/bin/InstallationReadEpochChecks/debug/Orchestrix.Workflows.Tests.dll
 ```
 

@@ -29,7 +29,7 @@ class CompatibleWorkSourceTls(unittest.TestCase):
         cls.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         cls.tls.set_alpn_protocols(["http/1.1"])
         cls.tls.load_cert_chain(cls.certificate, private_key)
-        build = subprocess.run([cls.dotnet, "build", "-m:1", "-p:NuGetAudit=false", str(PROJECT)],
+        build = subprocess.run([cls.dotnet, "build", "-m:1", str(PROJECT)],
                                capture_output=True, text=True, timeout=60)
         if build.returncode:
             raise RuntimeError(build.stdout + build.stderr)

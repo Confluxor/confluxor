@@ -21,7 +21,7 @@ lookup and superseding withdrawal.
 
 ```sh
 dotnet build tests/independent/workspace-provider-delegations/WorkspaceProviderDelegationChecks.csproj \
-  --disable-build-servers -m:1 -p:NuGetAudit=false
+  --disable-build-servers -m:1
 TMPDIR=/private/tmp dotnet tests/independent/workspace-provider-delegations/bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll
 node tests/independent/workspace-provider-delegations/postgres-wasm.mjs /path/to/vetted-pglite/dist/index.js
 npm --prefix frontend/portal test -- tests/workspace-provider-delegations.unit.tsx

@@ -15,6 +15,8 @@ python3 -I -B tests/independent/recovery/management-oidc-cutover/check.py \
 python3 -I -B tests/independent/recovery/credential-epoch/check.py
 ```
 
+Run `python3 -I -B tests/independent/recovery/management-oidc-cutover/run.py` from the checkout to build both exact inputs and execute the signed witnesses.
+
 The focused fixture passed all 21 checks on Darwin ARM64 with exit 0.
 Coverage includes same-issuer key replacement, cross-issuer observation
 and rollback, revoked-principal refusal, old process fencing, exact
