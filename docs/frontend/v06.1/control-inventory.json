@@ -2112,7 +2112,7 @@
       ],
       "authoredScenarios": [
         "installation read authority opens independent of workspace",
-        "headless machine credential scopes; retained instance observations component test"
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "retained component pending canonical installation authority"
     },
@@ -2129,7 +2129,7 @@
       ],
       "authoredScenarios": [
         "installation read authority opens independent of workspace",
-        "headless machine credential scopes; retained instance observations component test"
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "retained component pending canonical installation authority"
     },
@@ -2146,7 +2146,7 @@
       ],
       "authoredScenarios": [
         "installation read authority opens independent of workspace",
-        "headless machine credential scopes; retained instance observations component test"
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "retained component pending canonical installation authority"
     },
@@ -2161,7 +2161,7 @@
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "headless machine credential scopes; retained instance observations component test"
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "retained component pending canonical installation authority"
     },
@@ -2176,7 +2176,7 @@
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "headless machine credential scopes; retained instance observations component test"
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "retained component pending canonical installation authority"
     },
@@ -2462,6 +2462,51 @@
       ],
       "authoredScenarios": [
         "reviewed outcome confirmation and correction"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b7c88688a39d-1",
+      "component": "RuntimeHistory",
+      "source": "pages/runtime-history.tsx",
+      "line": 71,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
+      "capabilityIds": [
+        "platform.runtime"
+      ],
+      "authoredScenarios": [
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0b606855c898-1",
+      "component": "RuntimeHistory",
+      "source": "pages/runtime-history.tsx",
+      "line": 72,
+      "element": "select",
+      "labelHint": "<select value={refresh} onChange={e=>setRefresh(Number(e.target.value))}>",
+      "capabilityIds": [
+        "platform.runtime"
+      ],
+      "authoredScenarios": [
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "cd53e7b8d728-1",
+      "component": "RuntimeHistory",
+      "source": "pages/runtime-history.tsx",
+      "line": 80,
+      "element": "select",
+      "labelHint": "<select value={metric} onChange={event=>setMetric(event.target.value as Metric)}>",
+      "capabilityIds": [
+        "platform.runtime"
+      ],
+      "authoredScenarios": [
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow"
       ],
       "verification": "control-level execution pending"
     },
@@ -3349,7 +3394,7 @@
         "report.weekly"
       ],
       "authoredScenarios": [
-        "headless machine credential scopes; retained instance observations component test",
+        "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow",
         "financial and weekly charts preserve units",
         "small cohorts do not disclose derived counts"
       ],

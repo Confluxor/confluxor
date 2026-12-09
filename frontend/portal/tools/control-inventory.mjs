@@ -13,6 +13,7 @@ const bindings = {
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   ProviderModels:['platform.model-discovery'],
+  RuntimeHistory:['platform.runtime'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],
   WorkspaceName:['workspace.name-managed'],
   PersonalCases:['engineer.personal-unresolved'],

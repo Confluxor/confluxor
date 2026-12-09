@@ -3,6 +3,7 @@ import base64
 from decimal import Decimal
 import hashlib
 import importlib.util
+import math
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -90,7 +91,46 @@ class BaselineFixture(installed.InstalledEngineeringWorker):
 
 class BaselineBrowser(BaselineFixture):
     def test_individual_workflow(self):
+        if INTEGRATION:
+            deployment=str(uuid.uuid4())
+            root=self.root/"workflow-runtime-grants"
+            root.mkdir(mode=0o700)
+            grants=root/"grants.json"
+            with grants.open("xb") as stream:
+                os.fchmod(stream.fileno(),0o600)
+                stream.write(json.dumps({"version":1,"deployment":deployment,"grants":[{"principal":self.owner,"operation":op}
+                    for op in ("installation.observability.read","installation.runtime.read")]}).encode())
+            selected=subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+                "activate",str(grants),deployment,"uninitialized",hashlib.sha256(grants.read_bytes()).hexdigest()],
+                capture_output=True,timeout=20,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath})
+            self.assertEqual(0,selected.returncode,"Workflow runtime installation activation failed")
+            uuid.UUID(selected.stdout.decode("ascii").strip())
+            self.workflow_runtime={"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
+                "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
+            self.portal_scopes += " platform:observe"
         report = self.browser_journey("workflow", "cognito")
+        if INTEGRATION:
+            # Independently compute the displayed p95 from retained, locally owned synthetic source spans.
+            # The active observer may add new spans while the browser is reading; require one
+            # unchanged whole operation group (including its sum, count and extrema).
+            durations=report["runtimeDurations"]
+            deadline=time.monotonic()+10
+            matched=False
+            while not matched:
+                saved=json.loads((self.root/"state/operations-v1.json").read_bytes())
+                self.assertEqual(deployment,saved["deployment"])
+                for group in durations:
+                    values=sorted(span["milliseconds"] for span in saved["spans"] if span["operation"]==group["operation"])
+                    n=len(values)
+                    if n!=group["samples"] or not n or not math.isclose(sum(values),group["sumMs"],rel_tol=1e-12):
+                        continue
+                    self.assertEqual((values[0],values[-1],values[math.ceil(n*.50)-1],values[math.ceil(n*.95)-1],
+                        values[math.ceil(n*.99)-1],n<20),(group["minMs"],group["maxMs"],group["p50Ms"],group["p95Ms"],
+                        group["p99Ms"],group["smallSample"]))
+                    matched=True
+                if not matched:
+                    self.assertLess(time.monotonic(),deadline,"No matching retained completed operation group")
+                    time.sleep(.2)
         self.assertEqual({"Analyze", "Assist", "Build"}, set(report["runs"]))
         base = f"/api/v1/workspaces/{self.workspace}"
         questions = self.api("GET", base + "/questions")[1]
@@ -198,7 +238,7 @@ class BaselineBrowser(BaselineFixture):
         authority_root.mkdir(mode=0o700)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.runtime.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -237,6 +277,8 @@ class BaselineBrowser(BaselineFixture):
         report = self.browser_journey("directory", "cognito")
         self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
         self.assertEqual(report["modelMetadata"],self.directory_material["cliModels"])
+        self.assertIn(self.directory_material["cliRuntime"],report["runtimeSamples"])
+        self.assertEqual(403,self.api("GET","/api/v1/platform/runtime",subject="outsider")[0])
         self.assertEqual(403,self.api("POST","/api/v1/platform/providers/offline-rehearsal/models",subject="outsider")[0])
         # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
         # and require a tenant-attributed request outside the disclosed set.
@@ -431,13 +473,14 @@ class BaselineBrowser(BaselineFixture):
             identity["Links"].extend(dict(link, Issuer=issuer) for link in cli_links)
             identity_path.write_text(json.dumps(identity))
             telemetry = self.root / "observability.json"
-            telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=1, historySamples=30,
+            telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=5 if journey=="directory" else 1, historySamples=60 if journey=="directory" else 30,
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
                                                   deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey.startswith("engineering-") else self.credential_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey == "credentials" else self.billing_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "billing-recovery" else str(uuid.uuid4())), export=None,
+                                                              if journey == "billing-recovery" else self.workflow_runtime["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if INTEGRATION and journey == "workflow" else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
@@ -458,6 +501,8 @@ class BaselineBrowser(BaselineFixture):
                     ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
                 engineering.update(self.directory_environment)
+            if INTEGRATION and journey == "workflow":
+                engineering.update(self.workflow_runtime)
             if journey == "credentials":
                 engineering.update(self.credential_environment)
             if journey == "billing-recovery":
@@ -500,6 +545,26 @@ class BaselineBrowser(BaselineFixture):
                     cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,model_cli.returncode,"Explicit synthetic model catalog CLI read failed")
                 self.directory_material["cliModels"]=json.loads(model_cli.stdout)["data"]
+                # Wait for a real sample with the operator-selected five-second interval.
+                runtime_path="/api/v1/platform/runtime"
+                deadline=time.monotonic()+20
+                while True:
+                    status,runtime=self.api("GET",runtime_path,subject="outsider")
+                    self.assertEqual(200,status)
+                    if runtime["state"]=="retained":
+                        break
+                    self.assertEqual(("awaiting-sample",[]),(runtime["state"],runtime["samples"]))
+                    self.assertLess(time.monotonic(),deadline,"Runtime sampler did not produce its first observation")
+                    time.sleep(0.2)
+                runtime_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",
+                    str(self.tls_cert),"--origin",application_origin,"--token-stdin","--json","platform","runtime"],
+                    input=self.jwt("outsider")+"\n",text=True,capture_output=True,cwd=self.root,
+                    env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
+                self.assertEqual(0,runtime_cli.returncode,"Headless runtime history read failed")
+                captured=json.loads(runtime_cli.stdout)["data"]
+                self.assertEqual(("retained",5),(captured["state"],captured["sampleIntervalSeconds"]))
+                self.assertTrue(any(row in captured["samples"] for row in runtime["samples"]))
+                self.directory_material["cliRuntime"]=captured["samples"][-1]
                 # A separately authenticated headless client can traverse the same durable global accounts.
                 found = []
                 after = None
