@@ -29,7 +29,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             var (usesCredit, enrollment, account, hold) = await ReadAuthorityCreditAsync(db, lease, workspace, principal, ct);
             await transaction.RollbackAsync(ct);
             return new(job, registration, latest, authority.Parent, authority.ParentCheckpoint, authority.Members,
-                authority.TaskSource, usesCredit, enrollment, account, hold);
+                authority.TaskSource, usesCredit, enrollment, account, hold) { ProviderPolicy = authority.ProviderPolicy };
         }, token);
 
     private static async Task<ScheduledJob?> ReadAuthorityJobAsync(Session db, Guid id, CancellationToken token)

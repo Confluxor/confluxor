@@ -14,7 +14,10 @@ public interface IEligibleSchedulingReader
 /// <summary>Current authority relevant to one job. A source read is global by task identity, including foreign matches.</summary>
 public sealed record JobAuthorityEvidence(ScheduledJob Job, ClarificationEvent? Latest, ScheduledJob? Parent,
     ClarificationEvent? ParentCheckpoint, bool WorkspaceExists, ImmutableArray<WorkspaceMembership> Members,
-    WorkSourceState? TaskSource);
+    WorkSourceState? TaskSource)
+{
+    public WorkspaceProviderPolicy? ProviderPolicy { get; init; }
+}
 
 public sealed partial class DurableScheduling
 {
@@ -35,7 +38,11 @@ public sealed partial class SchedulingTransaction
 {
     public static bool IsDueAndAuthorized(JobAuthorityEvidence evidence, DateTimeOffset now) =>
         evidence.Job.State is ScheduledState.Queued or ScheduledState.Deferred &&
-        evidence.Job.EligibleAt <= now && MembershipAllows(evidence, now);
+        evidence.Job.EligibleAt <= now && MembershipAllows(evidence, now) &&
+        (evidence.ProviderPolicy is null || evidence.ProviderPolicy.Valid && evidence.Latest is { } latest &&
+            TryWorkspace(latest.Inputs.Authority.Scope.Workspace, out var workspace) &&
+            evidence.ProviderPolicy.Workspace == workspace &&
+            evidence.ProviderPolicy.AllowedProviderRefs.Contains(evidence.Job.Work.ProviderId, StringComparer.Ordinal));
 
     private static bool ValidCheckpoint(ScheduledJob job, ClarificationEvent checkpoint) =>
         job.Governed && checkpoint.JobId == job.Work.Id && checkpoint.Id != Guid.Empty && checkpoint.Version >= 1 &&

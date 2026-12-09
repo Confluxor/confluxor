@@ -39,6 +39,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
+            WorkspaceProjection.ProviderPolicy p => FormattableString.Invariant($"workspace:admin/providers/{p.Workspace:N}/{p.Revision}/{p.Operation:N}"),
             WorkspaceProjection.NameChange n => $"workspace:admin/name/{n.Receipt.Workspace:N}/{n.Receipt.Operation:N}",
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
@@ -56,6 +57,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.Membership m => m.View.Workspace,
             WorkspaceProjection.Members m => m.Workspace,
             WorkspaceProjection.NameChange n => n.Receipt.Workspace,
+            WorkspaceProjection.ProviderPolicy p => p.Workspace,
             WorkspaceProjection.Settings s => s.View.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
@@ -64,6 +66,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         {
             WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
             WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
+            WorkspaceProjection.ProviderPolicy => GovernanceRule.RouteScope,
             _ => GovernanceRule.MembershipAuthority
         };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
@@ -197,6 +200,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 var page = await CurrentMembersPageAsync(db, m.Workspace, actor, m.After, m.Limit, ct);
                 if (page is null) return SchedulingStatus.Denied;
                 return page.Value.SequenceEqual(m.Rows) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.ProviderPolicy p:
+                if (!await IsProviderPolicyAdminAsync(db, p.Workspace, actor, ct)) return SchedulingStatus.Denied;
+                if (p.Operation is { } operation)
+                {
+                    var receipt = await ReadProviderPolicyEventAsync(db, p.Workspace, operation, ct);
+                    return receipt is { } found && found.Actor == actor && found.Policy.Revision == p.Revision
+                        ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                }
+                var policy = await ReadProviderPolicyAsync(db, p.Workspace, ct);
+                return (policy?.Revision ?? 0) == p.Revision ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.NameChange n:
                 if (workspaceNames == null || !workspaceNames.Current() || workspaceNames.Digest != n.Policy ||
                     await CurrentMembershipAsync(db,n.Receipt.Workspace,actor,ct) is not {Role:WorkspaceRole.Administrator,Status:MembershipStatus.Active})

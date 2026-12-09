@@ -15,6 +15,8 @@ public sealed record DispatchAuthorityEvidence(ScheduledJob Job, ClarificationEv
     ScheduledJob? Parent, ClarificationEvent? ParentCheckpoint, ImmutableArray<WorkspaceMembership> Members,
     WorkSourceState? TaskSource, bool WorkspaceUsesCredit, MemberCreditEvent? Enrollment, CapacityDefinition? Allowance, ResourceReservation? AllowanceHold)
 {
+    public WorkspaceProviderPolicy? ProviderPolicy { get; init; }
+
     // Only this referenced parent can affect a generated stage. Domain validation checks the entire reference.
     public static Guid? ReferencedParent(ScheduledWork work) =>
         work.WorkReference.Split(':') is ["v02-stage", var id, _, _, _] && Guid.TryParseExact(id, "N", out var parent)
@@ -93,6 +95,11 @@ public sealed partial class SchedulingTransaction
             latest.Inputs.Authority.Scope != registered.Inputs.Authority.Scope || latest.Inputs.MembershipRevision is null ||
             !MembershipAllows(new(job, latest, evidence.Parent, evidence.ParentCheckpoint, true,
                 evidence.Members, evidence.TaskSource), now))
+            return false;
+
+        if (evidence.ProviderPolicy is { } policy && (!policy.Valid ||
+            !TryWorkspace(registered.Inputs.Authority.Scope.Workspace, out var policyWorkspace) ||
+            policyWorkspace != policy.Workspace || !policy.AllowedProviderRefs.Contains(job.Work.ProviderId, StringComparer.Ordinal)))
             return false;
 
         if (!evidence.WorkspaceUsesCredit) return evidence.Enrollment is null && evidence.Allowance is null && evidence.AllowanceHold is null;

@@ -210,6 +210,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = root+"/self/governance?task="+gt.ToString("D")+"&run="+gr.ToString("D");
                     if (paging.Count>0) { path+="&"+string.Join("&",paging);paging.Clear(); }
                     break;
+                case ["workspace", "providers"]:
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
+                    break;
+                case ["workspace", "restrict-providers", var providerOperation, var providerRevision, var installationRevision, .. var providers]:
+                    body = WorkspaceProviderCommand.Encode(providerOperation, providerRevision, installationRevision, providers);
+                    method = HttpMethod.Post;
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
+                    break;
                 case ["workspace", "settings"]:
                     path = root + "/settings"; break;
                 case ["workspace", "list"]:
