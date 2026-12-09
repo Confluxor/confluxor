@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
@@ -10,11 +11,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<CancellationToken,Task> beginWrite, CancellationToken token)
     {
-        if (actor == Guid.Empty || payload.IsEmpty || payload.Length > 1024 * 1024 && projection is not WorkspaceProjection.History) throw new ArgumentException("Invalid workspace response.");
+        const int megabyte = 1024 * 1024;
+        var maximumBytes = projection switch
+        {
+            WorkspaceProjection.History => int.MaxValue,
+            // JSON escaping can expand one source byte to six bytes; include the bounded metadata and JSON framing.
+            WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Review} => 6 * (ReviewedBuild.MaximumDiffBytes + 2 * megabyte),
+            WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Candidate} => 7 * megabyte,
+            _ => megabyte
+        };
+        if (actor == Guid.Empty || payload.IsEmpty || payload.Length > maximumBytes) throw new ArgumentException("Invalid workspace response.");
         var request = Guid.NewGuid();
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
+            WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}"),
             WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
@@ -30,6 +41,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var workspace = projection switch
         {
+            WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
             WorkspaceProjection.EngineeringOutput e => e.Workspace,
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
             WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
@@ -43,7 +55,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var rule = projection switch
         {
-            WorkspaceProjection.EngineeringOutput => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead => GovernanceRule.EngineeringDisclosure,
             WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
             _ => GovernanceRule.MembershipAuthority
         };
@@ -136,6 +148,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.EngineeringRead presentation:
+                return await ValidateEngineeringPresentationAsync(db,actor,presentation.Binding,ct);
             case WorkspaceProjection.EngineeringOutput e:
                 var authority = await ReadBacklogAuthorityAsync(db,e.Workspace,e.TaskId,actor,ct);
                 var grant = authority == null ? null : (await ReadEngineeringRunAsync(db,e.Run,ct)).AuthorizedOutput(authority);

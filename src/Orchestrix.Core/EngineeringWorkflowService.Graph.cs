@@ -25,15 +25,34 @@ public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision,
 
 public sealed partial class EngineeringWorkflowService
 {
-    public Task<EngineeringRunGraph?> ReadGraphAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
-        storage.TransactAsync(tx => DescribeGraph(tx, workspace, task, principal, run), token);
+    public async Task<EngineeringRunGraph?> ReadGraphAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token)
+    {
+        if (storage is not IEngineeringPresentationReader reader)
+            return await storage.TransactAsync(tx => DescribeGraph(tx,workspace,task,principal,run),token);
+        var rows = await reader.ReadPresentationRowsAsync(workspace,task,principal,run,EngineeringPresentationKind.Graph,token);
+        return rows == null ? null : DescribeGraph(rows);
+    }
+
+    private Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        EngineeringPresentationKind kind, CancellationToken token) => storage is IEngineeringPresentationReader reader
+        ? reader.ReadPresentationRowsAsync(workspace,task,principal,run,kind,token) : Task.FromResult<EngineeringPresentationRows?>(null);
+
+    public async Task<PresentedEngineering<EngineeringRunGraph>?> ReadGraphPresentationAsync(Guid workspace, Guid task, Guid actor, Guid run, CancellationToken token)
+    {
+        var rows = await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Graph,token);
+        return rows != null && DescribeGraph(rows) is { } graph ? new(rows.Binding,graph) : null;
+    }
+
+    private EngineeringRunGraph? DescribeGraph(EngineeringPresentationRows rows) =>
+        DescribeGraph(rows.Snapshot,rows.Authority,rows.Binding.Actor,rows.Binding.Run);
 
     public EngineeringRunGraph? DescribeGraph(SchedulingTransaction tx, Guid workspace, Guid task, Guid principal, Guid run)
+        => DescribeGraph(tx.Snapshot,tx.ResolveBacklogAuthority(workspace,task,principal),principal,run);
+
+    private EngineeringRunGraph? DescribeGraph(SchedulingSnapshot snapshot, StepInputAuthority? current, Guid principal, Guid run)
     {
-        var snapshot = tx.Snapshot;
         var parent = snapshot.Jobs.SingleOrDefault(j => j.Work.Id == run);
         var bound = snapshot.Clarifications.LastOrDefault(c => c.JobId == run)?.Inputs;
-        var current = tx.ResolveBacklogAuthority(workspace, task, principal);
         if (current is null || bound?.Authority.Scope != current.Scope || bound.Authority.Requester != principal ||
             bound.EngineeringPolicyDigest is null || bound.Definition is null || parent is null ||
             parent.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) return null;
@@ -48,9 +67,16 @@ public sealed partial class EngineeringWorkflowService
         var graph = bound.StageGraph;
         var parallel = graph?.ParallelAuthors ?? false;
         var stages = ImmutableArray.CreateBuilder<EngineeringStageStatus>();
-        var children = snapshot.Jobs.Where(j => j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal))
-            .ToDictionary(j => j.Work.WorkReference.Split(':')[3], StringComparer.Ordinal);
-        foreach (var role in EngineeringStageGraph.Roles(parallel))
+        var roles = EngineeringStageGraph.Roles(parallel);
+        var children = new Dictionary<string, ScheduledJob>(StringComparer.Ordinal);
+        foreach (var child in snapshot.Jobs.Where(j => j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal)))
+        {
+            var parts = child.Work.WorkReference.Split(':');
+            if (!child.Governed || parts.Length != 5 || !Guid.TryParseExact(parts[2], "N", out _) ||
+                !roles.Contains(parts[3], StringComparer.Ordinal) || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
+                !children.TryAdd(parts[3], child)) return null;
+        }
+        foreach (var role in roles)
         {
             var stage = children.GetValueOrDefault(role);
             var checkpoint = stage is null ? null : snapshot.Clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
