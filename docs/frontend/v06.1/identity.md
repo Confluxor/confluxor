@@ -25,3 +25,7 @@ For headless operation, use `bootstrap status` and `bootstrap personal-workspace
 ## Provider authentication
 
 Configure provider authentication with the approved external flow or guarded secret store, then validate qualification through the Worker. Persist and expose only the eligible reference, recipient, status, expiry, rotation and qualification evidence. Keep bootstrap identity configuration, provider credentials and runtime application permissions distinct. [Backend authority proposal](backend-contracts.md)
+
+## File custody at Worker startup
+
+The stock Worker opens the configured issuer declaration and reopens its revocation declaration through the deployment file-custody checks. Use a trusted directory and a regular file with one hard link. On POSIX the service user or root must own the files, and group or other users must have no write access. Replace the revocation file atomically within its trusted directory. A revoked principal or a failed file-custody check prevents further authenticated use. Versioned identity mounts retain the additional epoch and byte-digest checks.

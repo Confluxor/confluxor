@@ -73,12 +73,6 @@ internal static class OwnerRevocationActivation
         return id;
     }
 
-    private static ManagementIdentity LoadOperatorProfile(string profile,string? recovery)
-    {
-        using var input=OperatingSystem.IsWindows()?WindowsManagementStorage.OpenPrivateFile(profile):PosixPrivateStorage.OpenDeploymentFile(profile);
-        return ManagementIdentity.Load(input,recovery);
-    }
-
     internal static async Task<int> Run(string[] args)
     {
         try
@@ -94,7 +88,7 @@ internal static class OwnerRevocationActivation
             if(EpochArtifactMount.Identity(epoch)!=profile) throw new InvalidDataException("Use the configured management identity profile.");
             var recovery=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
             var identity=epoch?.Selects("oidc")==true ? ManagementIdentity.LoadEpoch(profile,epoch,recovery) :
-                LoadOperatorProfile(profile,recovery);
+                ManagementIdentity.LoadDeployed(profile,recovery);
             var databaseProfile=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             if(databaseProfile is not ("portable" or "portable-test-loopback")) throw new InvalidDataException("A configured management database is required.");
             await using var db=ManagementHost.CreateClarificationDatabase(databaseProfile=="portable-test-loopback",false,epoch);

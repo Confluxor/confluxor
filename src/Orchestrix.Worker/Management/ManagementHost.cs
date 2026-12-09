@@ -61,7 +61,7 @@ public static class ManagementHost
                     throw new InvalidOperationException("The selected OIDC epoch requires its exact configured identity artifact.");
                 identity = ManagementIdentity.LoadEpoch(identityPath, epoch, recoveryRevocations);
             }
-            else identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath, recoveryRevocations);
+            else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalDatabase = databaseProfile == "portable-test-loopback";
             var databaseEnabled = databaseProfile switch

@@ -91,7 +91,12 @@ public sealed partial class ManagementIdentity
 
     internal static ManagementIdentity Load(Stream stream) => Load(stream, null);
 
-    internal static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256)
+    internal static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256) =>
+        Load(stream, recoveryRevocationsSha256, path => OperatingSystem.IsWindows()
+            ? WindowsManagementStorage.OpenPrivateFile(path)
+            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+
+    private static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256, Func<string, FileStream> openRevocations)
     {
         byte[]? expectedRevocations = null;
         if (recoveryRevocationsSha256 is not null)
@@ -131,12 +136,12 @@ public sealed partial class ManagementIdentity
                 throw new InvalidOperationException("Key withdrawal requires unique public key material within each issuer.");
             if (!Path.IsPathFullyQualified(file))
                 throw new InvalidOperationException("An absolute revocation file is required.");
-            var initial = ReadRevocations(file, context, expectedRevocations);
+            var initial = ReadRevocations(file, context, openRevocations, expectedRevocations);
             currentRevocations = () =>
             {
                 try
                 {
-                    var current = ReadRevocations(file, context);
+                    var current = ReadRevocations(file, context, openRevocations);
                     return expectedRevocations is null || current.Includes(initial) ? current : null;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or
@@ -160,12 +165,10 @@ public sealed partial class ManagementIdentity
         return new(boundary, adapters, config.Resource) { Owner = config.Owner, OwnerRevocationFile = config.Owner == null ? null : config.RevocationFile };
     }
 
-    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, byte[]? expectedDigest = null)
+    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, Func<string, FileStream> open, byte[]? expectedDigest = null)
     {
         const int limit = 64 * 1024;
-        using var file = OperatingSystem.IsWindows()
-            ? WindowsManagementStorage.OpenPrivateFile(path)
-            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var file = open(path);
         var length = file.Length;
         if (length is < 1 or > limit)
             throw new InvalidOperationException("Invalid revocation data size.");
