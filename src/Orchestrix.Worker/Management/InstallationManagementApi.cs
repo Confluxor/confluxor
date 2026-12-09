@@ -234,20 +234,20 @@ internal sealed partial class InstallationManagementApi
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    if (Authorize(scope) != actor || operation == ManageFunding && !CanReadFunding() || EngineeringMutation(operation) && !CanReadEngineering() || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
-                        InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
+                    bool CurrentRecipient() => Authorize(scope) == actor &&
+                        (operation != ManageFunding || CanReadFunding()) &&
+                        (!EngineeringMutation(operation) || CanReadEngineering()) &&
+                        (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
+                        InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
+                    if (!CurrentRecipient())
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
                         ManagementGovernanceHttp.AlreadyRecorded(context);
                         return Results.StatusCode(403);
                     }
                     context.Response.StatusCode = status;
-                    context.Response.ContentType = "application/json; charset=utf-8";
-                    context.Response.ContentLength = payload.Length;
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    await context.Response.Body.WriteAsync(payload, deadline.Token);
-                    await context.Response.Body.FlushAsync(deadline.Token);
+                    await BoundedResponseHandoff.WriteAsync(context,payload,CurrentRecipient,
+                        maximumDuration:TimeSpan.FromSeconds(5));
                 }
                 // This records a server-side write. Remote consumption cannot be inferred from HTTP.
                 await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);

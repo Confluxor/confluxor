@@ -6,10 +6,10 @@ namespace Orchestrix.Worker.Management;
 /// authority. A stalled client is disconnected before the caller releases its grant.</summary>
 internal static class BoundedResponseHandoff
 {
-    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default)
+    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default, TimeSpan? maximumDuration = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, authority);
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(750));
+        deadline.CancelAfter(maximumDuration ?? TimeSpan.FromMilliseconds(750));
         var token = deadline.Token;
         try
         {
