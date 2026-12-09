@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Orchestrix.Core.Scheduling;
 
 /// <summary>The private projection assembled for one authenticated recipient. The persistence
@@ -6,9 +8,16 @@ public abstract record WorkspaceProjection
 {
     private WorkspaceProjection() { }
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
+    public sealed record Membership(WorkspaceMembership View) : WorkspaceProjection;
+    public sealed record Members(Guid Workspace, Guid After, int Limit, ImmutableArray<WorkspaceMembership> Rows) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
     public sealed record BootstrapStatus(PersonalWorkspaceStatus Status, Guid AuthorityReceipt) : WorkspaceProjection;
     public sealed record BootstrapClaim(PersonalWorkspaceClaim Claim, Guid AuthorityReceipt) : WorkspaceProjection;
+}
+
+public interface IWorkspaceMembersPageReader
+{
+    Task<ImmutableArray<WorkspaceMembership>?> ReadMembersPageAsync(Guid workspace, Guid actor, Guid after, int limit, CancellationToken token);
 }
 
 public interface IWorkspaceResponseDelivery

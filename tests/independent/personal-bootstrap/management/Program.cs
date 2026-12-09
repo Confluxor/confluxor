@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -177,6 +178,7 @@ try
     Check("withdrawn membership cannot reuse receipt", (await Request("POST",good,Command(claimed.Operation))).Code==409);
     var directoryStore = new DirectoryStore(owner, claimed.Workspace);
     WorkspaceApi.Map(app,directoryStore,identity,_=>CryptoEvidence.VerifiedClassical);
+    if (args is ["--member-projections"]) WorkspaceClientApi.Map(app,directoryStore,identity,_=>CryptoEvidence.VerifiedClassical);
     var directoryRoutes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints).OfType<RouteEndpoint>();
     var ordinary = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:read");
     async Task<(int Code,JsonElement? Doc)> Directory(string template, string token, Guid? workspace=null)
@@ -205,6 +207,25 @@ try
         settings.GetProperty("revision").GetInt32()==1 && settings.GetProperty("ownership").GetString()=="bootstrap");
     Check("wrong resource token cannot disclose directory", (await Directory(directoryRoute,good)).Code==401);
     Check("no settings disclosure for other workspace", (await Directory(settingsRoute,ordinary,Guid.NewGuid())).Code==404);
+    if (args is ["--member-projections"])
+    {
+        var admin = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:admin");
+        const string membershipRoute = "/api/v1/workspaces/{workspace:guid}/membership";
+        const string membersRoute = "/api/v1/workspaces/{workspace:guid}/members";
+        var self = (await Directory(membershipRoute,ordinary,claimed.Workspace)).Doc!.Value;
+        Check("current membership seals bytes to the signed recipient", directoryStore.LastProjection is WorkspaceProjection.Membership m &&
+            m.View.Principal == owner && self.GetProperty("principal").GetGuid()==owner && directoryStore.LastSeal==Hash(self.GetRawText()));
+        var members=(await Directory(membersRoute,admin,claimed.Workspace)).Doc!.Value;
+        Check("administrative member page seals rows cursor and limit", directoryStore.LastProjection is WorkspaceProjection.Members p &&
+            p.Workspace==claimed.Workspace && p.After==Guid.Empty && p.Limit==50 && p.Rows.Length==1 &&
+            members[0].GetProperty("principal").GetGuid()==owner && directoryStore.LastSeal==Hash(members.GetRawText()));
+        Check("member directory requires separate administrative scope", (await Directory(membersRoute,ordinary,claimed.Workspace)).Code==401);
+        directoryStore.Withdraw=true;
+        Check("withdrawal before member directory handoff withholds every row",(await Directory(membersRoute,admin,claimed.Workspace)) is { Code:404, Doc:null });
+        Check("withdrawal before current membership handoff withholds revision",(await Directory(membershipRoute,ordinary,claimed.Workspace)) is {Code:404, Doc:null});
+        directoryStore.Withdraw=false;
+        Check("foreign workspace has no administrative page",(await Directory(membersRoute,admin,Guid.NewGuid())) is {Code:404, Doc:null});
+    }
     directoryStore.Status=SchedulingStatus.Conflict;
     Check("directory withdrawal during lookup refuses stale page",(await Directory(directoryRoute,ordinary)).Code==409);
     directoryStore.Status=SchedulingStatus.Denied;
@@ -283,9 +304,19 @@ sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJour
 }
 
 
-sealed class DirectoryStore(Guid owner,Guid workspace) : ReceiptSink,IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage
+sealed class DirectoryStore(Guid owner,Guid workspace) : ReceiptSink,IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage,IWorkspaceMembershipReader,IWorkspaceMembersPageReader
 {
     public SchedulingStatus Status {get;set;}=SchedulingStatus.Applied;
+    public Task<WorkspaceMembership?> ReadMembershipAsync(Guid id,Guid principal,CancellationToken ct) =>
+        Task.FromResult<WorkspaceMembership?>(id==workspace && principal==owner ? new(id,principal,1,WorkspaceRole.Administrator,MembershipStatus.Active) : null);
+    public Task<ImmutableArray<MembershipEvent>?> ReadMembershipHistoryAsync(Guid id,Guid actor,CancellationToken ct) =>
+        throw new Exception("A bounded member page cannot load full history.");
+    public async Task<ImmutableArray<WorkspaceMembership>?> ReadMembersPageAsync(Guid id,Guid actor,Guid after,int limit,CancellationToken ct)
+    {
+        if(after!=Guid.Empty || limit!=50) throw new Exception("Unexpected member page cursor or size.");
+        var member = await ReadMembershipAsync(id,actor,ct);
+        return member == null ? null : [member];
+    }
     public Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> current, CancellationToken ct)
     {
         if(actor!=owner || !current() || maximumRows!=51) throw new Exception("Incorrect page binding.");

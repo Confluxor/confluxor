@@ -117,6 +117,8 @@ public static class ManagementHost
                 throw new InvalidOperationException("Recovered workspace authority cannot be provisioned from bootstrap settings.");
             if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
                 throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
+            if (workspaceEnabled && (scheduling is not IWorkspaceResponseDelivery || scheduling is not IWorkspaceMembersPageReader))
+                throw new InvalidOperationException("Workspace hosting requires authoritative member-page reads and durable response delivery.");
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
             var engineeringFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE");

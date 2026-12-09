@@ -65,8 +65,12 @@ internal static class WorkspaceApi
             var actor = Actor(context, "workspace:read");
             if (actor is null) return Results.Unauthorized();
             var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
-            return member is { Status: MembershipStatus.Active or MembershipStatus.Invited }
-                ? Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership) : await HiddenDenial(context, actor.PrincipalId);
+            if (member is not { Status: MembershipStatus.Active or MembershipStatus.Invited }) return await HiddenDenial(context, actor.PrincipalId);
+            context.Response.Headers.CacheControl = "no-store";
+            if (storage is IWorkspaceResponseDelivery)
+                return await WorkspaceResponse.Write(context, storage, actor.PrincipalId, new WorkspaceProjection.Membership(member),
+                    () => Actor(context, "workspace:read") == actor, member, LegacyCreditJson.Default.WorkspaceMembership);
+            return Results.Json(member, LegacyCreditJson.Default.WorkspaceMembership);
         });
 
         app.MapGet(route + "/membership-history", async (HttpContext context, Guid workspace) =>
