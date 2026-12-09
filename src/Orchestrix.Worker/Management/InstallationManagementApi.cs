@@ -697,8 +697,10 @@ internal sealed partial class InstallationManagementApi
                     await BoundedResponseHandoff.WriteAsync(context,payload,CurrentRecipient,
                         maximumDuration:TimeSpan.FromSeconds(5));
                 }
-                // This records a server-side write. Remote consumption cannot be inferred from HTTP.
-                await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
+                // The local write has already completed. A disconnect can no longer undo it.
+                using var completion = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await journal.RecordGovernanceDecisionAsync(disclosure with { Outcome = GovernanceOutcome.Resolved },
+                    SecurityDecision.AuthorityAllowed, completion.Token);
                 return Results.Empty;
             }
         }
