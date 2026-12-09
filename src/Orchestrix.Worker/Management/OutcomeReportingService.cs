@@ -243,7 +243,11 @@ public sealed partial class OutcomeReportingService
     }
 
     public async Task<ReportingWriteResponse> ConfirmAsync(Guid workspace, Guid actor, Guid task,
-        ReportingOutcomeRequest request, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
+        ReportingOutcomeRequest request, CancellationToken token, Func<bool>? hasCurrentIdentity = null) =>
+        (await ConfirmMutationAsync(workspace, actor, task, request, token, hasCurrentIdentity)).Response;
+
+    internal async Task<ReportingMutationResult> ConfirmMutationAsync(Guid workspace, Guid actor, Guid task,
+        ReportingOutcomeRequest request, CancellationToken token, Func<bool>? hasCurrentIdentity)
     {
         var p=Policy(workspace);
         if(p is null || Grant(p,actor)?.Confirm != true || request.Operation==Guid.Empty || request.Run==Guid.Empty ||
@@ -275,14 +279,17 @@ public sealed partial class OutcomeReportingService
         var now=clock.GetUtcNow();
         var entries=await Entries(p,token);
         var prior=entries.FirstOrDefault(e=>e.EventId==request.Operation);
-        if (prior is not null && prior.Kind != ReportingEntryKind.Signal) return new("Conflict",request.ExpectedRevision);
-        var stamp=prior is null ? now : Evidence(prior).Signal.ObservedAt;
+        if (prior is not null && (prior.Kind != ReportingEntryKind.Signal || prior.LogicalId != Stream(task, OutcomeSignalKind.Review)))
+            return new("Conflict", request.ExpectedRevision);
+        var priorSignal = prior is null ? null : Evidence(prior).Signal;
+        if (priorSignal is not null && priorSignal.Actor != actor) return new("Denied", request.ExpectedRevision);
+        var stamp = priorSignal?.ObservedAt ?? now;
         var reviews=entries.Where(e=>e.Kind==ReportingEntryKind.Signal && e.LogicalId==Stream(task,OutcomeSignalKind.Review)).Select(Evidence).ToArray();
         var corrected=request.Supersedes is {} sid ? reviews.FirstOrDefault(e=>e.Signal.EventId==sid) : null;
         if (request.Supersedes.HasValue && (corrected is null || corrected.Run!=request.Run || corrected.CandidateDigest!=request.CandidateDigest || corrected.ReportDigest!=request.ReportDigest))
             return new("Conflict",request.ExpectedRevision);
         if (prior is null && corrected is null && reviews.Any(e=>e.Run==request.Run)) return new("Conflict",request.ExpectedRevision);
-        var submission=prior is not null ? Evidence(prior).Signal.Review!.Submission : corrected?.Signal.Review?.Submission ??
+        var submission=priorSignal is not null ? priorSignal.Review!.Submission : corrected?.Signal.Review?.Submission ??
             reviews.Select(e=>e.Signal.Review!.Submission).DefaultIfEmpty().Max()+1;
         var signal=new OutcomeSignal(workspace,"human-review",request.Operation,1,stamp,stamp,task,OutcomeSignalKind.Review,
             actor,request.Operation,request.Supersedes,Review:new(request.Disposition,true,submission,request.MaterialRework,ReviewedMode:row.Inputs.Definition.Mode),Run:request.Run);
@@ -291,7 +298,11 @@ public sealed partial class OutcomeReportingService
     }
 
     public async Task<ReportingWriteResponse> SignalAsync(Guid workspace, Guid actor, Guid task,
-        ReportingSignalRequest request,CancellationToken token,Func<bool>? hasCurrentIdentity = null)
+        ReportingSignalRequest request,CancellationToken token,Func<bool>? hasCurrentIdentity = null) =>
+        (await SignalMutationAsync(workspace, actor, task, request, token, hasCurrentIdentity)).Response;
+
+    internal async Task<ReportingMutationResult> SignalMutationAsync(Guid workspace, Guid actor, Guid task,
+        ReportingSignalRequest request, CancellationToken token, Func<bool>? hasCurrentIdentity)
     {
         var p=Policy(workspace);
         if(p is null || Grant(p,actor)?.Annotate!=true || request.Kind is not (OutcomeSignalKind.Intake or OutcomeSignalKind.Clarification or OutcomeSignalKind.FollowUp) ||
@@ -300,8 +311,11 @@ public sealed partial class OutcomeReportingService
         var tx=await Current(token); var row=Registered(tx,workspace,task,request.Run);
         if(row is null || !Retained(tx,p,task) || !Resource(tx,workspace,actor,task,row.Inputs.Authority.Scope.Revision)) return new("Denied",request.ExpectedRevision);
         var entries=await Entries(p,token); var prior=entries.FirstOrDefault(e=>e.EventId==request.Operation);
-        if (prior is not null && prior.Kind != ReportingEntryKind.Signal) return new("Conflict",request.ExpectedRevision);
-        var now=prior is null ? clock.GetUtcNow() : Evidence(prior).Signal.ObservedAt;
+        if (prior is not null && (prior.Kind != ReportingEntryKind.Signal || prior.LogicalId != Stream(task, request.Kind)))
+            return new("Conflict", request.ExpectedRevision);
+        var priorSignal = prior is null ? null : Evidence(prior).Signal;
+        if (priorSignal is not null && priorSignal.Actor != actor) return new("Denied", request.ExpectedRevision);
+        var now = priorSignal?.ObservedAt ?? clock.GetUtcNow();
         var signal=new OutcomeSignal(workspace,"human-metadata",request.Operation,1,now,now,task,request.Kind,
             actor,request.Operation,request.Supersedes,Intake:request.Intake,Clarification:request.Clarification,FollowUp:request.FollowUp,Run:request.Run);
         if(!OutcomeProjection.Validate(signal)) return new("Conflict",request.ExpectedRevision);
@@ -316,7 +330,7 @@ public sealed partial class OutcomeReportingService
         }
         return await Append(p,actor,new(signal,request.Run,row.Inputs.Authority.Scope.Revision,accepted?.CandidateDigest,accepted?.ReportDigest),request.ExpectedRevision,entries,token,hasCurrentIdentity);
     }
-    private async Task<ReportingWriteResponse> Append(ReportingWorkspace p,Guid actor,ReportingEvidence evidence,long expected,
+    private async Task<ReportingMutationResult> Append(ReportingWorkspace p,Guid actor,ReportingEvidence evidence,long expected,
         ImmutableArray<ReportingEntry> entries,CancellationToken token,Func<bool>? hasCurrentIdentity)
     {
         var signal=evidence.Signal; var logical=Stream(signal.Task,signal.Kind);
@@ -344,10 +358,11 @@ public sealed partial class OutcomeReportingService
         }
         var entry=new ReportingEntry(p.Workspace,signal.EventId,ReportingEntryKind.Signal,logical,expected+1,signal.ObservedAt,
             JsonSerializer.Serialize(evidence,ReportingJson.Default.ReportingEvidence));
-        var result=await store.AppendReportingAsync(entry,expected,t=>hasCurrentIdentity?.Invoke()!=false && Retained(t,p,signal.Task) && Resource(t,p.Workspace,actor,signal.Task,evidence.TaskRevision) &&
-            (signal.Kind!=OutcomeSignalKind.Review || (t.ReadBacklogItem(p.Workspace,actor,signal.Task)?.Owner==actor ||
-                Registered(t,p.Workspace,signal.Task,evidence.Run)?.Inputs.Authority.Requester==actor)),token);
-        return new(result.ToString(),result is ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied ? expected+1 : expected);
+        var mutation = new ReportingMutationBinding(entry, signal.Task,
+            signal.Kind == OutcomeSignalKind.Review ? ReportingMutationKind.Confirmation : ReportingMutationKind.Annotation, evidence);
+        var result = await store.AppendReportingAsync(entry, expected,
+            tx => hasCurrentIdentity?.Invoke() != false && MutationAuthority(tx, p, actor, mutation), token);
+        return ReportingMutationResult.From(result, expected, mutation);
     }
     private bool Retained(SchedulingTransaction tx, ReportingWorkspace p, Guid task) =>
         tx.Snapshot.Clarifications.Where(e=>e.Kind==ClarificationEventKind.Registered && e.Inputs.Authority.Scope.Workspace==p.Workspace.ToString("D") &&
@@ -370,18 +385,36 @@ public sealed partial class OutcomeReportingService
         tx.Snapshot.Clarifications.FirstOrDefault(e=>e.JobId==run && e.Kind==ClarificationEventKind.Registered &&
             e.Inputs.Authority.Scope.Workspace==workspace.ToString("D") && e.Inputs.Authority.Scope.Task==task.ToString("D"));
 
-    public async Task<ReportingWriteResponse> RedactAsync(Guid workspace, Guid actor, Guid task, Guid operation, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
+    public async Task<ReportingWriteResponse> RedactAsync(Guid workspace, Guid actor, Guid task, Guid operation,
+        CancellationToken token, Func<bool>? hasCurrentIdentity = null) =>
+        (await RedactMutationAsync(workspace, actor, task, operation, token, hasCurrentIdentity)).Response;
+
+    internal async Task<ReportingMutationResult> RedactMutationAsync(Guid workspace, Guid actor, Guid task, Guid operation,
+        CancellationToken token, Func<bool>? hasCurrentIdentity)
     {
-        var p=Policy(workspace);
-        if(p is null || operation==Guid.Empty || Grant(p,actor)?.Redact!=true) return new("Denied",0);
-        var tx=await Current(token);
-        if(!Resource(tx,workspace,actor,task)) return new("Denied",0);
-        var entries=await Entries(p,token);
-        var previous=entries.FirstOrDefault(e=>e.Kind==ReportingEntryKind.Redaction && e.LogicalId==task);
-        if(previous is not null && previous.EventId!=operation) return new("Conflict",1);
-        var entry=new ReportingEntry(workspace,operation,ReportingEntryKind.Redaction,task,1,previous?.RecordedAt??clock.GetUtcNow(),"{}");
-        var result=await store.AppendReportingAsync(entry,0,t=>hasCurrentIdentity?.Invoke()!=false && Resource(t,workspace,actor,task),token);
-        return new(result.ToString(),result is ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied?1:0);
+        var policy = Policy(workspace);
+        if (policy is null || operation == Guid.Empty || Grant(policy, actor)?.Redact != true)
+            return new("Denied", 0);
+        var snapshot = await Current(token);
+        if (!Resource(snapshot, workspace, actor, task)) return new("Denied", 0);
+        var entries = await Entries(policy, token);
+        var previous = entries.FirstOrDefault(entry => entry.Kind == ReportingEntryKind.Redaction && entry.LogicalId == task);
+        if (previous is not null && previous.EventId != operation) return new("Conflict", 1);
+        // Historical markers still suppress disclosure. An empty marker cannot attest who asked for it.
+        if (previous is not null && !OwnsRedaction(previous, actor))
+            return new("Denied", 0);
+        var entry = new ReportingEntry(workspace, operation, ReportingEntryKind.Redaction, task, 1,
+            previous?.RecordedAt ?? clock.GetUtcNow(), JsonSerializer.Serialize(new ReportingRedaction(actor), ReportingJson.Default.ReportingRedaction));
+        var mutation = new ReportingMutationBinding(entry, task, ReportingMutationKind.Redaction);
+        var result = await store.AppendReportingAsync(entry, 0,
+            tx => hasCurrentIdentity?.Invoke() != false && MutationAuthority(tx, policy, actor, mutation), token);
+        return ReportingMutationResult.From(result, 0, mutation);
+    }
+
+    private static bool OwnsRedaction(ReportingEntry entry, Guid actor)
+    {
+        try { return JsonSerializer.Deserialize(entry.PayloadJson, ReportingJson.Default.ReportingRedaction)?.Actor == actor; }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>Explicit trusted adapter invocation only. No background or default outbound delivery.

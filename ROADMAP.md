@@ -7,6 +7,8 @@ Private V06/V06.1 integration is in progress. The Worker, CLI and optional conso
 
 Installation incident observation reads the configured instance-metric aggregate through a dedicated Worker, CLI and console contract. Native PostgreSQL evidence is pending. [Installation incident verification](docs/frontend/v06.1/installation-incidents.md)
 
+Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
+
 The latest V06 delivery repairs scratch recovery and advances NTFS custody, credential activation and runtime governance. The remaining four implementation gaps and installed gates are tracked against the exact candidate. [Scope and evidence](docs/verification/v06-native-closure-progress.md)
 
 R-SEC-040 gains a recoverable POSIX direct listener lease and observed TLS activation or rollback. Installed TLS, ingress forwarding and upstream credential revocation retain separate gates. [Focused evidence](docs/verification/v06-management-tls-cutover.md)

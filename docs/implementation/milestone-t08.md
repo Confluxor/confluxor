@@ -35,3 +35,12 @@ grants. Live vendor transmission and production deployment are outside this phas
 [Architecture decision](../adr/0034-rebuildable-outcome-reporting.md).
 
 [Executed acceptance and limitations](../verification/t08-outcomes.md) · [V1 readiness](../verification/v1-readiness.md).
+
+## V06 mutation receipts
+
+The outcome, annotation and redaction POSTs keep their success status and revision
+shape. Production requires an acknowledged exact-row check and separate current
+recipient grant before the bounded response body. Reconcile uncertain delivery by
+resending the same operation and inputs after restoring access. If a historical
+redaction marker lacks actor provenance, the receipt returns an empty 404 and the
+redaction remains effective. [Evidence and native fixture](../verification/v06-report-mutation-receipts.md)

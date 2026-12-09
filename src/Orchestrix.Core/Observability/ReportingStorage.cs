@@ -4,6 +4,7 @@ using Orchestrix.Core.Scheduling;
 namespace Orchestrix.Core.Observability;
 
 public enum ReportingEntryKind { Signal, Release, Redaction, AccessAudit }
+public enum ReportingMutationKind { Confirmation = 1, Annotation, Redaction }
 public enum ReportingWriteStatus { Applied, AlreadyApplied, Conflict, Denied }
 /// <summary>Versioned metadata journal. Payloads are validated by the reporting service, never provider payloads.</summary>
 public sealed record ReportingEntry(Guid Workspace, Guid EventId, ReportingEntryKind Kind, Guid LogicalId,

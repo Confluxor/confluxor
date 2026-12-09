@@ -29,6 +29,12 @@ public abstract record WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => Until;
     }
+    public sealed record OutcomeMutationReceipt(Orchestrix.Core.Observability.ReportingEntry Entry, Guid Task,
+        Orchestrix.Core.Observability.ReportingMutationKind Kind, string PolicyDigest, long SchedulerVersion,
+        DateTimeOffset? Until) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => Until;
+    }
     public sealed record History(Guid Workspace, int EventCount) : WorkspaceProjection;
     public sealed record Members(Guid Workspace, Guid After, int Limit, ImmutableArray<WorkspaceMembership> Rows) : WorkspaceProjection;
     public sealed record ProviderPolicy(Guid Workspace, long Revision, Guid? Operation) : WorkspaceProjection;

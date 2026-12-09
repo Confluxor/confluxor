@@ -27,7 +27,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             _ => megabyte
         };
         if (actor == Guid.Empty || payload.IsEmpty || payload.Length > maximumBytes) throw new ArgumentException("Invalid workspace response.");
-        var request = Guid.NewGuid();
+        var request = projection is WorkspaceProjection.OutcomeMutationReceipt mutation ? mutation.Entry.EventId : Guid.NewGuid();
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
@@ -44,6 +44,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
             WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
             WorkspaceProjection.OutcomeReport r => FormattableString.Invariant($"report:read/{r.Workspace:N}/{r.Scope}/{r.Subject:N}/{r.Week:yyyy-MM-dd}/{r.SchedulerVersion}"),
+            WorkspaceProjection.OutcomeMutationReceipt r => FormattableString.Invariant(
+                $"report:mutation-receipt/{r.Entry.Workspace:N}/{r.Task:N}/{r.Entry.EventId:N}/{r.Kind}/{r.Entry.LogicalId:N}/{r.Entry.Revision}/{r.SchedulerVersion}/{r.PolicyDigest}"),
             WorkspaceProjection.History h => $"workspace:admin/membership-history/{h.Workspace:N}",
             WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
             WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
@@ -74,6 +76,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.NameChange n => n.Receipt.Workspace,
             WorkspaceProjection.TeamCreation t => t.Receipt.Workspace,
             WorkspaceProjection.OutcomeReport r => r.Workspace,
+            WorkspaceProjection.OutcomeMutationReceipt r => r.Entry.Workspace,
             WorkspaceProjection.ProviderPolicy p => p.Workspace,
             WorkspaceProjection.ProviderDelegationAdmin d => d.Workspace,
             WorkspaceProjection.DelegatedProviderRead d => d.Grant.Workspace,
@@ -90,7 +93,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource.Clarification => GovernanceRule.ClarificationAuthority,
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             WorkspaceProjection.TeamCreation => GovernanceRule.WorkspaceAuthorization,
-            WorkspaceProjection.OutcomeReport => GovernanceRule.OutcomeReporting,
+            WorkspaceProjection.OutcomeReport or WorkspaceProjection.OutcomeMutationReceipt => GovernanceRule.OutcomeReporting,
             _ => GovernanceRule.MembershipAuthority
         };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
@@ -186,6 +189,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.OutcomeMutationReceipt receipt:
+                return await ValidateOutcomeMutationReceiptAsync(db, actor, receipt, ct);
             case WorkspaceProjection.OutcomeReport report:
                 if (await CurrentMembershipAsync(db, report.Workspace, actor, ct) is not { Status: MembershipStatus.Active })
                     return SchedulingStatus.Denied;
