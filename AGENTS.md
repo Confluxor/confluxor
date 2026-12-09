@@ -173,7 +173,7 @@ session-specific restrictions on live checks and test database changes.
 - Prefer targeted tests before full regression testing.
 - For sandboxed builds use single-node MSBuild where needed.
 - Never disable security checks as a permanent workaround.
-- Test platform-dependent changes across the affected OS, architecture and deployment matrix. Preserve macOS reference coverage and record targets with missing evidence.
+- Apply the V1 owner platform disposition in docs/verification/platform-acceptance.md. Preserve compatibility, retain historical receipts at their tested revisions and address demonstrated defects. Continue the approved reference-Mac cumulative run and practical V08 deployment exercises.
 
 ## Documentation definition of done
 
