@@ -180,7 +180,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         var accounts = ImmutableArray.CreateBuilder<CapacityAccount>();
         const string accountRows = """
             SELECT account_id, scope, scope_id, task_project_id, resource_kind, currency, quota_window,
-                capacity, initial_consumed, consumed, reserved, starts_at, ends_at FROM accounting.capacity_accounts
+                capacity, initial_consumed, consumed, reserved, starts_at, ends_at,
+                CASE WHEN scope=0 AND resource_kind IN (0,1) THEN
+                    (SELECT c.ceiling FROM accounting.global_funding_ceilings c
+                     WHERE c.account_id=capacity_accounts.account_id ORDER BY c.version DESC LIMIT 1) END
+                FROM accounting.capacity_accounts
             """;
         var accountWorkspaces = workspaces.Select(id => id.ToString("N")).ToArray();
         // Registering work creates no hold. Existing relevant jobs still need their exact backing
@@ -202,7 +206,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 accounts.Add(new(new(reader.GetGuid(0), (CapacityScope)reader.GetInt16(1), OptionalText(reader, 2),
                     new((ResourceKind)reader.GetInt16(4), OptionalText(reader, 5), OptionalText(reader, 6)),
                     reader.GetDecimal(7), reader.GetDecimal(8), OptionalTime(reader, 11), OptionalTime(reader, 12),
-                    OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10)));
+                    OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10))
+                    { ManagedCeiling=reader.IsDBNull(13) ? null : reader.GetDecimal(13) });
 
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
         using (var command = ScopeRows("""

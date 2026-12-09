@@ -258,7 +258,7 @@ public static class WorkspaceObservabilityApi
             await delivery;
             return Results.Empty;
 
-            Task BeginWrite(CancellationToken authority) => BoundedResponseHandoff.WriteAsync(context, payload, authority);
+            Task BeginWrite(CancellationToken authority) => BoundedResponseHandoff.WriteAsync(context, payload, Current, authority);
         }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>

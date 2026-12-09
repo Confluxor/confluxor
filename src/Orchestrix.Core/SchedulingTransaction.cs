@@ -177,7 +177,7 @@ public sealed partial class SchedulingTransaction
             if (!quantities.TryGetValue(account.Definition.Resource, out var amount))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job)
                     { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
-            if (amount > account.Definition.Limit - account.Consumed - account.Reserved)
+            if (amount > account.EffectiveLimit - account.Consumed - account.Reserved)
             {
                 DateTimeOffset? reset = account.Definition.EndsAt;
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,
@@ -396,7 +396,7 @@ public sealed partial class SchedulingTransaction
             accounts[row.AccountId] = updated;
             reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = held, Actual = actual };
             var limit = key == MemberAllowanceUsd
-                ? CreditLimit(updated, CreditFor(job).History) : updated.Definition.Limit;
+                ? CreditLimit(updated, CreditFor(job).History) : updated.EffectiveLimit;
             overrun |= actual > row.Reserved || updated.Consumed > limit;
         }
         settlements.Add(evidence.Id, new(evidence, now));
@@ -419,6 +419,16 @@ public sealed partial class SchedulingTransaction
             reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = 0, Actual = 0 };
         }
         WakeCapacityWaiters();
+    }
+
+    // Parents may be loaded for event attribution. Only the requested waiters may change.
+    public void WakeAfterCapacityIncrease(IReadOnlySet<Guid> candidates, ExecutionFunding funding)
+    {
+        foreach (var id in candidates)
+            if (jobs.TryGetValue(id, out var job) && job.Work.Funding == funding &&
+                job.State == ScheduledState.Deferred && job.Reason == SchedulingReason.CapacityExhausted &&
+                (job.EligibleAt == null || job.EligibleAt > now))
+                jobs[id] = job with { EligibleAt = now, Version = checked(job.Version + 1) };
     }
 
     private void WakeCapacityWaiters()
@@ -506,6 +516,9 @@ public sealed partial class SchedulingTransaction
         {
             var prior = outside.GetValueOrDefault(account.Definition.Id);
             Validate(account.Definition);
+            if (account.ManagedCeiling is {} cap && (!GlobalFundingCeilings.Supported(account.Definition) ||
+                cap < 0 || cap > account.Definition.Limit || decimal.Round(cap,6) != cap))
+                throw new InvalidOperationException("Invalid durable financial ceiling.");
             var rows = reservationsByAccount[account.Definition.Id].ToArray();
             if (account.Reserved < 0 || account.Consumed < 0 || prior.Held + rows.Sum(r => r.Held) != account.Reserved ||
                 account.Definition.InitialConsumed + prior.Actual + rows.Sum(r => r.Actual ?? 0) != account.Consumed)

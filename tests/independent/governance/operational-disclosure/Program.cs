@@ -34,6 +34,27 @@ foreach (var view in new[] { "runs", "execution", "self-financial" })
 var grant = new OperationalDisclosure(workspace, actor, "run", "?after=0", [new(Guid.NewGuid(), Guid.NewGuid(), "v1")]);
 Check(grant.Valid && grant.ResourceDigest() != (grant with { Runs = [grant.Runs[0] with { Revision = "v2" }] }).ResourceDigest(), "Exact returned revision sealed");
 Check(!(grant with { View = "financial" }).Valid, "Aggregate cannot acquire authority through a personal run target");
+if (args is ["--incident-scopes"])
+{
+    var digests = new HashSet<string>();
+    foreach (var view in new[] {"incident-notifications","incident-policies","incident-policy-versions","incidents","incident-history"})
+    {
+        var claim = grant with { View = view, Query = "", Runs = [] };
+        Check(claim.Valid && claim.RequiresAdministrator && !(claim with { Runs=grant.Runs }).Valid &&
+            digests.Add(claim.ResourceDigest()), $"Distinct active administrator boundary for {view}");
+    }
+    var wireType = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.OperationalPolicyWire",throwOnError:true)!;
+    var wire = (System.Text.Json.Serialization.JsonSerializerContext)wireType.GetProperty("Default")!.GetValue(null)!;
+    var sample = new OperationalIncident(Guid.NewGuid(), 4, 2, DateTimeOffset.UnixEpoch, null, "Open", 1, null, 0, "InsufficientEvidence");
+    var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(ImmutableArray.Create(sample),
+        typeof(ImmutableArray<OperationalIncident>), wire);
+    using var parsed = System.Text.Json.JsonDocument.Parse(payload);
+    var emitted = parsed.RootElement[0];
+    Check(emitted.GetProperty("rule").GetGuid() == sample.Rule && emitted.GetProperty("revision").GetInt64()==4 &&
+        emitted.GetProperty("observedValue").ValueKind==System.Text.Json.JsonValueKind.Null, "Actual incident wire preserves missing observations and exact revision");
+    var cursor = grant with { View="incident-policy-versions", Runs=[], Query="rule/4" };
+    Check(cursor.ResourceDigest() != (cursor with { Query="rule/5" }).ResourceDigest(), "Incident history cursor is part of the sealed resource");
+}
 var phaseLog = new List<GovernanceOutcome>();
 var flush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -79,7 +100,7 @@ try
 }
 catch(IOException) { Check(handoffs==1 && completed==1,"Unavailable journal prevents every handoff"); }
 Console.WriteLine($"Passed {checks} operational disclosure checks.");
-void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); checks++; }
+void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); checks++; if(args is ["--incident-scopes"]) Console.WriteLine("PASS "+label); }
 async Task<(int Status, long Length)> Get(string view)
 {
     var template = "/api/v1/workspaces/{workspace:guid}/observability/" + (view == "runs" ? "runs" : "{view}");

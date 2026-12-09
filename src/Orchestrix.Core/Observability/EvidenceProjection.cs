@@ -64,7 +64,7 @@ public static class EvidenceProjection
             throw new ArgumentException("Capacity resource does not match its definition.", nameof(resource));
 
         yield return new(correlation, Signal.CapacityLimit, account.Definition.Id, 0, revision,
-            observedAt, account.Definition.Limit, resource);
+            observedAt, account.EffectiveLimit, resource);
         yield return new(correlation, Signal.CapacityConsumed, account.Definition.Id, 0, revision,
             observedAt, account.Consumed, resource);
         yield return new(correlation, Signal.CapacityReserved, account.Definition.Id, 0, revision,

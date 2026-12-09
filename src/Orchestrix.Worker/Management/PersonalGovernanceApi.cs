@@ -34,11 +34,14 @@ internal static partial class PersonalGovernanceApi
                 q.ContainsKey("limit") && (!int.TryParse(q["limit"],NumberStyles.None,CultureInfo.InvariantCulture,out limit) || limit is <1 or >25))
                 return Results.BadRequest();
             if (!slots.Wait(0)) return Results.StatusCode(429);
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            bool CurrentIdentity() => identify(context)==actor;
             var began=false;
             try
             {
-                var page=await store.ReadPersonalGovernanceAsync(workspace,actor.PrincipalId,task,run,after,limit,context.RequestAborted);
-                if (page==null || identify(context)!=actor || page.Target.Task!=task || page.Target.Run!=run)
+                var page=await store.ReadPersonalGovernanceAsync(workspace,actor.PrincipalId,task,run,after,limit,deadline.Token);
+                if (page==null || !CurrentIdentity() || page.Target.Task!=task || page.Target.Run!=run)
                 {
                     await store.RecordGovernanceDecisionAsync(new(GovernanceRule.EngineeringDisclosure,GovernanceOutcome.Denied,
                         Guid.NewGuid(),actor.PrincipalId),SecurityDecision.AuthorizationDenied,app.Lifetime.ApplicationStopping);
@@ -50,10 +53,10 @@ internal static partial class PersonalGovernanceApi
                 var bytes=JsonSerializer.SerializeToUtf8Bytes(result,PersonalGovernanceWire.Default.Page);
                 var scope=new OperationalDisclosure(workspace,actor.PrincipalId,"self-governance",
                     FormattableString.Invariant($"task={task:D}&run={run:D}&after={after:D}&limit={limit}"),[page.Target]);
-                var sent=await store.DeliverOperationalResponseAsync(scope,bytes,()=>identify(context)==actor,authority=>{
+                var sent=await store.DeliverOperationalResponseAsync(scope,bytes,CurrentIdentity,authority=>{
                     began=true;
-                    return BoundedResponseHandoff.WriteAsync(context,bytes,authority);
-                },context.RequestAborted);
+                    return BoundedResponseHandoff.WriteAsync(context,bytes,CurrentIdentity,authority);
+                },deadline.Token);
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 return sent ? Results.Empty : Results.NotFound();
             }

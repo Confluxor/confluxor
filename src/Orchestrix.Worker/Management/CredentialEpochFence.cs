@@ -58,6 +58,13 @@ internal sealed class CredentialEpochFence
 
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
 
+    internal string ArtifactPin(string backend)
+    {
+        if (!Current() || !artifacts.TryGetValue(backend, out var pin))
+            throw new InvalidOperationException("The selected credential epoch is unavailable.");
+        return Convert.ToHexStringLower(pin);
+    }
+
     internal void RequireArtifact(string backend, ReadOnlySpan<byte> bytes)
     {
         if (!Current() || !artifacts.TryGetValue(backend, out var pin) ||
@@ -70,7 +77,8 @@ internal sealed class CredentialEpochFence
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
             throw new InvalidOperationException("An exact regular backend artifact is required.");
-        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : File.OpenRead(path);
+        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) :
+            backend == "oidc" ? PosixPrivateStorage.OpenDeploymentFile(path) : File.OpenRead(path);
         if (input.Length < 1 || input.Length > limit)
             throw new InvalidOperationException("The backend artifact length is invalid.");
         var bytes = new byte[input.Length];

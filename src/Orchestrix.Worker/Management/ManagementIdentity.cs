@@ -9,6 +9,7 @@ public sealed partial class ManagementIdentity
     private readonly ScopedApiIdentity boundary;
     private readonly IReadOnlyList<IApiIssuerAdapter> issuers;
     private readonly string resource;
+    private Func<bool>? credentialEpochCurrent;
 
     public ManagementIdentity(ScopedApiIdentity boundary, IReadOnlyList<IApiIssuerAdapter> issuers, string resource)
     {
@@ -32,7 +33,7 @@ public sealed partial class ManagementIdentity
             if (actor is not null) return null;
             actor = candidate;
         }
-        return actor;
+        return actor != null && credentialEpochCurrent?.Invoke() != false ? actor : null;
     }
 
     internal ApiActor? AuthenticateForAudit(string? header, CryptoEvidence transport)
@@ -47,7 +48,7 @@ public sealed partial class ManagementIdentity
             if (actor is not null) return null;
             actor = candidate;
         }
-        return actor;
+        return actor != null && credentialEpochCurrent?.Invoke() != false ? actor : null;
     }
 
     internal string? OwnerRevocationFile { get; private init; }
@@ -62,8 +63,9 @@ public sealed partial class ManagementIdentity
         if (Owner is not { } owner || header is null || header.Length > 8192 ||
             !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         var issuer = issuers.Single(a => a.Issuer == owner.Issuer);
-        return boundary.Authorize(issuer, header[7..], owner.Resource, scope,
+        var actor = boundary.Authorize(issuer, header[7..], owner.Resource, scope,
             ApiIdentityKind.User, transport, owner, activatedTrust);
+        return actor != null && credentialEpochCurrent?.Invoke() != false ? actor : null;
     }
 
     internal int PolicyVersion => boundary.PolicyVersion;
@@ -74,7 +76,7 @@ public sealed partial class ManagementIdentity
     internal bool SupportsWorkspaceClients =>
         issuers.All(issuer => issuer is not OfflineRsaApiIssuer offline || offline.ConstrainsClients);
 
-    internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId);
+    internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId) && credentialEpochCurrent?.Invoke() != false;
 
     internal static ManagementIdentity Load(string path) => Load(path, null);
 
