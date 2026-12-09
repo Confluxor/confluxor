@@ -44,6 +44,12 @@ BROWSER_STARTUP_ERROR = re.compile(
     r"Mach port rendezvous|bootstrap_check_in|Segmentation fault|Browser prerequisite cleanup failed", re.IGNORECASE
 )
 CRITICAL_MODULES = {
+    "src/pages/installation-grants.ts": "installation grant identifiers used for scoped UI operations",
+    "src/pages/engineering-routing.tsx": "exact consent for routing and execution changes",
+    "src/pages/provider-registration.tsx": "enrolled provider lifecycle and consent",
+    "src/pages/installation-purpose-observations.tsx": "installation delivery and exception disclosure",
+    "src/pages/personal-incidents.tsx": "current recipient and incident attribution",
+    "src/pages/recovery-receipt.tsx": "exact historical settlement disclosure",
     "src/api.ts": "response and request boundary",
     "src/auth.ts": "issuer, PKCE and canonical identity",
     "src/app.tsx": "sign-in, workspace and mode authority",
