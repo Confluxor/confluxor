@@ -9,7 +9,7 @@ using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Management;
 
-internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery
+internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery, IWorkspaceRunPresentationReader
 {
     private readonly Guid workspace=Guid.NewGuid(), task=Guid.NewGuid(), actor=Guid.NewGuid(), run=Guid.NewGuid();
     private readonly DateTimeOffset now=DateTimeOffset.UtcNow;
@@ -21,6 +21,7 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
     private Action? beforeWrite;
     private long version=4;
     private bool assigned=true;
+    private string sourceRevision="rev";
     private readonly List<byte[]> bodies=[];
 
     private PresentationChecks()
@@ -113,6 +114,64 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
         await app.StopAsync();
     }
 
+    internal static Task RunClientViewsAsync() => new PresentationChecks().CheckClientViewsAsync();
+
+    private async Task CheckClientViewsAsync()
+    {
+        var principal=new Principal(actor);
+        var identity=new ManagementIdentity(new ScopedApiIdentity(principal,
+            new(TimeSpan.FromMinutes(5),CryptoRequirement.Classical,CryptoRequirement.Classical),TimeProvider.System),[principal],"fixture-api");
+        var builder=WebApplication.CreateEmptyBuilder(new(){Args=[]});
+        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        builder.Services.AddRouting();
+        await using var app=builder.Build();
+        WorkspaceClientApi.Map(app,this,identity,_=>CryptoEvidence.VerifiedClassical);
+        await app.StartAsync();
+        using var client=new HttpClient {BaseAddress=new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())};
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer","synthetic");
+        var path=$"/api/v1/workspaces/{workspace:D}/backlog/{task:D}/runs/{run:D}";
+        foreach (var history in new[]{false,true})
+        {
+            var route=history ? path+"/history" : path;
+            var name=history ? "history" : "detail";
+            assigned=true;beforeWrite=null;
+            using var response=await client.GetAsync(route);
+            var bytes=await response.Content.ReadAsByteArrayAsync();
+            using var json=JsonDocument.Parse(bytes);
+            var valid=history ? json.RootElement[0].GetProperty("id").GetGuid()==checkpoint.Id :
+                json.RootElement.GetProperty("requester").GetGuid()==actor && json.RootElement.GetProperty("id").GetGuid()==run;
+            Check(response.IsSuccessStatusCode && valid && bodies.Last().SequenceEqual(bytes),name+" delivers exact sealed JSON on the actual HTTP socket");
+            beforeWrite=()=>version++;
+            using var stale=await client.GetAsync(route);
+            Check(stale.StatusCode==HttpStatusCode.Conflict && (await stale.Content.ReadAsByteArrayAsync()).Length==0,
+                name+" withholds a changed job or checkpoint after the initial read");
+            beforeWrite=()=>assigned=false;
+            using var withdrawn=await client.GetAsync(route);
+            Check(withdrawn.StatusCode==HttpStatusCode.NotFound && (await withdrawn.Content.ReadAsByteArrayAsync()).Length==0,
+                name+" withholds private metadata after source authority withdrawal");
+        }
+        assigned=true;beforeWrite=null;sourceRevision="new";
+        using var visible=await client.GetAsync(path);
+        using var old=JsonDocument.Parse(await visible.Content.ReadAsByteArrayAsync());
+        Check(visible.IsSuccessStatusCode && old.RootElement.GetProperty("stale").GetBoolean(),"stale detail retains its explicit stale marker");
+        using var hidden=await client.GetAsync(path+"/history");
+        Check(hidden.StatusCode==HttpStatusCode.NotFound,"stale source revision conceals prior run history");
+        using var foreign=await client.GetAsync(path.Replace(workspace.ToString("D"),Guid.NewGuid().ToString("D"))+"/history");
+        Check(foreign.StatusCode==HttpStatusCode.NotFound && bodies.Count==3,"unrelated workspace never opens an additional response");
+        await app.StopAsync();
+    }
+
+    public Task<WorkspaceRunPresentation?> ReadWorkspaceRunPresentationAsync(Guid w,Guid t,Guid who,Guid r,bool history,CancellationToken token)
+    {
+        if (!assigned || (w,t,who,r)!=(workspace,task,actor,run)) return Task.FromResult<WorkspaceRunPresentation?>(null);
+        var issue=new SourceIssue("1","key","https://fixture.invalid/item",now,now,"v1","private task",null,"open",[]);
+        var item=new BacklogItem(task,new(workspace,Guid.Empty,"synthetic"),IssueAvailability.Visible,TaskOwnerState.Assigned,actor,null,sourceRevision,issue);
+        var status=new WorkspaceRunEvidence(job with {Version=version},checkpoint.Inputs,item,false,false) {FreshUntil=now.AddHours(1)};
+        var grant=WorkspaceRunObservation.Bind(w,t,who,r,status,history ? version : null);
+        return Task.FromResult<WorkspaceRunPresentation?>(grant==null ? null : new(grant,status,history ?
+            [new(checkpoint.Id,version,checkpoint.Kind,now,actor,"rev")] : []));
+    }
+
     public Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid w,Guid t,Guid who,Guid r,EngineeringPresentationKind kind,CancellationToken token)
     {
         if (!assigned || (w,t,who,r)!=(workspace,task,actor,run) || kind!=EngineeringPresentationKind.Graph)
@@ -125,6 +184,14 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
     public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid who,WorkspaceProjection target,ReadOnlyMemory<byte> bytes,
         Func<bool> current,Func<CancellationToken,Task> send,CancellationToken token)
     {
+        if(target is WorkspaceProjection.RegisteredRun registered)
+        {
+            beforeWrite?.Invoke();
+            var grant=await ReadWorkspaceRunPresentationAsync(workspace,task,who,run,registered.View.HistoryVersion.HasValue,token);
+            if (!current() || grant==null) return SchedulingStatus.Denied;
+            if (grant.Grant!=registered.View) return SchedulingStatus.Conflict;
+            await send(token);bodies.Add(bytes.ToArray());return SchedulingStatus.Applied;
+        }
         if (target is not WorkspaceProjection.EngineeringRead scope) throw new Exception("Missing exact presentation scope.");
         beforeWrite?.Invoke();
         var observed=await ReadPresentationRowsAsync(workspace,task,who,run,scope.Binding.Kind,token);

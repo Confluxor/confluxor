@@ -18,7 +18,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         const int megabyte = 1024 * 1024;
         var maximumBytes = projection switch
         {
-            WorkspaceProjection.History => int.MaxValue,
+            WorkspaceProjection.History or WorkspaceProjection.RegisteredRun {View.HistoryVersion: not null} => int.MaxValue,
             // JSON escaping can expand one source byte to six bytes; include the bounded metadata and JSON framing.
             WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Review} => 6 * (ReviewedBuild.MaximumDiffBytes + 2 * megabyte),
             WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Candidate} => 7 * megabyte,
@@ -29,6 +29,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
+            WorkspaceProjection.RegisteredRun r => FormattableString.Invariant($"workflow:run/{r.View.Workspace:N}/{r.View.TaskId:N}/{r.View.Run:N}/{r.View.RegisteredRevision}/{r.View.Version}/{r.View.HistoryVersion}"),
             WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}"),
             WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
@@ -45,6 +46,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var workspace = projection switch
         {
+            WorkspaceProjection.RegisteredRun r => r.View.Workspace,
             WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
             WorkspaceProjection.EngineeringOutput e => e.Workspace,
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
@@ -59,7 +61,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var rule = projection switch
         {
-            WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
             WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
             _ => GovernanceRule.MembershipAuthority
         };
@@ -156,6 +158,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.RegisteredRun registered:
+                return await ValidateWorkspaceRunAsync(db,actor,registered.View,ct);
             case WorkspaceProjection.EngineeringRead presentation:
                 return await ValidateEngineeringPresentationAsync(db,actor,presentation.Binding,ct);
             case WorkspaceProjection.EngineeringOutput e:
