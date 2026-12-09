@@ -90,7 +90,7 @@ try
     async Task<(int Code,JsonElement? Data)> Request(string method, string token, string? json = null, string? path = null)
     {
         var endpoint = routes.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
-        if (path != null) Check("CLI resolves canonical route", endpoint.RoutePattern.RawText == path);
+        if (path != null) Check($"CLI resolves canonical {method} route", endpoint.RoutePattern.RawText == path);
         var ctx = new DefaultHttpContext { RequestServices = app.Services };
         ctx.Request.Method = method;
         ctx.Request.Headers.Authorization = token;
@@ -108,11 +108,19 @@ try
         using var parsed = JsonDocument.Parse(output.ToArray()); return (ctx.Response.StatusCode, parsed.RootElement.Clone());
     }
     var good = Token(authenticationTime: now);
-    foreach (var invalid in new [] { "", Token(), Token(authenticationTime: now-65), Token("admin", authenticationTime: now),
-        Token("agent", authenticationTime: now), Token(audience: "ordinary", authenticationTime: now),
-        Token(client: "ordinary-client", authenticationTime: now), Token(context: "ordinary", authenticationTime: now),
-        Token(scope: "governance:exception", authenticationTime: now) })
-        Check("unauthorized owner evidence conceals status", (await Request("GET",invalid)).Code == 404);
+    var invalidOwnerEvidence = new[]
+    {
+        ("missing token", ""), ("missing authentication time", Token()),
+        ("stale authentication time", Token(authenticationTime: now-65)),
+        ("other human principal", Token("admin", authenticationTime: now)),
+        ("service principal", Token("agent", authenticationTime: now)),
+        ("ordinary audience", Token(audience: "ordinary", authenticationTime: now)),
+        ("ordinary client", Token(client: "ordinary-client", authenticationTime: now)),
+        ("ordinary authentication context", Token(context: "ordinary", authenticationTime: now)),
+        ("unrelated elevated scope", Token(scope: "governance:exception", authenticationTime: now))
+    };
+    foreach (var (reason, invalid) in invalidOwnerEvidence)
+        Check($"owner status concealed for {reason}", (await Request("GET",invalid)).Code == 404);
     Check("initial refusals are journaled before response",store.Denials==9);
     JsonElement initial = (await Request("GET",good)).Data!.Value;
     Check("unclaimed state belongs to exact owner", initial.GetProperty("state").GetString() == "unclaimed" &&
@@ -128,8 +136,15 @@ try
     string Command(Guid operationId, Guid? expectedOwner = null, string name = "Private workspace", int version = 0)
         => JsonSerializer.Serialize(new { operation=operationId, expectedRevision=version, expectedOwner=expectedOwner??owner, displayName=name });
     Check("owner mismatch refused before claim", (await Request("POST",good,Command(operation,Guid.NewGuid()))).Code == 404 && store.Prior == null);
-    foreach (var bad in new[] { "{}", Command(Guid.Empty), Command(operation,name:" outside"), Command(operation,name:"a\nb"), Command(operation)[..^1] + ",\"extra\":1}" })
-        Check("malformed operation has no effect", (await Request("POST",good,bad)).Code == 400 && store.Prior == null);
+    var malformedCommands = new[]
+    {
+        ("missing fields", "{}"), ("empty operation ID", Command(Guid.Empty)),
+        ("leading whitespace in name", Command(operation,name:" outside")),
+        ("control character in name", Command(operation,name:"a\nb")),
+        ("unknown field", Command(operation)[..^1] + ",\"extra\":1}")
+    };
+    foreach (var (reason, bad) in malformedCommands)
+        Check($"invalid command has no effect for {reason}", (await Request("POST",good,bad)).Code == 400 && store.Prior == null);
     Check("stale CAS refuses first claim", (await Request("POST",good,Command(operation,version:1))).Code == 409 && store.Prior == null);
     store.Existing = true;
     Check("declarative installation hidden by default", (await Request("GET",good)).Data!.Value.GetProperty("state").GetString()=="existing");
@@ -204,6 +219,13 @@ try
     var withdrawalReceipt=await OwnerRevocationActivation.Activate(identity,fence.ToString("D"),withdrawn,store,default);
     Check("acknowledged withdrawal has a distinct matching DB receipt",withdrawalReceipt!=fence && store.Receipt==withdrawalReceipt);
     Check("issuer withdrawal conceals installation", (await Request("GET",good)).Code==404);
+    using (var removed=OwnerRevocationActivation.HoldCurrent(identity))
+    {
+        Revoke([]);
+        Check("staging cannot substitute a different revocation decision for the pinned bytes",
+            identity.ReauthenticatedOwner(good,CryptoEvidence.VerifiedClassical,"installation:bootstrap",removed.Allows)==null && !removed.Current());
+        Revoke([owner]);
+    }
 }
 finally { folder.Delete(true); }
 

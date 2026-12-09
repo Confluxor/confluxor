@@ -56,13 +56,14 @@ public sealed partial class ManagementIdentity
     internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport) =>
         ReauthenticatedOwner(header, transport, "governance:exception");
 
-    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport, string scope)
+    internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport, string scope,
+        Func<VerifiedApiToken, Guid, bool>? activatedTrust = null)
     {
         if (Owner is not { } owner || header is null || header.Length > 8192 ||
             !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         var issuer = issuers.Single(a => a.Issuer == owner.Issuer);
         return boundary.Authorize(issuer, header[7..], owner.Resource, scope,
-            ApiIdentityKind.User, transport, owner);
+            ApiIdentityKind.User, transport, owner, activatedTrust);
     }
 
     internal int PolicyVersion => boundary.PolicyVersion;
@@ -175,9 +176,9 @@ public sealed partial class ManagementIdentity
         return ParseRevocations(bytes, context);
     }
 
-    internal static void CheckRevocationDeclaration(byte[] bytes) =>
+    internal static Func<VerifiedApiToken, Guid, bool> ReadRevocationDecision(byte[] bytes) =>
         ParseRevocations(bytes, new ConfigurationJsonContext(new JsonSerializerOptions {
-            AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }));
+            AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })).Allows;
 
     private static Revocations ParseRevocations(byte[] bytes, ConfigurationJsonContext context)
     {
