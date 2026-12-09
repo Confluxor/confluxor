@@ -28,31 +28,15 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         }
 
         return args is
-            ["bootstrap", "status"] or ["bootstrap", "personal-workspace", _, _, _] or
+            ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or
+                "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "models-receipt" or
+                "model-qualification" or "provider-config" or "provider-registration" or "routing" or "execution" or
+                "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] or
+            ["bootstrap", "status" or "personal-workspace", ..] or
             ["workspace", "list"] or
-            ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or
-                "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or
-                "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift" or
-                "lifecycle" or "provider-config" or "provider-registration" or "routing" or "execution" or
-                "telemetry-profile" or "credentials"] or
-            ["platform", "credential" or "models" or "models-receipt" or "model-qualification", _] or
-            ["platform", "validate-credential" or "verify-credential-custody" or "ceiling" or "billing-reconcile" or
-                "recovery-receipt" or "activate" or "rollback", _, _, _, _] or
-            ["platform", "create-workspace", _, _, _] or
-            ["platform", "plan", _, _, _, _, ..] or ["platform", "stage", _, _, _, _, _, _, ..] or
-            ["platform", "engineering", "generations"] or
-            ["platform", "engineering" or "telemetry-profile", "stage" or "activate" or "rollback", _, _, _, _] or
-            ["platform", "provider-config", "plan", _, _, _] or
-            ["platform", "provider-config", "stage", _, _, _, _, _] or
-            ["platform", "provider-config", "activate" or "rollback", _, _, _, _] or
-            ["platform", "provider-registration", "declare", _, _, _, _, _, _] or
-            ["platform", "provider-registration", "activate", _, _, _, _, _, _, _, _] or
-            ["platform", "routing" or "execution", "declare", _, _, _, _, _] or
-            ["platform", "routing" or "execution", "activate", _, _, _, _, _, _, _] or
-            ["platform", "allocation", "metered" or "prepaid"] or
-            ["platform", "allocation", "metered" or "prepaid", "create", _, _, _, _] or
-            ["platform", "allocation", "metered" or "prepaid", "transfer", _, _, _, _, _] or
-            ["platform", "allocation", "metered" or "prepaid", "reverse", _, _, _];
+            ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or
+                "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or
+                "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"];
     }
 
     private static bool TryReadPoll(ReadOnlySpan<string> args, out int count)
