@@ -10,6 +10,12 @@ export default defineConfig({
     coverage: {
       include: ['src/**/*.{ts,tsx}'], reporter: ['text', 'json-summary', 'html'],
       thresholds: {
+        'src/pages/installation-grants.ts':criticalThreshold,
+        'src/pages/engineering-routing.tsx':criticalThreshold,
+        'src/pages/provider-registration.tsx':criticalThreshold,
+        'src/pages/installation-purpose-observations.tsx':criticalThreshold,
+        'src/pages/personal-incidents.tsx':criticalThreshold,
+        'src/pages/recovery-receipt.tsx':criticalThreshold,
         'src/api.ts':criticalThreshold,
         'src/auth.ts':criticalThreshold,
         'src/routes.ts':criticalThreshold,

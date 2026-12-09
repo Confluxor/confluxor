@@ -428,7 +428,7 @@ public static class ManagementHost
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
-                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch);
+                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
