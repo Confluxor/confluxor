@@ -5,7 +5,7 @@ using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader, IWorkspaceDirectoryReader
+public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembershipReader, IWorkspaceDirectoryReader, IWorkspaceMembersPageReader
 {
     public Task<int> ReconcileRecoveredMembershipAsync(ImmutableArray<MembershipEvent> authority,
         DateTimeOffset cutoff, DateTimeOffset observedAt, string membershipDigest, string cutoffDigest, CancellationToken token) =>
@@ -55,6 +55,44 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceMembe
             results.Add(new(reader.GetGuid(0), principal, reader.GetInt64(1),
                 (WorkspaceRole)reader.GetInt16(2), (MembershipStatus)reader.GetInt16(3)));
         return results.ToImmutable();
+    }
+
+    public Task<ImmutableArray<WorkspaceMembership>?> ReadMembersPageAsync(Guid workspace, Guid actor, Guid after, int limit, CancellationToken token)
+    {
+        if (workspace == Guid.Empty || actor == Guid.Empty || limit is < 1 or > 100)
+            throw new ArgumentException("Invalid workspace member page.");
+        return ReadAsync((db, ct) => CurrentMembersPageAsync(db, workspace, actor, after, limit, ct), token);
+    }
+
+    private static async Task<ImmutableArray<WorkspaceMembership>?> CurrentMembersPageAsync(Session db, Guid workspace, Guid actor,
+        Guid after, int limit, CancellationToken ct)
+    {
+        if (await CurrentMembershipAsync(db, workspace, actor, ct) is not
+            { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active }) return null;
+        // Walk the primary key to find the next distinct principal before looking up its latest revision.
+        // Past revisions of a single high-churn principal do not expand the selected page.
+        using var command = db.Command("""
+            WITH RECURSIVE members(principal_id, row_number) AS (
+                (SELECT principal_id, 1 FROM orchestration.workspace_membership_events
+                 WHERE workspace_id=$1 AND principal_id>$2 ORDER BY principal_id LIMIT 1)
+                UNION ALL
+                SELECT next_member.principal_id, members.row_number+1 FROM members
+                CROSS JOIN LATERAL (SELECT principal_id FROM orchestration.workspace_membership_events
+                    WHERE workspace_id=$1 AND principal_id>members.principal_id ORDER BY principal_id LIMIT 1) next_member
+                WHERE members.row_number<$3
+            )
+            SELECT m.principal_id, latest.revision, latest.member_role, latest.member_status
+            FROM members m CROSS JOIN LATERAL (
+                SELECT revision, member_role, member_status FROM orchestration.workspace_membership_events
+                WHERE workspace_id=$1 AND principal_id=m.principal_id ORDER BY revision DESC LIMIT 1) latest
+            ORDER BY m.principal_id
+            """, Uuid(workspace), Uuid(after), Big(limit));
+        var result = ImmutableArray.CreateBuilder<WorkspaceMembership>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result.Add(new(workspace, reader.GetGuid(0), reader.GetInt64(1), (WorkspaceRole)reader.GetInt16(2),
+                (MembershipStatus)reader.GetInt16(3)));
+        return result.ToImmutable();
     }
 
     private static async Task<WorkspaceMembership?> CurrentMembershipAsync(Session db, Guid workspace, Guid principal,

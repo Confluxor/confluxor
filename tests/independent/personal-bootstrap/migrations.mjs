@@ -57,7 +57,11 @@ for (const portable of [false,true]) {
                 'CREATE TABLE orchestration.unregistered_table(id uuid)',
                 'DROP INDEX orchestration.membership_directory_by_principal; CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events(workspace_id,principal_id,revision DESC)'
             ]) {
-                await db.exec('BEGIN');
+                if(process.argv.includes('--member-pages')) {
+            const {verifyMemberPage}=await import('./member-pages.mjs');
+            await verifyMemberPage(db,new URL('PostgreSqlWorkspaceMembership.cs',pg),fixture);
+        }
+        await db.exec('BEGIN');
                 try {
                     await db.exec(change);
                     check(await scalar(db,checkSchema,release),false);

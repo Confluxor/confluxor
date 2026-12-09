@@ -22,6 +22,18 @@ public static class WorkspaceClientApi
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (!ValidPage(limit)) return Results.BadRequest();
+            context.Response.Headers.CacheControl = "no-store";
+            if (storage is IWorkspaceMembersPageReader scoped)
+            {
+                if (workspace == Guid.Empty) return Results.NotFound();
+                var cursor = after ?? Guid.Empty;
+                var pageSize = limit ?? 50;
+                var page = await scoped.ReadMembersPageAsync(workspace, actor.PrincipalId, cursor, pageSize, context.RequestAborted);
+                if (page is null) return Results.NotFound();
+                return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
+                    new WorkspaceProjection.Members(workspace, cursor, pageSize, page.Value),
+                    () => Actor(context, "workspace:admin") == actor, page.Value, ClientApiJson.Default.ImmutableArrayWorkspaceMembership);
+            }
             var events = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
             return events is { } history
                 ? Results.Json(history.GroupBy(e => e.Membership.Principal).Select(g => g.MaxBy(e => e.Membership.Revision)!.Membership)

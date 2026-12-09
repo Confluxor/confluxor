@@ -16,6 +16,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var scope = projection switch
         {
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
+            WorkspaceProjection.Membership m => $"workspace:read/membership/{m.View.Workspace:N}",
+            WorkspaceProjection.Members m => FormattableString.Invariant($"workspace:admin/members/{m.Workspace:N}/{m.After:N}/{m.Limit}"),
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
@@ -75,6 +77,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (d.Page.PersonalDefault != (label?.Owner == actor ? label.Value.Workspace : (Guid?)null)) return SchedulingStatus.Conflict;
                 return d.Page.Entries.All(e => e.DisplayName == (e.Membership.Workspace == label?.Workspace ? label.Value.Name : null))
                     ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.Membership m:
+                if (m.View.Principal != actor || await CurrentMembershipAsync(db, m.View.Workspace, actor, ct) is not
+                    { Status: MembershipStatus.Active or MembershipStatus.Invited } membership) return SchedulingStatus.Denied;
+                return membership == m.View ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.Members m when m.Limit is > 0 and <= 100:
+                var page = await CurrentMembersPageAsync(db, m.Workspace, actor, m.After, m.Limit, ct);
+                if (page is null) return SchedulingStatus.Denied;
+                return page.Value.SequenceEqual(m.Rows) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.Settings s:
                 if (await CurrentMembershipAsync(db, s.View.Workspace, actor, ct) is not { Status: MembershipStatus.Active })
                     return SchedulingStatus.Denied;
