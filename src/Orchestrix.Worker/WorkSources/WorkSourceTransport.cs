@@ -22,7 +22,9 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     internal sealed class CompatibleClient(HttpMessageHandler inner) : HttpClient(inner);
 
-    internal sealed class UnsupportedHybridInvocation : HttpMessageHandler
+    internal sealed class UnsupportedHybridClient() : HttpClient(new UnsupportedHybridInvocation());
+
+    private sealed class UnsupportedHybridInvocation : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             throw new WorkSourceInvocationDenied();

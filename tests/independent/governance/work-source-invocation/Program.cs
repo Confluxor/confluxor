@@ -173,7 +173,7 @@ foreach (var mode in new[] { "compatible", "withdrawn", "partial", "writer-race"
         storage.Events.Count == 2 && storage.Events[^1].Governance?.Outcome == outcome, label);
 }
 
-using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInvocation()))
+using (var blocked = new WorkSourceTransport.UnsupportedHybridClient())
 {
     try
     {
@@ -184,6 +184,19 @@ using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInv
     {
         Check(true, "Hybrid source handoff uses a denial handler with no native send path");
     }
+    var admin = Guid.NewGuid();
+    var key = new WorkSourceKey(Guid.NewGuid(), Guid.NewGuid(), "strict-fixture");
+    var storage = new Boundary(raw);
+    await storage.TransactAsync(tx => tx.BootstrapWorkspace(key.Workspace, admin), ct);
+    var registration = new WorkSourceRegistration(key, "strict-binding", TimeSpan.FromMinutes(5), [admin]);
+    var jira = new JiraIssueSource(blocked, new AuthenticationHeaderValue("Bearer", "synthetic"), clock,
+        Guid.NewGuid(), "synthetic", "17");
+    var backlog = new WorkSourceBacklog(storage, [new(registration, jira)], clock) { RequireInvocationAuthority = true };
+    await backlog.InitializeAsync(ct);
+    var refused = await backlog.SyncAsync(key, admin, ct);
+    Check(refused.Status == SchedulingStatus.Denied &&
+        storage.Events.Select(row => row.Governance?.Outcome).SequenceEqual([GovernanceOutcome.Allowed, GovernanceOutcome.Denied]),
+        "Unavailable strict source records definitive local refusal before any physical handoff");
 }
 if (args is ["loopback-tls", var loopbackPort, var certificate, var expectedTlsResult])
 {

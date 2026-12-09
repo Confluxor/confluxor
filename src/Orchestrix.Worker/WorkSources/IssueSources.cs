@@ -66,6 +66,9 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
     private protected async Task<(JsonElement Body, bool Next)> GetAsync(string url, bool continuing,
         CancellationToken token, string? version, WorkSourceInvocation? invocation)
     {
+        // This installed client has no supported physical send. Refuse before entering
+        // the generic adapter handoff, whose possibly-started operations remain uncertain.
+        if (http is WorkSourceTransport.UnsupportedHybridClient) throw new WorkSourceInvocationDenied();
         using var request = new HttpRequestMessage(HttpMethod.Get, url)
         {
             Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionExact

@@ -169,7 +169,7 @@ internal static class WorkSourceConfiguration
         // Preserve the deployment's pinned-library admission. The existing transfer ABI
         // queues native work and offers no acknowledgement before the HTTP request is sent.
         _ = HybridCurlTransport.RequireConfigured();
-        return new(new WorkSourceTransport.UnsupportedHybridInvocation());
+        return new WorkSourceTransport.UnsupportedHybridClient();
     }
 
     private static SocketsHttpHandler CreateClassicalHandler() => new()

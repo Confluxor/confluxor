@@ -25,7 +25,7 @@ class NativeWorkSourceInvocation(DisposablePostgreSqlFixture, unittest.TestCase)
                               "--", "native", lineage, str(self.port)], input=self.password + "\n", env=self.env,
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(0, run.returncode, f"{lineage} failed after {run.stdout.count('PASS ')} checks")
-        self.assertIn("Work source invocation checks: 11 passed, 0 failed, 0 skipped.", run.stdout)
+        self.assertIn("Work source invocation checks: 12 passed, 0 failed, 0 skipped.", run.stdout)
 
     def test_legacy_work_source_invocation(self):
         self.check_lineage("legacy")

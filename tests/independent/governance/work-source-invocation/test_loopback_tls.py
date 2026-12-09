@@ -66,7 +66,7 @@ class CompatibleWorkSourceTls(unittest.TestCase):
                             self.assertEqual(0, len(request), "peer received application bytes after withdrawal")
                 run = future.result()
                 self.assertEqual(0, run.returncode, run.stderr)
-                self.assertIn("Work source invocation checks: 12 passed, 0 failed, 0 skipped.", run.stdout)
+                self.assertIn("Work source invocation checks: 13 passed, 0 failed, 0 skipped.", run.stdout)
 
     def test_current_scope_emits_one_stock_request(self):
         self.run_peer("allowed")

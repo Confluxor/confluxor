@@ -90,3 +90,5 @@ unsupported library pins. Cancellation must prevent a new write after expiry.
 An admitted write may already have produced a remote effect and needs an
 uncertain outcome when delivery cannot be established. No new native artifact
 or native runtime evidence accompanies this source review.
+
+The installed strict client identifies its deterministic local refusal before the service enters the generic HTTP handoff. The durable decision for an otherwise authorized request ends in Denied. A transport that might already have issued a request still retains Unconfirmed. The physical peer fixture verifies both a completed compatible request and zero HTTP application bytes after withdrawal. The POSIX custody fixture requires a private temporary directory reached without a symlink, matching the operator lock contract.
