@@ -10,16 +10,25 @@ namespace Orchestrix.Worker.Management;
 
 internal static partial class RuntimeObservationApi
 {
+    private const string PrometheusType = "text/plain; version=0.0.4; charset=utf-8";
+
     private sealed record Operations(int Version, string Source, Guid Deployment, string Freshness,
         int? ActiveAlerts, bool Ready, RuntimeObservation? Latest, RuntimeObservation[] History, OperationTiming[] Timings);
 
     internal static void Map(WebApplication app, ManagementApi api, RuntimeTelemetry telemetry, QueueState queue,
-        bool rehearsal, Func<Guid, CancellationToken, Task<int>>? readActiveAlerts)
+        bool rehearsal, Func<Guid, CancellationToken, Task<int>>? readActiveAlerts, TimeProvider? observationClock = null)
     {
+        var clock = observationClock ?? TimeProvider.System;
         app.MapGet("/api/v1/observability/metrics", (HttpRequest request) =>
             Read(request.HttpContext, metrics: true));
         app.MapGet("/api/v1/observability/operations", (HttpRequest request) =>
             Read(request.HttpContext, metrics: false));
+
+        OperationalDisclosureWindow Window(RuntimeObservation? sample)
+        {
+            var started = clock.GetTimestamp();
+            return new(sample?.ObservedAt.Add(telemetry.ObservationFreshness), clock.GetUtcNow(), started, clock);
+        }
 
         async Task<IResult> Read(HttpContext context, bool metrics)
         {
@@ -28,8 +37,14 @@ internal static partial class RuntimeObservationApi
             if (context.Request.Query.Count != 0) return Results.BadRequest();
             if (!telemetry.ObservationPolicyCurrent()) return Results.StatusCode(503);
             if (metrics)
-                return await api.DeliverBytes(context, () => Encoding.UTF8.GetBytes(telemetry.Prometheus()),
-                    contentType: "text/plain; version=0.0.4; charset=utf-8", sourceCurrent: telemetry.ObservationPolicyCurrent);
+            {
+                var sample = telemetry.Read();
+                var valid = Window(sample);
+                if (sample == null || !valid.Open)
+                    return await api.DeliverBytes(context, () => [], contentType: PrometheusType, sourceCurrent: telemetry.ObservationPolicyCurrent);
+                return await api.DeliverBytes(context, () => Encoding.UTF8.GetBytes(RuntimeTelemetry.Prometheus(sample)),
+                    contentType: PrometheusType, sourceCurrent: () => telemetry.ObservationPolicyCurrent() && valid.Open);
+            }
 
             int? alerts = null;
             if (telemetry.OperationsWorkspace is { } workspace && readActiveAlerts is not null)
@@ -42,10 +57,7 @@ internal static partial class RuntimeObservationApi
             }
             var history = telemetry.History();
             var latest = telemetry.Read();
-            var clock = TimeProvider.System;
-            var started = clock.GetTimestamp();
-            var now = clock.GetUtcNow();
-            var window = new OperationalDisclosureWindow(latest?.ObservedAt.Add(telemetry.ObservationFreshness), now, started, clock);
+            var window = Window(latest);
             var freshness = latest is null ? "Unknown" : window.Open ? "Current" : "Stale";
             var response = new Operations(1, rehearsal ? "Synthetic provider rehearsal" : "Deployment", history.Deployment,
                 freshness, alerts, queue.Ready, latest, history.Samples.TakeLast(60).ToArray(),

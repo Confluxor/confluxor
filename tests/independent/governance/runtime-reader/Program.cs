@@ -27,6 +27,7 @@ try
     builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback,0));
     builder.Services.AddRouting();
     await using var app = builder.Build();
+    var clock = new ObservationClock();
     RuntimeObservationApi.Map(app,current,sampler,queue,false,(resource, _) =>
     {
         if (resource != workspace) throw new InvalidOperationException("Incorrect operations workspace.");
@@ -34,7 +35,7 @@ try
         if (mode == "withdraw") Volatile.Write(ref authority,false);
         if (mode == "unavailable") throw new OperationCanceledException();
         return Task.FromResult(0);
-    });
+    }, clock);
     await app.StartAsync();
     var url = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
     using var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(url), Timeout = TimeSpan.FromSeconds(6) };
@@ -56,6 +57,23 @@ try
     using var metrics = await client.GetAsync(prefix+"metrics");
     Check(metrics.IsSuccessStatusCode && metrics.Content.Headers.ContentType?.ToString().Contains("text/plain; version=0.0.4") == true &&
         (await metrics.Content.ReadAsByteArrayAsync()).Length==0, "empty Prometheus series retains its exposition type");
+    await sampler.StartAsync(default);
+    using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
+        while (sampler.Read() == null) await Task.Delay(20, deadline.Token);
+    await sampler.StopAsync(default);
+    clock.Set(sampler.Read()!.ObservedAt);
+    using var fresh = await client.GetAsync(prefix+"metrics");
+    Check((await fresh.Content.ReadAsStringAsync()).Contains("orchestrix_http_authentication_denials_total ", StringComparison.Ordinal),
+        "fresh captured observation emits actual Prometheus gauges");
+    clock.Set(sampler.Read()!.ObservedAt.Add(sampler.ObservationFreshness).AddSeconds(1));
+    using var stale = await client.GetAsync(prefix+"metrics");
+    Check(stale.IsSuccessStatusCode && (await stale.Content.ReadAsByteArrayAsync()).Length==0,
+        "expired retained sample produces no current gauges");
+    using var staleView = await client.GetAsync(prefix+"operations");
+    using var retained = JsonDocument.Parse(await staleView.Content.ReadAsByteArrayAsync());
+    Check(retained.RootElement.GetProperty("freshness").GetString()=="Stale" &&
+        retained.RootElement.GetProperty("latest").ValueKind==JsonValueKind.Object,
+        "JSON retains historical observation with explicit stale status");
     mode = "unavailable";
     using var unavailable = await client.GetAsync(prefix+"operations");
     using var unknown = JsonDocument.Parse(await unavailable.Content.ReadAsByteArrayAsync());
@@ -76,4 +94,11 @@ void Check(bool condition, string label)
     if (!condition) throw new InvalidOperationException(label);
     Console.WriteLine("PASS "+label);
     checks++;
+}
+
+sealed class ObservationClock : TimeProvider
+{
+    private long ticks = DateTimeOffset.UtcNow.UtcTicks;
+    internal void Set(DateTimeOffset time) => Interlocked.Exchange(ref ticks, time.UtcTicks);
+    public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
 }

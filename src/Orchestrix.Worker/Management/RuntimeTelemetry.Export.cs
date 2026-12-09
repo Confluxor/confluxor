@@ -273,7 +273,9 @@ internal sealed partial class RuntimeTelemetry
         }
     }
 
-    internal string Prometheus()
+    internal string Prometheus() => Prometheus(Read());
+
+    internal static string Prometheus(RuntimeObservation? sample)
     {
         var text = new StringBuilder();
         void Gauge(string name, double? value)
@@ -281,7 +283,7 @@ internal sealed partial class RuntimeTelemetry
             if (value is {} n && double.IsFinite(n))
                 text.Append("orchestrix_").Append(name).Append(' ').Append(n.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
         }
-        if (Read() is not {} r) return "";
+        if (sample is not {} r) return "";
         Gauge("http_authentication_denials_total", r.AuthenticationDenials);
         Gauge("http_authorization_denials_total", r.AuthorizationDenials);
         Gauge("process_cpu_seconds_total", r.ProcessCpuSeconds);

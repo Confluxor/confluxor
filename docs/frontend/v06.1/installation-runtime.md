@@ -14,4 +14,7 @@ reader, process epoch and telemetry declaration through bounded response
 delivery. The operations response uses the deployment-configured incident
 workspace and reports a missing alert count as null. Time spent reading
 incidents is included when assigning sample freshness. These endpoints
-preserve their existing machine credentials and representation.
+preserve their existing machine credentials and representation. Prometheus
+formats one captured sample. Once it expires the endpoint returns an empty
+exposition. Historical values retain their observation time and stale label
+on the JSON endpoint.
