@@ -52,6 +52,20 @@ internal static class NativeReportReceipts
         Check(await store.AppendReportingAsync(signal, 0, _ => true, token) == ReportingWriteStatus.Applied,
             "canonical review row committed");
 
+        var prepared = signal with { EventId = Guid.NewGuid(), Kind = ReportingEntryKind.Redaction, LogicalId = Guid.NewGuid(),
+            PayloadJson = JsonSerializer.Serialize(new { actor }) };
+        DateTimeOffset? admission = null;
+        var observations = 0;
+        var expired = await store.AppendReportingAsync(prepared, 0, tx =>
+        {
+            admission ??= tx.TransactionTime;
+            observations++;
+            return tx.TransactionTime <= admission.Value;
+        }, token);
+        Check(expired == ReportingWriteStatus.Denied && observations == 2 &&
+            !(await store.ReadReportingAsync(workspace, token)).Any(row => row.EventId == prepared.EventId),
+            "expired authority rolls back the prepared row at the final database clock");
+
         var accepted = await Deliver(signal, ReportingMutationKind.Confirmation, actor);
         Check(accepted == (SchedulingStatus.Applied, true), "exact actor receives exact persisted confirmation");
         Check(await Deliver(signal, ReportingMutationKind.Confirmation, neighbor) == (SchedulingStatus.Denied, false),

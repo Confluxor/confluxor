@@ -53,10 +53,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
             await CheckSchedulingFormatAsync(db, true, cancellation);
             if (selected != null && selected.SchedulerVersion != await SchedulingRevisionAsync(db, cancellation))
                 return ReportingWriteStatus.Conflict;
+            var snapshot = await LoadSchedulingAsync(db, cancellation);
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", cancellation))!);
-            var authority = new SchedulingTransaction(await LoadSchedulingAsync(db, cancellation), now);
-            if (!Current())
+            if (!Current(now))
                 return ReportingWriteStatus.Denied;
             // Signal payloads have a validated task identity. Fence redaction under the same scheduler lock.
             if (entry.Kind == ReportingEntryKind.Signal && await db.ScalarAsync("""
@@ -69,7 +69,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
                 FROM observability.reporting_events WHERE workspace_id=$1 AND event_id=$2
                 """, cancellation, Uuid(entry.Workspace), Uuid(entry.EventId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind },
                 Uuid(entry.LogicalId), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Bigint, Value=entry.Revision }, Text(entry.PayloadJson), Time(entry.RecordedAt));
-            if (replay is bool same) return same ? ReportingWriteStatus.AlreadyApplied : ReportingWriteStatus.Conflict;
+            if (replay is bool same)
+            {
+                if (!same) return ReportingWriteStatus.Conflict;
+                return await StillCurrentAsync() ? ReportingWriteStatus.AlreadyApplied : ReportingWriteStatus.Denied;
+            }
             var current = (long)(await db.ScalarAsync("SELECT COALESCE(MAX(revision),0) FROM observability.reporting_events WHERE workspace_id=$1 AND kind=$2 AND logical_id=$3",
                 cancellation, Uuid(entry.Workspace), new NpgsqlParameter { NpgsqlDbType=NpgsqlDbType.Smallint, Value=(short)entry.Kind }, Uuid(entry.LogicalId)))!;
             if (current != expectedRevision) return ReportingWriteStatus.Conflict;
@@ -83,14 +87,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
             if (entry.Kind is ReportingEntryKind.Signal or ReportingEntryKind.Redaction)
                 await AdvanceSchedulingVersionAsync(db, now, cancellation);
             // Roll back a locally prepared event if the request authority was withdrawn while SQL was pending.
-            if (!Current())
+            if (!await StillCurrentAsync())
                 return ReportingWriteStatus.Denied;
             markCommitting();
             await transaction.CommitAsync(cancellation);
             return ReportingWriteStatus.Applied;
 
-            bool Current() => authorize(authority) && (selected == null ||
-                selected.WithinValidity(now, System.Diagnostics.Stopwatch.GetElapsedTime(started)));
+            bool Current(DateTimeOffset instant) => authorize(new SchedulingTransaction(snapshot, instant)) &&
+                (selected == null || selected.WithinValidity(instant, TimeSpan.Zero) &&
+                    selected.WithinValidity(now, System.Diagnostics.Stopwatch.GetElapsedTime(started)));
+
+            async Task<bool> StillCurrentAsync()
+            {
+                // The writer lock preserves the source rows while time-based authority continues to expire.
+                var currentTime = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", cancellation))!);
+                return currentTime >= now && Current(currentTime);
+            }
         }, token);
     }
 

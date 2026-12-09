@@ -9,7 +9,7 @@ also verify task revision, retained registration and correction rights where
 applicable. Confirmation requires the registered requester or current task owner.
 
 PostgreSQL checks the active member and observed scheduler revision under the
-scheduler lock. The receipt must match the workspace, operation, kind, task,
+scheduler lock. Before committing a new reporting event, it re-evaluates write authority against the locked scheduler rows using a fresh database clock. Source authority that expires while SQL is pending rolls back the prepared row. Exact replays also check current authority. The receipt must match the workspace, operation, kind, task,
 logical stream, revision, server timestamp, original actor and committed JSONB.
 An intervening redaction prevents a signal receipt. The existing governance
 journal records the recipient, operation, policy and scope digest and exact
@@ -51,10 +51,13 @@ provider, platform or deployment-default changes.
 From the repository root:
 
 ```sh
-dotnet build tests/independent/reporting/mutation-receipts/ReportingMutationReceipts.csproj -m:1 --artifacts-path /tmp/orchestrix-report-receipts -p:NuGetAudit=false
+dotnet build tests/independent/reporting/mutation-receipts/ReportingMutationReceipts.csproj -m:1 --artifacts-path /tmp/orchestrix-report-receipts
 dotnet /tmp/orchestrix-report-receipts/bin/ReportingMutationReceipts/debug/Orchestrix.Workflows.Tests.dll
 node tests/independent/reporting/mutation-receipts/postgres-predicate.mjs /absolute/path/to/pglite/dist/index.js
 ```
 
-For either native mode, append `native legacy PORT` or `native portable PORT`
-to the managed fixture command against the corresponding isolated test database.
+The disposable driver checks the exact SQL journal entries independently for both migration lineages. It verifies the complete response digest, originating actor, recipient, workspace and both operation identities. Run it on the native host with the existing PostgreSQL fixture prerequisites.
+
+```sh
+python3 -I -B scripts/platform/v06-focused-suite.py tests/independent/reporting/mutation-receipts native_receipts.py
+```

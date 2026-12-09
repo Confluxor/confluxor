@@ -27,7 +27,8 @@ class NativeReportReceipts(DisposablePostgreSqlFixture, unittest.TestCase):
                                 input=self.password + "\n", capture_output=True, text=True, env=self.env, timeout=120)
         labels = {line for line in result.stdout.splitlines() if line.startswith("PASS ")}
         self.assertEqual(0, result.returncode, f"{lineage} exited {result.returncode} with {len(labels)} distinct checks")
-        self.assertEqual(9, len(labels))
+        self.assertEqual(10, len(labels))
+        self.assertIn("PASS expired authority rolls back the prepared row at the final database clock", labels)
         self.assertIn("PASS database scheduler revision fences a previously observed receipt", labels)
         digest = hashlib.sha256(b'{"status":"Applied","revision":1}').hexdigest()
         counts = self.sql(database, f"""WITH resolved AS (
