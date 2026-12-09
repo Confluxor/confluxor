@@ -45,6 +45,9 @@ public sealed partial class SchedulingTransaction
         draftContinuations = snapshot.DraftContinuations.ToList();
         draftIntents = snapshot.DraftIntents.ToDictionary(intent => intent.Digest, StringComparer.Ordinal);
         memberCreditEvents = snapshot.MemberCreditEvents.ToList();
+        providerPolicies = snapshot.ProviderPolicies.ToImmutableDictionary(policy => policy.Workspace);
+        if (providerPolicies.Values.Any(policy => !policy.Valid))
+            throw new InvalidOperationException("Invalid workspace provider policy.");
         ValidateMembershipHistory();
         ValidateSnapshot(outside);
         ValidateMemberCredits();
@@ -62,7 +65,8 @@ public sealed partial class SchedulingTransaction
             DraftEvents = draftEvents.ToImmutableArray(),
             DraftContinuations = draftContinuations.ToImmutableArray(),
             DraftIntents = draftIntents.Values.ToImmutableArray(),
-            MemberCreditEvents = memberCreditEvents.ToImmutableArray()
+            MemberCreditEvents = memberCreditEvents.ToImmutableArray(),
+            ProviderPolicies = providerPolicies.Values.ToImmutableArray()
         };
 
     public SchedulingResult Configure(CapacityDefinition definition)
@@ -120,7 +124,7 @@ public sealed partial class SchedulingTransaction
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
-        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j))
+        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
             .Take(limit).ToImmutableArray();
     }
@@ -131,7 +135,7 @@ public sealed partial class SchedulingTransaction
             .Select(e => e.JobId).ToHashSet();
         return jobs.Values.Where(j => engineering.Contains(j.Work.Id) && j.Governed &&
             !j.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) &&
-            j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j))
+            j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id);
     }
 
@@ -139,7 +143,8 @@ public sealed partial class SchedulingTransaction
     {
         Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
-        if (!MembershipAllows(job)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (!MembershipAllows(job) || !ProviderPolicyAllows(job))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
         if (jobs.Values.Any(j => j.Lease?.Token == leaseToken)) return new(SchedulingStatus.Conflict);

@@ -124,7 +124,8 @@ public sealed partial class SchedulingTransaction
             registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
-        if (!MembershipAllows(current)) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (!MembershipAllows(current) || !ProviderPolicyAllows(job.Work, current))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         var evaluation = current.Evaluate(boundary, now);
         if (evaluation.Covered) return new(SchedulingStatus.Applied, Job: job);
 

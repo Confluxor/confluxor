@@ -76,7 +76,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
         var exists = !members.IsEmpty || await db.ScalarAsync("""
             SELECT EXISTS(SELECT FROM orchestration.workspace_membership_events WHERE workspace_id=$1)
             """, token, Uuid(workspace)) is true;
-        return new(job, checkpoint, parent, parentCheckpoint, exists, members, source);
+        return new(job, checkpoint, parent, parentCheckpoint, exists, members, source)
+        { ProviderPolicy = exists ? await ReadProviderPolicyAsync(db, workspace, token) : null };
     }
 
     private static async Task<ImmutableArray<WorkspaceMembership>> ReadSourceMembersAsync(Session db, Guid workspace,

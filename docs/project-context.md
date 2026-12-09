@@ -8,6 +8,8 @@ V06 now records durable trusted Git and artifact ownership, qualified late provi
 
 Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
 
+The Worker and CLI implement an exact-workspace delegated provider allowlist over the running installation registry. Offline scheduler, Kestrel and PostgreSQL 17 WASM checks cover the slice. Portal integration and native qualification remain open. [Workspace provider eligibility](frontend/v06.1/workspace-provider-policy.md)
+
 ## V06 development handoff
 
 The overnight V06 candidate adds effect-time request identity checks for

@@ -1,6 +1,6 @@
 # Orchestrix roadmap
 
-The private integration candidate includes purpose-scoped model discovery, workspace naming and assigned-run governance. Merge review still depends on exact protected authority, native verification, target-platform qualification, controlled performance and final website selection. [Integrated management](docs/frontend/v06.1/integrated-management.md)
+The private integration candidate includes purpose-scoped model discovery, workspace naming, assigned-run governance, and the Worker and CLI contract for delegated workspace provider eligibility. Merge review still depends on exact protected authority, native verification, target-platform qualification, controlled performance and final website selection. [Integrated management](docs/frontend/v06.1/integrated-management.md)
 
 
 Private V06/V06.1 integration is in progress. The Worker, CLI and optional console share personal onboarding, membership discovery, scoped installation reads, managed stop controls, enrolled engineering generations and bounded global USD limits. Remaining work includes independently verified rule coverage, backend-specific credential withdrawal, management and reporting parity, native qualification, protected approvals and controlled performance. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)

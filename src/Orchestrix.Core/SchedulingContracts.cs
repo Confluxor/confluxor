@@ -97,6 +97,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 
     public ImmutableArray<MemberCreditEvent> MemberCreditEvents { get; init; } = [];
 
+    public ImmutableArray<WorkspaceProviderPolicy> ProviderPolicies { get; init; } = [];
+
     public static SchedulingSnapshot Empty { get; } = new([], [], [], []);
 }
 
@@ -151,7 +153,7 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         if (inputs.Capacity is { Valid: false } || !SchedulingTransaction.MatchesScope(work, inputs) ||
             !tx.BindMembership(inputs, requireWorkspace, out var bound))
             return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-        if (!tx.MayReplayGovernedWork(work.Id, bound))
+        if (!tx.ProviderPolicyAllows(work, bound) || !tx.MayReplayGovernedWork(work.Id, bound))
             return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (bound.UsageQuote is { } quote)
         {

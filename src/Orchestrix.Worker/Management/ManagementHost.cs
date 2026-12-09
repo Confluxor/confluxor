@@ -445,9 +445,10 @@ public static class ManagementHost
                     ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
                 var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
                     ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) : null;
+                var infrastructure = new InstallationInfrastructure(catalog, engineeringFile, generations, workerCount);
                 InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
-                    new InstallationInfrastructure(catalog,engineeringFile,generations,workerCount));
+                    infrastructure);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
@@ -459,6 +460,12 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.Map(app, scheduling!, identity, Transport);
+                    WorkspaceProviderPolicyApi.Map(app, identity, scheduling!,
+                        Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE"),
+                        operationConfiguration.Deployment,
+                        () => engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :
+                            WorkspaceProviderPolicyApi.FromInstallation(engineeringProviders, catalog.RunningFileDigest,
+                                operationConfiguration, workflow?.Controls), Transport);
                     WorkspaceClientApi.Map(app, scheduling!, identity, Transport);
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,

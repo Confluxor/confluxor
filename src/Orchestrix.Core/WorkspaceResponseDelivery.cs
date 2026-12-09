@@ -26,6 +26,7 @@ public abstract record WorkspaceProjection
     public sealed record ReconciliationReceipt(Guid Workspace, Guid Job, Guid Dispatch, long Version, ScheduledState State) : WorkspaceProjection;
     public sealed record History(Guid Workspace, int EventCount) : WorkspaceProjection;
     public sealed record Members(Guid Workspace, Guid After, int Limit, ImmutableArray<WorkspaceMembership> Rows) : WorkspaceProjection;
+    public sealed record ProviderPolicy(Guid Workspace, long Revision, Guid? Operation) : WorkspaceProjection;
     public sealed record NameChange(WorkspaceNameReceipt Receipt, string Policy) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
     public sealed record BootstrapStatus(PersonalWorkspaceStatus Status, Guid AuthorityReceipt) : WorkspaceProjection;

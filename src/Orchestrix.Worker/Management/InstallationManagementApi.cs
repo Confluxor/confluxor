@@ -28,12 +28,13 @@ internal sealed partial class InstallationManagementApi
         [PlanConfiguration] = "platform:configuration:plan",
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
+        [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
     internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
     internal sealed record DiscoveredModels(string Provider, PublicModelIdentifier[] Models, bool HasMore);
     internal sealed record ProviderList(Provider[] Providers);
-    internal sealed record Entry(Guid Principal, string Operation);
+    internal sealed record Entry(Guid Principal, string Operation, Guid? Workspace = null, DateTimeOffset? ExpiresAtUtc = null);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
     internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants, Guid Activation = default);
     internal sealed record Decision(Guid Request, string Rule, string Outcome, DateTimeOffset ObservedAtUtc, string? PolicyDigest, string? ArtifactDigest);
@@ -69,8 +70,11 @@ internal sealed partial class InstallationManagementApi
         var manifest = JsonSerializer.Deserialize(bytes, Wire.Default.Manifest);
         if (manifest is not { Version: 1, Grants.Length: <= 512 } || deployment == Guid.Empty ||
             manifest.Deployment != deployment || manifest.Grants.Any(entry => entry is null ||
-                entry.Principal == Guid.Empty || (entry.Operation == null || !Scopes.ContainsKey(entry.Operation))) ||
-            manifest.Grants.Distinct().Count() != manifest.Grants.Length)
+                entry.Principal == Guid.Empty || (entry.Operation == null || !Scopes.ContainsKey(entry.Operation)) ||
+                (entry.Operation == WorkspaceProviderPolicyApi.Grant
+                    ? entry.Workspace is null || entry.Workspace == Guid.Empty || entry.ExpiresAtUtc is { Offset: var offset } && offset != TimeSpan.Zero
+                    : entry.Workspace is not null || entry.ExpiresAtUtc is not null)) ||
+            manifest.Grants.DistinctBy(entry => (entry.Principal, entry.Operation, entry.Workspace)).Count() != manifest.Grants.Length)
             throw new InvalidDataException("Installation grants are invalid for this deployment.");
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
     }

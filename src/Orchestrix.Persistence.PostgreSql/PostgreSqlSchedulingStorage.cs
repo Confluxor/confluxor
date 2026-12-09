@@ -300,7 +300,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             DraftEvents = drafts.Events,
             DraftIntents = drafts.Intents,
             DraftContinuations = drafts.Continuations,
-            MemberCreditEvents = memberCredits.ToImmutable()
+            MemberCreditEvents = memberCredits.ToImmutable(),
+            ProviderPolicies = await ReadProviderPoliciesAsync(db, selected is null
+                ? memberships.Select(entry => entry.Membership.Workspace).Distinct().ToArray() : workspaces, token)
         };
     }
 
