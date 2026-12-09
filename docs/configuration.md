@@ -341,6 +341,12 @@ The management identity file accepts `PolicyVersion: 1`. Omitting the version se
 
 The optional Admin trust read requires the active grant `installation.trust.read` and token scope `platform:trust:read`. It reports the policy already installed by these settings. Its HTTP response counters depend on the optional runtime sampler. [Installation trust observation](frontend/v06.1/installation-trust.md)
 
+Direct user and service identification use separate scopes. Deployments with
+an atomic scheduler store or an explicit `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID`
+require an available governance decision journal for these requests.
+Standalone identity with neither setting retains the same transport, scope
+and withdrawal checks. [Direct management API](implementation/milestone-core.md#direct-management-api)
+
 `ClockSkewSeconds` defaults to zero. An explicit value from 0 through 60 permits an issue or start time that far ahead of the worker clock. Expiry is strict, the configured 1–900 second maximum lifetime still applies, and expiry must follow both issue and start.
 
 Operators can configure `RevocationFile` as an absolute path owned by the trusted supervisor. When configured, startup requires a complete version 1 file. For example, before any withdrawals its contents are:

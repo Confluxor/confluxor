@@ -4,6 +4,12 @@ The private integration adds signed owner bootstrap, current-recipient checks fo
 
 The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
+Direct user and service self-identity disclosure now revalidates the exact
+bearer at bounded HTTP handoff. Governed deployments require acknowledged
+intent and exact response evidence before handing any payload to Kestrel.
+An uncertain result retains the earlier unconfirmed receipt in the existing
+journal. [Self-identity verification and limits](../verification/v06-self-identity-disclosure.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS

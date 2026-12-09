@@ -66,6 +66,12 @@ flowchart LR
     CALLER["X · Scoped API caller"] --> TLS["D · Existing management listener"]
     TLS --> AUTH["D · Pinned issuer verification and principal mapping"]
     AUTH -->|"Internal actor"| Q["D · Question read, answer and assignment"]
+    AUTH -->|"Separate user or service scope"| SELF["I · Caller self-identity projection"]
+    SELF -->|"Governed instance"| AUDIT["I · Existing decision journal"]
+    AUDIT -->|"Acknowledged intent and exact pending receipt"| RECHECK["I · Current token and trust check"]
+    SELF -->|"Standalone identity"| RECHECK
+    RECHECK --> HANDOFF["I · Bounded local HTTP body handoff"]
+    HANDOFF -->|"Observed local completion in governed instances"| AUDIT
     Q --> TX
     TX -->|"Sufficient current answer and capacity"| B
     PG -.-> DELIVERY["P · Notification delivery and telemetry projection"]

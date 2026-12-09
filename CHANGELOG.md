@@ -9,6 +9,7 @@
 - Add versioned workspace provider allowlists through scoped Worker and CLI operations. Recheck the current allowlist before admission, fallback, dispatch and provider invocation.
 - Add installation-controlled metadata discovery, versioned workspace display names and bounded personal run governance across the Worker, CLI and portal.
 - Hold enrolled PostgreSQL credential custody across active runtime checkouts and retire old pools on withdrawal. Keep the database login and trust-reload checks independent.
+- Recheck the bearer at bounded user and service self-identity handoff and require acknowledged decision evidence for governed deployments. [Identity API](docs/implementation/milestone-core.md#direct-management-api)
 - Recheck the actual recipient at bounded HTTP handoff for reconciled receipts and settled Analyze and Assist outputs. Serialize enrolled OTLP authorization headers with credential rotation.
 
 - Select retained OIDC profiles, database trust roots, listener credentials and ingress peer/root bindings from the approved process epoch.

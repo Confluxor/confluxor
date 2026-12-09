@@ -58,8 +58,10 @@ checks, queue benchmarks, recovery and private release gates.
 [Milestone I](docs/implementation/milestone-i.md) drafts opt-in task telemetry
 over G and typed cost, quality and drift projections for supplied evidence.
 [CORE](docs/implementation/milestone-core.md) integrated governed scheduling,
-durable clarification and opt-in direct API identity. The
-[integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
+durable clarification and opt-in direct API identity. The Worker rechecks the
+current recipient before disclosing self identity and requires the existing
+decision journal in governed deployments. [Identity API](docs/implementation/milestone-core.md#direct-management-api)
+The [integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
 membership, client allowlists and revocation checks within its accepted scope.
 [T02](docs/implementation/milestone-t02.md) drafts an optional server-side
 Jira and GitHub backlog. [T03](docs/implementation/milestone-t03.md) integrates

@@ -12,6 +12,14 @@ The Worker and CLI implement an exact-workspace delegated provider allowlist ove
 
 ## V06 development handoff
 
+Self-identity disclosure keeps separate user and service grants and rechecks
+current authority up to the body handoff. Stock composition requires the
+existing journal when an atomic scheduler store or governance deployment ID
+is configured. The original standalone identity profile remains available.
+Synthetic Kestrel tests confirm the boundary. Physical journal faults,
+independent verification and exact integrated qualification remain pending.
+[Verification scope](verification/v06-self-identity-disclosure.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS
