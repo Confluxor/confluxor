@@ -1,6 +1,8 @@
+import {useContext} from 'react';
+import {BillingAuthority,terminalReceipt,settleTerminalReceipt} from './billing-reconciliation';
 import { useState } from 'react';
 import { id, object, query, record, rows, text, uuid, version, type Row } from '../api';
-import { useAction, useRead, useWorkspace } from '../session';
+import { useAction, useRead, useWorkspace, useScope } from '../session';
 import { Badge, Confirm, Facts, Feedback, Panel, Table } from '../ui';
 import { acknowledged, cursorBy, keyColumns, Paged, RecordPanel, safeRows } from './data';
 
@@ -103,18 +105,28 @@ function PolicyForm({ path,current }: { path: string; current?: Row }) {
   </Panel>;
 }
 export function Recovery() {
+  const billing=useContext(BillingAuthority);
+  const workspace=useScope().workspace;
+  const [billingGeneration,setBillingGeneration]=useState<number>();
   const base = useWorkspace() + '/reconciliation';
   const [selection,setSelection] = useState<Row>();
   const result = useAction<Row>();
+  const intent=selection?terminalReceipt(workspace,selection):null;
+  const showResult=billingGeneration===undefined || billing?.generation===billingGeneration;
   return <><Paged path={base} title="Unresolved execution effects" columns={keyColumns('job','dispatch','version','reason')} cursor={cursorBy('job')}
-    action={row => <button type="button" onClick={() => { result.clear(); setSelection(row); }}>Inspect receipt</button>}/>
+    action={row => <button type="button" onClick={() => { result.clear(); setBillingGeneration(undefined); setSelection(row); }}>Inspect receipt</button>}/>
     <Panel title="Recorded receipt recovery"><p>Apply an existing receipt to resolve a known effect. Check the latest execution record if the outcome remains uncertain.</p>
       {selection && <><Facts data={selection}/>
         <Confirm label="Apply recorded receipt" disabled={result.busy || !uuid(selection.job) || !uuid(selection.dispatch) || !version(selection.version)} action={() => {
           setSelection(undefined);
           void result.run(request => request(base + '/' + id(selection.job) + '/receipts/' + id(selection.dispatch) + query({ version: Number(selection.version) }), record, { method:'POST' }));
-        }}><p>Resolve dispatch {String(selection.dispatch)} at recorded version {String(selection.version)}.</p></Confirm></>}
-      <Feedback error={result.error} pending={result.busy}/>{result.result && <Facts data={result.result}/>}</Panel></>;
+        }}><p>Resolve dispatch {String(selection.dispatch)} at recorded version {String(selection.version)}.</p></Confirm>
+        {billing && intent && <Confirm label="Reconcile recorded billing receipt" disabled={result.busy} action={()=>{
+          setSelection(undefined);setBillingGeneration(billing.generation);
+          void result.run((_request,signal)=>settleTerminalReceipt(billing,intent,signal));
+        }}><p>Apply the terminal receipt for this dispatch and workspace at version {intent.expectedVersion}. Unknown usage remains held.</p></Confirm>}</>}
+      {showResult && <><Feedback error={result.error} pending={result.busy}/>{result.result && <><Facts data={result.result}/>
+        {billingGeneration!==undefined && result.result.state==='ReconciliationRequired' && <p role="status">This dispatch still requires reconciliation. Its uncertain exposure remains held.</p>}</>}</>}</Panel></>;
 }
 export function Sources() {
   const base = useWorkspace() + '/work-sources';

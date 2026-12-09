@@ -2608,6 +2608,48 @@
           "test_integrated_credential_reference_custody"
         ]
       }
+    },
+    {
+      "id": "workspace.billing-reconciliation",
+      "interface": "admin",
+      "route": "/console/admin/{workspace}/recovery",
+      "requiredPermission": "Installation finance.read and finance.reconcile plus current administrator membership and workspace:admin",
+      "identityScope": "Verified OIDC identity and active administrator; separate grants where indicated",
+      "interaction": "Apply an existing terminal dispatch receipt with both installation and workspace authority",
+      "endpoint": "POST /api/v1/platform/billing/reconciliation",
+      "request": "Current workspace, job, dispatch, positive case version and terminal-receipt reason. The persisted dispatch UUID identifies the operation.",
+      "response": "Applied or AlreadyApplied and the actual current scheduler state",
+      "expectedVisible": "The selected case and recorded outcome including a continuing reconciliation hold for unknown usage.",
+      "durableState": "Existing scheduler settlement and financial ledger for the exact dispatch, with a separate installation audit decision",
+      "financialConsequences": "Settle a known terminal receipt; retain uncertain consumption where required. Duplicate checks apply to the same dispatch.",
+      "governanceEvidence": "Explicit installation grant and current workspace administrator authority for the named case",
+      "acceptance": {
+        "positive": "Apply a current, persisted workspace receipt and replay through headless CLI",
+        "negative": "Reject unscoped finance grant, foreign target, withdrawal or stale receipt",
+        "failureRecovery": "Represent outstanding uncertainty and avoid duplicate settlement or dispatch"
+      },
+      "automatedTest": "billing-reconciliation.unit.tsx, journeys.browser.ts and test_integrated_terminal_billing_reconciliation",
+      "testClassification": "component, synthetic browser, native Worker/CLI with SQL settlement evidence",
+      "status": "bound",
+      "environmentA": "authored-unrun",
+      "environmentB": "blocked-prerequisite",
+      "environmentC": "pending-final-candidate",
+      "actualWorkerTest": "BaselineReceipt.test_operator_terminal_receipt",
+      "caseRefs": {
+        "unit": [
+          "tests/billing-reconciliation.unit.tsx :: binds a selected workspace case and retains an uncertain result after AlreadyApplied",
+          "tests/billing-reconciliation.unit.tsx :: binds a selected workspace case and retains an uncertain result after Applied"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
+          "firefox :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
+          "mobile :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
+          "webkit :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt"
+        ],
+        "baseline": [
+          "test_integrated_terminal_billing_reconciliation"
+        ]
+      }
     }
   ],
   "previousCandidate": {

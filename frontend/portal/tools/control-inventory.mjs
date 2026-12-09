@@ -35,7 +35,7 @@ const bindings = {
   WeeklyReports:['report.weekly'], OutcomeEditor:['engineer.reviewed-outcome'], OutcomeForm:['engineer.reviewed-outcome'],
   Members:['workspace.members','workspace.member-invitation'], MemberActions:['workspace.member-role','workspace.member-disabled','workspace.member-invitation'],
   Credit:['workspace.credit'], Incidents:['workspace.incidents'], IncidentDetail:['workspace.incidents'], Policies:['workspace.policy'],
-  PolicyForm:['workspace.policy'], Recovery:['workspace.recovery'], Sources:['workspace.sources'], SourceDetails:['workspace.sources','workspace.mapping'],
+  PolicyForm:['workspace.policy'], Recovery:['workspace.recovery','workspace.billing-reconciliation'], Sources:['workspace.sources'], SourceDetails:['workspace.sources','workspace.mapping'],
   Comparisons:['workspace.provider'], Quality:['workspace.quality','report.weekly'], Assignment:['workspace.assignment'],
   FundingAllowance:['workspace.funds'], Workspace:['workspace.backlog'],
 };

@@ -695,3 +695,11 @@ test('@critical @responsive public credential selection separates route qualific
   await expect(page.getByText('Selected public version and receipt verified.')).toBeVisible();
   await a11y(page);
 });
+
+test('@critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt',async({page,request})=>{
+  await fixture(request,{installationGrant:true,billingReconcile:true});
+  await signIn(page,admin+'recovery',request,'admin');
+  await page.getByRole('button',{name:'Inspect receipt'}).click();
+  await confirm(page,'Reconcile recorded billing receipt');
+  await expect(page.getByText(/uncertain exposure remains held/)).toBeVisible();await a11y(page);
+});

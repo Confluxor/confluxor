@@ -5,6 +5,7 @@ import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
+import {BillingAuthority,billingGrant} from './pages/billing-reconciliation';
 import { InstallationAdministration, useInstallation } from './pages/installation';
 import { PersonalSetup } from './pages/personal-setup';
 import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
@@ -147,13 +148,13 @@ function Portal({ current }: { current: Route }) {
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>
         <button className="primary" disabled={!uuid(target.trim())}>Open workspace</button>
       </form></Panel></> :
-      <MembershipGate key={current.mode + ':' + current.workspace} user={user} current={current} onExpired={() => logout('Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
+      <BillingAuthority.Provider value={current.mode==='admin' && installation?.grants.has(billingGrant)?installation.boundary.scope:null}><MembershipGate key={current.mode + ':' + current.workspace} user={user} current={current} onExpired={() => logout('Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
         setActiveGrant(grant.active ? { workspace: grant.workspace, mode: current.mode, admin: grant.administrator } : null);
         setKnown(previous => previous.includes(grant.workspace) ? previous : [...previous, grant.workspace]);
       }} onDenied={() => {
         setActiveGrant(null);
         setKnown(previous => previous.filter(item => item !== current.workspace));
-      }} />}
+      }} /></BillingAuthority.Provider>}
   </Shell>;
 }
 
