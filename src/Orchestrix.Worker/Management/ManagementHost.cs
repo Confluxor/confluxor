@@ -199,6 +199,8 @@ public static class ManagementHost
                 throw new InvalidOperationException("Management work sources require a durable governance journal.");
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
             { CredentialEpoch = epoch is null ? null : epoch.Current };
+            if (database!=null && scheduling is not IClarificationDecisionStore)
+                throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled);
             var port = ReadInteger("PORT", 8443, 1024, 65535);
             if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
