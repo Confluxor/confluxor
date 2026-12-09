@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { deferredPanel } from './pages/deferred-panel';
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
 import { membership, principal, signIn, type Membership } from './auth';
 import { createScope, DataScope } from './session';
@@ -12,9 +13,9 @@ import { WorkspaceProviders } from './pages/workspace-providers';
 import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
-const Engineer = lazy(() => import('./pages/workflow-panels').then(module => ({default: module.Engineer})));
-const Workspace = lazy(() => import('./pages/workflow-panels'));
-const WorkspaceProviderDelegations = lazy(() => import('./pages/workflow-panels').then(module => ({default: module.WorkspaceProviderDelegations})));
+const Engineer = deferredPanel(panels => panels.Engineer);
+const Workspace = deferredPanel(panels => panels.default);
+const WorkspaceProviderDelegations = deferredPanel(panels => panels.WorkspaceProviderDelegations);
 const Navigation = createContext<(url: string) => void>(() => undefined);
 export const useNavigate = () => useContext(Navigation);
 export function Link({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {

@@ -29,6 +29,7 @@ export default defineConfig({
         'src/pages/installation-infrastructure.tsx':criticalThreshold,
         'src/pages/installation-queue.tsx':criticalThreshold,
         'src/pages/installation-trust.tsx':criticalThreshold,
+        'src/pages/installation-incidents.tsx':criticalThreshold,
         'src/pages/run-history.tsx':criticalThreshold,
         'src/pages/runtime-history.tsx':criticalThreshold,
         'src/pages/workspace-providers.tsx':criticalThreshold,

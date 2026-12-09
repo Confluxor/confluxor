@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { deferredPanel } from './deferred-panel';
+import { Suspense, useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
@@ -14,18 +15,18 @@ import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
 
-const EngineeringGenerations = lazy(() => import('./workflow-panels').then(module => ({default: module.EngineeringGenerations})));
-const ProviderConfiguration = lazy(() => import('./workflow-panels').then(module => ({default: module.ProviderConfiguration})));
+const EngineeringGenerations = deferredPanel(panels => panels.EngineeringGenerations);
+const ProviderConfiguration = deferredPanel(panels => panels.ProviderConfiguration);
 
-const FoundationalRules = lazy(() => import('./workflow-panels').then(module => ({default: module.FoundationalRules})));
-const InstallationGovernance = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationGovernance})));
+const FoundationalRules = deferredPanel(panels => panels.FoundationalRules);
+const InstallationGovernance = deferredPanel(panels => panels.InstallationGovernance);
 
-const InstallationQueue = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationQueue})));
+const InstallationQueue = deferredPanel(panels => panels.InstallationQueue);
 
-const InstallationTrust = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationTrust})));
-const InstallationIncidents = lazy(() => import('./workflow-panels').then(module => ({default: module.InstallationIncidents})));
+const InstallationTrust = deferredPanel(panels => panels.InstallationTrust);
+const InstallationIncidents = deferredPanel(panels => panels.InstallationIncidents);
 
-const TeamWorkspaceCreation = lazy(() => import('./workflow-panels').then(module => ({default: module.TeamWorkspaceCreation})));
+const TeamWorkspaceCreation = deferredPanel(panels => panels.TeamWorkspaceCreation);
 
 const auditGrant = 'installation.governance.read';
 const financeManage = 'installation.finance.manage';

@@ -64,6 +64,7 @@ CRITICAL_MODULES = {
     "src/pages/billing-reconciliation.ts": "dual-authority terminal receipt reconciliation",
     "src/pages/installation-infrastructure.tsx": "scope-bound public execution and observed host facts",
     "src/pages/installation-queue.tsx": "purpose-scoped diagnostic queue observation",
+    "src/pages/installation-incidents.tsx": "aggregate incident source, freshness and suppression",
     "src/pages/installation-trust.tsx": "purpose-scoped trust policy and observed denials",
     "src/pages/run-history.tsx": "current run authorization and bounded checkpoint cursors",
     "src/pages/runtime-history.tsx": "explicit host measurement and runtime history scope",
