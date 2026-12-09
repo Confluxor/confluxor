@@ -162,18 +162,32 @@ class BaselineBrowser(BaselineFixture):
     def test_integrated_directory_onboarding_and_withdrawal(self):
         self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:governance:read"
         deployment = str(uuid.uuid4())
-        active = self.root / "directory-grants.json"
-        withdrawn = self.root / "withdrawn-directory-grants.json"
+        authority_root = self.root / "installation-authority"
+        authority_root.mkdir(mode=0o700)
+        active = authority_root / "directory-grants.json"
+        withdrawn = authority_root / "withdrawn-directory-grants.json"
         for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
                     {"principal": self.outsider, "operation": operation} for operation in operations
                 ]}).encode())
+        revision = hashlib.sha256(active.read_bytes()).hexdigest()
+        worker = self.root / "worker/Orchestrix.Worker.dll"
+        activation = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "activate",
+            str(active), deployment, "uninitialized", revision], cwd=self.root, capture_output=True, timeout=20,
+            env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
+        self.assertEqual(0, activation.returncode, "Disposable installation grant activation failed")
+        receipt_id = str(uuid.UUID(activation.stdout.decode("ascii").strip()))
+        readback = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "status", str(active), deployment],
+                                  cwd=self.root, capture_output=True, timeout=20,
+                                  env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
+        self.assertEqual((0, receipt_id), (readback.returncode, readback.stdout.decode("ascii").strip()))
         self.directory_environment = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
                                       "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
-        self.directory_material = {"active": str(active), "withdrawn": str(withdrawn),
-                                   "revision": hashlib.sha256(active.read_bytes()).hexdigest()}
+        self.directory_material = {"active": str(active), "withdrawn": str(withdrawn), "revision": revision,
+                                   "nextRevision": hashlib.sha256(withdrawn.read_bytes()).hexdigest(),
+                                   "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id}
         # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
         spend, quota, scoped = (str(uuid.uuid4()) for _ in range(3))
         self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
