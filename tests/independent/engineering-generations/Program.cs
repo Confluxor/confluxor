@@ -93,7 +93,7 @@ try
     builder.Logging.ClearProviders();
     builder.WebHost.UseKestrel(o => { o.Limits.MaxRequestBodySize = 0; o.Listen(IPAddress.Loopback, 0); });
     await using var app = builder.Build();
-    InstallationManagementApi.Map(app, identity, store, baseline, null, _ => Task.FromResult(true), _ => CryptoEvidence.VerifiedClassical, null, _ => null, configured);
+    InstallationManagementApi.MapWithGenerations(app, identity, store, baseline, null, _ => Task.FromResult(true), _ => CryptoEvidence.VerifiedClassical, null, _ => null, configured);
     using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     Console.WriteLine("Engineering generation fixture: starting HTTP server");
     await app.StartAsync(startup.Token);
