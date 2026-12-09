@@ -78,7 +78,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "models", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
                 return Emit("workspace-required", 400, null, json);
             if (paging.Count > 0 && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
@@ -129,6 +129,28 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     body = StopPolicyPlan.Transition(op, expectedVersion, expectedBase, sourceVersion, null);
                     method = HttpMethod.Post;
                     path = "api/v1/platform/configuration/" + args[1]; break;
+                case ["platform","credentials"]:
+                    path="api/v1/platform/credential-references"; break;
+                case ["platform","credential",var reference] when IsReceipt(reference):
+                    path=$"api/v1/platform/credential-references/{reference}"; break;
+                case ["platform","validate-credential",var op,var reference,var version,var receipt] when
+                    Id(op,out var operation) && Id(version,out var credentialVersion) && IsReceipt(reference) && IsReceipt(receipt):
+                    method=HttpMethod.Post;
+                    path=$"api/v1/platform/credential-references/{reference}/operations";
+                    using(var stream=new MemoryStream())
+                    {
+                        using(var writer=new Utf8JsonWriter(stream))
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("operation",operation);
+                            writer.WriteString("action","validate-selection");
+                            writer.WriteString("expectedVersion",credentialVersion);
+                            writer.WriteString("expectedReceipt",receipt);
+                            writer.WriteEndObject();
+                        }
+                        body=stream.ToArray();
+                    }
+                    break;
                 case ["platform", "models", var provider] when provider.Length is > 0 and <= 80 &&
                     char.IsAsciiLetterOrDigit(provider[0]) && provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'):
                     method = HttpMethod.Post;
@@ -426,6 +448,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         else writer.WriteLine(Safe(path) + "\t" + Safe(value.ToString()));
     }
     private static string Safe(string value) => string.Concat(value.Select(c => char.IsControl(c) ? ' ' : c));
+    private static bool IsReceipt(string text) => text.Length==64 && text.All(char.IsAsciiHexDigitLower);
     private static bool Id(string text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
     private static bool Digest(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
     private static bool Week(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
