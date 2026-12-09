@@ -19,6 +19,8 @@ internal sealed partial class InstallationManagementApi
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
+        [EngineeringRead] = "platform:engineering:read", [EngineeringStage] = "platform:engineering:stage",
+        [EngineeringActivate] = "platform:engineering:activate", [EngineeringRollback] = "platform:engineering:rollback",
         [Stage] = "platform:configuration:stage", [Activate] = "platform:configuration:activate", [Rollback] = "platform:configuration:rollback",
         [Audit] = "platform:governance:read",
         [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
@@ -78,7 +80,7 @@ internal sealed partial class InstallationManagementApi
 
     internal static void Map(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
-        ProviderRegistry? providers, Func<string, string?> model)
+        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -99,7 +101,7 @@ internal sealed partial class InstallationManagementApi
 
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false)
         {
-            if ((lifecycle && ChangeOperation(operation) || operation == ManageFunding) && context.Request.ContentLength is > 0 &&
+            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation == ManageFunding) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
                 context.Response.OnStarting(() =>
                 {
@@ -136,8 +138,10 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
                     Authorize(Scopes[Configuration]) == actor;
                 bool CanReadFunding() => current.Grants.Contains(new(actor.PrincipalId,Finance)) && Authorize(Scopes[Finance]) == actor;
+                bool CanReadEngineering() => current.Grants.Contains(new(actor.PrincipalId, EngineeringRead)) &&
+                    Authorize(Scopes[EngineeringRead]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
-                    (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) &&
+                    (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != ManageFunding || CanReadFunding());
                 var permits = operation == null || Permits(operation);
                 var target = operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
@@ -186,13 +190,15 @@ internal sealed partial class InstallationManagementApi
                         var receipt = InstallationGrantActivation.Read(path, deployment);
                         return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
                             Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
-                            (operation != ManageFunding || CanReadFunding());
+                            (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding());
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
                     (status,lifecyclePayload) = operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
-                        deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) :
-                        await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
+                        deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) : operation == EngineeringRead || EngineeringMutation(operation)
+                        ? await GenerationLifecycle(context,operation!,deployment,actor.PrincipalId,activeGrant,generations,
+                            journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
+                        : await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
                         journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
                     if (lifecyclePayload == null)
                     {
@@ -223,7 +229,7 @@ internal sealed partial class InstallationManagementApi
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    if (Authorize(scope) != actor || operation == ManageFunding && !CanReadFunding() || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
+                    if (Authorize(scope) != actor || operation == ManageFunding && !CanReadFunding() || EngineeringMutation(operation) && !CanReadEngineering() || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
                         InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
@@ -248,6 +254,10 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
+        app.MapGet("/api/v1/platform/engineering/generations", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRead,true)));
+        app.MapPost("/api/v1/platform/engineering/stage", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringStage,true)));
+        app.MapPost("/api/v1/platform/engineering/activate", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringActivate,true)));
+        app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
