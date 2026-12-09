@@ -49,6 +49,7 @@ CRITICAL_MODULES = {
     "src/pages/provider-registration.tsx": "enrolled provider lifecycle and consent",
     "src/pages/installation-purpose-observations.tsx": "installation delivery and exception disclosure",
     "src/pages/telemetry-profiles.tsx": "installation telemetry selection and activation",
+    "src/pages/workspace-delegated-policies.tsx": "delegated workspace policy and disclosure",
     "src/pages/funding-allocations.tsx": "installation funding allocation and reversal",
     "src/pages/personal-incidents.tsx": "current recipient and incident attribution",
     "src/pages/recovery-receipt.tsx": "exact historical settlement disclosure",

@@ -9,6 +9,8 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
+  WorkspaceDelegatedPolicies:['workspace.delegated-policies'], RoutingRestrictions:['workspace.delegated-policies'],
+  GovernanceEvidence:['workspace.delegated-policies'], GovernanceAdministration:['workspace.delegated-policies'],
   WorkspaceProviderDelegations:['workspace.provider-delegation'], DelegationAdmin:['workspace.provider-delegation'],
   TeamWorkspaceCreation:['platform.team-workspace-create'],
   InstallationFundingAllocations:['platform.funding-allocations'], AllocationActions:['platform.funding-allocations'],

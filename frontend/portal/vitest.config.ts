@@ -15,6 +15,7 @@ export default defineConfig({
         'src/pages/provider-registration.tsx':criticalThreshold,
         'src/pages/installation-purpose-observations.tsx':criticalThreshold,
         'src/pages/telemetry-profiles.tsx':criticalThreshold,
+        'src/pages/workspace-delegated-policies.tsx':criticalThreshold,
         'src/pages/funding-allocations.tsx':criticalThreshold,
         'src/pages/personal-incidents.tsx':criticalThreshold,
         'src/pages/recovery-receipt.tsx':criticalThreshold,

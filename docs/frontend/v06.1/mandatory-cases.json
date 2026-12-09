@@ -779,7 +779,10 @@
     "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 6": 1,
     "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 7": 1,
     "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 8": 1,
-    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 9": 1
+    "tests/workspace-providers.unit.tsx :: rejects noncanonical provider identifier 9": 1,
+    "tests/workspace-delegated-policies.unit.tsx :: submits exact model and funding restrictions with the bounded fallback setting": 1,
+    "tests/workspace-delegated-policies.unit.tsx :: confirms a delegation only for the exact current rule, principal and activation": 1,
+    "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,

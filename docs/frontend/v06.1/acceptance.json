@@ -3407,6 +3407,39 @@
         "tests/independent/workspace-provider-delegations/WorkspaceProviderDelegationChecks.csproj",
         "tests/independent/workspace-provider-delegations/postgres-wasm.mjs"
       ]
+    },
+    {
+      "id": "workspace.delegated-policies",
+      "interface": "admin and user",
+      "route": "/console/workspace/{workspace}",
+      "requiredPermission": "Current workspace and installation authority for restrictions or delegation management. Evidence reads require the matching current delegation.",
+      "identityScope": "Linked actor, exact workspace and membership, exact rule and policy version for delegated evidence.",
+      "interaction": "Narrow model, fallback and funding eligibility. Grant, withdraw and read scoped governance evidence.",
+      "endpoint": "Workspace providers/routing, governance/delegations and governance/evidence endpoints",
+      "request": "Versioned restriction or delegation with exact resource and current approval revision",
+      "response": "Versioned policy receipt or bounded evidence page",
+      "expectedVisible": "Only authorized restrictions, recipient and rule evidence",
+      "durableState": "Append-only routing and delegation revisions",
+      "financialConsequences": "Restricts eligible funding classes within existing ceilings.",
+      "governanceEvidence": "Actor, workspace, operation and applicable policy revision",
+      "acceptance": {
+        "positive": "Read current policy, change a restriction and inspect delegated evidence",
+        "negative": "Deny substituted principal, rule, policy revision and withdrawn grants",
+        "failureRecovery": "Recheck current policy at provider handoff"
+      },
+      "automatedTest": "tests/independent/workspace-delegated-policies and workspace-delegated-policies.unit.tsx",
+      "testClassification": "Kestrel, CLI, SQL mechanism and component",
+      "status": "implemented",
+      "environmentA": "focused components and Kestrel",
+      "environmentB": "PG17 WASM mechanism",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/workspace-delegated-policies.unit.tsx :: submits exact model and funding restrictions with the bounded fallback setting",
+          "tests/workspace-delegated-policies.unit.tsx :: confirms a delegation only for the exact current rule, principal and activation",
+          "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response"
+        ]
+      }
     }
   ],
   "previousCandidate": {
