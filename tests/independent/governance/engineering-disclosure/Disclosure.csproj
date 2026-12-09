@@ -6,6 +6,7 @@
     <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../../tools/OrchestrixCli/OrchestrixCli.csproj" />
     <ProjectReference Include="../../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
   </ItemGroup>
 </Project>

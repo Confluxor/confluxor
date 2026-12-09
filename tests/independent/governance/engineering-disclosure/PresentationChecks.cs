@@ -9,7 +9,7 @@ using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Management;
 
-internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery, IWorkspaceRunPresentationReader
+internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery, IWorkspaceRunHistoryPageReader
 {
     private readonly Guid workspace=Guid.NewGuid(), task=Guid.NewGuid(), actor=Guid.NewGuid(), run=Guid.NewGuid();
     private readonly DateTimeOffset now=DateTimeOffset.UtcNow;
@@ -114,7 +114,36 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
         await app.StopAsync();
     }
 
-    internal static Task RunClientViewsAsync() => new PresentationChecks().CheckClientViewsAsync();
+    internal static async Task RunClientViewsAsync()
+    {
+        var fixture=new PresentationChecks();
+        await fixture.CheckClientViewsAsync();
+        using var transport=new HistoryClientTransport();
+        using var client=new HttpClient(transport);
+        var cli=new Orchestrix.Cli.EngineerClient(client,new Uri("https://fixture.invalid/"),TextWriter.Null);
+        cli.SignIn("synthetic");
+        Check(await cli.SelectWorkspaceAsync(fixture.workspace),"headless history selects the authorized workspace");
+        string[] command=["run","history",fixture.task.ToString("D"),fixture.run.ToString("D")];
+        Check(await cli.ExecuteAsync([..command,"--after-version","7000","--limit","100"],true,true)==0 &&
+            transport.Last?.AbsolutePath.EndsWith("/history",StringComparison.Ordinal)==true && transport.Last.Query.Contains("afterVersion=7000") &&
+            transport.Last.Query.Contains("limit=100"),"CLI requests numeric history continuation through the same route");
+        var calls=transport.Calls;
+        Check(await cli.ExecuteAsync([..command,"--after-version","-1"],true,true)!=0 &&
+            await cli.ExecuteAsync(["workspace","list","--after-version","4"],true,true)!=0 && calls==transport.Calls,
+            "CLI rejects negative and misplaced history cursors before transmission");
+    }
+
+    private sealed class HistoryClientTransport : HttpMessageHandler
+    {
+        public int Calls;
+        public Uri? Last;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            Calls++;Last=request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {RequestMessage=request,Content=new StringContent(Last!.AbsolutePath.EndsWith("/membership") ? "{}" : "[]",System.Text.Encoding.UTF8,"application/json")});
+        }
+    }
 
     private async Task CheckClientViewsAsync()
     {
@@ -158,12 +187,33 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
         Check(hidden.StatusCode==HttpStatusCode.NotFound,"stale source revision conceals prior run history");
         using var foreign=await client.GetAsync(path.Replace(workspace.ToString("D"),Guid.NewGuid().ToString("D"))+"/history");
         Check(foreign.StatusCode==HttpStatusCode.NotFound && bodies.Count==3,"unrelated workspace never opens an additional response");
+        sourceRevision="rev";
+        using var page=await client.GetAsync(path+"/history?afterVersion=0&limit=1");
+        Check(page.IsSuccessStatusCode && JsonDocument.Parse(await page.Content.ReadAsByteArrayAsync()).RootElement.GetArrayLength()==1,
+            "paged history delivers only the selected authorized run");
+        using var badPage=await client.GetAsync(path+"/history?afterVersion=-1&limit=1");
+        using var duplicate=await client.GetAsync(path+"/history?limit=1&limit=1");
+        Check(badPage.StatusCode==HttpStatusCode.BadRequest && duplicate.StatusCode==HttpStatusCode.BadRequest,
+            "invalid and ambiguous history cursors are rejected");
+        historyCapacityExceeded=true;
+        using var excessive=await client.GetAsync(path+"/history");
+        Check(excessive.StatusCode==HttpStatusCode.TooManyRequests && (await excessive.Content.ReadAsByteArrayAsync()).Length==0,
+            "oversized legacy history receives an explicit capacity refusal with no truncated private array");
         await app.StopAsync();
+    }
+
+    private bool historyCapacityExceeded;
+    public async Task<WorkspaceRunPresentation?> ReadWorkspaceRunPageAsync(Guid w,Guid t,Guid who,Guid r,WorkspaceRunHistoryPage page,CancellationToken token)
+    {
+        var result=await ReadWorkspaceRunPresentationAsync(w,t,who,r,true,token);
+        return result==null ? null : result with {Grant=result.Grant with {Page=page},
+            Events=[..result.Events.Where(e=>e.Version>page.AfterVersion).Take(page.Limit)]};
     }
 
     public Task<WorkspaceRunPresentation?> ReadWorkspaceRunPresentationAsync(Guid w,Guid t,Guid who,Guid r,bool history,CancellationToken token)
     {
         if (!assigned || (w,t,who,r)!=(workspace,task,actor,run)) return Task.FromResult<WorkspaceRunPresentation?>(null);
+        if (historyCapacityExceeded) throw new Orchestrix.Core.Observability.OperationalQueryCapacityException();
         var issue=new SourceIssue("1","key","https://fixture.invalid/item",now,now,"v1","private task",null,"open",[]);
         var item=new BacklogItem(task,new(workspace,Guid.Empty,"synthetic"),IssueAvailability.Visible,TaskOwnerState.Assigned,actor,null,sourceRevision,issue);
         var status=new WorkspaceRunEvidence(job with {Version=version},checkpoint.Inputs,item,false,false) {FreshUntil=now.AddHours(1)};
@@ -189,7 +239,7 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
             beforeWrite?.Invoke();
             var grant=await ReadWorkspaceRunPresentationAsync(workspace,task,who,run,registered.View.HistoryVersion.HasValue,token);
             if (!current() || grant==null) return SchedulingStatus.Denied;
-            if (grant.Grant!=registered.View) return SchedulingStatus.Conflict;
+            if (grant.Grant with {Page=registered.View.Page}!=registered.View) return SchedulingStatus.Conflict;
             await send(token);bodies.Add(bytes.ToArray());return SchedulingStatus.Applied;
         }
         if (target is not WorkspaceProjection.EngineeringRead scope) throw new Exception("Missing exact presentation scope.");

@@ -20,6 +20,8 @@ public sealed record WorkspaceRunObservation(Guid Workspace,Guid TaskId,Guid Run
     string RegisteredRevision,string SourceRevision,bool Stale,bool InvalidOutput,bool FailedVerification,
     DateTimeOffset Until,long? HistoryVersion)
 {
+    public WorkspaceRunHistoryPage? Page { get; init; }
+
     public static WorkspaceRunObservation? Bind(Guid workspace,Guid task,Guid actor,Guid run,WorkspaceRunEvidence? status,long? historyVersion)
     {
         if (workspace==Guid.Empty || actor==Guid.Empty || task==Guid.Empty || run==Guid.Empty || status?.FreshUntil is not { } until ||
@@ -41,4 +43,17 @@ public sealed record WorkspaceRunPresentation(WorkspaceRunObservation Grant,Work
 public interface IWorkspaceRunPresentationReader
 {
     Task<WorkspaceRunPresentation?> ReadWorkspaceRunPresentationAsync(Guid workspace,Guid task,Guid actor,Guid run,bool history,CancellationToken token);
+}
+
+public sealed record WorkspaceRunHistoryPage(long AfterVersion,int Limit)
+{
+    public const int MaximumUnpagedRows=4096;
+    public const int MaximumWireBytes=1024*1024;
+    public bool Valid => AfterVersion>=0 && Limit is >=1 and <=100;
+}
+
+public interface IWorkspaceRunHistoryPageReader : IWorkspaceRunPresentationReader
+{
+    Task<WorkspaceRunPresentation?> ReadWorkspaceRunPageAsync(Guid workspace,Guid task,Guid actor,Guid run,
+        WorkspaceRunHistoryPage page,CancellationToken token);
 }
