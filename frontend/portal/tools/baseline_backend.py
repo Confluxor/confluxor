@@ -156,11 +156,11 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:governance:read"
         deployment = str(uuid.uuid4())
         active = self.root / "directory-grants.json"
         withdrawn = self.root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -179,6 +179,20 @@ class BaselineBrowser(BaselineFixture):
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
         self.directory_material["fundingIds"] = sorted([spend, quota])
         report = self.browser_journey("directory", "cognito")
+        # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
+        # and require a tenant-attributed request outside the disclosed set.
+        expected_requests = self.sql("orchestrix_test", f"""SELECT DISTINCT governance->>'request'
+            FROM observability.operational_events WHERE kind='security-decision'
+              AND governance->>'deployment'='{deployment}' AND workspace_id='00000000-0000-0000-0000-000000000000'
+              AND task_id IS NULL AND run_id IS NULL AND job_id IS NULL AND source_id IS NULL AND dispatch_id IS NULL
+              AND governance->>'workspace' IS NULL AND governance->>'recipient' IS NULL
+              AND governance->>'privilegedEffect' IS NULL""").stdout.splitlines()
+        tenant_requests = self.sql("orchestrix_test", f"""SELECT DISTINCT governance->>'request' FROM observability.operational_events
+            WHERE workspace_id='{self.workspace}' AND governance->>'request' IS NOT NULL""").stdout.splitlines()
+        self.assertTrue(tenant_requests, "Expected tenant-attributed governance evidence from the membership journey")
+        self.assertTrue(report["auditRequests"])
+        self.assertTrue(set(report["auditRequests"]).issubset(expected_requests))
+        self.assertTrue(set(report["auditRequests"]).isdisjoint(tenant_requests))
         durable = self.sql("orchestrix_test", """SELECT account_id,resource_kind,currency,quota_window,capacity::text,consumed::text,reserved::text
             FROM accounting.capacity_accounts WHERE scope=0 AND scope_id IS NULL AND task_project_id IS NULL
             AND resource_kind IN (0,1,2,3) ORDER BY account_id""").stdout.splitlines()
@@ -189,7 +203,7 @@ class BaselineBrowser(BaselineFixture):
                                ceiling=ceiling,consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
                           for key,kind,currency,window,ceiling,consumed,reserved in independent], report["globalAccounts"])
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
-        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance"):
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
             self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
@@ -367,7 +381,7 @@ class BaselineBrowser(BaselineFixture):
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
             if journey == "directory":
-                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance"):
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
                     status, projection = self.api("GET", path, subject="outsider")
                     self.assertEqual(200, status)
                     serialized = json.dumps(projection)

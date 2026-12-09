@@ -1882,6 +1882,32 @@
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
       "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.installation-governance",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.governance.read and platform:governance:read",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Read recent installation decisions",
+      "endpoint": "GET /api/v1/platform/governance",
+      "request": "Current authorized session",
+      "response": "At most 100 installation request IDs, decisions, UTC observations and nullable evidence digests",
+      "expectedVisible": "Retained installation evidence, explicit empty or truncated results",
+      "durableState": "Read current retained operational events",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate"
     }
   ],
   "previousCandidate": {

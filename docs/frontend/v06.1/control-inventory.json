@@ -1482,6 +1482,21 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "d00dbd9c2da1-1",
+      "component": "InstallationGovernance",
+      "source": "pages/installation-governance.tsx",
+      "line": 26,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.installation-governance"
+      ],
+      "authoredScenarios": [
+        "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "00d4cd647260-1",
       "component": "Members",
       "source": "pages/membership-admin.tsx",

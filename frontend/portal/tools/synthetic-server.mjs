@@ -188,7 +188,7 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.observability.read','installation.providers.read'].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read'].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
@@ -203,6 +203,8 @@ async function serve(request, response) {
         revision:changedFields.length ? 'd'.repeat(64) : current.revision},changedFields,requiresRestart:changedFields.length > 0});
     }
     if (method !== 'GET') return fail(response,404);
+    if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
+      observedAtUtc:stamp,policyDigest:'b'.repeat(64),artifactDigest:null}],hasMore:false,source:'retained-operational-events'});
     if (pathname === '/api/v1/platform/finance') return json(response,{accounts:[{id:CONNECTION,resource:'MonetarySpend',currency:'EUR',
       quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null}],nextAfter:null,observedAtUtc:stamp});
     if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
