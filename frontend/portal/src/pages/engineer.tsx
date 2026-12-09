@@ -133,8 +133,8 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
   return <><Heading title={binding ? text(binding.mode) + ' run' : 'Run detail'} description={run}
     actions={<Link to={link(workspace,'tasks',task)}>Open source task</Link>}/>
     <Feedback error={status.error} pending={status.isPending}/>
-    {binding && <>
-      <Panel title="Current execution" actions={<button type="button" onClick={() => void status.refetch()}>Refresh status</button>}>
+    <Panel title="Current execution" actions={<button type="button" onClick={() => void status.refetch()}>Refresh status</button>}>
+      {binding && <>
         <Facts data={binding}/>
         <div className="actions">
           <Confirm label="Continue run" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding.state))} action={() => {
@@ -146,7 +146,9 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
           <Link to={link(workspace,'clarifications')}>Open clarifications</Link>
         </div>
         <Feedback error={mutation.error} pending={mutation.busy}/>{mutation.result && <Facts data={mutation.result}/>}
-      </Panel>
+      </>}
+    </Panel>
+    {binding && <>
       <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches'],['incidents','Personal incidents']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
       {tab === 'incidents' && <PersonalIncidents task={task} run={run}/>}
