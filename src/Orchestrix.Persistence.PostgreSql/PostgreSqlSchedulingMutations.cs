@@ -28,8 +28,31 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
 
     public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         // The engineering cancellation visits all child stages and requester authority.
-        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering or SchedulingMutation.ConfigureWorkspaceFunding ? null :
+        mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
+        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
             MutationDependencies.For(mutation), token, mutation);
+
+    private async Task<SchedulingResult> ApplyWorkspaceFundingAsync(SchedulingMutation.ConfigureWorkspaceFunding funding,
+        CancellationToken token)
+    {
+        try
+        {
+            return await TransactAsync(funding.Apply, null, token, funding, beforeCommit: result =>
+            {
+                if (result.Status != SchedulingStatus.NotFound && !funding.IdentityIsCurrent())
+                    throw new FundingIdentityWithdrawn();
+            });
+        }
+        catch (FundingIdentityWithdrawn)
+        {
+            // The pending allocation and its governance entry rolled back together. Record only the refusal.
+            var denial = new SchedulingResult(SchedulingStatus.NotFound);
+            await AppendGovernanceAsync(AuditSchedulingDecision(funding, denial, SchedulingSnapshot.Empty, default)!, token);
+            return denial;
+        }
+    }
+
+    private sealed class FundingIdentityWithdrawn : Exception;
 
     public Task<int> RecoverExpiredAsync(CancellationToken token) =>
         TransactAsync(tx => tx.Recover(), new MutationDependencies(Expired: true, WakeWaiters: true), token);
