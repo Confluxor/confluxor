@@ -17,7 +17,7 @@ import { OutcomeEditor, WeeklyReports } from './reports';
 
 const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
 export const taskColumns = [
-  { key: 'task', render: (row: Row) => <><strong>{taskKey(row)}</strong><br/>{taskName(row)}</> },
+  { key: 'task', render: (row: Row) => <><strong>{taskKey(row)}</strong><br/><span>{taskName(row)}</span></> },
   { key: 'status', render: (row: Row) => <Badge value={object(row.issue)?.status ?? row.availability}/> },
   { key: 'revision' }, { key: 'ownership' },
 ];
@@ -60,7 +60,7 @@ function Task({ workspace, task }: { workspace: string; task: string }) {
     {row && <>
       <Panel title="Source and ownership"><Facts data={{ task: task, revision: row.revision ?? null, source: row.source ?? null, ownership: row.ownership ?? null,
         owner: row.owner ?? null, delegate: row.delegate ?? null, status: object(row.issue)?.status ?? null }}/>
-        <details open><summary>Source description and provenance</summary><Value value={object(row.issue)?.description??null}/>
+        <details open><summary>Source description and provenance</summary><div><Value value={object(row.issue)?.description??null}/></div>
           <Facts data={object(row.issue) ?? {}} fields={['key','url','updatedAt']}/></details></Panel>
       <StartRun key={text(row.revision)} workspace={workspace} task={task} revision={text(row.revision)}/>
       <RunList workspace={workspace} task={task}/>

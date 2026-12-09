@@ -34,7 +34,7 @@ it('shows exact metric values and missing or suppressed states in the accessible
 it('opens a stage inspector with matching retained evidence', () => {
   render(<StageGraph stages={[{ role:'author', state:'Completed', prerequisites:[], actualProvider:'fixture-a' },
     { role:'review', state:'Waiting', prerequisites:['author'], provider:'fixture-b' }]}/>);
-  fireEvent.click(screen.getByRole('link', { name:'review evidence' }));
+  fireEvent.click(screen.getByRole('link', { name:'review Waiting evidence' }));
   const inspector = screen.getByRole('heading', { name:'review evidence' }).parentElement!;
   expect(within(inspector).getByText('fixture-b')).toBeTruthy();
   expect(within(inspector).queryByText('fixture-a')).toBeNull();

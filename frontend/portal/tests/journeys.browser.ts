@@ -103,7 +103,7 @@ test('@critical graph and timing bind actual retained evidence', async ({ page,r
   await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
   await expect(page.getByRole('heading',{name:'Investigation evidence'})).toBeVisible();
   await expect(page.getByRole('region',{name:'Investigation evidence'})).toContainText('120');
-  await page.getByRole('link',{name:'review evidence',exact:true}).click();
+  await page.getByRole('link',{name:'review NotRun evidence',exact:true}).click();
   await expect(page.locator('#stage-evidence')).toContainText('fixture-reviewer');
   await expect(page.getByRole('table',{name:'Stage execution and funding'})).toContainText('NotRun');
   await page.getByRole('button',{name:'Engineering output'}).click();
