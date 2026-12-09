@@ -139,6 +139,10 @@ class BaselineBrowser(BaselineFixture):
                             for row in outcome["outcomes"]))
         if INTEGRATION:
             run = report["runs"]["Analyze"]
+            history=report["history"]
+            self.assertEqual(history,self.cli("run","history",self.task,run,"--after-version","0","--limit","50"))
+            durable=self.sql("orchestrix_test",f"SELECT event_id::text||':'||job_version::text FROM orchestration.clarification_events WHERE job_id='{run}' ORDER BY job_version LIMIT 50").stdout.splitlines()
+            self.assertEqual(durable,[f"{row['id']}:{row['version']}" for row in history])
             governed = report["governance"]
             cli = self.cli("observe", "run-governance", self.task, run, "--limit", "25")
             self.assertEqual(governed["rows"], cli["rows"])

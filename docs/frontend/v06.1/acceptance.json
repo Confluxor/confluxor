@@ -530,7 +530,7 @@
       "requiredPermission": "workflow:run plus current task authority",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Search, paginate, date filter and open runs",
-      "endpoint": "GET /api/v1/workspaces/{workspace}/runs; GET /api/v1/workspaces/{workspace}/backlog/{task}/runs; GET /api/v1/workspaces/{workspace}/observability/runs",
+      "endpoint": "GET /api/v1/workspaces/{workspace}/runs; GET /api/v1/workspaces/{workspace}/backlog/{task}/runs; GET /api/v1/workspaces/{workspace}/observability/runs; GET /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}/history",
       "request": "after, limit or from/until and cursor",
       "response": "ClientRun[] or runs/nextAfter",
       "expectedVisible": "Run and evidence links",
@@ -538,7 +538,7 @@
       "financialConsequences": "None",
       "governanceEvidence": "Existing API scope and outcome evidence",
       "acceptance": {
-        "positive": "Exact run available in authorised scope",
+        "positive": "Verify run detail and its ordered checkpoint history with bounded continuation, headless reads, and independent durable event IDs.",
         "negative": "Refuse unknown or stale resource",
         "failureRecovery": "Refresh current scoped reads"
       },
@@ -551,6 +551,12 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @performance bounded list, latency and workspace navigation measurements"
+        ],
+        "unit": [
+          "tests/run-history.unit.tsx :: keeps the historical unpaged journey and consumes the exact next version when capacity requires pages"
+        ],
+        "baseline": [
+          "test_individual_workflow"
         ]
       }
     },

@@ -353,7 +353,7 @@ async function serve(request, response) {
     if (!d) return json(response,binding);
     if (d === 'graph') return json(response,{ revision:REV, stages });
     if (d === 'output') return json(response,{ run:c, content:'Synthetic engineering output' });
-    if (d === 'history') return json(response,[{ id:c, kind:'Admitted', recordedAt:stamp, revision:REV }]);
+    if (d === 'history') return json(response,[{ id:c,kind:'Registered',version:1,recordedAt:stamp,actor:null,revision:REV }]);
     if ((d === 'continue' || d === 'cancel') && method === 'POST') {
       if (binding.state === 'Cancelled') return fail(response,409);
       const next = d === 'cancel' ? 'Cancelled' : 'Queued';

@@ -109,7 +109,8 @@ test('@critical graph and timing bind actual retained evidence', async ({ page,r
   await page.getByRole('button',{name:'Engineering output'}).click();
   await expect(page.getByText('Synthetic engineering output')).toBeVisible();
   await page.getByRole('button',{name:'Run history',exact:true}).click();
-  await expect(page.getByText('Admitted · 2026-12-08T08:00:00Z')).toBeVisible();
+  await page.getByRole('button',{name:'Read history in pages'}).click();
+  await expect(page.getByText('Registered · 2026-12-08T08:00:00Z')).toBeVisible();
 });
 async function review(page: Page) {
   await page.getByRole('button',{name:'Candidate & publication'}).click();

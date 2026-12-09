@@ -61,6 +61,7 @@ async function workflow() {
   const runs = {};
   let digest;
   let governance;
+  let history;
   const modes = journey === 'publication' ? [['Build','reproduction']] :
     [['Analyze','regression'], ['Assist','diagnosis'], ['Build','reproduction']];
   for (const [mode, answer] of modes) {
@@ -87,6 +88,14 @@ async function workflow() {
       return (await response.json()).state;
     }, { timeout:30_000 }).toBe('Completed');
     if (mode === 'Analyze' && integrated) {
+      await button(page,'Run history').click();
+      const pageRead=page.waitForResponse(response=>response.url()===origin+path+'/history?afterVersion=0&limit=50');
+      await button(page,'Read history in pages').click();
+      const checkpoints=await pageRead;
+      assert.equal(checkpoints.status(),200);
+      history=await checkpoints.json();
+      assert.ok(history.some(row=>row.kind==='Answered') && history.some(row=>row.kind==='Dispatched'));
+      await expect(page.getByRole('region',{name:'Run history'}).locator('details')).toHaveCount(history.length);
       const reply = await assertStatus(page,'GET',root+'/self/governance',200,() => button(page,'Governance evidence').click());
       governance = await reply.json();
       assert.equal(governance.workspace,workspace);
@@ -160,7 +169,7 @@ async function workflow() {
     }
   }
   assert.deepEqual(errors, []);
-  return { runs, digest, governance, runtimeDurations };
+  return { runs, digest, governance, history, runtimeDurations };
 }
 
 async function team() {

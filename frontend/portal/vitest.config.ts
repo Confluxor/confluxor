@@ -25,6 +25,7 @@ export default defineConfig({
         'src/pages/provider-models.tsx':criticalThreshold,
         'src/pages/credential-references.tsx':criticalThreshold,
         'src/pages/billing-reconciliation.ts':criticalThreshold,
+        'src/pages/run-history.tsx':criticalThreshold,
         'src/pages/runtime-history.tsx':criticalThreshold,
         'src/pages/workspace-name.tsx':criticalThreshold,
         'src/pages/personal-cases.tsx':criticalThreshold,

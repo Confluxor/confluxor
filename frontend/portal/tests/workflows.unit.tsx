@@ -247,7 +247,7 @@ it('binds run actions and each evidence tab to the selected task and revision un
     }
     if (url.pathname === runPath) return response({id:run,task,revision:'exact-7',mode:'Build',state,stale:false});
     if (url.pathname === runPath+'/graph') return response({stages:[{role:'author',state:'Completed',funding:'Local'}]});
-    if (url.pathname === runPath+'/history') return response([{kind:'Admitted',recordedAt:'2026-12-08T06:00:00Z'}]);
+    if (url.pathname === runPath+'/history') return response([{id:run,version:1,actor:null,revision:'exact-7',kind:'Registered',recordedAt:'2026-12-08T06:00:00Z'}]);
     if (url.pathname === runPath+'/output') return response({summary:'Exact retained output'});
     return response({version:1,workspace,task,run,stages:[],events:[],timings:[]});
   });
@@ -259,7 +259,7 @@ it('binds run actions and each evidence tab to the selected task and revision un
   fireEvent.click(screen.getByRole('button',{name:'Engineering output'}));
   await screen.findByText('Exact retained output');
   fireEvent.click(screen.getByRole('button',{name:'Run history'}));
-  await screen.findByText('Admitted · 2026-12-08T06:00:00Z');
+  await screen.findByText('Registered · 2026-12-08T06:00:00Z');
   fireEvent.click(screen.getByRole('button',{name:'Candidate & publication'}));
   expect(screen.getByRole('button',{name:'Load candidate and manifest'})).toBeTruthy();
   confirm('Cancel run');

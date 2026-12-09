@@ -872,7 +872,7 @@
       "id": "5ce1be3da884-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 34,
+      "line": 35,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -891,7 +891,7 @@
       "id": "772fd99035ce-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 36,
+      "line": 37,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task.id)}>",
       "capabilityIds": [
@@ -910,7 +910,7 @@
       "id": "d94e7410f3af-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 38,
+      "line": 39,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs')}>",
       "capabilityIds": [
@@ -929,7 +929,7 @@
       "id": "f430c971a5ab-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 40,
+      "line": 41,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',run.task,run.id)}>",
       "capabilityIds": [
@@ -948,7 +948,7 @@
       "id": "da339782c2ff-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 43,
+      "line": 44,
       "element": "Link",
       "labelHint": "<Link key={page} className=\"tile-link\" to={link(workspace, page!)}>",
       "capabilityIds": [
@@ -967,7 +967,7 @@
       "id": "503fca7c9ff9-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 55,
+      "line": 56,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -982,7 +982,7 @@
       "id": "672d5a9dadd7-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 60,
+      "line": 61,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -997,7 +997,7 @@
       "id": "da0dc2f33019-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 87,
+      "line": 88,
       "element": "select",
       "labelHint": "<select value={mode} onChange={event => setMode(event.target.value)} disabled={!!intent}>",
       "capabilityIds": [
@@ -1016,7 +1016,7 @@
       "id": "87afaaae058e-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 90,
+      "line": 91,
       "element": "Confirm",
       "labelHint": "<Confirm label={'Start ' + mode} disabled={!!intent || action.busy} action={start}>",
       "capabilityIds": [
@@ -1035,7 +1035,7 @@
       "id": "ebc74d200288-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 92,
+      "line": 93,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',task,intent)}>",
       "capabilityIds": [
@@ -1054,7 +1054,7 @@
       "id": "dc3cc5781bb6-1",
       "component": "RunList",
       "source": "pages/engineer.tsx",
-      "line": 99,
+      "line": 100,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',id(row.task ?? task),row.id)}>",
       "capabilityIds": [
@@ -1069,7 +1069,7 @@
       "id": "85b674d3bd0c-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 114,
+      "line": 115,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',row.task,row.run)}>",
       "capabilityIds": [
@@ -1084,7 +1084,7 @@
       "id": "39533db8ed7a-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 116,
+      "line": 117,
       "element": "button",
       "labelHint": "<button disabled={!uuid(result.data.nextAfter)} type=\"button\" onClick={() => setAfter(text(result.data?.nextAfter))}>",
       "capabilityIds": [
@@ -1207,27 +1207,6 @@
       "line": 149,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
-      "capabilityIds": [
-        "engineer.run-actions",
-        "engineer.stage-evidence",
-        "engineer.review",
-        "engineer.runs"
-      ],
-      "authoredScenarios": [
-        "continuing and cancelling a run",
-        "graph and timing bind actual retained evidence",
-        "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
-      ],
-      "verification": "control-level execution pending"
-    },
-    {
-      "id": "f54ca19445eb-1",
-      "component": "Run",
-      "source": "pages/engineer.tsx",
-      "line": 155,
-      "element": "summary",
-      "labelHint": "<summary>",
       "capabilityIds": [
         "engineer.run-actions",
         "engineer.stage-evidence",
@@ -2477,6 +2456,66 @@
       ],
       "authoredScenarios": [
         "reviewed outcome confirmation and correction"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0072e3d9a4c5-1",
+      "component": "RunHistory",
+      "source": "pages/run-history.tsx",
+      "line": 37,
+      "element": "summary",
+      "labelHint": "<summary>",
+      "capabilityIds": [
+        "engineer.runs"
+      ],
+      "authoredScenarios": [
+        "bounded list, latency and workspace navigation"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "5573613cf925-1",
+      "component": "RunHistory",
+      "source": "pages/run-history.tsx",
+      "line": 38,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>setCursors([0])}>",
+      "capabilityIds": [
+        "engineer.runs"
+      ],
+      "authoredScenarios": [
+        "bounded list, latency and workspace navigation"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "45d30584b875-1",
+      "component": "RunHistory",
+      "source": "pages/run-history.tsx",
+      "line": 40,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>setCursors(previous=>previous.slice(0,-1))}>",
+      "capabilityIds": [
+        "engineer.runs"
+      ],
+      "authoredScenarios": [
+        "bounded list, latency and workspace navigation"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7eb7d98e3306-1",
+      "component": "RunHistory",
+      "source": "pages/run-history.tsx",
+      "line": 41,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>setCursors(previous=>[...(previous.length?previous:[0]),next])}>",
+      "capabilityIds": [
+        "engineer.runs"
+      ],
+      "authoredScenarios": [
+        "bounded list, latency and workspace navigation"
       ],
       "verification": "control-level execution pending"
     },
