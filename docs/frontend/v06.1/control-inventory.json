@@ -667,7 +667,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "workspace UTC filters and team assignment",
         "membership roles and source account mapping",
         "incident acknowledgement and exact receipt"
@@ -692,7 +692,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "workspace UTC filters and team assignment",
         "membership roles and source account mapping",
         "incident acknowledgement and exact receipt"
@@ -717,7 +717,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "workspace UTC filters and team assignment",
         "membership roles and source account mapping",
         "incident acknowledgement and exact receipt"
@@ -742,7 +742,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "workspace UTC filters and team assignment",
         "membership roles and source account mapping",
         "incident acknowledgement and exact receipt"
@@ -767,7 +767,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "workspace UTC filters and team assignment",
         "membership roles and source account mapping",
         "incident acknowledgement and exact receipt"
@@ -897,7 +897,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "financial and weekly charts preserve units"
       ],
       "verification": "control-level execution pending"
@@ -916,7 +916,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "financial and weekly charts preserve units"
       ],
       "verification": "control-level execution pending"
@@ -935,7 +935,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "financial and weekly charts preserve units"
       ],
       "verification": "control-level execution pending"
@@ -954,7 +954,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "financial and weekly charts preserve units"
       ],
       "verification": "control-level execution pending"
@@ -973,7 +973,7 @@
       ],
       "authoredScenarios": [
         "engineer sign-in, search, literal evidence and sign-out",
-        "bounded list, latency and workspace navigation",
+        "assigned task pages remain bounded during repeated navigation",
         "financial and weekly charts preserve units"
       ],
       "verification": "control-level execution pending"
@@ -1076,7 +1076,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1091,7 +1091,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1106,7 +1106,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1129,7 +1129,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1137,7 +1137,7 @@
       "id": "e5cfc2d79c95-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 137,
+      "line": 136,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void status.refetch()}>",
       "capabilityIds": [
@@ -1152,7 +1152,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1175,7 +1175,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1198,7 +1198,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1221,7 +1221,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1229,7 +1229,7 @@
       "id": "c19c1fdac50d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 151,
+      "line": 153,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
       "capabilityIds": [
@@ -1244,7 +1244,7 @@
         "continuing and cancelling a run",
         "graph and timing bind actual retained evidence",
         "mismatched and stale approvals cannot publish",
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -1252,7 +1252,7 @@
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 169,
+      "line": 171,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1267,7 +1267,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 189,
+      "line": 191,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1282,7 +1282,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 190,
+      "line": 192,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1297,7 +1297,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 191,
+      "line": 193,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1312,7 +1312,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 191,
+      "line": 193,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1327,7 +1327,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 213,
+      "line": 215,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
@@ -1689,12 +1689,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "a5c2c6d047be-1",
+      "id": "9e1852093605-1",
       "component": "StageGraph",
       "source": "pages/execution.tsx",
-      "line": 45,
+      "line": 48,
       "element": "a",
-      "labelHint": "<a key={node.role} href=\"#stage-evidence\" aria-label={node.role + ' ' + text(node.stage.state) + ' evidence'} onClick={event => { event.preventDefault",
+      "labelHint": "<a key={role} href=\"#stage-evidence\" aria-label={label + ' ' + state + ' evidence'} onClick={event => { event.preventDefault(); setSelection(role); }}",
       "capabilityIds": [
         "engineer.stage-evidence"
       ],
@@ -1707,7 +1707,7 @@
       "id": "001895c11439-1",
       "component": "StageGraph",
       "source": "pages/execution.tsx",
-      "line": 52,
+      "line": 56,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1722,7 +1722,7 @@
       "id": "82378652e633-1",
       "component": "Investigation",
       "source": "pages/execution.tsx",
-      "line": 93,
+      "line": 97,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!cursor} onClick={() => setCursor(0)}>",
       "capabilityIds": [
@@ -1737,7 +1737,7 @@
       "id": "dfb06a076933-1",
       "component": "Investigation",
       "source": "pages/execution.tsx",
-      "line": 94,
+      "line": 98,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!version(evidence.nextAfter) || evidence.nextAfter <= cursor} onClick={() => { if (version(evidence.nextAfter)) setCur",
       "capabilityIds": [
@@ -1752,7 +1752,7 @@
       "id": "d9066ab75df0-1",
       "component": "Finance",
       "source": "pages/financial.tsx",
-      "line": 29,
+      "line": 30,
       "element": "select",
       "labelHint": "<select value={pendingDimension} onChange={event => setPendingDimension(event.target.value)}>",
       "capabilityIds": [
@@ -2985,7 +2985,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -3000,7 +3000,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -3015,7 +3015,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },
@@ -3030,7 +3030,7 @@
         "engineer.runs"
       ],
       "authoredScenarios": [
-        "bounded list, latency and workspace navigation"
+        "assigned task pages remain bounded during repeated navigation"
       ],
       "verification": "control-level execution pending"
     },

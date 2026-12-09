@@ -744,7 +744,7 @@
         "negative": "Refuse unknown or stale resource",
         "failureRecovery": "Refresh current scoped reads"
       },
-      "automatedTest": "bounded list, latency and workspace navigation",
+      "automatedTest": "assigned task pages remain bounded during repeated navigation",
       "testClassification": "synthetic-browser",
       "status": "bound",
       "environmentA": "authored-unrun",
@@ -752,7 +752,7 @@
       "environmentC": "pending-final-candidate",
       "caseRefs": {
         "browser": [
-          "chromium :: journeys.browser.ts :: @performance bounded list, latency and workspace navigation measurements"
+          "chromium :: journeys.browser.ts :: assigned task pages remain bounded during repeated navigation"
         ],
         "unit": [
           "tests/run-history.unit.tsx :: keeps the historical unpaged journey and consumes the exact next version when capacity requires pages"

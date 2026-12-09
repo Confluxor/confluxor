@@ -302,8 +302,11 @@ class BaselineBrowser(BaselineFixture):
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
         self.directory_material["fundingIds"] = sorted([spend, quota, usd])
         self.directory_material["managedUsd"] = usd
+        # The disposable catalog registers only offline rehearsal. Keep it eligible for
+        # the workspace restriction journey while admitting and publishing no work.
         self.directory_environment.update(ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY="offline-rehearsal",
-            ORCHESTRIX_MANAGEMENT_ADMISSION="disabled",ORCHESTRIX_MANAGEMENT_DISPATCH="disabled",ORCHESTRIX_MANAGEMENT_PUBLICATION="disabled")
+            ORCHESTRIX_MANAGEMENT_ADMISSION="disabled",ORCHESTRIX_MANAGEMENT_DISPATCH="enabled",ORCHESTRIX_MANAGEMENT_PUBLICATION="disabled")
+        self.assertEqual("0", self.sql("orchestrix_test", "SELECT count(*) FROM orchestration.scheduled_jobs").stdout.strip())
         before_attempts=self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip()
         report = self.browser_journey("directory", "cognito")
         self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
@@ -617,6 +620,7 @@ class BaselineBrowser(BaselineFixture):
                 self.assertEqual(0,rules_cli.returncode,"Headless foundational rules read failed")
                 self.directory_material["cliRules"]=json.loads(rules_cli.stdout)["data"]
                 self.directory_material["cliWorkspacePolicy"]=self.cli("workspace","providers")
+                self.assertEqual(["offline-rehearsal"], self.directory_material["cliWorkspacePolicy"]["eligibleProviderRefs"])
                 # Wait for a real sample with the operator-selected five-second interval.
                 runtime_path="/api/v1/platform/runtime"
                 deadline=time.monotonic()+20

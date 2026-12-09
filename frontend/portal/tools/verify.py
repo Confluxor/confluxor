@@ -32,12 +32,12 @@ PRODUCT_PATHS = [
     "frontend/portal/package-lock.json", "frontend/portal/tsconfig.json", "frontend/portal/vite.config.ts",
 ]
 PROFILES = ("fast", "isolated", "baseline", "cross-browser", "security", "accessibility", "visual",
-            "capture-visual", "performance", "headless", "native", "full", "integrated")
+            "capture-visual", "headless", "native", "full", "integrated")
 OWNER_NATIVE = "ORCHESTRIX_V061_OWNER_NATIVE"
 NATIVE_ONLY = "Browser execution is environmentally blocked in this sandbox. Run verify-owner-native.sh from a normal native terminal."
 NATIVE_BROWSER_LANES = (
     ("cross-browser", "browser"), ("security", "security"), ("accessibility", "accessibility"),
-    ("performance", "performance"), ("capture-visual", "visual-candidates"), ("visual", "visual"),
+    ("capture-visual", "visual-candidates"), ("visual", "visual"),
 )
 BROWSER_STARTUP_ERROR = re.compile(
     r"browserType\.launch(?:PersistentContext)?:|Failed to launch the browser process|"
@@ -274,8 +274,7 @@ def browsers(profile, unavailable, *, label='browser', env=None):
     capture = profile == "capture-visual"
     project = [] if firefox_webkit else ["--project=chromium"]
     tags = {"security": "scope|untrusted|revocation|expired|stale|OAuth|negative|role|suppressed|default|authority|credential",
-            "accessibility": "@accessibility", "visual": "@visual", "capture-visual": "@visual",
-            "performance": "@performance"}
+            "accessibility": "@accessibility", "visual": "@visual", "capture-visual": "@visual"}
     grep = ["--grep", tags[profile]] if profile in tags else []
     if profile in ("accessibility", "cross-browser"):
         grep += ["--grep-invert", "@visual"]

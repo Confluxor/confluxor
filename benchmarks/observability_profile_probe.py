@@ -34,8 +34,9 @@ def profile_result(line, arm):
 spec = importlib.util.spec_from_file_location("bench_receiver", Path(__file__).with_name("operational_receiver.py"))
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-with Progress("qualified", order="off-first") as progress:
-    progress.update(phase="transport")
+
+
+def check_receiver_tls():
     with tempfile.TemporaryDirectory(prefix="orchestrix-receiver-") as directory, ExitStack() as cleanup:
         temp = Path(directory)
         case = unittest.TestCase()
@@ -64,6 +65,18 @@ with Progress("qualified", order="off-first") as progress:
                 case.assertEqual((set(), 0, 0), receiver.current())
         case.assertEqual(({7}, 1, 1), receiver.current())
         case.assertFalse(receiver.errors)
+
+
+if sys.argv[1:] == ["--functional-only"]:
+    check_receiver_tls()
+    print("Telemetry loopback TLS accepts the trusted peer and rejects the untrusted peer.")
+    raise SystemExit(0)
+if sys.argv[1:]:
+    raise SystemExit("Expected --functional-only or no arguments.")
+
+with Progress("qualified", order="off-first") as progress:
+    progress.update(phase="transport")
+    check_receiver_tls()
 
     rows = []
     for mode in ("off", "on"):

@@ -27,10 +27,18 @@ LIFETIME = 7 * 24 * 60 * 60
 EXCLUSIONS = {"strict-codex-live", "hosted-draft", "production-database", "target-platform-matrix",
               "docker-containment", "operational-benchmark"}
 PERFORMANCE = {"v04-paired-runtime", "v04-1-scheduling-growth"}
+HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", "integrated-work-source-hybrid-native",
+                         "integrated-provider-runtime-withdrawal"}
+# Reviewed installed-wire bridge for the reference Mac fixtures. Rotation requires a reviewed input.
+REFERENCE_MAC_HYBRID_SHA256 = "f550624019ad2d75476943efc99fed547982b7c36c4ec0f05fb182109711b03e"
+HYBRID_LIBRARY = "ORCHESTRIX_HYBRID_CURL_LIBRARY"
+HYBRID_SHA256 = "ORCHESTRIX_HYBRID_CURL_SHA256"
+
 BENCHMARKS = {"v04-paired-runtime": ("v04/paired", 2), "v04-1-scheduling-growth": ("v041/growth", 1),
               "tests-independent-persistence-test_v05_crash_postgresql": ("v05/crash", 1),
-              "v04-qualified-runtime-probe": ("v04/profile", 1)}
-REFERENCE = re.compile(r"(?<![\w./-])(diagnostics/(?:v04/(?:paired|profile)|v041/growth|v05/crash)-[A-Za-z0-9_-]+/summary\.json)(?=\s|$)")
+              "v04-qualified-runtime-probe": ("v04/profile", 1),
+              "v1-postgresql-scheduling-structure": ("v041/structure", 1)}
+REFERENCE = re.compile(r"(?<![\w./-])(diagnostics/(?:v04/(?:paired|profile)|v041/(?:growth|structure)|v05/crash)-[A-Za-z0-9_-]+/summary\.json)(?=\s|$)")
 FIXTURE = re.compile(r"Fixture diagnostics: (diagnostics/(?:[a-zA-Z0-9_-]+/){1,3}fixture-[a-zA-Z0-9_-]+)$")
 POSTGRES_PREREQUISITE = re.compile(r"postgres_fixture\.\w+: PostgreSQL fixture prerequisite \[([a-z-]+)\]")
 # Accept only the focused runner's bounded, canonical JSON projection.
@@ -162,6 +170,16 @@ def native_environment(root):
     return browser_tools.environment(root, env)
 
 
+def approved_hybrid_environment(environment):
+    path = Path(environment.get(HYBRID_LIBRARY, ""))
+    require(environment.get(HYBRID_SHA256) == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
+            and path.resolve(strict=True) == path, "Reference hybrid fixture requires the reviewed bridge")
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == REFERENCE_MAC_HYBRID_SHA256,
+            "Reference hybrid fixture bridge differs")
+    return {HYBRID_LIBRARY: str(path), HYBRID_SHA256: REFERENCE_MAC_HYBRID_SHA256}
+
+
 def tree_hash(path):
     require(path.is_dir(), "Dependency installation unavailable")
     digest = hashlib.sha256()
@@ -204,7 +222,7 @@ def quarantine_build_outputs(root, directory):
             path.rename(target)
 
 
-def fingerprint(root, suites, input_digest, environment):
+def fingerprint(root, suites, input_digest, environment, hybrid_environment=None):
     revision = git(root, "rev-parse", "HEAD")
     check_index(root)
     require(re.fullmatch("[0-9a-f]{40}", revision) and not git(root, "status", "--porcelain=v1", "--untracked-files=all"),
@@ -212,11 +230,12 @@ def fingerprint(root, suites, input_digest, environment):
     names = [s.name for s in suites]
     require(len(names) == len(set(names)) and all(re.fullmatch(r"[a-zA-Z0-9_.-]+", name) for name in names),
             "Duplicate or invalid suite identifier")
-    require({s.name for s in suites if s.prerequisite} == EXCLUSIONS, "Reference native prerequisites or exclusions differ")
+    require({s.name for s in suites if s.prerequisite and not s.withdrawal}
+            == EXCLUSIONS - {s.name for s in suites if s.withdrawal}, "Reference native prerequisites or exclusions differ")
     def command_hash(command):
         value = subprocess.check_output(command, cwd=root, env=environment, stderr=subprocess.DEVNULL, timeout=45)
         return hashlib.sha256(value).hexdigest()
-    executables = {t for s in suites for t in s.tools} | {"python3", "postgres", "initdb", "pg_ctl", "psql", "ipcs", "sysctl"}
+    executables = {t for s in suites if not s.withdrawal for t in s.tools} | {"python3", "postgres", "initdb", "pg_ctl", "psql", "ipcs", "sysctl"}
     binaries = {}
     for name in sorted(executables):
         location = shutil.which(name, path=environment["PATH"])
@@ -228,6 +247,8 @@ def fingerprint(root, suites, input_digest, environment):
                  "sdk": command_hash(["xcrun", "--show-sdk-version"]), "osBuild": command_hash(["sw_vers", "-buildVersion"]),
                  "postgres": postgres_fixture.check_tools(("initdb", "postgres", "pg_ctl", "psql", "pg_dump", "pg_restore")),
                  "browser": browser_tools.inspect(environment, root), "nugetPackageTree": tree_hash(packages)}
+    if hybrid_environment:
+        toolchain["hybridLocalFixtures"] = hashlib.sha256(encoded(approved_hybrid_environment(hybrid_environment))).hexdigest()
     return {"format": FORMAT, "revision": revision, "source": input_digest(),
             "runner": {p: sha(root / "scripts" / p) for p in ("verify-v02.py", "verification_receipts.py")},
             "inventory": hashlib.sha256(encoded([asdict(s) for s in suites])).hexdigest(),
@@ -491,8 +512,8 @@ def execute(root, suite, store, directory, context, env, preflight, corroborate,
 
 
 def run_registered(root, suites, context, env, store, directory, corroborate, execute_missing,
-                   check_inputs=lambda: None, prepare_builds=lambda: None):
-    counts = {"passed": 0, "failed": 0, "reused": 0, "total": sum(not s.prerequisite for s in suites)}
+                   check_inputs=lambda: None, prepare_builds=lambda: None, hybrid_environment=None):
+    counts = {"passed": 0, "failed": 0, "reused": 0, "total": sum(not s.prerequisite and not s.withdrawal for s in suites)}
     received = []
     evidence = []
     started = time.monotonic()
@@ -501,6 +522,9 @@ def run_registered(root, suites, context, env, store, directory, corroborate, ex
     database_blocked = False
     prepared = False
     for suite in suites:
+        if suite.withdrawal:
+            received.append({"id": suite.name, "status": "withdrawn", "reason": suite.withdrawal})
+            continue
         if suite.prerequisite:
             received.append({"id": suite.name, "status": "excluded", "reason": suite.prerequisite})
             continue
@@ -562,7 +586,10 @@ def run_registered(root, suites, context, env, store, directory, corroborate, ex
             prepare_builds()
             prepared = True
         notify("executing")
-        record = execute(root, suite, store, directory, context, env, preflight, corroborate, tick, check_inputs)
+        child_env = env
+        if hybrid_environment and suite.name in HYBRID_LOCAL_FIXTURES:
+            child_env = env | approved_hybrid_environment(hybrid_environment)
+        record = execute(root, suite, store, directory, context, child_env, preflight, corroborate, tick, check_inputs)
         if record["status"] != "passed":
             received.append({"id": suite.name, "status": record["status"], "exit": record["exit"],
                              "receipt": record["receipt"], "log": record["log"]})
@@ -586,14 +613,16 @@ def run_registered(root, suites, context, env, store, directory, corroborate, ex
             "artifacts": [p for p in evidence if not p.startswith("diagnostics/v04/profile-")]}
 
 
-def dependency_metadata(root, env, suites):
+def dependency_metadata(root, env, suites, hybrid_environment=None):
     # ctime, size and inode detect replacement between complete cryptographic probes.
     # Versions, executable bytes, installed packages and pinned browser trees are checked
     # cryptographically at both batch boundaries. No probes run inside a measured arm.
     digest = hashlib.sha256()
     entries = [Path(shutil.which(tool, path=env["PATH"])).resolve() for tool in sorted(
-        {t for suite in suites for t in suite.tools} | {"psql", "postgres", "initdb", "pg_ctl", "sysctl", "ipcs"})]
+        {t for suite in suites if not suite.withdrawal for t in suite.tools} | {"psql", "postgres", "initdb", "pg_ctl", "sysctl", "ipcs"})]
     entries += [Path(sys.executable).resolve()]
+    if hybrid_environment:
+        entries.append(Path(hybrid_environment[HYBRID_LIBRARY]))
     installations = [Path(env.get("NUGET_PACKAGES", Path(env["HOME"]) / ".nuget/packages")),
                      Path(env["PLAYWRIGHT_MODULE"]).parent, Path(env["PLAYWRIGHT_BROWSERS_PATH"])]
     for installation in installations:
@@ -624,30 +653,35 @@ def native_main(root, suites, input_digest, corroborate, execute_missing):
     os.umask(0o077)
     env = native_environment(root)
     try:
+        hybrid_environment = None
+        if any(s.name in HYBRID_LOCAL_FIXTURES and not s.prerequisite and not s.withdrawal for s in suites):
+            hybrid_environment = approved_hybrid_environment(os.environ)
         os.environ.clear()
         os.environ.update(env)
-        context = fingerprint(root, suites, input_digest, env)
+        context = fingerprint(root, suites, input_digest, env, hybrid_environment)
         state = anchor(root, execute_missing)
         directory = private_dir(root / "diagnostics/registered" / context["revision"], execute_missing)
         store = private_dir(state / context["revision"], execute_missing)
         with exclusive(state):
-            metadata = dependency_metadata(root, env, suites)
+            metadata = dependency_metadata(root, env, suites, hybrid_environment)
             def check_inputs():
                 nonlocal metadata
                 check_index(root)
                 require(git(root, "rev-parse", "HEAD") == context["revision"] and
                         not git(root, "status", "--porcelain=v1", "--untracked-files=all")
                         and input_digest() == context["source"], "Source or test inputs changed")
-                refreshed = dependency_metadata(root, env, suites)
+                refreshed = dependency_metadata(root, env, suites, hybrid_environment)
                 if refreshed != metadata:
-                    require(fingerprint(root, suites, input_digest, env) == context, "Installed dependencies changed during suite")
+                    require(fingerprint(root, suites, input_digest, env, hybrid_environment) == context, "Installed dependencies changed during suite")
                     metadata = refreshed
             report = run_registered(root, suites, context, env, store, directory, corroborate, execute_missing, check_inputs,
-                                    lambda: quarantine_build_outputs(root, directory))
+                                    lambda: quarantine_build_outputs(root, directory), hybrid_environment)
             if report["complete"]:
-                outstanding_budget_failure(root, context["revision"])
+                for suite in suites:
+                    if suite.name in PERFORMANCE and not suite.withdrawal:
+                        outstanding_budget_failure(root, context["revision"], suite.name)
             # Re-probe actual host dependencies at the end, outside every timed arm.
-            require(fingerprint(root, suites, input_digest, env) == context, "Candidate or verification dependencies changed during run")
+            require(fingerprint(root, suites, input_digest, env, hybrid_environment) == context, "Candidate or verification dependencies changed during run")
             atomic(directory / "evaluation.json", report, replace=True)
             print(json.dumps({"verification": "completed" if report["complete"] else "failed",
                               "evaluation": str((directory / "evaluation.json").relative_to(root)),

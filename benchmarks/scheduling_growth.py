@@ -1,4 +1,5 @@
 """Native PostgreSQL 17 historical-growth gate. Run from a clean, committed checkout."""
+import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -371,17 +372,23 @@ def build_probe(dotnet, scratch, reference=False):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--functional-only", action="store_true",
+                        help="verify one deterministic SQL structure and projection case without workload timings")
+    args = parser.parse_args()
     with Progress("growth") as progress:
-        return run_growth(progress)
+        return run_growth(progress, args.functional_only)
 
 
-def run_growth(progress):
+def run_growth(progress, functional_only=False):
     os.umask(0o077)
     directory = ROOT / "diagnostics/v041"
     directory.mkdir(parents=True, exist_ok=True)
-    receipt = Path(tempfile.mkdtemp(prefix="growth-", dir=directory)) / "summary.json"
-    report = {"format": 1, "referenceRevision": REFERENCE, "passed": False, "source": fixture.diag.source_state(), "historySizes": list(SIZES),
-              "fixedIterations": MEASURED, "lockWaitReportingThresholdMs": 1, "arms": []}
+    sizes = (100,) if functional_only else SIZES
+    prefix = "structure-" if functional_only else "growth-"
+    receipt = Path(tempfile.mkdtemp(prefix=prefix, dir=directory)) / "summary.json"
+    report = {"format": 1, "referenceRevision": REFERENCE, "passed": False, "source": fixture.diag.source_state(), "historySizes": list(sizes),
+              "fixedIterations": 0 if functional_only else MEASURED, "lockWaitReportingThresholdMs": 1, "arms": []}
     write_receipt(receipt, report)
     try:
         require(not report["source"]["uncommittedInputs"], "Growth acceptance requires committed source")
@@ -391,7 +398,7 @@ def run_growth(progress):
             progress.update(phase="build")
             dll = build_probe(dotnet, Path(artifacts))
             reference_dll = build_probe(dotnet, Path(artifacts), True)
-            for size in SIZES:
+            for size in sizes:
                 progress.update(phase="setup", historySize=0, requiredHistorySize=size)
                 arm = {"seededTerminalJobs": size, "activeDispatchedJobs": 2, "timings": {}}
                 report["arms"].append(arm)
@@ -415,17 +422,19 @@ def run_growth(progress):
                     Growth.sql(DATABASE, "ANALYZE")
                     # Actual V04 worker pump on the same valid fixture before candidate schema upgrade.
                     # Five warmups and five descriptive reference samples; no timing comparison gate.
-                    progress.update(phase="reference", workers=1)
-                    arm["v04ReferenceEmptyOneProcess"] = timed(Growth, reference_dll, size, "empty", 1, 5)
-                    write_receipt(receipt, report)
+                    if not functional_only:
+                        progress.update(phase="reference", workers=1)
+                        arm["v04ReferenceEmptyOneProcess"] = timed(Growth, reference_dll, size, "empty", 1, 5)
+                        write_receipt(receipt, report)
                     progress.update(phase="upgrade")
                     invoke(Growth, dll, "upgrade", size)
                     before = version(Growth)
-                    for workers in (1,2):
-                        for op in OPERATIONS:
-                            progress.update(phase=op, workers=workers)
-                            arm["timings"][f"{op}-{workers}"] = timed(Growth, dll, size, op, workers)
-                            write_receipt(receipt, report)
+                    if not functional_only:
+                        for workers in (1,2):
+                            for op in OPERATIONS:
+                                progress.update(phase=op, workers=workers)
+                                arm["timings"][f"{op}-{workers}"] = timed(Growth, dll, size, op, workers)
+                                write_receipt(receipt, report)
                     progress.update(phase="structure")
                     arm["structural"] = structural(Growth, dll, size)
                     require(version(Growth) == before, "Read-only workloads changed scheduler version")
@@ -433,10 +442,11 @@ def run_growth(progress):
                     members = structural(Growth, dll, size, operations=("members-snapshot", "members-scoped"))
                     arm["memberListing"] = members
                     scoped = members["members-scoped"]
-                    require(scoped["verifiedSessionChecks"] == 1, "member listing must verify one logical checkout")
+                    require(scoped["verifiedSessionChecks"] == members["members-snapshot"]["verifiedSessionChecks"] == 1,
+                            "member listings must verify one logical checkout")
                     require(scoped["rowsReturned"] <= members["members-snapshot"]["rowsReturned"],
                             "scoped member listing transferred more rows than full snapshot")
-                    require(all(set(q["relations"]) <= {"scheduler_state", "workspace_membership_events"}
+                    require(scoped["dataQueries"] and all(set(q["relations"]) <= {"scheduler_state", "workspace_membership_events"}
                                 for q in scoped["dataQueries"]), "member listing read unrelated application tables")
                     write_receipt(receipt, report)
                     progress.update(phase="projection")
@@ -458,6 +468,10 @@ def run_growth(progress):
                     write_receipt(receipt, report)
                     progress.update(phase="cleanup")
         progress.update(phase="targets")
+        if functional_only:
+            report["passed"] = True
+            print("PostgreSQL scheduling structure, scoped members and mutation projection passed.")
+            return 0
         reference = report["arms"][1]
         for arm in report["arms"]:
             for op in OPERATIONS:

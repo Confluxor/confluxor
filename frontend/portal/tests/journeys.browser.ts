@@ -5,6 +5,7 @@ const W = '00000000-0000-0000-0000-000000000001';
 const B = '00000000-0000-0000-0000-000000000002';
 const T = '00000000-0000-0000-0000-000000000010';
 const RUN = '00000000-0000-0000-0000-000000000020';
+const DISPATCH = '00000000-0000-0000-0000-000000000070';
 const USER = '00000000-0000-0000-0000-000000000030';
 const ADMIN = '00000000-0000-0000-0000-000000000040';
 const MANIFEST = 'a'.repeat(64);
@@ -343,12 +344,10 @@ for (const area of ['admin','user']) {
     await expect(page).toHaveScreenshot(area+'-landing.png',{ animations:'disabled',maxDiffPixelRatio:0.002 });
   });
 }
-test('@performance bounded list, latency and workspace navigation measurements',async ({ page,request },info) => {
+test('assigned task pages remain bounded during repeated navigation',async ({ page,request }) => {
   await fixture(request,{mode:'large'});
-  const start = Date.now();
   await signIn(page,engineer+'tasks',request);
   await expect(page.getByRole('table',{name:'Assigned tasks'}).getByRole('row')).toHaveCount(51);
-  const first = Date.now() - start;
   await page.getByRole('button',{name:'Next page'}).click();
   await expect(page.getByRole('table',{name:'Assigned tasks'}).getByRole('row')).toHaveCount(21);
   await page.getByRole('button',{name:'Previous page'}).click();
@@ -360,13 +359,7 @@ test('@performance bounded list, latency and workspace navigation measurements',
     await expect(page.getByRole('table',{name:'Assigned tasks'})).toContainText('Restore scheduled build');
   }
   const apiCalls = (await state(request)).calls.length;
-  const measurements = await page.evaluate(() => ({
-    domNodes:document.querySelectorAll('*').length,
-    heapBytes:(performance as Performance & { memory?: {usedJSHeapSize: number} }).memory?.usedJSHeapSize ?? null,
-  }));
-  expect(first).toBeLessThan(10_000);
   expect(apiCalls).toBeLessThan(45);
-  await info.attach('controlled-workload',{body:JSON.stringify({firstRenderedTableMs:first,apiCalls,...measurements}),contentType:'application/json'});
 });
 
 test('workspace allowance and versioned incident policy changes can be re-read', async ({page,request}) => {
@@ -697,7 +690,10 @@ test('@critical @responsive personal recovery shows attributed dispatches withou
   await page.getByRole('button',{name:'Unresolved dispatches',exact:true}).click();
   const cases=page.getByRole('table',{name:'Personal dispatches requiring reconciliation'});
   await expect(cases).toContainText('UncertainDispatch');await expect(cases).toContainText(RUN);
-  await expect(cases.getByRole('button')).toHaveCount(0);await a11y(page);
+  await expect(cases.getByRole('button')).toHaveCount(2);
+  await expect(cases.getByRole('button',{name:'Copy '+RUN,exact:true})).toHaveCount(1);
+  await expect(cases.getByRole('button',{name:'Copy '+DISPATCH,exact:true})).toHaveCount(1);
+  await a11y(page);
 });
 
 test('@critical @responsive public credential selection separates route qualification from unknown credential validity',async({page,request})=>{

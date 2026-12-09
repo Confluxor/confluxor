@@ -65,10 +65,16 @@ class VerificationRunner(unittest.TestCase):
 
     def test_native_failure_stops_later_browser_lanes_but_continues_headless(self):
         with patch.object(verify, "step", return_value=True), patch.object(verify, "probe_ready", return_value=True), \
-             patch.object(verify, "browsers", side_effect=["blocked by launch"] + [None] * 5) as browsers, \
+             patch.object(verify, "browsers", side_effect=["blocked by launch"] + [None] * 4) as browsers, \
              patch.object(verify, "disposable_backend") as backend, patch.object(verify, "static_proposal") as static:
             verify.native({}, False)
-        self.assertEqual([None] + ["blocked by launch"] * 5, [call.args[1] for call in browsers.call_args_list])
+        self.assertEqual([
+            ("cross-browser", None),
+            ("security", "blocked by launch"),
+            ("accessibility", "blocked by launch"),
+            ("capture-visual", "blocked by launch"),
+            ("visual", "blocked by launch"),
+        ], [call.args for call in browsers.call_args_list])
         backend.assert_called_once_with("headless")
         static.assert_called_once()
         self.assertEqual(4, verify.counts["baseline"]["blocked"])

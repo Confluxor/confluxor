@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local V1 regression inventory. Detailed child-process output stays under diagnostics."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -91,6 +91,21 @@ tests/independent/reporting/clients/test_reporting_clients.py
 tests/independent/reporting/core/test_outcomes.py
 tests/independent/reporting/postgres/test_reporting_postgresql.py
 tests/independent/reporting/server/test_reporting_server.py
+tests/independent/crypto/installed-envoy/test_preflight.py
+tests/independent/governance/work-source-invocation/test_native.py
+tests/independent/governance/reporting-read-authority/test_native.py
+tests/independent/installation-incidents/test_native.py
+tests/independent/governance/work-source-invocation/test_loopback_tls.py
+tests/independent/governance/work-source-invocation/test_hybrid_loopback.py
+tests/independent/governance/work-source-invocation/test_native_hybrid.py
+tests/independent/provider-registration/test_native.py
+tests/independent/governance/clarification-authority/test_native.py
+tests/independent/governance/clarification-backlog-delivery/test_native.py
+tests/independent/workspace-names/test_native.py
+tests/independent/global-funding-ceilings/test_native.py
+tests/independent/recovery/postgres-login-cutover/test_cutover.py
+tests/independent/recovery/postgres-login-cutover/test_external_stage.py
+tests/independent/recovery/postgres-login-cutover/test_checkout_lease.py
 tests/independent/serialization/test_t05_serialization.py""".splitlines()
 # Each entry specifies exact test bodies, executables and disposable PostgreSQL use.
 V06_FOCUSED_PYTHON = {
@@ -120,6 +135,7 @@ class Suite:
     postgres: bool = False
     expected_test_bodies: Optional[int] = None
     postgres_fixture_count: int = 1
+    withdrawal: str = ""
 
 
 def uses_browser(suite):
@@ -192,6 +208,44 @@ def inventory():
     for file in PY_SOURCES:
         if file == "tests/independent/persistence/test_v05_checkout_postgresql.py":
             continue  # Discovered together with the required crash journal below.
+        if file == "tests/independent/crypto/installed-envoy/test_preflight.py":
+            yield Suite("integrated-envoy-preflight", PYTHON + ["scripts/platform/v06-focused-suite.py", str(Path(file).parent), Path(file).name], {}, tools=("openssl",), unit="test bodies", expected_test_bodies=4)
+            continue
+        if file == "tests/independent/governance/work-source-invocation/test_loopback_tls.py":
+            yield Suite("integrated-work-source-loopback-tls", PYTHON+["scripts/platform/v06-focused-suite.py",str(Path(file).parent),Path(file).name],
+                        {}, tools=("dotnet","openssl"), unit="test bodies",expected_test_bodies=2)
+            continue
+        if file == "tests/independent/governance/work-source-invocation/test_hybrid_loopback.py":
+            yield Suite("integrated-work-source-hybrid-loopback", ["bash", "-c",
+                'test -n "${ORCHESTRIX_HYBRID_CURL_LIBRARY:-}" && '
+                'dotnet build -m:1 --nologo "$2/SourceInvocation.csproj" && '
+                'exec "$1" -I -B "$2/test_hybrid_loopback.py" "$2/bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll" "$ORCHESTRIX_HYBRID_CURL_LIBRARY"',
+                "orchestrix-strict-source", sys.executable, str(Path(file).parent)],
+                {"checks":r"Strict typed source TLS checks: (8) passed, 0 failed, 0 skipped\."},
+                tools=("bash","dotnet","openssl"), prerequisite="" if os.name=="posix" else "Requires POSIX source credential custody")
+            continue
+        if file == "tests/independent/governance/work-source-invocation/test_native_hybrid.py":
+            yield Suite("integrated-work-source-hybrid-native", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                str(Path(file).parent), Path(file).name], {}, "local integration", ("dotnet","openssl"), "test bodies",
+                prerequisite="" if os.name=="posix" else "Requires POSIX source credential custody", postgres=True,
+                expected_test_bodies=2)
+            continue
+        if file == "tests/independent/provider-registration/test_native.py":
+            yield Suite("integrated-provider-registration-native", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                str(Path(file).parent), Path(file).name], {}, "local integration", ("dotnet",), "test bodies",
+                postgres=True, expected_test_bodies=2)
+            continue
+        if file in ('tests/independent/governance/work-source-invocation/test_native.py','tests/independent/governance/reporting-read-authority/test_native.py','tests/independent/installation-incidents/test_native.py',"tests/independent/governance/clarification-backlog-delivery/test_native.py","tests/independent/governance/clarification-authority/test_native.py","tests/independent/global-funding-ceilings/test_native.py","tests/independent/workspace-names/test_native.py"):
+            yield Suite("integrated-"+Path(file).parent.name+"-native", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                str(Path(file).parent), Path(file).name], {}, "local integration", ("dotnet",), "test bodies",
+                postgres=True, expected_test_bodies=2)
+            continue
+        if file.startswith("tests/independent/recovery/postgres-login-cutover/"):
+            bodies = {"test_cutover.py": 9, "test_external_stage.py": 6, "test_checkout_lease.py": 2}[Path(file).name]
+            yield Suite(file.removesuffix(".py").replace("/", "-"), PYTHON + ["scripts/platform/v06-focused-suite.py",
+                        str(Path(file).parent), Path(file).name], {}, unit="test bodies", expected_test_bodies=bodies,
+                        prerequisite="" if os.name == "posix" else "Requires POSIX login cutover adapter")
+            continue
         pattern = v05_pattern if file in v05_modules else Path(file).name
         tools = ("dotnet", "git") if "independent" in file else ("git",)
         if "clients" in file or file.endswith("/test_browser_tools.py"): tools += ("node",)
@@ -282,6 +336,32 @@ def inventory():
         "operational-benchmark":"Independent target deployment capacity acceptance after local paired runtime benchmark",
     }.items():
         yield Suite(name,[],{}, "platform-specific" if name in ("target-platform-matrix","docker-containment","operational-benchmark") else "live",prerequisite=reason)
+
+
+V1_WITHDRAWALS = {
+    "v04-qualified-runtime-probe": "Controlled paired profile measurements",
+    "v04-paired-runtime": "Controlled paired reference Mac performance qualification (R-OBS-026)",
+    "v04-1-scheduling-growth": "Controlled historical growth performance qualification",
+    "target-platform-matrix": "Dedicated additional target platform qualification",
+    "docker-containment": "Dedicated container deployment qualification",
+    "operational-benchmark": "Dedicated target deployment capacity qualification",
+}
+
+
+def reference_inventory():
+    for suite in inventory():
+        if suite.name not in V1_WITHDRAWALS:
+            yield suite
+            continue
+        yield replace(suite, withdrawal=V1_WITHDRAWALS[suite.name])
+        if suite.name == "v04-qualified-runtime-probe":
+            yield Suite("v1-telemetry-loopback-tls", PYTHON + ["benchmarks/observability_profile_probe.py", "--functional-only"],
+                        {"tls": r"Telemetry loopback TLS accepts the trusted peer and rejects the untrusted peer\."},
+                        "local integration", ("dotnet", "openssl"), unit="functional scenario")
+        if suite.name == "v04-1-scheduling-growth":
+            yield Suite("v1-postgresql-scheduling-structure", PYTHON + ["benchmarks/scheduling_growth.py", "--functional-only"],
+                        {"structure": r"PostgreSQL scheduling structure, scoped members and mutation projection passed\."},
+                        "local integration", ("dotnet", "git"), postgres=True, unit="functional scenario")
 
 
 def corroborate(suite, output):
@@ -397,18 +477,24 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
     modes.add_argument("--evaluate-native", action="store_true", help="validate witnessed suites and regenerate the evaluation")
+    parser.add_argument("--historical-native", action="store_true",
+                        help="use the historical native inventory for an older milestone")
     args=parser.parse_args()
+    if args.historical_native and not (args.resume_native or args.evaluate_native):
+        parser.error("--historical-native requires a native mode")
     if args.resume_native or args.evaluate_native:
         if args.only or args.list:
             parser.error("native acceptance requires the entire registered inventory")
         import verification_receipts
-        return verification_receipts.native_main(ROOT, list(inventory()), input_digest, corroborate, args.resume_native)
-    suites=list(inventory())
+        return verification_receipts.native_main(ROOT, list(inventory() if args.historical_native else reference_inventory()),
+                                                 input_digest, corroborate, args.resume_native)
+    suites=list(reference_inventory())
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
-    mandatory_inventory = sum(not s.prerequisite for s in suites)
+    mandatory_inventory = sum(not s.prerequisite and not s.withdrawal for s in suites)
     if args.only: suites=[s for s in suites if s.name in args.only]
     if args.list:
-        for s in suites: print(s.name,s.kind,s.prerequisite)
+        for s in suites:
+            print(s.name, s.kind, "withdrawn: " + s.withdrawal if s.withdrawal else s.prerequisite)
         return 0
     os.umask(0o077)
     # Keep NuGet's vulnerability-data cache writable in a workspace-only environment.
@@ -425,7 +511,7 @@ def main():
     initial_digest=input_digest()
     report={"revision":head,"input_sha256":initial_digest,"uncommitted_inputs":dirty,"platform":platform.platform(),"suites":[]}
     postgres_blocker = ""
-    if any(s.postgres and not s.prerequisite for s in suites):
+    if any(s.postgres and not s.prerequisite and not s.withdrawal for s in suites):
         preflight = postgres_fixture.run_preflight()
         receipt = out / "postgresql-preflight.json"
         receipt.write_text(json.dumps(preflight, indent=2) + "\n")
@@ -435,7 +521,7 @@ def main():
         print("PostgreSQL preflight", preflight["status"], receipt.name, flush=True)
     from verification_receipts import progress
     started = time.monotonic()
-    total = sum(not s.prerequisite for s in suites)
+    total = sum(not s.prerequisite and not s.withdrawal for s in suites)
     passed = failed = 0
     for s in suites:
         def announce(state, latest, **extra):
@@ -443,7 +529,8 @@ def main():
                              "failed": failed, "reused": 0, "outstanding": total - passed - failed},
                      started, latest, suite=s.name, index=min(total, passed + failed + 1), **extra)
         result={"id":s.name,"class":s.kind,"command":s.command,"unit":s.unit,"exit":None}
-        if s.prerequisite: result.update(status="excluded",reason=s.prerequisite)
+        if s.withdrawal: result.update(status="withdrawn",reason=s.withdrawal)
+        elif s.prerequisite: result.update(status="excluded",reason=s.prerequisite)
         elif s.postgres and postgres_blocker:
             result.update(status="unavailable", reason=postgres_blocker)
         elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
@@ -471,7 +558,7 @@ def main():
         print(s.name,result["status"],result.get("counts",result.get("reason")),flush=True)
     report["stable_inputs"] = initial_digest == input_digest()
     report["complete"] = (len(report["suites"]) == len(suites) and report["stable_inputs"] and
-                          all(r["status"] in ("passed","excluded") for r in report["suites"]))
+                          all(r["status"] in ("passed","excluded","withdrawn") for r in report["suites"]))
     (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
     if not report["stable_inputs"]:
         print("Working tree changed during verification; see revision and input digest.",flush=True)

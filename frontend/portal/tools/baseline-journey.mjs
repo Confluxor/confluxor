@@ -332,6 +332,7 @@ async function directoryOnboarding() {
     row.displayName === 'Portal team qualification' && row.relation === 'active'));
   await button(owner.page, workspace).click();
   await heading(owner.page, 'Workspace overview').waitFor();
+  step = 'read and verify the installed delegated workspace provider policy';
   const delegated='/api/v1/configuration/workspaces/'+workspace+'/providers/eligibility';
   const initial=await (await assertStatus(owner.page,'GET',delegated,200,()=>button(owner.page,'View provider policy').click())).json();
   assert.deepEqual(initial,directoryMaterial.cliWorkspacePolicy);
@@ -449,6 +450,7 @@ async function directoryOnboarding() {
   await expect(visitor.getByRole('table',{name:'Discovered models for offline-rehearsal'})).toContainText('deterministic-rehearsal-v1');
   assert.deepEqual(Object.keys(config).sort(), ['admissionEnabled','disabledProviders','dispatchEnabled','owner','publicationEnabled','restartRequired','revision']);
   assert.equal(config.owner,'deployment');
+  assert.deepEqual([config.admissionEnabled,config.dispatchEnabled,config.publicationEnabled], [false,true,false]);
   assert.equal(config.restartRequired,true);
   assert.match(config.revision,/^[a-f0-9]{64}$/);
   assert.deepEqual(Object.keys(health).sort(),['measurement','observedAtUtc','ready']);

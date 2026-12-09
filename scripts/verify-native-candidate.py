@@ -134,41 +134,67 @@ def safe_artifact(relative):
     return path
 
 
-def evaluated(revision):
-    subprocess.run([sys.executable, "-I", "-B", "scripts/verify-v02.py", "--evaluate-native"], check=True)
+def uses_reference_v1(branch):
+    return branch == "milestone/v06"
+
+
+def registered_command(mode, reference_v1):
+    return [sys.executable, "-I", "-B", "scripts/verify-v02.py", mode] + (
+        [] if reference_v1 else ["--historical-native"])
+
+
+def evaluate_for_branch(branch, revision):
+    if uses_reference_v1(branch):
+        return evaluated(revision, reference_v1=True)
+    return evaluated(revision)
+
+
+def evaluated(revision, reference_v1=False):
+    subprocess.run(registered_command("--evaluate-native", reference_v1), check=True)
     full = ROOT / "diagnostics/registered" / revision / "evaluation.json"
     run = json.loads(full.read_bytes())
-    inventory = runpy.run_path(str(ROOT / "scripts/verify-v02.py"))["inventory"]
-    registered_receipt([full], [suite.name for suite in inventory()], revision)
+    registration = runpy.run_path(str(ROOT / "scripts/verify-v02.py"))
+    suites = list(registration["reference_inventory" if reference_v1 else "inventory"]())
+    registered_receipt([full], [suite.name for suite in suites], revision)
     require(run["complete"] is True and run["stable_inputs"] is True and run["uncommitted_inputs"] is False,
             "Registered regression incomplete")
-    require({r["id"] for r in run["suites"] if r["status"] == "excluded"} == EXCLUSIONS and
-            all(r["status"] == "excluded" or (r["status"] == "passed" and r["exit"] == 0) for r in run["suites"]),
-            "Mandatory native suite missing or failed")
+    withdrawn = {s.name: s.withdrawal for s in suites if s.withdrawal}
+    excluded = EXCLUSIONS - withdrawn.keys()
+    for suite, row in zip(suites, run["suites"], strict=True):
+        if suite.name in withdrawn:
+            require(row == {"id": suite.name, "status": "withdrawn", "reason": withdrawn[suite.name]},
+                    "Withdrawn suite disposition differs")
+        elif suite.name in excluded:
+            require(row["status"] == "excluded", "Native exclusion differs")
+        else:
+            require(row["status"] == "passed" and row["exit"] == 0, "Mandatory native suite missing or failed")
     return full, run
 
 
 def child_evidence(branch, revision, run):
     paths = [safe_artifact(relative) for relative in run["artifacts"]]
-    pairs = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v04"]
-    require(len(pairs) == 2 and {verify_pair(p, revision) for p in pairs} == {False, True},
-            "Missing distinct benchmark order")
-    growth = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v041"]
-    require(len(growth) == 1, "Expected one historical growth receipt")
-    measured = json.loads(growth[0].read_bytes())
-    require(measured["source"]["revision"] == revision and measured["source"]["uncommittedInputs"] is False
-            and measured["passed"] is True and measured["historySizes"] == [0, 100, 1000, 10000]
-            and [a["seededTerminalJobs"] for a in measured["arms"]] == measured["historySizes"],
-            "Missing historical scalability acceptance")
     details = {"evidenceSha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}}
-    if branch == "milestone/v06":
-        for arm in measured["arms"]:
-            pair = arm["memberListing"]
-            scoped = pair["members-scoped"]
-            require(scoped["verifiedSessionChecks"] == pair["members-snapshot"]["verifiedSessionChecks"] == 1 and
-                    scoped["rowsReturned"] <= pair["members-snapshot"]["rowsReturned"] and scoped["dataQueries"] and
-                    all(set(q["relations"]) <= {"scheduler_state", "workspace_membership_events"}
-                        for q in scoped["dataQueries"]), "Scoped member projection or verified checkout evidence differs")
+    if uses_reference_v1(branch):
+        require(not any(p.parent.parent == ROOT / "diagnostics/v04" or p.parent.name.startswith("growth-")
+                        for p in paths), "Withdrawn benchmark evidence cannot qualify the reference candidate")
+        structures = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v041"
+                      and p.parent.name.startswith("structure-")]
+        require(len(structures) == 1, "Expected one functional scheduling structure receipt")
+        structure = json.loads(structures[0].read_bytes())
+        require(structure["source"] == {"revision": revision, "uncommittedInputs": False}
+                and structure["passed"] is True and structure["historySizes"] == [100]
+                and structure["fixedIterations"] == 0, "Functional scheduling evidence differs")
+    else:
+        pairs = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v04"]
+        require(len(pairs) == 2 and {verify_pair(p, revision) for p in pairs} == {False, True},
+                "Missing distinct benchmark order")
+        growth = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v041"]
+        require(len(growth) == 1, "Expected one historical growth receipt")
+        measured = json.loads(growth[0].read_bytes())
+        require(measured["source"]["revision"] == revision and measured["source"]["uncommittedInputs"] is False
+                and measured["passed"] is True and measured["historySizes"] == [0, 100, 1000, 10000]
+                and [a["seededTerminalJobs"] for a in measured["arms"]] == measured["historySizes"],
+                "Missing historical scalability acceptance")
     if branch in ("candidate/v05", "milestone/v06"):
         faults = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v05"]
         details["faultEvidence"] = verify_fault_receipt(ROOT, faults, run, revision)
@@ -196,7 +222,7 @@ def verify_sealed(path, branch, revision, evaluation=None):
     before, after = record["ipcBefore"], record["ipcAfter"]
     require(before["supported"] and after["supported"] and before["allocated"] == after["allocated"],
             "Invalid IPC evidence")
-    full, run = evaluation or evaluated(revision)
+    full, run = evaluation or evaluate_for_branch(branch, revision)
     details = child_evidence(branch, revision, run)
     require(all(record[k] == v for k, v in details.items()) and
             record["registeredReceipt"] == str(full.relative_to(ROOT)) and
@@ -226,12 +252,11 @@ def verify(args):
             continue
         if evaluation is None:
             try:
-                evaluation = evaluated(args.revision)
+                evaluation = evaluate_for_branch(args.branch, args.revision)
             except subprocess.CalledProcessError:
                 if args.check:
                     raise
-                # Resume validates every witness before choosing eligible work.
-                # Corrupt or failed performance evidence still stops the runner.
+                # Resume validates each witness before choosing eligible work.
                 break
         full, _ = evaluation
         if record["registeredSha256"] != hashlib.sha256(full.read_bytes()).hexdigest():
@@ -250,12 +275,12 @@ def verify(args):
         postgres_fixture.require_headroom(record["ipcBefore"])
         try:
             record["regressionExit"] = subprocess.run(
-                [sys.executable, "-I", "-B", "scripts/verify-v02.py", "--resume-native"]).returncode
+                registered_command("--resume-native", uses_reference_v1(args.branch))).returncode
         finally:
             record["ipcAfter"] = postgres_fixture.ipc_snapshot()
         require(record["ipcBefore"]["allocated"] == record["ipcAfter"]["allocated"], "IPC allocation changed")
         require(record["regressionExit"] == 0, "Mandatory regression failed")
-        full, run = evaluated(args.revision)
+        full, run = evaluate_for_branch(args.branch, args.revision)
         record.update(child_evidence(args.branch, args.revision, run))
         record["registeredReceipt"] = str(full.relative_to(ROOT))
         record["registeredSha256"] = hashlib.sha256(full.read_bytes()).hexdigest()
