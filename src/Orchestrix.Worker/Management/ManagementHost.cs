@@ -79,6 +79,11 @@ public static class ManagementHost
                 throw new InvalidOperationException("The selected PostgreSQL credential epoch requires a database.");
             await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
+            var deploymentConfiguration = operationConfiguration;
+            using (var configurationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                operationConfiguration = await deploymentConfiguration.AtStartup(
+                    Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_STOP_POLICY_OWNER"),
+                    scheduling as IInstallationStopPolicyStore, configurationDeadline.Token);
             if (eligibility is not null && (identity?.Owner is null || scheduling is not PostgreSqlOrchestrationPersistence))
                 throw new InvalidOperationException("Exception eligibility requires durable evidence and separate owner identity.");
             var workspaceEnabled = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORKSPACES") switch
@@ -94,8 +99,8 @@ public static class ManagementHost
             if ((reconcileMembership && (!workspaceEnabled || database is null || recoveryRevocations is null || membershipPath is null)) ||
                 (recoveryRevocations is not null && workspaceEnabled && !rehearsalDatabase && !reconcileMembership))
                 throw new InvalidOperationException("Workspace recovery requires independent current membership authority.");
-            if (recoveryRevocations is not null && workspaceEnabled && (operationConfiguration.AdmissionEnabled ||
-                operationConfiguration.DispatchEnabled || operationConfiguration.PublicationEnabled))
+            if (recoveryRevocations is not null && workspaceEnabled && (deploymentConfiguration.AdmissionEnabled ||
+                deploymentConfiguration.DispatchEnabled || deploymentConfiguration.PublicationEnabled))
                 throw new InvalidOperationException("Recovered workspace startup requires closed effect fences.");
             var recoveredMembership = reconcileMembership
                 ? RecoveredMembership.Load(membershipPath!, membershipDigest, recoveryCutoff) : null;
@@ -206,9 +211,12 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
+            if (ingressEpoch != null && ingressPort == 0)
+                throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
             using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
                 AbsolutePath("INGRESS_ROOT_PEM"),
-                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "");
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "", ingressEpoch);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,

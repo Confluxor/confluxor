@@ -23,6 +23,16 @@ class VerificationRunner(unittest.TestCase):
         for name, value in (("EVIDENCE", self.evidence), ("steps", {}), ("counts", {}), ("artifacts", {})):
             self.enterContext(patch.object(verify, name, value))
 
+    def test_bound_capabilities_reference_named_pinned_cases(self):
+        expectation = {"unit": {"one": 1}}
+        valid = {"id":"one", "status":"bound", "caseRefs":{"unit":["one"]}}
+        verify.verify_capabilities([valid, {"id":"pending","status":"backend-blocked"}], expectation)
+        for bad in ({}, {"unit":["absent"]}, {"other":["one"]}, {"unit":[]}, {"unit":["one","one"]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify.verify_capabilities([{**valid,"caseRefs":bad}], expectation)
+        with self.assertRaises(ValueError):
+            verify.verify_capabilities([valid,valid], expectation)
+
     def test_case_inventory_rejects_substitution_and_lost_parameterized_cases(self):
         expected = ["one", "two", "two"]
         verify.require_exact(expected, verify.Counter(expected))

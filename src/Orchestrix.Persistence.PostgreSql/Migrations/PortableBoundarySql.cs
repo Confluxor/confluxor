@@ -79,6 +79,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'accounting', 'member_credit_events' WHERE $10
             UNION ALL SELECT 'orchestration', 'draft_publication_intents' WHERE $11
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
+            UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
                 WHERE COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL)
@@ -317,7 +318,28 @@ internal static class PortableBoundarySql
                    EXCEPT SELECT pg_get_constraintdef(c.oid,true) FROM pg_constraint c
                        WHERE c.conrelid=to_regclass('orchestration.personal_workspace') AND c.convalidated AND NOT c.condeferrable)
            ))
+           AND (to_regclass('orchestration.installation_stop_policy') IS NULL OR (
+               SELECT count(*)=11 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                   AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                     ARRAY['deployment_id:uuid','version:bigint','operation_id:uuid','actor_id:uuid','action:smallint',
+                       'source_version:bigint','base_revision:text','admission_enabled:boolean','dispatch_enabled:boolean',
+                       'publication_enabled:boolean','disabled_providers:text[]']
+               FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.installation_stop_policy')
+                   AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=7 AND bool_and(c.convalidated AND NOT c.condeferrable
+                   AND pg_get_constraintdef(c.oid,true) = ANY(ARRAY[
+                      'PRIMARY KEY (deployment_id, version)','UNIQUE (deployment_id, operation_id)','CHECK (version > 0)',
+                      'CHECK (action >= 1 AND action <= 3)','CHECK (source_version >= 0 AND source_version < version)',
+                      'CHECK (base_revision ~ ''^[a-f0-9]{64}$''::text)','CHECK (cardinality(disabled_providers) <= 128)']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.installation_stop_policy'))
+               AND EXISTS (SELECT FROM pg_index idx
+                   WHERE idx.indrelid=to_regclass('orchestration.installation_stop_policy')
+                     AND idx.indexrelid=to_regclass('orchestration.installation_stop_policy_selected')
+                     AND idx.indisvalid AND idx.indisready AND idx.indislive AND NOT idx.indisunique
+                     AND idx.indnkeyatts=2 AND idx.indkey::text='1 2' AND idx.indoption::text='0 3'
+                     AND pg_get_expr(idx.indpred,idx.indrelid)='(action = ANY (ARRAY[2, 3]))'))
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.personal_workspace') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
                = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END

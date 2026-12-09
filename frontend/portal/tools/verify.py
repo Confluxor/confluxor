@@ -23,7 +23,7 @@ ROOT = PORTAL.parents[1]
 EVIDENCE = PORTAL / "evidence"
 sys.path.insert(0, str(PORTAL / "tools"))
 from candidate_identity import matches_integration
-from case_inventory import browser_junit, browser_list, python_passes, require_exact, unit_identities
+from case_inventory import browser_junit, browser_list, python_passes, require_exact, unit_identities, verify_capabilities
 
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 PRODUCT_CHECKPOINT = "2e747525b7b4f45e4e1a2d73ad8a4699477485c3"
@@ -54,6 +54,7 @@ CRITICAL_MODULES = {
     "src/page-boundary.tsx": "authority changes during navigation",
     "src/pages/configuration-plan.tsx": "versioned deployment configuration previews",
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
+    "src/pages/installation-governance.tsx": "scope-bound retained installation decisions",
     "src/pages/installation-finance.tsx": "exact global resource amounts",
     "src/pages/installation.tsx": "installation-level authority and projections",
     "src/main.tsx": "portal bootstrap",
@@ -421,6 +422,7 @@ def report(profile, revision, backend):
     if profile == "integrated":
         try:
             expected = json.loads((MANIFEST.parent / "mandatory-cases.json").read_text())
+            verify_capabilities(inventory["capabilities"], expected)
             require_exact(expected["unit"], unit_identities(EVIDENCE / "unit.xml"))
             require_exact(expected["verificationRunner"], python_passes((EVIDENCE / "verification-runner.log").read_text()))
             require_exact(expected["browser"], browser_list((EVIDENCE / "all-browser-cases.log").read_text()))

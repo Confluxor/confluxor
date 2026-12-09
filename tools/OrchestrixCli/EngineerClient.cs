@@ -78,7 +78,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
                 return Emit("workspace-required", 400, null, json);
             if (paging.Count > 0 && args is not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
@@ -109,6 +109,16 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post;
                     path = "api/v1/platform/configuration/plan";
                     break;
+                case ["platform", "lifecycle"]:
+                    path = "api/v1/platform/configuration/lifecycle"; break;
+                case ["platform", "stage", var op, var expectedVersion, var expectedBase, .. var proposed]:
+                    body = StopPolicyPlan.Transition(op, expectedVersion, expectedBase, "0", proposed);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/configuration/stage"; break;
+                case ["platform", "activate" or "rollback", var op, var expectedVersion, var expectedBase, var sourceVersion]:
+                    body = StopPolicyPlan.Transition(op, expectedVersion, expectedBase, sourceVersion, null);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/configuration/" + args[1]; break;
                 case ["platform", "capabilities"]:
                     path = "api/v1/session/capabilities"; break;
                 case ["platform", "configuration" or "observability" or "providers" or "finance" or "governance"]:

@@ -42,7 +42,7 @@ Check(cli.Workspace == Guid.Empty && await cli.ExecuteAsync(["balance"], true, t
     httpHandler.Paths.Count == 1, "directory never grants a selected workspace");
 Check(await cli.ExecuteAsync(["workspace", "list", "--limit", "101"], true, true) != 0 &&
     httpHandler.Paths.Count == 1, "invalid page cannot reach the API");
-foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration"), ("providers", "platform/providers") })
+foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration"), ("providers", "platform/providers"), ("lifecycle","platform/configuration/lifecycle") })
     Check(await cli.ExecuteAsync(["platform", command], true, true) == 0 && httpHandler.Paths[^1] == "/api/v1/" + route,
         "installation reads use the workspace-independent authority endpoint");
 using var planner = new PlanHandler();
@@ -56,6 +56,22 @@ Check(await previewCli.ExecuteAsync(["platform","plan",digest,"enabled","never",
     planner.Requests == 1, "invalid local switches produce no request");
 Check(await previewCli.ExecuteAsync(["platform","plan",digest,"enabled","disabled","enabled","duplicate","duplicate"],true,true) != 0 &&
     planner.Requests == 1, "duplicate provider identifiers produce no request");
+using var lifecycleHandler = new LifecycleHandler();
+using var lifecycleHttp = new HttpClient(lifecycleHandler);
+var lifecycle = new EngineerClient(lifecycleHttp, new Uri("https://management.invalid"), output);
+lifecycle.SignIn("synthetic-fixture");
+foreach (var action in new[] { "stage", "activate", "rollback" })
+{
+    string[] tail = action == "stage" ? ["disabled","enabled","enabled","model-a"] : ["1"];
+    Check(await lifecycle.ExecuteAsync(["platform",action,owner.ToString("D"),"2",digest,..tail],true,true) == 0 &&
+        lifecycleHandler.Action == action && lifecycleHandler.Operation == owner, "headless lifecycle command is bound to exact actor operation and versions");
+}
+foreach (var tail in new string[][] {
+    ["stage",owner.ToString(),"2",digest,"enabled"], ["activate",owner.ToString(),"-1",digest,"0"],
+    ["rollback",Guid.Empty.ToString(),"0",digest,"0"], ["stage",owner.ToString(),"0","bad","disabled","enabled","enabled"],
+    ["activate",owner.ToString(),"2",digest,"0","--poll","2"] })
+    Check(await lifecycle.ExecuteAsync(["platform",..tail],true,true) != 0 && lifecycleHandler.Calls == 3,
+        "invalid lifecycle operation made no request");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
 
 void Check(bool condition, string label)
@@ -113,5 +129,31 @@ sealed class PlanHandler : HttpMessageHandler
             !controls.GetProperty("publicationEnabled").GetBoolean() || controls.GetProperty("disabledProviders")[0].GetString() != "model-a")
             throw new InvalidOperationException("CLI plan changed the caller's reviewed fields.");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+    }
+}
+
+
+sealed class LifecycleHandler : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    public string? Action { get; private set; }
+    public Guid Operation { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Calls++;
+        Action = request.RequestUri!.Segments.Last();
+        if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/api/v1/platform/configuration/"+Action ||
+            request.Headers.Authorization?.Parameter != "synthetic-fixture") throw new InvalidDataException("Lifecycle route.");
+        using var doc = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
+        var command = doc.RootElement;
+        Operation = command.GetProperty("operation").GetGuid();
+        if (command.EnumerateObject().Count() != 6 || command.GetProperty("version").GetInt32() != 1 ||
+            command.GetProperty("expectedBase").GetString() != new string('a',64) || command.GetProperty("expectedVersion").GetInt64() != 2 ||
+            command.GetProperty("sourceVersion").GetInt64() != (Action == "stage" ? 0 : 1)) throw new InvalidDataException("Version.");
+        var value = command.GetProperty("proposed");
+        if (Action == "stage" ? value.GetProperty("admissionEnabled").GetBoolean() || !value.GetProperty("dispatchEnabled").GetBoolean() ||
+            !value.GetProperty("publicationEnabled").GetBoolean() || value.GetProperty("disabledProviders")[0].GetString() != "model-a" :
+            value.ValueKind != JsonValueKind.Null) throw new InvalidDataException("Lifecycle policy payload.");
+        return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}",Encoding.UTF8,"application/json") };
     }
 }

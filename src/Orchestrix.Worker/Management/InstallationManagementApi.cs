@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Orchestrix.Core;
+using Orchestrix.Core.Workflows;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Observability;
 
@@ -18,6 +19,7 @@ internal sealed partial class InstallationManagementApi
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
+        [Stage] = "platform:configuration:stage", [Activate] = "platform:configuration:activate", [Rollback] = "platform:configuration:rollback",
         [Audit] = "platform:governance:read",
         [Finance] = "platform:finance:read",
         [PlanConfiguration] = "platform:configuration:plan",
@@ -86,8 +88,17 @@ internal sealed partial class InstallationManagementApi
             InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
-        async Task<IResult> Handle(HttpContext context, string? operation)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false)
         {
+            if (lifecycle && ChangeOperation(operation) && context.Request.ContentLength is > 0 &&
+                context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
+                context.Response.OnStarting(() =>
+                {
+                    if (context.Response.StatusCode >= 400 &&
+                        context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize == 0)
+                        context.Response.Headers.Connection = "close";
+                    return Task.CompletedTask;
+                });
             var scope = operation == null ? "identity:read" : Scopes[operation];
             ApiActor? Authorize(string permission) => identity.Authorize(context.Request.Headers.Authorization,
                 permission, ApiIdentityKind.User, transport(context));
@@ -116,10 +127,11 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
                     Authorize(Scopes[Configuration]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
-                    (op != PlanConfiguration || CanReadPlanInputs());
+                    (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs());
                 var permits = operation == null || Permits(operation);
                 var target = operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
+                if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
@@ -154,7 +166,28 @@ internal sealed partial class InstallationManagementApi
                     audit = new(records.Take(100).Select(row => new Decision(row.Request, row.Rule.ToString(), row.Outcome.ToString(),
                         row.ObservedAtUtc, row.PolicyDigest, row.ArtifactDigest)).ToArray(), records.Count > 100, "retained-operational-events");
                 }
-                var payload = operation switch
+                var status = 200;
+                byte[]? lifecyclePayload = null;
+                if (lifecycle)
+                {
+                    bool Current()
+                    {
+                        var receipt = InstallationGrantActivation.Read(path, deployment);
+                        return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
+                            Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs());
+                    }
+                    var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                        $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
+                    (status,lifecyclePayload) = await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
+                        journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
+                    if (lifecyclePayload == null)
+                    {
+                        await Record(decision with { Outcome = status == 409 ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied },false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(status);
+                    }
+                }
+                var payload = lifecyclePayload ?? (operation switch
                 {
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, context.RequestAborted), Wire.Default.FundingPage),
@@ -171,18 +204,19 @@ internal sealed partial class InstallationManagementApi
                     _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Scopes.Keys.Where(op =>
                         Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
                         Wire.Default.Capabilities)
-                };
+                });
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    if (Authorize(scope) != actor || operation == PlanConfiguration && !CanReadPlanInputs() ||
+                    if (Authorize(scope) != actor || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
                         InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
                         ManagementGovernanceHttp.AlreadyRecorded(context);
                         return Results.StatusCode(403);
                     }
+                    context.Response.StatusCode = status;
                     context.Response.ContentType = "application/json; charset=utf-8";
                     context.Response.ContentLength = payload.Length;
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
@@ -196,6 +230,10 @@ internal sealed partial class InstallationManagementApi
             }
         }
 
+        app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));
+        app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
+        app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
+        app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
