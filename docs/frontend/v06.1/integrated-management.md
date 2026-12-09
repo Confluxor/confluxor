@@ -28,6 +28,7 @@ The local operator must have access to the protected service directory. A succes
 | CLI command | Worker route | Token scope and additional authority |
 | --- | --- | --- |
 | `platform capabilities` | `GET /api/v1/session/capabilities` | `identity:read`. Each operation listed also requires its token scope and installation grant. |
+| `platform queue` | `GET /api/v1/platform/queue` | `platform:queue:read` and `installation.queue.read`. Returns readiness, capacity and aggregate counts for the Worker-local diagnostic queue. [Queue contract](installation-queue.md) |
 | `platform runtime` | `GET /api/v1/platform/runtime` | `platform:observe` plus both `installation.observability.read` and `installation.runtime.read`. Returns up to 60 timestamped aggregate CPU, resident memory and scheduler measurements. Nearest-rank latency distributions use retained completed spans grouped by a closed set of engine operations. Each group reports its sample size. Missing observations remain unknown. |
 | `platform observability` | `GET /api/v1/platform/observability` | `platform:observe` and `installation.observability.read`. Returns service readiness, time and a nullable infrastructure sample. |
 | `platform configuration` | `GET /api/v1/platform/configuration` | `platform:configuration:read` and `installation.configuration.read`. Returns effective startup admission, dispatch, publication and disabled-provider settings with their policy digest. |

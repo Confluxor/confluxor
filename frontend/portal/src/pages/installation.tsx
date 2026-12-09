@@ -7,6 +7,7 @@ import { EngineeringGenerations, engineeringChanges, engineeringRead } from './e
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
 import {RuntimeHistory,runtimeGrant} from './runtime-history';
+import { InstallationQueue, queueGrant } from './installation-queue';
 import {billingGrant} from './billing-reconciliation';
 import {CredentialReferences,credentialRead,credentialValidate} from './credential-references';
 import { ProviderModels } from './provider-models';
@@ -37,7 +38,7 @@ function grantState(value: unknown, principal: string) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
     if (revisions.has(grant.operation)) throw invalid();
     revisions.set(grant.operation,grant.revision);
-    if (grant.operation === infrastructureGrant || grant.operation === runtimeGrant || grant.operation === billingGrant || grant.operation === credentialRead || grant.operation === credentialValidate || grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
+    if (grant.operation === infrastructureGrant || grant.operation === queueGrant || grant.operation === runtimeGrant || grant.operation === billingGrant || grant.operation === credentialRead || grant.operation === credentialValidate || grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
@@ -176,6 +177,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(infrastructureGrant) && <InstallationInfrastructure/>}
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
+    {access.grants.has(queueGrant) && <InstallationQueue/>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
