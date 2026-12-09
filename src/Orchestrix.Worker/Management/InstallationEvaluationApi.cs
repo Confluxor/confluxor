@@ -23,7 +23,7 @@ internal sealed partial class InstallationManagementApi
     private static async Task<IResult> DeliverEvaluationAsync(HttpContext context, bool drift, Guid actor,
         InstallationEvaluationEnrollment enrollment, IInstallationEvaluationReader reader, string path, Guid deployment,
         Current activation, GovernanceAttribution decision, Func<bool> authority, Func<IDisposable>? holdEpoch,
-        Func<GovernanceAttribution, bool, Task> record)
+        Func<GovernanceAttribution, bool, Task> record, Func<GovernanceAttribution, Task> recordCompletedHandoff)
     {
         if (context.Request.QueryString.HasValue) return Results.BadRequest();
         var rules = enrollment.Rules(drift);
@@ -56,7 +56,7 @@ internal sealed partial class InstallationManagementApi
                 return await Denied();
             }
         }
-        await record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
+        await recordCompletedHandoff(disclosure);
         return Results.Empty;
 
         async Task<IResult> Denied()

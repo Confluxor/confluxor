@@ -341,6 +341,13 @@ internal sealed partial class InstallationManagementApi
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
                 Task Record(GovernanceAttribution entry, bool allowed) => journal.RecordGovernanceDecisionAsync(entry,
                     allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, context.RequestAborted);
+                async Task RecordCompletedHandoff(GovernanceAttribution disclosure)
+                {
+                    // The local write has already completed. A disconnect can no longer undo it.
+                    using var completion = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await journal.RecordGovernanceDecisionAsync(disclosure with { Outcome = GovernanceOutcome.Resolved },
+                        SecurityDecision.AuthorityAllowed, completion.Token);
+                }
                 await Record(decision, permits);
                 if (!permits)
                 {
@@ -351,7 +358,7 @@ internal sealed partial class InstallationManagementApi
                     return await DeliverEvaluationAsync(context, operation == DriftRead, actor.PrincipalId, evaluation!,
                         (IInstallationEvaluationReader)journal, path, deployment, current, decision,
                         () => Authorize(scope) == actor && Authorize("workspace:admin") == actor && EpochCurrent() && PurposeCurrent(operation),
-                        holdRegistrationEpoch, Record);
+                        holdRegistrationEpoch, Record, RecordCompletedHandoff);
                 if (operation == IncidentsRead)
                 {
                     var reader = (IInstallationIncidentReader)journal;
@@ -391,7 +398,7 @@ internal sealed partial class InstallationManagementApi
                         Task Write(Func<bool> sourceCurrent, CancellationToken token) =>
                             BoundedResponseHandoff.WriteAsync(context, body, () => CurrentGrant() && sourceCurrent(), token);
                     }
-                    await Record(incidentDisclosure with { Outcome = GovernanceOutcome.Resolved }, true);
+                    await RecordCompletedHandoff(incidentDisclosure);
                     return Results.Empty;
                 }
                 PlanResponse? plan = null;
@@ -697,10 +704,7 @@ internal sealed partial class InstallationManagementApi
                     await BoundedResponseHandoff.WriteAsync(context,payload,CurrentRecipient,
                         maximumDuration:TimeSpan.FromSeconds(5));
                 }
-                // The local write has already completed. A disconnect can no longer undo it.
-                using var completion = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                await journal.RecordGovernanceDecisionAsync(disclosure with { Outcome = GovernanceOutcome.Resolved },
-                    SecurityDecision.AuthorityAllowed, completion.Token);
+                await RecordCompletedHandoff(disclosure);
                 return Results.Empty;
             }
         }
