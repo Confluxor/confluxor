@@ -308,16 +308,17 @@ async function directoryOnboarding() {
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
   step = 'independent installation grants disclose only the approved host and configuration fields';
-  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse] = await Promise.all([
+  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse] = await Promise.all([
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/providers'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/finance?limit=50'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/runtime'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance/rules'),
     link(visitor, 'Installation administration').click(),
   ]);
-  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse]) {
+  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse, rulesResponse]) {
     assert.equal(reply.status(), 200);
     assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
   }
@@ -335,6 +336,16 @@ async function directoryOnboarding() {
   await runtimePanel.getByText('Resident memory data and accessible chart alternative').click();
   const observed=runtimePanel.getByRole('table',{name:'Resident memory (bytes)'}).getByRole('row').filter({hasText:common.observedAtUtc});
   await expect(observed.filter({hasText:common.residentBytes===null?'Unavailable':String(common.residentBytes)}).first()).toBeVisible();
+  const rules=await rulesResponse.json();
+  assert.deepEqual(rules,directoryMaterial.cliRules);
+  assert.equal(rules.policyVersion,1);
+  assert.equal(new Set(rules.rules.map(row=>row.rule)).size,8);
+  const safeguards=visitor.getByRole('table',{name:'Foundational safeguards and consequences'});
+  for(const row of rules.rules){
+    assert.deepEqual(Object.keys(row).sort(),['consequence','exceptionEligible','rule','version']);
+    assert.equal(row.exceptionEligible,false);
+    await expect(safeguards.getByRole('row').filter({hasText:row.rule})).toContainText(row.consequence);
+  }
   const audit = await auditResponse.json();
   assert.equal(audit.source,'retained-operational-events');
   assert.ok(audit.decisions.length > 0 && audit.decisions.length <= 100);
@@ -435,6 +446,7 @@ async function directoryOnboarding() {
   await expect(visitor.getByRole('region',{name:'Registered providers'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Global financial accounts'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Recent installation governance decisions'})).toHaveCount(0);
+  await expect(safeguards).toHaveCount(0);
   await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);

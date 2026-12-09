@@ -575,6 +575,9 @@ test('@critical @responsive installation read authority opens independent of wor
   await signIn(page,'/console/admin',request,'admin');
   const governance = page.getByRole('table',{name:'Retained installation decisions'});
   await expect(governance).toContainText('DeploymentControls');
+  const rules=page.getByRole('table',{name:'Foundational safeguards and consequences'});
+  await expect(rules.getByRole('row')).toHaveCount(9);
+  await expect(rules).toContainText('publication-authorization');
   const accounts = page.getByRole('table',{name:'Global capacity accounts'});
   await expect(accounts).toContainText('987654321098765432.125');
   await expect(accounts).toContainText('EUR');
@@ -597,6 +600,7 @@ test('@critical @responsive installation read authority opens independent of wor
   await expect(registered).toHaveCount(0);
   await expect(accounts).toHaveCount(0);
   await expect(governance).toHaveCount(0);
+  await expect(rules).toHaveCount(0);
   await expect(page.getByRole('region',{name:'Installation health'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Open workspace'})).toBeVisible();
 });
