@@ -50,7 +50,9 @@ static async Task<int> MainAsync(string[] args)
             return Failure(usage, args.Contains("--json", StringComparer.Ordinal));
         var json = args[commandIndex] == "--json";
         var commandArgs = args[(commandIndex + (json ? 1 : 0))..];
-        if (!scoped && commandArgs is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list", ..] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules", ..]) return Failure(usage, json);
+        if (!scoped && commandArgs is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list", ..] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules", ..]
+            and not ["platform", "quality" or "drift" or "telemetry-profile", ..])
+            return Failure(usage, json);
         if (commandArgs is ["candidate", "approve", ..])
         {
             if (json) Console.WriteLine("{\"version\":1,\"status\":\"interactive-approval-required\",\"httpStatus\":403,\"data\":null}");
