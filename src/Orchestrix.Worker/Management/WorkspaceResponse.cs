@@ -28,7 +28,7 @@ internal static class WorkspaceResponse
         Task BeginWrite(CancellationToken authority)
         {
             began = true;
-            return BoundedResponseHandoff.WriteAsync(context, bytes, authority);
+            return BoundedResponseHandoff.WriteAsync(context, bytes, currentIdentity, authority);
         }
     }
 }

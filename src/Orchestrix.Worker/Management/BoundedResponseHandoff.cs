@@ -6,13 +6,14 @@ namespace Orchestrix.Worker.Management;
 /// authority. A stalled client is disconnected before the caller releases its grant.</summary>
 internal static class BoundedResponseHandoff
 {
-    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, CancellationToken authority = default)
+    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, authority);
         deadline.CancelAfter(TimeSpan.FromMilliseconds(750));
         var token = deadline.Token;
         try
         {
+            RequireIdentity();
             context.Response.ContentType = "application/json; charset=utf-8";
             context.Response.ContentLength = bytes.Length;
             // Kestrel exposes its own response pipe after StartAsync. No custom awaitable
@@ -25,6 +26,7 @@ internal static class BoundedResponseHandoff
                 token.ThrowIfCancellationRequested();
                 var count = Math.Min(bytes.Length, 64 * 1024);
                 bytes[..count].CopyTo(writer.GetMemory(count));
+                RequireIdentity();
                 writer.Advance(count);
                 var flush = await writer.FlushAsync(token).AsTask().WaitAsync(token);
                 if (flush.IsCanceled || flush.IsCompleted) throw new IOException("Response handoff is uncertain.");
@@ -35,6 +37,10 @@ internal static class BoundedResponseHandoff
         {
             context.Abort();
             throw;
+        }
+        void RequireIdentity()
+        {
+            if (!currentIdentity()) throw new IOException("Identity authority was withdrawn during response delivery.");
         }
     }
 }
