@@ -178,6 +178,11 @@ def provider_tombstone(state):
             previous[provider]["commitment"] == replacement[provider]["commitment"]):
         raise ValueError("provider withdrawal must preserve every other credential and route")
     custody = Path(plan["custody"])
+    retired_versions = {principal_id(item) for item in state.get("retiredProviderVersions", [])}
+    for route in replacement.values():
+        remaining = principal_id(route["credentialVersion"])
+        if remaining in retired_versions or rotation.present(custody / (remaining.hex + ".retired")):
+            raise ValueError("replacement inventory contains a retired provider version")
     verify_provider_custody(custody, previous[provider])
     verify_provider_custody(custody, replacement[provider])
     path = custody / (version.hex + ".retired")

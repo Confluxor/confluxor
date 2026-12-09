@@ -33,7 +33,7 @@ python3 -I -B tests/independent/recovery/provider-runtime-withdrawal/check.py \
 
 Set `ORCHESTRIX_HYBRID_CURL_LIBRARY` and `ORCHESTRIX_HYBRID_CURL_SHA256` to
 the approved local bridge for the strict fixture. Darwin ARM64 execution
-produced 18 passes, zero failures or skips. The credential coordinator and
+produced 21 passes, zero failures or skips. The credential coordinator and
 custody regressions passed 10 and 16. The affected seven-project build exited
 0 with two existing NU1510 package notices and zero errors. Neither managed
 classical attempt delivered application bytes to this synthetic chain in the
@@ -46,6 +46,8 @@ after committing the terminal checkpoint and before replacing the active
 marker. The exclusive fence refuses while the stock gateway has an actual
 request in flight. The fixture covers a mismatched UUID, unrelated custody,
 missing local retirement, false upstream evidence, and attempted restoration
-of the retired version. Ordinary rotations keep their existing contract. Windows provider
+of the retired version. It also verifies a second retirement refuses retired
+versions on both changed and unchanged routes before publishing a fence. The
+existing active replacement remains usable. Ordinary rotations keep their existing contract. Windows provider
 custody, third-party issuer administration and composed Envoy rollover remain
 open. [Credential epoch decision](../adr/0047-archive-and-credential-epochs.md)

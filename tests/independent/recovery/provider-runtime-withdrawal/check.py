@@ -151,17 +151,17 @@ def exercise(root, runtime, worker, issuer, certificate, old, replacement):
     policy = "hybrid-required" if os.environ.get("ORCHESTRIX_HYBRID_CURL_LIBRARY") else "tls13"
     qualification = ["dotnet", str(runtime), "qualify", str(root), endpoint, certificate, str(root / "root.der"), policy]
     subprocess.run(qualification, check=True, capture_output=True, timeout=15)
-    binding = "ORCHESTRIX_GATEWAY_TOKEN_" + digest(f"fixture\n{endpoint}\n{certificate}".encode()).upper()
 
-    def stage(secret):
+    def stage(secret, provider="fixture"):
         version = str(uuid.uuid4())
+        selected_binding = "ORCHESTRIX_GATEWAY_TOKEN_" + digest(f"{provider}\n{endpoint}\n{certificate}".encode()).upper()
         result = subprocess.run(["dotnet", str(worker), "provider-credential-version", "stage", str(root), version],
                                 input=encoded({"endpoint": endpoint, "certificateSha256": certificate,
-                                               "provider": "fixture", "token": secret}),
+                                               "provider": provider, "token": secret}),
                                 check=True, capture_output=True, timeout=15)
         manifest = root / (version + ".json")
-        manifest.write_bytes(encoded({"version": 1, "routes": [{"provider": "fixture", "model": "fixture-model",
-            "binding": binding, "credentialVersion": version, "commitment": result.stdout.decode().strip()}]}))
+        manifest.write_bytes(encoded({"version": 1, "routes": [{"provider": provider, "model": "fixture-model",
+            "binding": selected_binding, "credentialVersion": version, "commitment": result.stdout.decode().strip()}]}))
         return manifest, digest(manifest.read_bytes()), version
 
     def observe(secret):
@@ -175,8 +175,8 @@ def exercise(root, runtime, worker, issuer, certificate, old, replacement):
             response.read()
             return response.status
 
-    def approved(operation, generation, artifact, *, observed=None, retirement=None, upstream=None):
-        proof_path = root / f"{operation}-{generation}-proof.json"
+    def approved(operation, generation, artifact, *, observed=None, retirement=None, upstream=None, epoch_root=root):
+        proof_path = epoch_root / f"{operation}-{generation}-proof.json"
         if observed is not None:
             checks = {"oldActivationFenced": True, "oldRuntimeDrained": observed,
                       "newScopedCredentialVerified": True}
@@ -185,14 +185,15 @@ def exercise(root, runtime, worker, issuer, certificate, old, replacement):
             proof_path.write_bytes(encoded({"version": 1, "generation": generation, "backends": {"provider": {
                 "artifact": artifact, "observation": digest(encoded({"generation": generation, "checks": checks})),
                 "checks": checks}}}))
-        approval_path = root / f"{operation}-{generation}-approval.json"
+        approval_path = epoch_root / f"{operation}-{generation}-approval.json"
+        current = epoch_root / "credential-epoch.json"
         approval = {"version": 1, "generation": generation, "operation": operation,
-            "prior": digest(marker.read_bytes()) if marker.exists() else None, "artifacts": {"provider": artifact},
+            "prior": digest(current.read_bytes()) if current.exists() else None, "artifacts": {"provider": artifact},
             "proof": digest(proof_path.read_bytes()) if observed is not None else None}
         if retirement is not None:
             approval["providerRetirement"] = retirement
         approval_path.write_bytes(encoded(approval))
-        return SimpleNamespace(operation=operation, root=root, approval=approval_path,
+        return SimpleNamespace(operation=operation, root=epoch_root, approval=approval_path,
             approval_sha256=digest(approval_path.read_bytes()), proof=proof_path if observed is not None else None)
 
     def apply(args, expected=0):
@@ -301,6 +302,17 @@ def exercise(root, runtime, worker, issuer, certificate, old, replacement):
         with stock_gateway(runtime, root, marker, new_file) as selected:
             check(selected() == "Succeeded" and issuer.send_count == send_count + 1,
                   "replacement stock gateway completes the bound request with the new bearer")
+            rejected = retirement | {"credentialVersion": new_version, "previousInventory": str(new_file),
+                                     "replacementInventory": str(old_file)}
+            retained = tombstone.with_suffix(".fixture-retained")
+            tombstone.rename(retained)
+            try:
+                apply(approved("fence", 3, old_pin, retirement=rejected), expected=1)
+                new_tombstone = root / (uuid.UUID(new_version).hex + ".retired")
+                check(marker.read_bytes() == terminal and not new_tombstone.exists() and selected() == "Succeeded",
+                      "A to B to A is refused by the carried floor before fencing or retiring the current credential")
+            finally:
+                retained.rename(tombstone)
         send_count = issuer.send_count
         check(previous() not in ("Succeeded", "AuthenticationUnavailable") and issuer.send_count == send_count,
               "the fenced previous runtime cannot send again after replacement starts")
@@ -320,6 +332,37 @@ def exercise(root, runtime, worker, issuer, certificate, old, replacement):
         check(inspect_restored() == 0, "independent fixture verifies the retained envelope with its original selection")
         restored_marker.write_bytes(encoded(json.loads(terminal) | {"artifacts": {"provider": old_pin}}))
         check(inspect_restored() == 2, "retained original envelope cannot be reopened under the approved retirement floor")
+
+    local_manifest, local_pin, local_version = stage(uuid.uuid4().hex)
+    local_tombstone = root / (uuid.UUID(local_version).hex + ".retired")
+    local_tombstone.write_bytes(encoded({"version": 1, "epoch": digest(terminal), "credentialVersion": local_version,
+                                        "previousInventory": local_pin, "replacementInventory": new_pin}))
+    local_plan = retirement | {"credentialVersion": new_version, "previousInventory": str(new_file),
+                               "replacementInventory": str(local_manifest)}
+    apply(approved("fence", 3, local_pin, retirement=local_plan), expected=1)
+    check(marker.read_bytes() == terminal and not new_tombstone.exists(),
+          "a retired local replacement is refused even when its UUID is absent from the active floor")
+
+    alternate, alternate_pin, alternate_version = stage(uuid.uuid4().hex, provider="alternate")
+    unaffected_tombstone = root / (uuid.UUID(alternate_version).hex + ".retired")
+    unaffected_tombstone.write_bytes(encoded({"version": 1, "epoch": digest(terminal), "credentialVersion": alternate_version,
+                                              "previousInventory": alternate_pin, "replacementInventory": new_pin}))
+    unretired, _, _ = stage(uuid.uuid4().hex)
+    for candidate, name in [(new_file, "previous-multiple"), (unretired, "replacement-multiple")]:
+        manifest = root / (name + ".json")
+        manifest.write_bytes(encoded({"version": 1, "routes": json.loads(candidate.read_bytes())["routes"] +
+                                                   json.loads(alternate.read_bytes())["routes"]}))
+    former_multiple = root / "previous-multiple.json"
+    selected_multiple = root / "replacement-multiple.json"
+    separate = root / "independent-epoch"
+    separate.mkdir(mode=0o700)
+    apply(approved("initialize", 1, digest(former_multiple.read_bytes()), observed=True, epoch_root=separate))
+    original_multiple = (separate / "credential-epoch.json").read_bytes()
+    plan = retirement | {"credentialVersion": new_version, "previousInventory": str(former_multiple),
+                         "replacementInventory": str(selected_multiple)}
+    apply(approved("fence", 2, digest(selected_multiple.read_bytes()), retirement=plan, epoch_root=separate), expected=1)
+    check((separate / "credential-epoch.json").read_bytes() == original_multiple and not new_tombstone.exists(),
+          "a tombstone on an otherwise unchanged route prevents publication of the fence")
     print(f"Stock provider withdrawal checks: {passes} passed, 0 failed, 0 skipped.")
 
 
