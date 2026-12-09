@@ -89,7 +89,8 @@
     "status": "verification",
     "sources": [
       "snapshot:docs/adr/0041-receipt-bound-reconciliation.md",
-      "snapshot:docs/implementation/milestone-v06.md"
+      "snapshot:docs/implementation/milestone-v06.md",
+      "integrated:docs/verification/v06-native-closure-progress.md"
     ],
     "scope": "Evidence-bound provider, settlement and publication recovery. Native qualification outstanding."
   },
@@ -97,7 +98,8 @@
     "status": "verification",
     "sources": [
       "snapshot:docs/adr/0043-durable-security-decision-retention.md",
-      "snapshot:docs/implementation/milestone-v06.md"
+      "snapshot:docs/implementation/milestone-v06.md",
+      "integrated:docs/verification/v06-native-closure-progress.md"
     ],
     "scope": "Workspace and credential boundaries, durable security and controlled exceptions. Final assurance outstanding."
   },
@@ -167,7 +169,9 @@
   "portal-acceptance": {
     "status": "verification",
     "sources": [
-      "owner:v06.1-unified-portal-and-acceptance-remediation-phase-report"
+      "owner:v06.1-unified-portal-and-acceptance-remediation-phase-report",
+      "integrated:docs/frontend/v06.1/backend-contracts.md",
+      "integrated:docs/frontend/v06.1/verification.md"
     ],
     "scope": "Frontend implementation and mapped API journeys. Native and integrated acceptance, identity provider qualification and installation-wide management authority remain open."
   }

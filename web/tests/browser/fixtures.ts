@@ -1,4 +1,5 @@
 import { expect, test as base, type LaunchOptions } from "@playwright/test";
+import { expectedMissingPageDiagnostic } from "../../scripts/browser-diagnostics.mjs";
 import { withFirefoxLaunch } from "../../scripts/firefox-launch.mjs";
 
 export { expect };
@@ -24,13 +25,17 @@ export const test = base.extend<
     async ({ page, baseURL }, use) => {
       const origin = new URL(baseURL!).origin;
       const errors: string[] = [];
+      const missingPage = new URL("missing-page/", baseURL).href;
+      const consoleErrors: { text: string; url: string }[] = [];
+      let receivedExpected404 = false;
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
-        if (
-          message.type() === "error" &&
-          !/\b404\b|status of 404|404 \(Not Found\)/i.test(message.text())
-        )
-          errors.push(message.text());
+        if (message.type() === "error") {
+          consoleErrors.push({
+            text: message.text(),
+            url: message.location().url,
+          });
+        }
       });
       page.on("request", (request) => {
         if (!request.url().startsWith(origin + "/"))
@@ -42,16 +47,30 @@ export const test = base.extend<
         ),
       );
       page.on("response", (response) => {
+        if (response.status() < 400) return;
         if (
-          response.status() >= 400 &&
-          !(
-            response.status() === 404 &&
-            response.url().endsWith("/missing-page/")
-          )
-        )
-          errors.push(`HTTP ${response.status()} ${response.url()}`);
+          response.status() === 404 &&
+          response.url() === missingPage &&
+          response.request().isNavigationRequest() &&
+          response.frame() === page.mainFrame()
+        ) {
+          receivedExpected404 = true;
+          return;
+        }
+        errors.push(`HTTP ${response.status()} ${response.url()}`);
       });
       await use();
+      for (const diagnostic of consoleErrors) {
+        if (
+          !expectedMissingPageDiagnostic(
+            diagnostic,
+            missingPage,
+            receivedExpected404,
+          )
+        ) {
+          errors.push(diagnostic.text);
+        }
+      }
       expect(errors).toEqual([]);
     },
     { auto: true },

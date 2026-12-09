@@ -7,6 +7,9 @@ import {
   mandatoryBrowserTests,
 } from "./browser-coverage.mjs";
 
+import { qualifyNodeCases } from "./node-acceptance.mjs";
+import mandatoryNodeCases from "../tests/mandatory-node-cases.json" with { type: "json" };
+
 const blocked = process.argv.includes("--record-browser-block");
 mkdirSync(".reports", { recursive: true });
 const stages = [];
@@ -65,7 +68,21 @@ async function run(
   });
   return code === 0;
 }
-const script = (name) => run(name, npm, ["run", name]);
+async function script(name) {
+  const succeeded = await run(name, npm, ["run", name]);
+  if (!Object.hasOwn(mandatoryNodeCases, name)) return succeeded;
+  const stage = stages.at(-1);
+  try {
+    stage.tests = qualifyNodeCases(
+      readFileSync(stage.log, "utf8"),
+      mandatoryNodeCases[name],
+    );
+  } catch (error) {
+    stage.status = "failed";
+    stage.reason = error.message;
+  }
+  return stage.status === "passed";
+}
 for (const name of ["typecheck", "lint", "format:check", "lock", "unit"])
   await script(name);
 await run("audit", npm, ["audit", "--json", "--audit-level=low"], {
