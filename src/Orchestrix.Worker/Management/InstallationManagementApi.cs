@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Orchestrix.Core;
 using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
@@ -12,7 +13,13 @@ internal sealed partial class InstallationManagementApi
 {
     internal const string Observe = "installation.observability.read";
     internal const string Configuration = "installation.configuration.read";
-    private static readonly string[] Operations = [Observe, Configuration];
+    internal const string Providers = "installation.providers.read";
+    private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
+    {
+        [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read"
+    };
+    internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location);
+    internal sealed record ProviderList(Provider[] Providers);
     internal sealed record Entry(Guid Principal, string Operation);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
     internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants);
@@ -25,6 +32,7 @@ internal sealed partial class InstallationManagementApi
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
+    [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
     [JsonSerializable(typeof(StopPolicy))]
@@ -36,7 +44,7 @@ internal sealed partial class InstallationManagementApi
         var manifest = JsonSerializer.Deserialize(bytes, Wire.Default.Manifest);
         if (manifest is not { Version: 1, Grants.Length: <= 512 } || deployment == Guid.Empty ||
             manifest.Deployment != deployment || manifest.Grants.Any(entry => entry is null ||
-                entry.Principal == Guid.Empty || !Operations.Contains(entry.Operation, StringComparer.Ordinal)) ||
+                entry.Principal == Guid.Empty || (entry.Operation == null || !Scopes.ContainsKey(entry.Operation))) ||
             manifest.Grants.Distinct().Count() != manifest.Grants.Length)
             throw new InvalidDataException("Installation grants are invalid for this deployment.");
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
@@ -54,7 +62,8 @@ internal sealed partial class InstallationManagementApi
     }
 
     internal static void Map(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
-        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport)
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string, string?> model)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         if (path != null)
@@ -67,7 +76,7 @@ internal sealed partial class InstallationManagementApi
 
         async Task<IResult> Handle(HttpContext context, string? operation)
         {
-            var scope = operation switch { Observe => "platform:observe", Configuration => "platform:configuration:read", _ => "identity:read" };
+            var scope = operation == null ? "identity:read" : Scopes[operation];
             ApiActor? Authorize(string permission) => identity.Authorize(context.Request.Headers.Authorization,
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Authorize(scope);
@@ -105,11 +114,14 @@ internal sealed partial class InstallationManagementApi
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
                         : null), Wire.Default.Telemetry),
+                    Providers => JsonSerializer.SerializeToUtf8Bytes(new ProviderList((providers?.ListRegistered() ?? [])
+                        .Select(r => new Provider(r.Capabilities.ProviderId, r.Enabled && !config.DisabledProviders.Contains(r.Capabilities.ProviderId),
+                            model(r.Capabilities.ProviderId), r.Capabilities.ModelDiscovery.ToString(), r.Capabilities.Funding.ToString(),
+                            r.Capabilities.InferenceLocation.ToString())).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()), Wire.Default.ProviderList),
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
-                    _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Operations.Where(op =>
-                        current.Grants.Contains(new(actor.PrincipalId, op)) && Authorize(op == Observe ? "platform:observe" :
-                            "platform:configuration:read") == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
+                    _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Scopes.Keys.Where(op =>
+                        current.Grants.Contains(new(actor.PrincipalId, op)) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
                         Wire.Default.Capabilities)
                 };
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
@@ -132,6 +144,7 @@ internal sealed partial class InstallationManagementApi
 
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
+        app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
         app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));
     }
 }

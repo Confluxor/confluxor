@@ -64,6 +64,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         _ => CodexProvider.Descriptor.ProviderId
     };
 
+    internal string? ConfiguredModel(string provider)
+    {
+        var configured = (settings.NativeRoutes ?? []).FirstOrDefault(route => route.Id == provider)?.Model ??
+            gateways?.FindService(provider)?.Route.Model;
+        if (configured != null) return configured;
+        if (IsOfflineRehearsal && provider == ProviderId) return OfflineEngineeringProvider.Model;
+        return provider == AppleFoundationModelsProvider.ProviderId ? AppleFoundationModelsProvider.Model : null;
+    }
+
     // Report only public static capabilities. No connection, account inspection or model discovery.
     internal Management.ProviderObservation ObserveQualification(string provider)
     {

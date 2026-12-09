@@ -396,7 +396,7 @@ public static class ManagementHost
             {
                 MapIdentity(app, identity, questions);
                 InstallationManagementApi.Map(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport);
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id));
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

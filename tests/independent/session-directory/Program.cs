@@ -41,7 +41,7 @@ Check(cli.Workspace == Guid.Empty && await cli.ExecuteAsync(["balance"], true, t
     httpHandler.Paths.Count == 1, "directory never grants a selected workspace");
 Check(await cli.ExecuteAsync(["workspace", "list", "--limit", "101"], true, true) != 0 &&
     httpHandler.Paths.Count == 1, "invalid page cannot reach the API");
-foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration") })
+foreach (var (command, route) in new[] { ("capabilities", "session/capabilities"), ("observability", "platform/observability"), ("configuration", "platform/configuration"), ("providers", "platform/providers") })
     Check(await cli.ExecuteAsync(["platform", command], true, true) == 0 && httpHandler.Paths[^1] == "/api/v1/" + route,
         "installation reads use the workspace-independent authority endpoint");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
