@@ -1,0 +1,86 @@
+using System.Collections.Immutable;
+using Microsoft.AspNetCore.Routing;
+using Orchestrix.Core.Observability;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Worker.Management;
+
+var workspace = Guid.NewGuid();
+var actor = Guid.NewGuid();
+var principal = new Principal(actor);
+var identity = new ManagementIdentity(new ScopedApiIdentity(principal,
+    new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), TimeProvider.System), [principal], "fixture-api");
+var store = new ReportStore();
+await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor));
+var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+builder.WebHost.UseKestrel();
+builder.Services.AddRouting();
+await using var app = builder.Build();
+WorkspaceObservabilityApi.MapViews(app, store, store, null, identity, _ => CryptoEvidence.VerifiedClassical);
+var checks = 0;
+foreach (var view in new[] { "runs", "execution", "self-financial" })
+{
+    principal.Current = true;
+    Check((await Get(view)).Status == 200, "Current authorized view " + view);
+    store.Pause = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    store.Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    var pending = Get(view);
+    await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    principal.Current = false;
+    store.Pause.SetResult();
+    var denied = await pending;
+    Check(denied is { Status: 404, Length: 0 }, "Suppress complete response following identity withdrawal " + view);
+    store.Pause = null;
+}
+var grant = new OperationalDisclosure(workspace, actor, "run", "?after=0", [new(Guid.NewGuid(), Guid.NewGuid(), "v1")]);
+Check(grant.Valid && grant.ResourceDigest() != (grant with { Runs = [grant.Runs[0] with { Revision = "v2" }] }).ResourceDigest(), "Exact returned revision sealed");
+Check(!(grant with { View = "financial" }).Valid, "Aggregate cannot acquire authority through a personal run target");
+Console.WriteLine($"Passed {checks} operational disclosure checks.");
+void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); checks++; }
+async Task<(int Status, long Length)> Get(string view)
+{
+    var template = "/api/v1/workspaces/{workspace:guid}/observability/" + (view == "runs" ? "runs" : "{view}");
+    var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().Single(e => e.RoutePattern.RawText == template);
+    var context = new DefaultHttpContext { RequestServices = app.Services };
+    context.Request.Method = "GET";
+    context.Request.QueryString = new("?from=2026-01-01&until=2026-01-02");
+    context.Request.RouteValues["workspace"] = workspace.ToString("D");
+    context.Request.RouteValues["view"] = view;
+    context.Request.Headers.Authorization = "Bearer fixture";
+    using var response = new MemoryStream();
+    context.Response.Body = response;
+    await endpoint.RequestDelegate!(context);
+    return (context.Response.StatusCode, response.Length);
+}
+
+sealed class ReportStore : IAtomicSchedulingStorage, IOperationalSnapshotReader, IOperationalEvidenceStore
+{
+    private SchedulingSnapshot snapshot = SchedulingSnapshot.Empty;
+    public TaskCompletionSource? Pause { get; set; }
+    public TaskCompletionSource? Entered { get; set; }
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(snapshot);
+    public async Task<SchedulingSnapshot> ReadOperationalSnapshotAsync(int maxRows, int maxBytes, CancellationToken token)
+    {
+        var captured = snapshot;
+        if (Pause != null) { Entered!.TrySetResult(); await Pause.Task.WaitAsync(token); }
+        return captured;
+    }
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> transition, CancellationToken token = default)
+    {
+        var tx = SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System);
+        var result = transition(tx);
+        snapshot = tx.Snapshot;
+        return Task.FromResult(result);
+    }
+    public Task<ImmutableArray<OperationalEvent>> ReadEventsAsync(Guid w, Guid? task, long after, int limit, DateTimeOffset since, CancellationToken ct) => Task.FromResult(ImmutableArray<OperationalEvent>.Empty);
+    public Task<ImmutableArray<OperationalEvent>> ReadRunEventsAsync(Guid w, Guid task, Guid run, long after, int limit, DateTimeOffset since, CancellationToken ct) => Task.FromResult(ImmutableArray<OperationalEvent>.Empty);
+}
+sealed class Principal(Guid actor) : IApiIdentityLinks, IApiIssuerAdapter
+{
+    private readonly DateTimeOffset issued = DateTimeOffset.UtcNow.AddSeconds(-1);
+    public bool Current { get; set; } = true;
+    public string Issuer => "fixture-issuer";
+    public ApiIdentityLink? FindVerified(string issuer, string subject) => Current && issuer == Issuer && subject == "fixture" ? new(actor, ApiIdentityKind.User) : null;
+    public bool IsVerifiedUser(Guid principal) => Current && actor == principal;
+    public VerifiedApiToken? VerifyAccessToken(string bearer) => Current && bearer == "fixture"
+        ? new(Issuer, bearer, "fixture-api", ["workflow:run", "workspace:read", "workspace:admin"], issued, issued, issued.AddMinutes(2), CryptoEvidence.VerifiedClassical) : null;
+}
