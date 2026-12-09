@@ -36,7 +36,7 @@ if (args is ["native", var name, var portText] && int.TryParse(portText, out var
     runtime = Connect(PostgreSqlConnectionPurpose.TestRuntime);
     raw = new PostgreSqlOrchestrationPersistence(runtime);
 }
-else if (args.Length != 0 && args is not ["loopback-tls"]) throw new ArgumentException("Unexpected fixture invocation.");
+else if (args.Length != 0 && args is not ["loopback-tls", _, _, _]) throw new ArgumentException("Unexpected fixture invocation.");
 await using var database = runtime;
 
 var checks = 0;
@@ -180,12 +180,13 @@ using (var blocked = new HttpClient(new WorkSourceTransport.UnsupportedHybridInv
         Check(true, "Hybrid source handoff uses a denial handler with no native send path");
     }
 }
-if (args is ["loopback-tls"])
+if (args is ["loopback-tls", var loopbackPort, var certificate, var expectedTlsResult])
 {
-    await PhysicalTlsCheck.RunAsync(false, ct);
-    Check(true, "Stock HTTP/1.1 TLS sends the authorized Jira request to a loopback peer");
-    await PhysicalTlsCheck.RunAsync(true, ct);
-    Check(true, "Stock HTTP/1.1 TLS sends zero application bytes after pre-write withdrawal");
+    if (!int.TryParse(loopbackPort, out var peerPort) || peerPort is < 1024 or > 65535 ||
+        expectedTlsResult is not ("allowed" or "withdrawn"))
+        throw new ArgumentException("Invalid synthetic TLS invocation.");
+    await PhysicalTlsCheck.RunAsync(peerPort, certificate, expectedTlsResult == "withdrawn", ct);
+    Check(true, "Stock HTTP/1.1 TLS client reported the expected result");
 }
 Console.WriteLine($"Work source invocation checks: {checks} passed, 0 failed, 0 skipped.");
 void Check(bool result, string name)

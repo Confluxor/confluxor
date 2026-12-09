@@ -33,11 +33,17 @@ request, a changed checkpoint, partial writes, and a scheduler writer racing
 an admitted physical send. Both disposable PostgreSQL lineages are enumerated
 for the same cases and await native execution.
 
-The optional `loopback-tls` fixture uses the stock HTTP/TLS implementation and
-counts bytes at an isolated peer for both allowed and withdrawn requests. On
-the sandboxed Apple Silicon host, .NET failed to create a temporary Keychain
-while loading the synthetic certificate. The fixture stopped before binding a
-listener. Network transport qualification remains pending.
+The independent Python/OpenSSL loopback peer passed both stock .NET HTTP/TLS
+checks on Apple Silicon. It received the authorized Jira GET and observed zero
+application bytes when source authority was withdrawn after TCP connect and
+before the TLS handshake. The client verified the synthetic peer hostname and
+leaf digest. The earlier in-process TLS server could not create a temporary
+macOS Keychain for its synthetic certificate. The independent peer uses a
+disposable PEM certificate and preserves the stock client socket path. Native
+PostgreSQL, other operating systems and the strict bridge remain unverified.
+
+Run the loopback check with
+`python3 -I -B tests/independent/governance/work-source-invocation/test_loopback_tls.py -v`.
 
 ## Versioned native bridge assessment
 
