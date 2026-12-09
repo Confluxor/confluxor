@@ -14,6 +14,7 @@ export default defineConfig({
         'src/pages/engineering-routing.tsx':criticalThreshold,
         'src/pages/provider-registration.tsx':criticalThreshold,
         'src/pages/installation-purpose-observations.tsx':criticalThreshold,
+        'src/pages/telemetry-profiles.tsx':criticalThreshold,
         'src/pages/personal-incidents.tsx':criticalThreshold,
         'src/pages/recovery-receipt.tsx':criticalThreshold,
         'src/api.ts':criticalThreshold,
