@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -11,18 +12,23 @@ namespace Orchestrix.Worker.Management;
 internal static class GuardrailExceptionApi
 {
     internal const int PolicyVersion = 1;
-    internal static string? Consequence(string rule) => rule switch
-    {
-        "tenant-isolation" => "Changing tenant isolation could expose another workspace's data.",
-        "credential-isolation" => "Changing credential isolation could expose credentials outside their assigned purpose.",
-        "financial-integrity" => "Changing financial integrity could permit an unapproved dispatch or release held exposure.",
-        "containment" => "Changing containment could allow execution outside its approved boundary.",
-        "test-integrity" => "Changing test integrity could allow altered evidence to satisfy verification.",
-        "publication-authorization" => "Changing publication authorization could publish a candidate without exact approval.",
-        "audit-integrity" => "Changing audit protection could hide a decision or its outcome.",
-        "privileged-exception-integrity" => "Changing owner verification could let another principal change a guardrail.",
-        _ => null
-    };
+    private static readonly FrozenDictionary<string, string> Foundational =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tenant-isolation"] = "Changing tenant isolation could expose another workspace's data.",
+            ["credential-isolation"] = "Changing credential isolation could expose credentials outside their assigned purpose.",
+            ["financial-integrity"] = "Changing financial integrity could permit an unapproved dispatch or release held exposure.",
+            ["containment"] = "Changing containment could allow execution outside its approved boundary.",
+            ["test-integrity"] = "Changing test integrity could allow altered evidence to satisfy verification.",
+            ["publication-authorization"] = "Changing publication authorization could publish a candidate without exact approval.",
+            ["audit-integrity"] = "Changing audit protection could hide a decision or its outcome.",
+            ["privileged-exception-integrity"] = "Changing owner verification could let another principal change a guardrail.",
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    internal static string? Consequence(string rule) => rule is null ? null : Foundational.GetValueOrDefault(rule);
+
+    internal static GuardrailInfo[] FoundationalRules() => Foundational.OrderBy(rule => rule.Key, StringComparer.Ordinal)
+        .Select(rule => new GuardrailInfo(rule.Key, PolicyVersion, false, rule.Value)).ToArray();
 
     internal static void Map(WebApplication app, ManagementIdentity identity, IOperationalSecurityStore audit,
         Func<HttpContext, CryptoEvidence> transport)

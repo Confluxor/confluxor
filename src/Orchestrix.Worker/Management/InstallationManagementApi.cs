@@ -37,6 +37,7 @@ internal sealed partial class InstallationManagementApi
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
     internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants, Guid Activation = default);
     internal sealed record Decision(Guid Request, string Rule, string Outcome, DateTimeOffset ObservedAtUtc, string? PolicyDigest, string? ArtifactDigest);
+    internal sealed record FoundationalRules(int PolicyVersion, GuardrailInfo[] Rules);
     internal sealed record RecentDecisions(Decision[] Decisions, bool HasMore, string Source);
     internal sealed record Grant(string Operation, string Scope, string Revision);
     internal sealed record Capabilities(Guid Principal, string IdentityKind, int AuthorizationVersion, Grant[] InstallationGrants, Guid? Workspace);
@@ -49,6 +50,7 @@ internal sealed partial class InstallationManagementApi
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
     [JsonSerializable(typeof(PlanRequest))]
     [JsonSerializable(typeof(PlanResponse))]
+    [JsonSerializable(typeof(FoundationalRules))]
     [JsonSerializable(typeof(RecentDecisions))]
     [JsonSerializable(typeof(CeilingRequest))]
     [JsonSerializable(typeof(CeilingReceipt))]
@@ -125,7 +127,7 @@ internal sealed partial class InstallationManagementApi
             InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false)
         {
             context.Response.Headers.CacheControl = "no-store";
             var namesCredential = operation is ReadCredentials or ValidateCredentials;
@@ -183,7 +185,7 @@ internal sealed partial class InstallationManagementApi
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
                     (op is not (ReadCredentials or ValidateCredentials) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
-                var target = namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe or RuntimeRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
@@ -213,7 +215,7 @@ internal sealed partial class InstallationManagementApi
                 if (operation == Finance && journal is not IGlobalFundingReader)
                     return Results.StatusCode(503);
                 RecentDecisions? audit = null;
-                if (operation == Audit)
+                if (operation == Audit && !foundational)
                 {
                     if (journal is not IInstallationAuditReader reader) return Results.StatusCode(503);
                     var records = await reader.ReadInstallationAuditAsync(deployment, 101, context.RequestAborted);
@@ -335,6 +337,8 @@ internal sealed partial class InstallationManagementApi
                 }
                 var payload = lifecyclePayload ?? (operation switch
                 {
+                    Audit when foundational => JsonSerializer.SerializeToUtf8Bytes(new FoundationalRules(GuardrailExceptionApi.PolicyVersion,
+                        GuardrailExceptionApi.FoundationalRules()), Wire.Default.FoundationalRules),
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
                     RuntimeRead => JsonSerializer.SerializeToUtf8Bytes(ProjectRuntime(telemetry), Wire.Default.RuntimePage),
@@ -399,6 +403,7 @@ internal sealed partial class InstallationManagementApi
         app.MapGet(referenceRoute+"/{reference}",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ReadCredentials,provider:reference)));
         app.MapPost(referenceRoute+"/{reference}/operations",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ValidateCredentials,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapGet("/api/v1/platform/governance/rules", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit, foundational: true)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
         app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));
         app.MapGet("/api/v1/platform/finance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance)));
