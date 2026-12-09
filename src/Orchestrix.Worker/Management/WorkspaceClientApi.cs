@@ -18,6 +18,7 @@ public static class WorkspaceClientApi
     {
         const string root = "/api/v1/workspaces/{workspace:guid}";
         var memberships = new WorkspaceMembershipReads(storage);
+        var requireDurable = storage is IWorkspaceMembersPageReader;
         app.MapGet(root + "/members", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
@@ -47,33 +48,44 @@ public static class WorkspaceClientApi
         app.MapGet(root + "/work-sources", async (HttpContext context, Guid workspace,
             Guid? afterConnection, string? afterContainer, int? limit) =>
         {
-            if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
-            var tx = await Read(context);
-            if (tx.ReadMembershipHistory(workspace, actor.PrincipalId) is null) return Results.NotFound();
+            const string scope = "workspace:admin";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var pageSize = limit ?? 50;
             if (!ValidPage(limit) || afterConnection.HasValue != (afterContainer is not null) || afterContainer?.Length > 512)
-                return Results.BadRequest();
-            return Results.Json(tx.Snapshot.WorkSources.Where(s => s.Registration.Key.Workspace == workspace)
-                .Where(s => afterConnection is null || s.Registration.Key.Connection.CompareTo(afterConnection.Value) > 0 ||
-                    s.Registration.Key.Connection == afterConnection &&
-                    StringComparer.Ordinal.Compare(s.Registration.Key.Container, afterContainer) > 0)
-                .OrderBy(s => s.Registration.Key.Connection).ThenBy(s => s.Registration.Key.Container, StringComparer.Ordinal)
-                .Take(limit ?? 50)
-                .Select(s => new ClientSource(s.Registration.Key.Connection, s.Registration.Key.Container, s.Enabled,
-                    s.Checkpoint.Version, s.MappingVersion, s.Checkpoint.Availability.ToString(), s.Checkpoint.FreshUntil,
-                    s.Mappings.OrderBy(m => m.Account, StringComparer.Ordinal).Take(50).ToImmutableArray(), s.Mappings.Length > 50))
-                .ToImmutableArray(), ClientApiJson.Default.ImmutableArrayClientSource);
+                return Administrator(await Read(context), workspace, actor.PrincipalId) ? Results.BadRequest() : Results.NotFound();
+            return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurable, TimeProvider.System,
+                () => CurrentActor(context, scope) == actor,
+                tx => Administrator(tx, workspace, actor.PrincipalId) ? new WorkspaceResourceValue<ImmutableArray<ClientSource>>(
+                    tx.Snapshot.WorkSources.Where(source => source.Registration.Key.Workspace == workspace)
+                        .Where(source => afterConnection is null || source.Registration.Key.Connection.CompareTo(afterConnection.Value) > 0 ||
+                            source.Registration.Key.Connection == afterConnection &&
+                            StringComparer.Ordinal.Compare(source.Registration.Key.Container, afterContainer) > 0)
+                        .OrderBy(source => source.Registration.Key.Connection).ThenBy(source => source.Registration.Key.Container, StringComparer.Ordinal)
+                        .Take(pageSize)
+                        .Select(source => new ClientSource(source.Registration.Key.Connection, source.Registration.Key.Container, source.Enabled,
+                            source.Checkpoint.Version, source.MappingVersion, source.Checkpoint.Availability.ToString(), source.Checkpoint.FreshUntil,
+                            source.Mappings.OrderBy(mapping => mapping.Account, StringComparer.Ordinal).Take(50).ToImmutableArray(),
+                            source.Mappings.Length > 50)).ToImmutableArray()) : null,
+                (version, _) => new WorkspaceProjection.SchedulerResource.Sources(workspace, afterConnection, afterContainer, pageSize, version),
+                ClientApiJson.Default.ImmutableArrayClientSource);
         });
         app.MapGet(root + "/work-sources/{connection:guid}/mappings", async (HttpContext context, Guid workspace,
             Guid connection, string container, string? afterAccount, int? limit) =>
         {
-            if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
-            var tx = await Read(context);
-            if (tx.ReadMembershipHistory(workspace, actor.PrincipalId) is null) return Results.NotFound();
-            if (!ValidPage(limit) || container.Length > 512 || afterAccount?.Length > 512) return Results.BadRequest();
-            var source = tx.Snapshot.WorkSources.FirstOrDefault(s => s.Registration.Key == new WorkSourceKey(workspace, connection, container));
-            return source is null ? Results.NotFound() : Results.Json(source.Mappings
-                .Where(m => afterAccount is null || StringComparer.Ordinal.Compare(m.Account, afterAccount) > 0)
-                .OrderBy(m => m.Account, StringComparer.Ordinal).Take(limit ?? 50).ToImmutableArray(),
+            const string scope = "workspace:admin";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var key = new WorkSourceKey(workspace, connection, container);
+            var pageSize = limit ?? 50;
+            if (!ValidPage(limit) || container.Length > 512 || afterAccount?.Length > 512)
+                return Administrator(await Read(context), workspace, actor.PrincipalId) ? Results.BadRequest() : Results.NotFound();
+            return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurable, TimeProvider.System,
+                () => CurrentActor(context, scope) == actor,
+                tx => Administrator(tx, workspace, actor.PrincipalId) &&
+                    tx.Snapshot.WorkSources.FirstOrDefault(source => source.Registration.Key == key) is { } source
+                        ? new WorkspaceResourceValue<ImmutableArray<SourceAccountMapping>>(source.Mappings
+                            .Where(mapping => afterAccount is null || StringComparer.Ordinal.Compare(mapping.Account, afterAccount) > 0)
+                            .OrderBy(mapping => mapping.Account, StringComparer.Ordinal).Take(pageSize).ToImmutableArray()) : null,
+                (version, _) => new WorkspaceProjection.SchedulerResource.Mappings(key, afterAccount, pageSize, version),
                 ClientApiJson.Default.ImmutableArraySourceAccountMapping);
         });
         app.MapGet(root + "/runs", (HttpContext context, Guid workspace, Guid? after, int? limit) =>
@@ -87,28 +99,38 @@ public static class WorkspaceClientApi
             (HttpContext context,Guid workspace,Guid task,Guid run) => RegisteredRun(context,workspace,task,run,true));
         app.MapGet(root + "/questions", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
-            if (Actor(context, "question:read") is not { } actor) return Results.Unauthorized();
-            if (storage is IWorkspaceRunReader reader)
+            const string scope = "question:read";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var cursor = after ?? Guid.Empty;
+            var pageSize = limit ?? 50;
+            bool Current() => CurrentActor(context, scope) == actor;
+            if (storage is IWorkspaceQuestionPageReader reader)
             {
-                var page = await reader.ReadQuestionsAsync(workspace, actor.PrincipalId, after ?? Guid.Empty,
-                    ValidPage(limit) ? limit ?? 50 : 0, context.RequestAborted);
-                if (page is null) return Results.NotFound();
+                if (storage is not IWorkspaceResponseDelivery) return Results.StatusCode(503);
+                var observed = await reader.ObserveQuestionPageAsync(workspace, actor.PrincipalId, cursor,
+                    ValidPage(limit) ? pageSize : 0, context.RequestAborted);
+                if (observed.Value is not { } page || !Current()) return Results.NotFound();
                 if (!ValidPage(limit)) return Results.BadRequest();
-                return Results.Json(page.Value.Select(q => new ClientQuestion(q.JobId, Guid.Parse(q.Inputs.Authority.Scope.Task),
-                    q.Inputs.Authority.Scope, q.Id, q.Version, q.Gaps)).ToImmutableArray(),
-                    ClientApiJson.Default.ImmutableArrayClientQuestion);
+                var result = await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
+                    new WorkspaceProjection.SchedulerResource.Questions(workspace, cursor, pageSize, observed.SchedulerVersion, page.ExpiresAt),
+                    Current, page.Data.Select(Question).ToImmutableArray(), ClientApiJson.Default.ImmutableArrayClientQuestion);
+                ManagementGovernanceHttp.AlreadyRecorded(context);
+                return result;
             }
-            var tx = await Read(context);
-            if (!tx.IsActiveMember(workspace, actor.PrincipalId)) return Results.NotFound();
-            if (!ValidPage(limit)) return Results.BadRequest();
-            var questions = VisibleRuns(tx, workspace, actor.PrincipalId, null)
-                .Where(r => r.Id.CompareTo(after ?? Guid.Empty) > 0)
-                .Select(r => (Run: r, Question: tx.ReadQuestion(r.Id,
-                    new(workspace.ToString("D"), r.Task.ToString("D"), r.Revision), actor.PrincipalId)))
-                .Where(row => row.Question is not null).OrderBy(row => row.Run.Id).Take(limit ?? 50)
-                .Select(row => new ClientQuestion(row.Run.Id, row.Run.Task, row.Question!.Inputs.Authority.Scope,
-                    row.Question.Id, row.Question.Version, row.Question.Gaps)).ToImmutableArray();
-            return Results.Json(questions, ClientApiJson.Default.ImmutableArrayClientQuestion);
+            if (!ValidPage(limit))
+                return (await Read(context)).IsActiveMember(workspace, actor.PrincipalId) ? Results.BadRequest() : Results.NotFound();
+            return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurable, TimeProvider.System,
+                Current, tx =>
+                {
+                    if (!tx.IsActiveMember(workspace, actor.PrincipalId)) return null;
+                    var page = VisibleRuns(tx, workspace, actor.PrincipalId, null)
+                        .Where(run => run.Id.CompareTo(cursor) > 0)
+                        .Select(run => tx.ReadQuestion(run.Id, new(workspace.ToString("D"), run.Task.ToString("D"), run.Revision), actor.PrincipalId))
+                        .OfType<ClarificationEvent>().OrderBy(question => question.JobId).Take(pageSize).Select(Question).ToImmutableArray();
+                    return new WorkspaceResourceValue<ImmutableArray<ClientQuestion>>(page, EarliestSource(tx, workspace, page.Select(row => row.Task)));
+                },
+                (version, until) => new WorkspaceProjection.SchedulerResource.Questions(workspace, cursor, pageSize, version, until),
+                ClientApiJson.Default.ImmutableArrayClientQuestion);
         });
         app.MapPost(root + "/members/{principal:guid}/credit-adjustments",
             async (HttpContext context, Guid workspace, Guid principal) =>
@@ -194,15 +216,23 @@ public static class WorkspaceClientApi
 
         async Task<IResult> Runs(HttpContext context, Guid workspace, Guid? task, Guid? after, int? limit)
         {
-            if (Actor(context, "workflow:run") is not { } actor) return Results.Unauthorized();
-            var tx = await Read(context);
-            if (!tx.IsActiveMember(workspace, actor.PrincipalId) ||
-                task.HasValue && tx.ReadBacklogItem(workspace, actor.PrincipalId, task.Value) is null)
-                return Results.NotFound();
-            if (!ValidPage(limit)) return Results.BadRequest();
-            return Results.Json(VisibleRuns(tx, workspace, actor.PrincipalId, task)
-                .Where(r => r.Id.CompareTo(after ?? Guid.Empty) > 0).OrderBy(r => r.Id).Take(limit ?? 50)
-                .ToImmutableArray(), ClientApiJson.Default.ImmutableArrayClientRun);
+            const string scope = "workflow:run";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var cursor = after ?? Guid.Empty;
+            var pageSize = limit ?? 50;
+            bool Allowed(SchedulingTransaction tx) => tx.IsActiveMember(workspace, actor.PrincipalId) &&
+                (!task.HasValue || tx.ReadBacklogItem(workspace, actor.PrincipalId, task.Value) is not null);
+            if (!ValidPage(limit)) return Allowed(await Read(context)) ? Results.BadRequest() : Results.NotFound();
+            return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurable, TimeProvider.System,
+                () => CurrentActor(context, scope) == actor, tx =>
+                {
+                    if (!Allowed(tx)) return null;
+                    var page = VisibleRuns(tx, workspace, actor.PrincipalId, task)
+                        .Where(run => run.Id.CompareTo(cursor) > 0).OrderBy(run => run.Id).Take(pageSize).ToImmutableArray();
+                    return new WorkspaceResourceValue<ImmutableArray<ClientRun>>(page, EarliestSource(tx, workspace, page.Select(row => row.Task)));
+                },
+                (version, until) => new WorkspaceProjection.SchedulerResource.Runs(workspace, task, cursor, pageSize, version, until),
+                ClientApiJson.Default.ImmutableArrayClientRun);
         }
         async Task<IResult> Balance(HttpContext context, Guid workspace, Guid? target)
         {
@@ -212,6 +242,15 @@ public static class WorkspaceClientApi
                 target ?? actor.PrincipalId, target.HasValue, () => CurrentActor(context, scope) == actor);
         }
     }
+
+    private static ClientQuestion Question(ClarificationEvent row) =>
+        new(row.JobId, Guid.Parse(row.Inputs.Authority.Scope.Task), row.Inputs.Authority.Scope, row.Id, row.Version, row.Gaps);
+
+    private static bool Administrator(SchedulingTransaction tx, Guid workspace, Guid actor) =>
+        tx.FindMembership(workspace, actor) is { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator };
+
+    private static DateTimeOffset? EarliestSource(SchedulingTransaction tx, Guid workspace, IEnumerable<Guid> tasks) =>
+        tasks.Select(task => tx.BacklogSourceFreshUntil(workspace, task)).Min();
 
     private static bool ValidPage(int? limit) => limit is null or >= 1 and <= 100;
 

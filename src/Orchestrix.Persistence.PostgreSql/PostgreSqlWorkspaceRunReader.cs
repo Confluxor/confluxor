@@ -5,7 +5,7 @@ using Orchestrix.Core.Scheduling;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunReader
+public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuestionPageReader
 {
     public Task<WorkspaceRunEvidence?> ReadRunStatusAsync(Guid workspace, Guid task, Guid actor, Guid run,
         CancellationToken token) =>
@@ -43,16 +43,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunRe
         return new WorkspaceRunEvidence(job,first.Inputs,item,rows.GetBoolean(4),rows.GetBoolean(5)) {FreshUntil=source.Checkpoint.FreshUntil};
     }
 
-    public Task<ImmutableArray<ClarificationEvent>?> ReadQuestionsAsync(Guid workspace, Guid actor, Guid after,
-        int limit, CancellationToken token)
+    public async Task<ImmutableArray<ClarificationEvent>?> ReadQuestionsAsync(Guid workspace, Guid actor, Guid after,
+        int limit, CancellationToken token) => (await ObserveQuestionPageAsync(workspace, actor, after, limit, token)).Value?.Data;
+
+    public Task<WorkspaceResourceObservation<ImmutableArray<ClarificationEvent>>> ObserveQuestionPageAsync(
+        Guid workspace, Guid actor, Guid after, int limit, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        return ReadEngineeringAsync<ImmutableArray<ClarificationEvent>?>(async (db, ct) =>
+        return ReadEngineeringAsync<WorkspaceResourceObservation<ImmutableArray<ClarificationEvent>>>(async (db, ct) =>
         {
+            var version = await SchedulingRevisionAsync(db, ct);
             var membership = await ReadCurrentMembersAsync(db, workspace, [actor], ct);
-            if (membership is not [{ Status: MembershipStatus.Active }]) return null;
+            if (membership is not [{ Status: MembershipStatus.Active }]) return new(version, null);
             var result = ImmutableArray.CreateBuilder<ClarificationEvent>();
+            DateTimeOffset? expiresAt = null;
             while (result.Count < limit)
             {
                 int size = Math.Min(32, limit - result.Count);
@@ -76,7 +81,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunRe
                 {
                     if (!Guid.TryParse(taskValue, out var task)) continue;
                     var visible = await ReadRunStatusAsync(db, workspace, task, actor, run, ct);
-                    if (visible is null) continue;
+                    if (visible?.FreshUntil is not { } cutoff) continue;
                     var current = await ReadCheckpointEventAsync(db, run, false, ct);
                     if (current is not { Kind: ClarificationEventKind.Opened or ClarificationEventKind.FollowUp
                         or ClarificationEventKind.Assigned }) throw new InvalidOperationException("Missing open clarification.");
@@ -84,12 +89,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunRe
                     var scope = new StepInputScope(workspace.ToString("D"), task.ToString("D"), visible.Inputs.Authority.Scope.Revision);
                     if (current.Inputs.Authority.MayAnswer(scope, actor) &&
                         SchedulingTransaction.MatchesImportedAuthority(current.Inputs.Authority, visible.VisibleTask))
+                    {
                         result.Add(current);
+                        if (expiresAt is null || cutoff < expiresAt) expiresAt = cutoff;
+                    }
                 }
                 if (candidates.Count < size) break;
                 after = candidates[^1].Run;
             }
-            return result.ToImmutable();
+            return new(version, new(result.ToImmutable(), expiresAt));
         }, token);
     }
 }
