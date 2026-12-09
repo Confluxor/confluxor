@@ -189,7 +189,7 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.discoverModels ? ['installation.providers.discover'] : []),...(state.runtimeHistory?['installation.runtime.read']:[]),...(state.billingReconcile?['installation.finance.reconcile']:[]),...(state.credentialReferences?['installation.credentials.read','installation.credentials.validate']:[]),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.infrastructure.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.discoverModels ? ['installation.providers.discover'] : []),...(state.runtimeHistory?['installation.runtime.read']:[]),...(state.billingReconcile?['installation.finance.reconcile']:[]),...(state.credentialReferences?['installation.credentials.read','installation.credentials.validate']:[]),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
@@ -247,6 +247,11 @@ async function serve(request, response) {
         revision:changedFields.length ? 'd'.repeat(64) : current.revision},changedFields,requiresRestart:changedFields.length > 0});
     }
     if (method !== 'GET') return fail(response,404);
+    if(pathname==='/api/v1/platform/infrastructure')return json(response,{version:1,owner:'deployment',revision:'b'.repeat(64),
+      execution:{state:'configured',mechanism:'declarative',parallelAuthor:false,workerSlots:2,source:'deployment',topology:'worker',
+        requiredHostOs:null,guestOs:null,containment:'declarative-checks',hostLocation:null,memoryLimitBytes:null},
+      observed:{operatingSystem:'linux',processArchitecture:'Arm64',osArchitecture:'Arm64',logicalProcessors:6,process64Bit:true,observedAtUtc:stamp},
+      readiness:{state:'unverified',maintenanceEvidence:null}});
     if (pathname === '/api/v1/platform/governance/rules') return json(response,{policyVersion:1,
       rules:'tenant-isolation credential-isolation financial-integrity containment test-integrity publication-authorization audit-integrity privileged-exception-integrity'.split(' ').map(rule=>({rule,version:1,exceptionEligible:false,consequence:'Synthetic protection for '+rule}))});
     if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
