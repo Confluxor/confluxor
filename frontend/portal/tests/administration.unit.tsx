@@ -576,3 +576,31 @@ it.each([['configuration','Optional telemetry export'],['finance','Global fundin
   expect(screen.getByRole('table',{name:'Platform configuration availability'})).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('reconciles an unacknowledged funding allowance using the original operation and exact amounts',async()=>{
+  const writes:URL[]=[];
+  const committed=new Map<string,string>();
+  scoped(<Workspace route={{mode:'admin',workspace,page:'finance',args:[]}}/>,(url,init)=>{
+    if(init?.method==='PUT'){
+      writes.push(url);
+      const prior=committed.get(url.pathname);
+      if(prior!==undefined)expect(prior).toBe(url.search);
+      committed.set(url.pathname,url.search);
+      if(writes.length===1)throw new TypeError('Acknowledgement unavailable');
+      return response(null,204);
+    }
+    if(url.pathname.endsWith('/financial'))return response({workspace,version:1,view:'financial',
+      fromUtc:url.searchParams.get('from'),untilUtc:url.searchParams.get('until'),data:{}});
+    return response({});
+  });
+  const panel=within(screen.getByRole('region',{name:'Register a workspace funding allowance'}));
+  const limit=panel.getByLabelText('Limit in USD');
+  const submit=()=>confirm('Register funding allowance');
+  fireEvent.change(limit,{target:{value:'10.00'}});submit();
+  await panel.findByText(/Retry these values to reconcile the same allowance/);
+  fireEvent.change(limit,{target:{value:'12'}});submit();await panel.findByText('Workspace funding allowance recorded.');
+  fireEvent.change(limit,{target:{value:'10.0'}});submit();await panel.findByText('Workspace funding allowance recorded.');
+  expect(writes.map(x=>x.searchParams.get('limitUsd'))).toEqual(['10.00','12','10.00']);
+  expect(writes[0]?.href).toBe(writes[2]?.href);expect(writes[1]?.pathname).not.toBe(writes[0]?.pathname);
+  expect(committed.size).toBe(2);
+});

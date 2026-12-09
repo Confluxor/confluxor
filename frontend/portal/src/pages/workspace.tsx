@@ -111,24 +111,36 @@ function Assignment({ task }: { task: string }) {
     }}><p>Apply the selected owner and delegate to source revision {text(row?.revision)}.</p></Confirm></div>
     <Feedback error={action.error} pending={action.busy}/>{action.result !== undefined && <p role="status">Assignment recorded.</p>}</Panel>;
 }
+type FundingIntent = {operation:string; parameters:string; confirmed:boolean};
+const fundingIntents = new WeakMap<ReturnType<typeof useScope>,Map<string,FundingIntent>>();
 function FundingAllowance() {
+  const scope=useScope();
   const base = useWorkspace();
   const [funding,setFunding] = useState('MeteredMonetary');
   const [limit,setLimit] = useState('');
   const [opening,setOpening] = useState('0');
-  const [attempted,setAttempted] = useState(false);
   const action = useAction<Row | null>();
   const allowance = monetary(limit);
   const consumed = monetary(opening);
+  const key=JSON.stringify([base,funding,allowance,consumed]);
+  const current=fundingIntents.get(scope)?.get(key);
   return <Panel title="Register a workspace funding allowance"><p>This operation creates one exact allowance. The Worker evaluates delegated authority and the financial limits.</p>
-    <div className="filters"><label>Funding route<select value={funding} onChange={event => {setFunding(event.target.value);setAttempted(false);}}><option value="MeteredMonetary">Metered monetary</option><option value="PrepaidMonetaryCredit">Prepaid credit</option></select></label>
-      <label>Limit in USD<input value={limit} maxLength={20} inputMode="decimal" onChange={event => {setLimit(event.target.value);setAttempted(false);}}/></label>
-      <label>Opening consumption in USD<input value={opening} maxLength={20} inputMode="decimal" onChange={event => {setOpening(event.target.value);setAttempted(false);}}/></label>
-      <Confirm label="Register funding allowance" disabled={attempted || action.busy || allowance === null || allowance > 1_000_000_000_000 || consumed === null || consumed > allowance} action={() => {
-        setAttempted(true);
-        void action.run(request => request(base + '/funding-allowances/' + crypto.randomUUID() + query({ funding, limitUsd: limit, openingConsumedUsd: opening }), acknowledged, { method: 'PUT' }));
+    <div className="filters"><label>Funding route<select value={funding} disabled={action.busy} onChange={event => {setFunding(event.target.value);action.clear();}}><option value="MeteredMonetary">Metered monetary</option><option value="PrepaidMonetaryCredit">Prepaid credit</option></select></label>
+      <label>Limit in USD<input value={limit} maxLength={20} inputMode="decimal" disabled={action.busy} onChange={event => {setLimit(event.target.value);action.clear();}}/></label>
+      <label>Opening consumption in USD<input value={opening} maxLength={20} inputMode="decimal" disabled={action.busy} onChange={event => {setOpening(event.target.value);action.clear();}}/></label>
+      <Confirm label="Register funding allowance" disabled={current?.confirmed || action.busy || allowance === null || allowance > 1_000_000_000_000 || consumed === null || consumed > allowance} action={() => {
+        void action.run(async request=>{
+          let intents=fundingIntents.get(scope);
+          if(!intents){intents=new Map();fundingIntents.set(scope,intents);}
+          const intent=intents.get(key) ?? {operation:crypto.randomUUID(),parameters:query({funding,limitUsd:limit,openingConsumedUsd:opening}),confirmed:false};
+          intents.set(key,intent);
+          const reply=await request(base+'/funding-allowances/'+intent.operation+intent.parameters,acknowledged,{method:'PUT'});
+          intent.confirmed=true;
+          return reply;
+        });
       }}><p>Register {funding} with a limit of {limit} USD and {opening} USD opening consumption.</p></Confirm></div>
-    <Feedback error={action.error} pending={action.busy}/>{action.result !== undefined && <p role="status">Workspace funding allowance recorded.</p>}</Panel>;
+    <Feedback error={action.error} pending={action.busy}/>{current && action.error && <p>Operation {current.operation}. Retry these values to reconcile the same allowance.</p>}
+    {current?.confirmed && <p role="status">Workspace funding allowance recorded.</p>}</Panel>;
 }
 export default function Workspace({ route, principal }: { route: Route; principal?: string }) {
   const { workspace, page, args } = route;

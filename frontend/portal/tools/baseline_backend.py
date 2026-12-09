@@ -1,5 +1,6 @@
 """Environment B adapter for the unmodified V06 Worker and disposable fixture."""
 import base64
+from decimal import Decimal
 import hashlib
 import importlib.util
 from contextlib import closing
@@ -168,6 +169,11 @@ class BaselineBrowser(BaselineFixture):
             WHERE source_id='{operation}' AND workspace_id='{self.workspace}' AND governance->>'rule'='13'
               AND governance->>'actor'='{self.owner}' AND governance->>'outcome'='1'""").stdout.strip()
         self.assertEqual("1", adjustments)
+        if INTEGRATION:
+            account = self.sql("orchestrix_test", f"""SELECT scope_id,resource_kind,currency,capacity,initial_consumed
+                FROM accounting.capacity_accounts WHERE account_id='{operation}'""").stdout.strip().split("|")
+            self.assertEqual(["@workspace:" + uuid.UUID(self.workspace).hex, "0", "USD"], account[:3])
+            self.assertEqual([Decimal("10"),Decimal("0")], list(map(Decimal,account[3:])))
         rule = str(uuid.UUID(report["incidentRule"]))
         transitions = self.sql("orchestrix_test", f"""SELECT count(*) FROM observability.incident_transitions
             WHERE workspace_id='{self.workspace}' AND rule_id='{rule}' AND transition='Acknowledged'
@@ -429,7 +435,8 @@ class BaselineBrowser(BaselineFixture):
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
                                                   deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey.startswith("engineering-") else str(uuid.uuid4())), export=None,
+                                                              if journey.startswith("engineering-") else self.credential_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey == "credentials" else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
@@ -450,6 +457,8 @@ class BaselineBrowser(BaselineFixture):
                     ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
                 engineering.update(self.directory_environment)
+            if journey == "credentials":
+                engineering.update(self.credential_environment)
             if journey.startswith("engineering-"):
                 engineering.update(self.generation_environment)
             if recovery is not None:
@@ -735,6 +744,14 @@ class BaselineReceipt(BaselineBrowser):
         self.assertIn("dispatches=1", self.state(job))
 
 
+class BaselineCredentials(BaselineBrowser):
+    log_directory = "v06-1/provider-credential-references"
+
+    def test_integrated_credential_reference_custody(self):
+        from credential_reference_acceptance import exercise
+        exercise(self)
+
+
 class BaselineEngineeringGenerations(BaselineBrowser):
     log_directory = "v06-1/engineering-generations"
 
@@ -760,9 +777,9 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering", "credentials"} for name in lane):
+        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering, credentials or headless")
+    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering", "credentials")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
@@ -773,7 +790,7 @@ if __name__ == "__main__":
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering", "credentials")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
@@ -783,6 +800,8 @@ if __name__ == "__main__":
         cases.append(BaselinePolicyLifecycle("test_integrated_managed_policy_restart_and_rollback"))
     if INTEGRATION and ("browser" in lane or "engineering" in lane):
         cases.append(BaselineEngineeringGenerations("test_integrated_engineering_generation_restart_and_rollback"))
+    if INTEGRATION and ("browser" in lane or "credentials" in lane):
+        cases.append(BaselineCredentials("test_integrated_credential_reference_custody"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
     result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))

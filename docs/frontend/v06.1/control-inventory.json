@@ -590,6 +590,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "65f13ee4ea7c-1",
+      "component": "CredentialDetail",
+      "source": "pages/credential-references.tsx",
+      "line": 59,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={action.busy} onClick={()=>check(current)}>",
+      "capabilityIds": [
+        "platform.credential-references"
+      ],
+      "authoredScenarios": [
+        "credential-references.unit.tsx, journeys.browser.ts and test_integrated_credential_reference_custody"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "48b6b608d151-1",
+      "component": "CredentialReferences",
+      "source": "pages/credential-references.tsx",
+      "line": 68,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>{select('');void list.refetch();}}>",
+      "capabilityIds": [
+        "platform.credential-references"
+      ],
+      "authoredScenarios": [
+        "credential-references.unit.tsx, journeys.browser.ts and test_integrated_credential_reference_custody"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2685c4731cbb-1",
+      "component": "CredentialReferences",
+      "source": "pages/credential-references.tsx",
+      "line": 71,
+      "element": "select",
+      "labelHint": "<select value={active?.ref??''} onChange={e=>select(e.target.value)}>",
+      "capabilityIds": [
+        "platform.credential-references"
+      ],
+      "authoredScenarios": [
+        "credential-references.unit.tsx, journeys.browser.ts and test_integrated_credential_reference_custody"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "81f4ae2ebdf6-1",
       "component": "Paged",
       "source": "pages/data.tsx",
@@ -3135,12 +3180,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "6354d6b228ff-1",
+      "id": "043e8dac2416-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 124,
+      "line": 128,
       "element": "select",
-      "labelHint": "<select value={funding} onChange={event => {setFunding(event.target.value);setAttempted(false);}}>",
+      "labelHint": "<select value={funding} disabled={action.busy} onChange={event => {setFunding(event.target.value);action.clear();}}>",
       "capabilityIds": [
         "workspace.funds"
       ],
@@ -3150,12 +3195,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "23b21a5e1f32-1",
+      "id": "798f9a3c7d12-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 125,
+      "line": 129,
       "element": "input",
-      "labelHint": "<input value={limit} maxLength={20} inputMode=\"decimal\" onChange={event => {setLimit(event.target.value);setAttempted(false);}}/>",
+      "labelHint": "<input value={limit} maxLength={20} inputMode=\"decimal\" disabled={action.busy} onChange={event => {setLimit(event.target.value);action.clear();}}/>",
       "capabilityIds": [
         "workspace.funds"
       ],
@@ -3165,12 +3210,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "50de7dcd535e-1",
+      "id": "908eda5d1931-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 126,
+      "line": 130,
       "element": "input",
-      "labelHint": "<input value={opening} maxLength={20} inputMode=\"decimal\" onChange={event => {setOpening(event.target.value);setAttempted(false);}}/>",
+      "labelHint": "<input value={opening} maxLength={20} inputMode=\"decimal\" disabled={action.busy} onChange={event => {setOpening(event.target.value);action.clear();}}/",
       "capabilityIds": [
         "workspace.funds"
       ],
@@ -3180,12 +3225,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "1162cca4ab54-1",
+      "id": "a2b63fb7c517-1",
       "component": "FundingAllowance",
       "source": "pages/workspace.tsx",
-      "line": 127,
+      "line": 131,
       "element": "Confirm",
-      "labelHint": "<Confirm label=\"Register funding allowance\" disabled={attempted || action.busy || allowance === null || allowance > 1_000_000_000_000 || consumed === ",
+      "labelHint": "<Confirm label=\"Register funding allowance\" disabled={current?.confirmed || action.busy || allowance === null || allowance > 1_000_000_000_000 || cons",
       "capabilityIds": [
         "workspace.funds"
       ],
@@ -3198,7 +3243,7 @@
       "id": "375530237fa6-1",
       "component": "Workspace",
       "source": "pages/workspace.tsx",
-      "line": 138,
+      "line": 150,
       "element": "Link",
       "labelHint": "<Link to={href('admin',workspace,'backlog')}>",
       "capabilityIds": [
