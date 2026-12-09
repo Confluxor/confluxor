@@ -33,6 +33,8 @@ internal sealed partial class InstallationManagementApi
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
+        [ProviderRegistrationRead] = "platform:providers:registration:read",
+        [ProviderRegistrationManage] = "platform:providers:registration:manage",
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
@@ -124,7 +126,8 @@ internal sealed partial class InstallationManagementApi
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
-        Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null)
+        Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null,
+        Func<IDisposable>? holdRegistrationEpoch = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -157,6 +160,7 @@ internal sealed partial class InstallationManagementApi
         {
             context.Response.Headers.CacheControl = "no-store";
             var namesCredential = operation is ReadCredentials or ValidateCredentials;
+            var providerRegistration = operation is ProviderRegistrationRead or ProviderRegistrationManage;
             var providerEffect = ProviderConfigurationEffect(providerAction);
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) ||
                 operation is ManageFunding or ValidateCredentials || providerAction != null) && context.Request.ContentLength is > 0 &&
@@ -173,7 +177,7 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, CurrentTransport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead ||
+            if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead or ProviderRegistrationRead ||
                 operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
@@ -219,11 +223,15 @@ internal sealed partial class InstallationManagementApi
                     (providerEffect == null || current.Grants.Contains(new(actor.PrincipalId, providerEffect)) && Authorize(Scopes[providerEffect]) == actor);
                 bool CanReadCredentials() => current.Grants.Contains(new(actor.PrincipalId,ReadCredentials)) &&
                     Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
+                bool CanReadRegistrations() => generations != null && journal is IProviderRegistrationChangeStore &&
+                    current.Grants.Contains(new(actor.PrincipalId, ProviderRegistrationRead)) &&
+                    Authorize(Scopes[ProviderRegistrationRead]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
                     (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
+                    (op is not (ProviderRegistrationRead or ProviderRegistrationManage) || CanReadRegistrations()) &&
                     (op != TeamWorkspaceApi.Grant || teamWorkspaces is IWorkspaceResponseDelivery) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
@@ -234,8 +242,11 @@ internal sealed partial class InstallationManagementApi
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (operation == ProviderConfigurationRead && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
+                if (providerRegistration && providerAction != null)
+                    resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderRegistrationManage}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
+                    _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
@@ -400,7 +411,7 @@ internal sealed partial class InstallationManagementApi
                         return Results.StatusCode(503);
                     }
                 }
-                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead)
+                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead || providerRegistration)
                 {
                     bool Current()
                     {
@@ -408,12 +419,15 @@ internal sealed partial class InstallationManagementApi
                         return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
                             Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
                             (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding()) &&
-                            (operation != ProviderConfigurationRead || CanManageProviderConfiguration());
+                            (operation != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
+                            (!providerRegistration || CanReadRegistrations());
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    (status,lifecyclePayload) = operation == ProviderConfigurationRead
-                        ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
+                    (status,lifecyclePayload) = providerRegistration
+                        ? await ProviderRegistrationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
+                            journal as IProviderRegistrationChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
+                        : operation == ProviderConfigurationRead ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
                             journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
                         : operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
                         deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) : operation == EngineeringRead || EngineeringMutation(operation)
@@ -468,6 +482,7 @@ internal sealed partial class InstallationManagementApi
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders()) &&
                         (operation != ProviderConfigurationRead || CanManageProviderConfiguration() && generations?.CurrentFiles() != false) &&
+                        (!providerRegistration || CanReadRegistrations() && generations?.CurrentFiles() == true) &&
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
@@ -496,6 +511,10 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
+        app.MapGet(ProviderRegistrationPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, ProviderRegistrationRead)));
+        foreach (var effect in new[] { "declare", "activate" })
+            app.MapPost(ProviderRegistrationPath + "/" + effect, (Func<HttpContext, Task<IResult>>)
+                (context => Handle(context, ProviderRegistrationManage, providerAction: effect)));
         app.MapGet(ProviderConfigurationPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, ProviderConfigurationRead)));
         foreach (var action in new[] { "plan", "stage", "activate", "rollback" })
             app.MapPost(ProviderConfigurationPath + "/" + action, (Func<HttpContext, Task<IResult>>)

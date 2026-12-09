@@ -13,6 +13,8 @@ Workspace membership and member-credit changes recheck current request authority
 
 Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
 
+Installation provider registration can declare, activate, disable and restore a single signed enrollment without changing unrelated providers. Local qualification uses synthetic signed catalogs. [Provider registrations](docs/frontend/v06.1/provider-registration.md)
+
 The latest V06 delivery repairs scratch recovery and advances NTFS custody, credential activation and runtime governance. The remaining four implementation gaps and installed gates are tracked against the exact candidate. [Scope and evidence](docs/verification/v06-native-closure-progress.md)
 
 R-SEC-040 gains a recoverable POSIX direct listener lease and observed TLS activation or rollback. Installed TLS, ingress forwarding and upstream credential revocation retain separate gates. [Focused evidence](docs/verification/v06-management-tls-cutover.md)

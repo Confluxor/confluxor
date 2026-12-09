@@ -133,6 +133,25 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     internal string ManagedScope => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
         settings with { Profile = "", Gateways = null, NativeRoutes = null, ParallelAuthorPaths = null }, StockEngineeringJson.Default.StockEngineeringSettings)));
 
+    // A provider-only change cannot alter any other registration, root setting, route
+    // preference, authorization, fallback policy, capacity or execution boundary.
+    internal string RegistrationScope(string provider)
+    {
+        var capacity = settings.Gateways?.Capacity?.Where(item => item.Key != provider)
+            .OrderBy(item => item.Key, StringComparer.Ordinal).ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+        var other = settings.Gateways is { } configured ? configured with
+        {
+            EvidenceFiles = gateways!.EvidenceExcept(provider),
+            Runs = configured.Runs.Where(grant => grant.Provider != provider).ToArray(),
+            Capacity = capacity is { Count: > 0 } ? capacity : null
+        } : null;
+        using var seal = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        seal.AppendData(JsonSerializer.SerializeToUtf8Bytes(settings with { Gateways = other }, StockEngineeringJson.Default.StockEngineeringSettings));
+        foreach (var evidence in gateways?.EvidenceSealsExcept(provider) ?? [])
+            seal.AppendData(Convert.FromHexString(evidence));
+        return Convert.ToHexStringLower(seal.GetHashAndReset());
+    }
+
     internal Management.EngineeringGenerations.View GenerationView(EngineeringGeneration item, ProviderRegistry registry) =>
         new(item.Id, item.Revision, settings.Profile, settings.Gateways?.Routing?.Priority.ToString() ?? "deployment-default",
             BuildMechanism + (ParallelAuthorEnabled ? "-parallel-author" : ""),

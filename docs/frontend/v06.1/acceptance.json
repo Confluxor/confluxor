@@ -1527,6 +1527,44 @@
       }
     },
     {
+      "id": "platform.provider-registration",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.providers.registration.read and platform:providers:registration:read; separate registration manage scope and grant for changes",
+      "identityScope": "Current linked human and selected installation activation",
+      "interaction": "Select one approved provider enrollment, declare exact consent and activate for Worker restart",
+      "endpoint": "GET /api/v1/platform/provider-registrations; POST /api/v1/platform/provider-registrations/{declare,activate}",
+      "request": "Bounded exact inventory, expected ledger version and base, provider/action/target, operation UUID and declaration receipt at activation",
+      "response": "Versioned approved candidate list and immutable registration receipt",
+      "expectedVisible": "Qualified single-provider choices, exact stage and activation receipt, and visible pending restart",
+      "durableState": "Canonical generation ledger and exact operation consent. Selected registry changes at startup.",
+      "financialConsequences": "None during management",
+      "governanceEvidence": "Current installation actor/grants/epoch, exact replay seal and canonical authenticated Worker handoff",
+      "acceptance": {
+        "positive": "Register, disable and re-enable at restart. Removed registry acquisition is denied.",
+        "negative": "Reject unrelated configuration changes, arbitrary endpoint/model inputs, missing grants, stale evidence and operation/receipt substitution.",
+        "failureRecovery": "Retry the exact operation or reverse the provider-only selection with fresh consent when an approved variant is offered."
+      },
+      "automatedTest": "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures",
+      "testClassification": "Component, focused Worker HTTP/CLI and signed catalog restart, authored PostgreSQL lineages",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-restart-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/provider-registration.unit.tsx :: keeps provider registration authority separate from existing provider configuration",
+          "tests/provider-registration.unit.tsx :: decodes only approved provider transitions and refuses substituted receipts",
+          "tests/provider-registration.unit.tsx :: declares and activates the same qualified provider with explicit restart semantics",
+          "tests/provider-registration.unit.tsx :: retries a failed declaration with the exact operation and keeps read-only registration separate"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/provider-registration/Registration.csproj",
+        "tests/independent/provider-registration/test_native.py"
+      ]
+    },
+    {
       "id": "platform.provider-configuration",
       "interface": "admin",
       "route": "/console/admin",

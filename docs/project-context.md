@@ -4,6 +4,8 @@ The private integration includes operator-enrolled engineering generations, vers
 
 The installation incident read binds the configured operations source and current installation grant through an exact response handoff. Focused component and HTTP/CLI checks pass. Native PostgreSQL qualification remains open. [Installation incident evidence](frontend/v06.1/installation-incidents.md)
 
+The provider registration lifecycle can select a separate signed enrollment without changing independent recipient, funding, or execution authority. The focused fixture verifies actual stock registry state on restart and denial after removal. [Provider registration evidence](frontend/v06.1/provider-registration.md)
+
 Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. V07–V11 and public release retain their existing gates. [Integrated management](frontend/v06.1/integrated-management.md)
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](verification/v06-residual-closure.md#published-draft-receipt-handoff)

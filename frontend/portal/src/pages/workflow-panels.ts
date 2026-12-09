@@ -9,3 +9,4 @@ export { TeamWorkspaceCreation } from './team-workspace-creation';
 export { default as Engineer } from './engineer';
 export { default as WorkspaceProviderDelegations } from './workspace-provider-delegations';
 export { InstallationIncidents } from './installation-incidents';
+export { ProviderRegistration } from './provider-registration';
