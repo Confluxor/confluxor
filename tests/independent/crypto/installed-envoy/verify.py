@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,7 @@ def certificate_material(root, openssl):
     for name, ca, usage in (("public", "public", "serverAuth"), ("worker", "worker", "serverAuth"),
                              ("hop-client", "hop", "clientAuth"), ("other-client", "hop", "clientAuth")):
         (root/"extensions").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                                    "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n"
                                     "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=" + usage + "\n")
         cert("req", "-new", "-newkey", "rsa:2048", "-noenc", "-subj", "/CN=fixture-" + name,
              "-keyout", name + "-key.pem", "-out", name + ".csr")
@@ -193,10 +195,18 @@ def main():
     group=parser.add_mutually_exclusive_group()
     group.add_argument("--preflight",action="store_true")
     group.add_argument("--receiver-only",action="store_true")
+    group.add_argument("--rollover",action="store_true")
     options=parser.parse_args()
-    receipt={"version":"1.39.6","host":platform.platform(),"mode":"receiver-only" if options.receiver_only else "preflight" if options.preflight else "installed","passed":[]}
+    mode = "rollover" if options.rollover else "receiver-only" if options.receiver_only else "preflight" if options.preflight else "installed"
+    receipt={"version":"1.39.6","host":platform.platform(),"mode":mode,"passed":[]}
     try:
-        examine(options, receipt)
+        if options.rollover:
+            spec = importlib.util.spec_from_file_location("installed_ingress_rollover", HERE / "rollover.py")
+            rollover = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rollover)
+            rollover.examine(options, receipt, sys.modules[__name__])
+        else:
+            examine(options, receipt)
         receipt["status"] = "passed"
         code=0
     except Missing as error:

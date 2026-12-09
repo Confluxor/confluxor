@@ -87,4 +87,9 @@ python3 -IB tests/independent/crypto/installed-envoy/verify.py --envoy "$ENVOY_1
 
 The exercise creates ephemeral local PKI and uses only loopback. It renders the production Envoy template with disposable paths, validates the config and verifies its actual TLS hop into the Worker's Kestrel ingress. It checks the negotiated group, external peer, hop client pin, private nonce replay and refusal of forged request evidence. The JSON result identifies passed checks and explicit failures. Exit 78 indicates a blocked prerequisite. `--preflight` checks availability; `--receiver-only` qualifies the private receiver independently. Neither partial mode establishes installed Envoy acceptance.
 
+Use `--envoy "$ENVOY_1396" --rollover` to qualify the versioned trust
+transition separately. It keeps a former authenticated socket open across
+the fence, observes that socket and both processes drain, exercises approved
+restoration, and replays interrupted replacement activation. [Ingress trust rollover](../../docs/verification/v06-ingress-trust-rollover.md)
+
 The upstream release inventory contains no Darwin binary. The matching macOS development run verified the signed release checksum list, both Linux artifact digests and four preflight/client cases. Standalone Envoy execution requires a supported Linux environment. On the sandboxed macOS development host, Kestrel's synthetic private identity also requires unavailable temporary Keychain access.

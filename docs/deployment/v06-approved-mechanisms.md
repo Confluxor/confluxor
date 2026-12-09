@@ -50,6 +50,16 @@ consumer authorization remains separate. [Envoy template](../../deploy/managemen
 
 For a managed ingress trust rollover, include the `ingress-trust` backend in the operator credential epoch. Its artifact is SHA-256 of the ASCII lines `orchestrix-ingress-trust-v1`, lowercase SHA-256 of the DER issuing certificate and lowercase SHA-256 of the DER forwarding client certificate, each terminated by LF. The chain engine and peer pin use those same loaded inputs. Each handshake and forwarded request checks the process epoch. A fenced process cannot resume under a later epoch. Activate or roll back through the credential coordinator with independent receipts for former-hop drain, old-root and peer denial, new-peer acceptance and request-bound evidence. Installed Envoy and cross-platform negotiation still require native qualification.
 
+Stage each trust version in the Worker versions mount and keep its matching
+Envoy certificate and private key in separately controlled custody. Render the
+Envoy template against the approved forwarder material. Publish the exact
+`fence` through `deploy/recovery/credential-epoch.py`, drain both former
+processes, and obtain the independently pinned backend proof. Use `activate`
+for the proposed trust, or `rollback` while fenced to restore the independently
+approved prior trust. Restart both processes with the exact selected version.
+If terminal publication was interrupted, replay its exact command before
+another transition. [Rollover verification](../verification/v06-ingress-trust-rollover.md)
+
 The current Npgsql 10.0.4 option callback receives .NET's
 `SslClientAuthenticationOptions`. The supported surface has protocol and
 cipher policy but lacks a named-group restriction or negotiated-group accessor
