@@ -14,6 +14,12 @@ The Worker and CLI implement an exact-workspace delegated provider allowlist ove
 
 ## V06 development handoff
 
+Named team workspace creation accepts a distinct installation grant. A
+single durable transition creates the initial Administrator and the name and
+binds the exact replay receipt to the actor and grant activation.
+The console and CLI submit the same versioned operation. Role invitation and
+personal setup retain their existing routes. [Team creation evidence](verification/v06-team-workspace-creation.md)
+
 Self-identity disclosure keeps separate user and service grants and rechecks
 current authority up to the body handoff. Stock composition requires the
 existing journal when an atomic scheduler store or governance deployment ID

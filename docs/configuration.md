@@ -363,6 +363,12 @@ Database-backed workspace recovery also pins a current membership stream and its
 
 For an isolated restore, set `ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` to the independently confirmed current withdrawal file digest and configure `RevocationFile` in the identity file. The management process verifies the exact file before serving. While that process runs, a missing, malformed or rolled-back withdrawal floor denies identity authorization. An updated withdrawal file must include the original recovered floor. Restart in the recovery profile with a fresh authoritative digest when qualifying a new cutoff. [Isolated recovery procedure](deployment/recovery.md#reconcile-authority-before-restored-access)
 
+A named team workspace requires workspace management, a compatible durable
+database and the activated installation grant `installation.workspaces.create`
+for a linked human. The issuer also supplies `platform:workspaces:create`.
+Apply migration 30 or 1030 for the selected database lineage before enabling
+the route. [Team workspace configuration](frontend/v06.1/team-workspace-creation.md)
+
 ## Workspace identity draft
 
 Set `ORCHESTRIX_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and

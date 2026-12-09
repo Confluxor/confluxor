@@ -19,6 +19,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceNameA
                 entry?.DisplayName ?? (own ? personal!.Value.Name : null))
             { PolicyRevision = entry == null ? null : workspaceNames!.Digest };
         });
+        if (views.Count != 0 && await db.ScalarAsync("SELECT to_regclass('orchestration.team_workspace_creation') IS NOT NULL", ct) is true)
+        {
+            using var created = db.Command("""
+                SELECT c.workspace_id,n.display_name FROM orchestration.team_workspace_creation c
+                LEFT JOIN orchestration.workspace_name_events n ON n.workspace_id=c.workspace_id AND n.revision=1
+                     AND n.deployment_id=c.deployment_id AND n.actor_id=c.actor_id AND n.operation_id=c.operation_id
+                WHERE c.workspace_id=ANY($1)
+                """, Ids(views.Keys.ToArray()));
+            await using var initialNames = await created.ExecuteReaderAsync(ct);
+            while (await initialNames.ReadAsync(ct))
+            {
+                var id = initialNames.GetGuid(0);
+                var name = initialNames.IsDBNull(1) ? null : initialNames.GetString(1);
+                if (!PersonalWorkspaceCommand.ValidName(name)) throw new InvalidOperationException("Missing team workspace name.");
+                if (workspaceNames?.Find(id, false) is null)
+                    views[id] = views[id] with { Revision = 1, Ownership = "bootstrap", DisplayName = name };
+            }
+        }
         if (workspaceNames == null) return views;
         if (!workspaceNames.Current()) throw new InvalidOperationException("Workspace naming policy was withdrawn.");
         var managed = views.Values.Where(e => e.Ownership == "managed").Select(e => e.Workspace).ToArray();

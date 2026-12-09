@@ -4,6 +4,7 @@ The private integration branch connects the optional Admin and User console and 
 Installation administrators with a dedicated grant can also read local diagnostic queue totals through the Admin console or `orchestrix platform queue`. [Queue contract](docs/frontend/v06.1/installation-queue.md)
 Installation reads recheck the current transport credential epoch before returning protected data. [Installation authority](docs/frontend/v06.1/integrated-management.md#installation-reads)
 The separately granted Admin trust read reports the installed identity policy, verified request transport and optional retained access counters. [Trust contract](docs/frontend/v06.1/installation-trust.md)
+An installation can grant a linked human permission to create a named team workspace from Admin or the headless CLI. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
 
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)

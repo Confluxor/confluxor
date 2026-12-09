@@ -27,6 +27,11 @@ Both Windows architectures passed scoped native management qualification on thei
 
 ## Approved V06 to public V1 sequence
 
+Installation-granted named-team creation uses the shared membership, naming
+and security decision stores, with the same command in the console and CLI.
+Native database and integrated browser qualification remain open.
+[Creation contract](docs/frontend/v06.1/team-workspace-creation.md)
+
 The direct user and service self-identity disclosures now require current
 recipient authority at the HTTP handoff and acknowledged evidence in governed
 deployments. Physical journal fault and independent end-to-end qualification
