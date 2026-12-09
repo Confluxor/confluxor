@@ -111,3 +111,60 @@ approved rollback epoch.
 Live issuer signing-key or account changes, public token issuance, session
 revocation and the installed HTTPS ingress require their own authority and
 verification. [Focused verification](../verification/v06-management-oidc-cutover.md)
+
+## Withdraw a principal without changing the profile
+
+An enrolled managed OIDC installation can advance its durable floor for one
+linked non-owner principal. Retain the exact existing OIDC profile and the
+complete backend artifact map. Stage a floor that adds the chosen principal
+and preserves all existing principal, issuer and signing-key withdrawals.
+Add this versioned object to the exact approved `fence` document.
+
+```json
+{
+  "oidcWithdrawal": {
+    "version": 1,
+    "principal": "<linked non-owner UUID>",
+    "revocations": "<new revocation floor SHA-256>"
+  }
+}
+```
+
+After publishing the fence, publish the exact staged floor as the live
+revocation file. Prepare two distinct short-lived signed access tokens for
+the linked target and one for an unrelated linked control. Each token must
+carry its stock self-identity scope. Store the tokens in private custody.
+The witness document has `version: 1` and the three witness objects
+`priorTarget`, `selectedTarget` and `control`, with the same
+`principal`, `kind` and `bearer` fields as the regular cutover.
+
+Use the same `management-oidc-cutover` command and approve this exact plan.
+
+```json
+{
+  "version": 1,
+  "operation": "management-oidc-withdraw-principal",
+  "epoch": "<exact fenced marker SHA-256>",
+  "principal": "<linked non-owner UUID>",
+  "revocations": "<new revocation floor SHA-256>",
+  "witnesses": "<private witness document SHA-256>"
+}
+```
+
+The command verifies both target tokens against the prior floor and observes
+their denial against the selected floor. The same control token must retain
+exact authorization under both. Use the confirmed receipt digest in a
+separately approved `oidc` backend proof with `priorTargetAuthorized`,
+`withdrawnIdentityDenied` and `controlIdentityVerified` set to true. This
+proof contains the OIDC entry only. The final approval still pins the
+complete unchanged artifact map.
+
+An incomplete observation can use fresh independently approved witnesses for
+the same fenced principal and selected floor. Exact replay completes a
+retained terminal checkpoint. The separately approved `rollback` of this
+transition republishes the preimage artifact map with the new floor. This
+path preserves the approved withdrawal under both activation and restoration.
+If a stored live file is restored to an earlier version, a fresh Worker
+refuses to start until the selected floor is restored. Owner withdrawal
+continues through the separately authorized owner revocation procedure.
+[Focused withdrawal verification](../verification/v06-managed-principal-withdrawal.md)

@@ -1,9 +1,12 @@
 """Serialize operator-controlled credential cutover and rollback with exact backend receipts."""
 import argparse
 import hashlib
+import os
 import importlib.util
 from pathlib import Path
+import stat
 import sys
+import uuid
 
 spec = importlib.util.spec_from_file_location("archive_set", Path(__file__).with_name("archive-set.py"))
 storage = importlib.util.module_from_spec(spec)
@@ -14,6 +17,8 @@ LOGIN_OBSERVATION = "independently-staged-v1"
 LISTENER_LEASE = "management-listener.lock"
 LISTENER_OBSERVATION = "orchestrix-management-tls-loopback-v1"
 OIDC_OBSERVATION = "orchestrix-management-oidc-v1"
+OIDC_WITHDRAWAL_OBSERVATION = "orchestrix-management-oidc-principal-v1"
+OIDC_WITHDRAWAL_CHECKS = {"priorTargetAuthorized", "withdrawnIdentityDenied", "controlIdentityVerified"}
 
 CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
@@ -36,7 +41,7 @@ def validate_artifacts(artifacts):
         storage.digest(pin)
 
 
-def backend_proofs(path, pin, expected, generation):
+def backend_proofs(path, pin, expected, generation, *, principal_withdrawal=False):
     proof = storage.load(path, storage.digest(pin))
     storage.expect(proof, ("version", "generation", "backends"))
     if proof["generation"] != generation or not isinstance(proof["backends"], dict) or proof["backends"].keys() != expected.keys():
@@ -45,7 +50,8 @@ def backend_proofs(path, pin, expected, generation):
         if not isinstance(entry, dict) or set(entry) != {"artifact", "observation", "checks"} or entry["artifact"] != expected[backend]:
             raise ValueError("credential proof identifies another artifact")
         storage.digest(entry["observation"])
-        if not isinstance(entry["checks"], dict) or entry["checks"].keys() != CHECKS[backend] or any(
+        checks = OIDC_WITHDRAWAL_CHECKS if principal_withdrawal else CHECKS[backend]
+        if not isinstance(entry["checks"], dict) or entry["checks"].keys() != checks or any(
                 value is not True for value in entry["checks"].values()):
             raise ValueError("credential proof did not demonstrate all backend conditions")
     return proof["backends"]
@@ -95,6 +101,90 @@ def oidc_configuration(configuration, artifacts):
             raise ValueError("managed OIDC requires canonical custody paths")
         if not (path.is_file() if key == "revocationFile" else path.is_dir()):
             raise ValueError("managed OIDC custody does not exist")
+
+
+def principal_id(value):
+    if not isinstance(value, str):
+        raise ValueError("invalid withdrawn principal")
+    identity = uuid.UUID(value)
+    if identity.int == 0 or str(identity) != value.lower():
+        raise ValueError("invalid withdrawn principal")
+    return identity
+
+
+def revocation_floor(state, pin):
+    path = Path(state["managementOidc"]["revocationVersions"]) / (storage.digest(pin) + ".json")
+    with rotation.archive.private_input(path, single_link=True) as source:
+        data = source.read(64 * 1024 + 1)
+    if not 0 < len(data) <= 64 * 1024 or hashlib.sha256(data).hexdigest() != pin:
+        raise ValueError("revocation floor differs from its approved version")
+    value = rotation.decode(data)
+    if (not isinstance(value, dict) or set(value) != {"Version", "Issuers", "Keys", "Principals"} or
+            type(value["Version"]) is not int or value["Version"] != 1 or
+            any(not isinstance(value[field], list) for field in ("Issuers", "Keys", "Principals"))):
+        raise ValueError("invalid revocation floor")
+    issuers = value["Issuers"]
+    keys = value["Keys"]
+    if (any(not valid_revocation_name(issuer) for issuer in issuers) or
+            any(not isinstance(key, dict) or set(key) != {"Issuer", "Id"} or
+                not all(valid_revocation_name(v) for v in key.values()) for key in keys)):
+        raise ValueError("invalid issuer or signing-key withdrawal")
+    return set(issuers), {(key["Issuer"], key["Id"]) for key in keys}, {principal_id(v) for v in value["Principals"]}
+
+
+def valid_revocation_name(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def require_linked_non_owner(state, principal):
+    pin = storage.digest(state["artifacts"]["oidc"])
+    path = Path(state["managementOidc"]["versions"]) / pin / "identity.json"
+    if path != path.resolve(strict=True):
+        raise ValueError("OIDC profile custody is redirected")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        info = os.fstat(source.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                info.st_uid not in (0, os.getuid()) or info.st_mode & 0o022):
+            raise ValueError("OIDC profile custody permits another writer")
+        data = source.read(256 * 1024 + 1)
+    if not 0 < len(data) <= 256 * 1024 or hashlib.sha256(data).hexdigest() != pin:
+        raise ValueError("OIDC profile differs from its approved version")
+    profile = rotation.decode(data)
+    owner = profile.get("Owner")
+    if ((owner is not None and principal_id(owner["Principal"]) == principal) or
+            not any(principal_id(link["PrincipalId"]) == principal for link in profile["Links"])):
+        raise ValueError("principal withdrawal requires a linked non-owner identity")
+
+
+def check_principal_withdrawal(state, withdrawal):
+    storage.expect(withdrawal, ("version", "principal", "revocations"))
+    principal = principal_id(withdrawal["principal"])
+    require_linked_non_owner(state, principal)
+    prior_issuers, prior_keys, prior_principals = revocation_floor(state, state["oidcRevocations"])
+    issuers, keys, principals = revocation_floor(state, withdrawal["revocations"])
+    if (issuers != prior_issuers or keys != prior_keys or principal in prior_principals or
+            principals != prior_principals | {principal}):
+        raise ValueError("OIDC floor must add exactly the approved principal")
+
+
+def require_completed_principal_withdrawal(root, state, proof):
+    withdrawal = state["oidcWithdrawal"]
+    if state["artifacts"] != state["priorArtifacts"]:
+        raise ValueError("principal withdrawal cannot change approved backend artifacts")
+    check_principal_withdrawal(state, withdrawal)
+    receipt = storage.load(root / f"credential-{state['generation']}-oidc-principal.json", proof["oidc"]["observation"])
+    storage.expect(receipt, ("version", "epoch", "generation", "approval", "artifact", "revocations",
+                             "witnesses", "principal", "observation", "confirmed"))
+    storage.digest(receipt["approval"])
+    storage.digest(receipt["witnesses"])
+    pin = withdrawal["revocations"]
+    if (receipt["epoch"] != seal(state) or type(receipt["generation"]) is not int or receipt["generation"] != state["generation"] or
+            receipt["artifact"] != proof["oidc"]["artifact"] or receipt["revocations"] != pin or
+            receipt["principal"] != str(principal_id(withdrawal["principal"])) or
+            receipt["observation"] != OIDC_WITHDRAWAL_OBSERVATION or receipt["confirmed"] is not True):
+        raise ValueError("OIDC withdrawal lacks its confirmed principal observation")
+    storage.load(Path(state["managementOidc"]["revocationFile"]), pin)
+    return pin
 
 
 def require_completed_oidc_cutover(root, state, direction, proof):
@@ -161,6 +251,8 @@ def operate(args):
                 fields += ("managementListener",)
             if "managementOidc" in approval:
                 fields += ("managementOidc", "oidcRevocations")
+        if args.operation == "fence" and isinstance(approval, dict) and "oidcWithdrawal" in approval:
+            fields += ("oidcWithdrawal",)
         storage.expect(approval, fields)
         if approval["operation"] != args.operation:
             raise ValueError("credential operation differs from approval")
@@ -187,13 +279,22 @@ def operate(args):
             raise ValueError("credential transition started from a different state")
         elif args.operation == "fence":
             if (state["phase"] != "active" or generation != state["generation"] + 1 or
-                    artifacts == state["artifacts"] or artifacts.keys() != state["artifacts"].keys() or approval["proof"] is not None):
-                raise ValueError("cutover requires exact next epoch and a changed backend artifact")
+                    artifacts.keys() != state["artifacts"].keys() or approval["proof"] is not None):
+                raise ValueError("cutover requires an exact next fenced epoch")
+            principal_withdrawal = "oidcWithdrawal" in approval
+            if principal_withdrawal:
+                if artifacts != state["artifacts"] or "managementOidc" not in state:
+                    raise ValueError("principal withdrawal requires unchanged enrolled OIDC artifacts")
+                check_principal_withdrawal(state, approval["oidcWithdrawal"])
+            elif artifacts == state["artifacts"]:
+                raise ValueError("cutover requires a changed backend artifact")
             fenced = {"version": 1, "phase": "fenced", "generation": generation, "artifacts": artifacts,
                       "priorArtifacts": state["artifacts"], "approval": args.approval_sha256, "proof": None}
             for field in ("managementListener", "managementOidc", "oidcRevocations"):
                 if field in state:
                     fenced[field] = state[field]
+            if principal_withdrawal:
+                fenced["oidcWithdrawal"] = approval["oidcWithdrawal"]
             publish(root, fenced)
             return fenced
         else:
@@ -208,8 +309,13 @@ def operate(args):
 
         if args.proof is None:
             raise ValueError("independently obtained backend proof is required")
-        proofs = backend_proofs(args.proof, approval["proof"], artifacts, generation)
-        if args.operation != "initialize":
+        principal_withdrawal = args.operation != "initialize" and "oidcWithdrawal" in state
+        expected = {"oidc": artifacts["oidc"]} if principal_withdrawal else artifacts
+        proofs = backend_proofs(args.proof, approval["proof"], expected, generation, principal_withdrawal=principal_withdrawal)
+        if principal_withdrawal:
+            enrolled.update(managementOidc=state["managementOidc"],
+                            oidcRevocations=require_completed_principal_withdrawal(root, state, proofs))
+        elif args.operation != "initialize":
             require_completed_listener_cutover(root, state, args.operation, proofs)
             if "managementOidc" in state:
                 enrolled.update(managementOidc=state["managementOidc"],

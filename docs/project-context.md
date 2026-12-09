@@ -10,7 +10,7 @@ Outcome reporting confirms task outcomes, metadata and redactions through a boun
 
 The R-SEC-040 follow-up adds a managed POSIX direct listener lease and durable loopback TLS observation. Focused synthetic evidence covers activation and rollback after a fence. Installed HTTPS remains gated by native qualification. [Procedure and evidence](verification/v06-management-tls-cutover.md)
 
-The optional managed OIDC path verifies exact identity artifacts and retained revocations through stock authorization before publication. Synthetic key, issuer, principal and interrupt recovery cases have focused evidence. Installed issuer and TLS remain separate. [OIDC review](verification/v06-management-oidc-cutover.md)
+The optional managed OIDC path verifies exact identity artifacts and retained revocations through stock authorization before publication. A bounded same-profile transition durably withdraws one linked non-owner principal. Synthetic key, issuer, principal and interrupt recovery cases have focused evidence. Installed issuer and TLS remain separate. [OIDC review](verification/v06-management-oidc-cutover.md)
 
 V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)
 

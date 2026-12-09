@@ -49,3 +49,8 @@ An enrolled OIDC transition requires an observed stock authorization matrix and
 a private durable receipt. The selected active marker pins the observed floor.
 A rollback must retain withdrawals from already confirmed observations.
 [Managed OIDC cutover](../deployment/management-oidc-cutover.md)
+
+A same-profile withdrawal binds one linked non-owner principal and an
+exact additive floor without changing any backend artifact. Its confirmed
+receipt gates both forward publication and preimage restoration. Both keep
+the new withdrawal floor. [Same-profile procedure](../deployment/management-oidc-cutover.md#withdraw-a-principal-without-changing-the-profile)

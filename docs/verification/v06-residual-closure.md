@@ -103,3 +103,7 @@ An enrolled POSIX identity transition now verifies genuine former and selected
 credentials through the stock boundary and retains the selected revocation
 floor. Installed issuer administration, TLS and platform custody remain
 separately gated. [OIDC evidence](v06-management-oidc-cutover.md)
+
+A same-profile OIDC operation now pins one linked non-owner withdrawal
+across Worker restart and preimage rollback. Synthetic signed witnesses
+exercise the stock validator and coordinator. [Focused evidence](v06-managed-principal-withdrawal.md)

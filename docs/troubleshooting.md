@@ -619,3 +619,12 @@ for the pending observation. Reusing signing material under another key
 identifier cannot demonstrate withdrawal. When marker publication was
 interrupted, resume the already committed activation before reversing it.
 [Managed OIDC recovery](deployment/management-oidc-cutover.md#interruption-and-rollback)
+
+### Same-profile OIDC withdrawal pending
+
+Check that the witness principal matches the fenced identity and that the
+selected floor preserves earlier entries. Replace expired private witnesses
+under fresh exact approval for the same fence. Reapply the approved selected
+floor if the live file was restored to an earlier version, then replay the
+exact terminal approval. An earlier live file leaves the Worker unable to
+start under the committed epoch. [Withdrawal recovery](deployment/management-oidc-cutover.md#withdraw-a-principal-without-changing-the-profile)
