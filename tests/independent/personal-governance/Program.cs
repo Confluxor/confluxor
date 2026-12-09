@@ -19,6 +19,8 @@ try
     using var http = new HttpClient(new SocketsHttpHandler { UseProxy=false }) { BaseAddress=new(origin) };
     var path = $"/api/v1/workspaces/{store.Workspace}/self/governance";
     var query = $"?task={store.TaskId}&run={store.Run}";
+    var entered=0;
+    var passed=0;
     await Expect(query,HttpStatusCode.Unauthorized);
     http.DefaultRequestHeaders.Authorization = new("Bearer","local-fixture");
     foreach (var bad in new[]{"","?task=x&run=x",query+"&task="+store.TaskId,query+"&actor="+store.Actor,
@@ -36,8 +38,11 @@ try
     await Expect(query,HttpStatusCode.NotFound);
     store.SignedIn=true;store.WithdrawAfterRead=false;store.Unavailable=true;
     await Expect(query,HttpStatusCode.ServiceUnavailable);
+    if(entered!=16 || passed!=entered) throw new Exception("Incomplete personal governance request matrix.");
+    Console.WriteLine($"Personal governance HTTP: {passed} passed, 0 failed, 0 skipped.");
     async Task Expect(string suffix,HttpStatusCode status)
     {
+        entered++;
         using var reply = await http.GetAsync(path+suffix);
         var bytes = await reply.Content.ReadAsByteArrayAsync();
         if (reply.StatusCode!=status || reply.Headers.CacheControl?.NoStore!=true) throw new Exception($"Unexpected status {reply.StatusCode}");
@@ -51,6 +56,7 @@ try
                 page.GetProperty("coverage").GetString()!="operational-window-personal-run-decisions") throw new Exception("Unsealed disclosure.");
         }
         else if(bytes.Length!=0) throw new Exception("Refusal exposed a result.");
+        passed++;
         Console.WriteLine($"PASS HTTP {(int)status} {suffix}");
     }
 }
