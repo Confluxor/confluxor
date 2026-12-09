@@ -82,7 +82,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "provider-config" or "provider-registration" or "routing" or "execution" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -160,6 +160,12 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     body = StopPolicyPlan.EngineeringGeneration(args[2], op, expectedVersion, inventory, target);
                     method = HttpMethod.Post;
                     path = "api/v1/platform/engineering/" + args[2]; break;
+                case ["platform", "recovery-receipt", var scope, var recoveryJob, var terminal, var recoveryVersion]
+                    when Id(scope, out var recoveryWorkspace) && Id(recoveryJob, out var jobRef) && Id(terminal, out var terminalRef) &&
+                        long.TryParse(recoveryVersion, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                            out var sourceVersion) && sourceVersion > 0:
+                    path = FormattableString.Invariant($"api/v1/platform/recovery/receipts?workspace={recoveryWorkspace:D}&job={jobRef:D}&receipt={terminalRef:D}&version={sourceVersion}");
+                    break;
                 case ["platform", "billing-reconcile", var tenant, var billedJob, var receipt, var expected]
                     when Id(tenant,out var tenantId) && Id(billedJob,out var jobId) && Id(receipt,out var dispatchId) &&
                         long.TryParse(expected,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var caseVersion) && caseVersion > 0:

@@ -1,7 +1,7 @@
 import { ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { recoveryGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
@@ -21,6 +21,7 @@ import { InstallationTrust } from './installation-trust';
 import { TeamWorkspaceCreation } from './team-workspace-creation';
 import { InstallationIncidents } from './installation-incidents';
 import { EngineeringRouting } from './engineering-routing';
+import { RecoveryReceiptLookup } from './recovery-receipt';
 import { ProviderRegistration } from './provider-registration';
 
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -93,7 +94,7 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
 }
 const installationPanels = [
   [infrastructureGrant, InstallationInfrastructure], [runtimeGrant, RuntimeHistory],
-  [queueGrant, InstallationQueue], [incidentGrant, InstallationIncidents], [trustGrant, InstallationTrust],
+  [queueGrant, InstallationQueue], [recoveryGrant, RecoveryReceiptLookup], [incidentGrant, InstallationIncidents], [trustGrant, InstallationTrust],
 ] as const;
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>

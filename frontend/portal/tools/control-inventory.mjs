@@ -15,6 +15,7 @@ const bindings = {
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
+  RecoveryReceiptLookup:['platform.recovery-receipt'],
   ProviderRegistration:['platform.provider-registration'], RegistrationActions:['platform.provider-registration'],
   ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
