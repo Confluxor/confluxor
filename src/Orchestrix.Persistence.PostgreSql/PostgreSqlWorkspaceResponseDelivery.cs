@@ -28,6 +28,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         if (actor == Guid.Empty || payload.IsEmpty || payload.Length > maximumBytes) throw new ArgumentException("Invalid workspace response.");
         var request = DisclosureRequest(projection);
+        if (request == Guid.Empty) throw new ArgumentException("Invalid workspace response request.");
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
@@ -188,6 +189,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         WorkspaceProjection.OutcomeMutationReceipt mutation => mutation.Entry.EventId,
         WorkspaceProjection.Finance.CreditReceipt credit => credit.Entry.Command.Operation,
+        WorkspaceProjection.ReconciliationPage page => page.Request,
+        WorkspaceProjection.ReconciliationReceipt receipt => receipt.Request,
         _ => Guid.NewGuid()
     };
 

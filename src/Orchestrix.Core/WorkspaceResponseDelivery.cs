@@ -27,8 +27,10 @@ public abstract record WorkspaceProjection
     }
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
     public sealed record Membership(WorkspaceMembership View) : WorkspaceProjection;
-    public sealed record ReconciliationPage(Guid Workspace, Guid After, int Limit, ImmutableArray<ReconciliationCase> Rows) : WorkspaceProjection;
-    public sealed record ReconciliationReceipt(Guid Workspace, Guid Job, Guid Dispatch, long Version, ScheduledState State) : WorkspaceProjection;
+    public sealed record ReconciliationPage(Guid Workspace, Guid After, int Limit, ImmutableArray<ReconciliationCase> Rows,
+        Guid Request) : WorkspaceProjection;
+    public sealed record ReconciliationReceipt(Guid Workspace, Guid Job, Guid Dispatch, long Version, ScheduledState State,
+        Guid Request) : WorkspaceProjection;
     public sealed record OutcomeReport(Guid Workspace, string Scope, Guid? Subject, DateOnly? Week, long SchedulerVersion,
         DateTimeOffset? Until) : WorkspaceProjection
     {

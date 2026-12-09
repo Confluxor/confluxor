@@ -79,7 +79,7 @@ internal sealed partial class InstallationManagementApi
                 var resolution = await service.ResolveBillingReceiptAsync(intent.Request, command.Workspace, actor.PrincipalId,
                     command.Job, command.Receipt, command.ExpectedVersion, CurrentGrant, deadline.Token);
                 return await ReconciliationApi.Disclose(ctx, resolution, delivery, actor.PrincipalId, command.Workspace,
-                    command.Job, command.Receipt, command.ExpectedVersion, CurrentGrant);
+                    command.Job, command.Receipt, command.ExpectedVersion, intent.Request, CurrentGrant);
             }
             catch (OperationCanceledException) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
             { return Results.StatusCode(503); }
