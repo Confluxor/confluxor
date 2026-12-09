@@ -44,3 +44,11 @@ public interface IWorkSourceDecisionStore : IScopedGovernanceJournal
     Task<SchedulingStatus> DecideWorkSourceAsync(WorkSourceDecision decision, WorkSourcePage? page,
         Func<bool> authorized, CancellationToken token);
 }
+
+/// <summary>Launches one source transport request against current source and administrator authority.
+/// The callback returns the in-flight operation. The storage fence does not wait for remote I/O.</summary>
+public interface IWorkSourceInvocationStorage
+{
+    Task<Task<T>?> BeginWorkSourceInvocationAsync<T>(WorkSourceDecision decision, WorkSourceCheckpoint expected,
+        Func<bool> current, Func<CancellationToken, Task<T>> launch, CancellationToken token);
+}

@@ -12,13 +12,19 @@ The deployed native library must be installed by the operator in a canonical,
 independently controlled, immutable location, together with its verified
 dependency closure. Set `ORCHESTRIX_HYBRID_CURL_LIBRARY` to its exact absolute
 path and `ORCHESTRIX_HYBRID_CURL_SHA256` to its approved file digest. Select
-`hybrid-required` in a signed qualified gateway envelope or through
-`ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY`. The handler permits one fresh HTTP/1.1
+`hybrid-required` in a signed qualified gateway envelope. The handler permits one fresh HTTP/1.1
 TLS 1.3 transfer on `X25519MLKEM768`, verifies the peer before application
 bytes, and has independent redirect, proxy, resumption and reuse restrictions.
 A signed gateway's leaf pin applies to its issuer connection. The direct signed
 provider connection has independently verified endpoint hostname and trust.
 Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hybrid-transport.md)
+
+Managed Jira and GitHub sync uses `ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY=compatible`
+by default. The scheduler checks current source authority for each request. A
+WorkSources deployment selecting `hybrid-required` with the installed bridge
+denies sync before native transfer. The bridge requires a qualified, versioned
+pre-request authority handoff to support this operation. The strict gateway path
+continues to use its existing configuration. [Source invocation](../verification/v06-work-source-invocation.md)
 
 The qualification build linked exact libcurl 8.23.0 and OpenSSL 4.1.1. The
 deployment input record covers source, licence and local runtime dependencies.
