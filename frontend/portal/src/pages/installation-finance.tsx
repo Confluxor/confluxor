@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { utcTimestamp, ApiError, id, query, record, rows, sameId, uuid, version } from '../api';
+import { accessDenied, utcTimestamp, ApiError, id, query, record, rows, sameId, uuid, version } from '../api';
 import { useRead } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
@@ -39,7 +39,7 @@ export function InstallationFinance({canManage=false}:{canManage?:boolean}) {
   const [cursors,setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
   const view = useRead('/api/v1/platform/finance'+query({limit:pageSize,after}),value => financePage(value,after));
-  if (view.error instanceof ApiError && [401,403,404].includes(view.error.status)) return null;
+  if (accessDenied(view.error)) return null;
   const page = view.error ? undefined : view.data;
   const next = page?.nextAfter;
   return <Panel title="Global financial accounts" actions={<button type="button" onClick={() => void view.refetch()}>Refresh financial accounts</button>}>

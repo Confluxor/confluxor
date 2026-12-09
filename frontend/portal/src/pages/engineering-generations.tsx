@@ -1,7 +1,7 @@
 import { engineeringChanges } from './installation-grants';
 export { engineeringChanges, engineeringRead } from './installation-grants';
 import { useRef, useState } from 'react';
-import { ApiError, digest, record, rows, sameId, uuid, version } from '../api';
+import { accessDenied, ApiError, digest, record, rows, sameId, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
 import { Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
@@ -88,7 +88,7 @@ function GenerationSelection({state,grants,actor}:{state:Managed;grants:Set<stri
 }
 export function EngineeringGenerations({grants,actor}:{grants:Set<string>;actor:string}) {
   const view=useRead(path+'generations',engineeringState);
-  if(view.error instanceof ApiError && [401,403,404].includes(view.error.status)) return null;
+  if(accessDenied(view.error)) return null;
   const state=view.data;
   return <Panel title="Engineering generations"><Feedback pending={view.isFetching} error={view.error}/>
     {!view.error && state?.owner==='deployment' && <p>The deployment owns engineering configuration.</p>}

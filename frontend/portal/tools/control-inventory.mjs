@@ -6,7 +6,7 @@ import ts from 'typescript';
 const source = new URL('../src/', import.meta.url).pathname;
 const target = new URL('../../../docs/frontend/v06.1/control-inventory.json', import.meta.url);
 const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import.meta.url);
-const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','summary']);
+const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
   WorkspaceProviderDelegations:['workspace.provider-delegation'], DelegationAdmin:['workspace.provider-delegation'],
@@ -24,7 +24,7 @@ const bindings = {
   PersonalProviderEvidence:['engineer.personal-provider-evidence'], PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],
   InstallationInfrastructure:['platform.installation-infrastructure'], FoundationalRules:['platform.installation-governance'], InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
-  PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
+  PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'], Refresh:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],
   Paged:['engineer.task-list','engineer.runs','workspace.backlog','workspace.sources','workspace.mapping','workspace.recovery','workspace.members'],
   DateWindow:['workspace.execution','workspace.provider','workspace.funds','workspace.member-usage','engineer.cost','workspace.quality'],

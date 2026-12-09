@@ -1,4 +1,4 @@
-import { utcTimestamp, ApiError, digest, record, rows, uuid } from '../api';
+import { accessDenied, utcTimestamp, ApiError, digest, record, rows, uuid } from '../api';
 import { useRead } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
@@ -36,7 +36,7 @@ export function foundationalRules(value:unknown) {
 
 export function FoundationalRules() {
   const view=useRead('/api/v1/platform/governance/rules',foundationalRules);
-  if(view.error instanceof ApiError && [401,403,404].includes(view.error.status))return null;
+  if(accessDenied(view.error))return null;
   return <Panel title="Foundational safeguards" actions={<button type="button" onClick={()=>void view.refetch()}>Refresh safeguards</button>}>
     <Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <><p>These rules are ineligible for exceptions under policy version 1.</p>
@@ -46,7 +46,7 @@ export function FoundationalRules() {
 
 export function InstallationGovernance() {
   const view = useRead('/api/v1/platform/governance', auditEvidence);
-  if (view.error instanceof ApiError && [401,403,404].includes(view.error.status)) return null;
+  if (accessDenied(view.error)) return null;
   const data = view.error ? undefined : view.data;
   return <Panel title="Recent installation governance decisions" actions={<button type="button" onClick={() => void view.refetch()}>Refresh decisions</button>}>
     <Feedback error={view.error} pending={view.isPending}/>

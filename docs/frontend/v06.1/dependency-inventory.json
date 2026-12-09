@@ -450,15 +450,6 @@
     "integrity": "sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw=="
   },
   {
-    "path": "node_modules/@tanstack/react-query",
-    "version": "5.108.6",
-    "license": "MIT",
-    "development": false,
-    "optional": false,
-    "resolved": "https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.108.6.tgz",
-    "integrity": "sha512-kPEd8Vx2KoF80G7PhIdTJ3FHGGLtg9lUgIH4E92HlxCCIit8sa3GuKejEo4V2jezU7ebv3rmRuKMinAYXz+jPA=="
-  },
-  {
     "path": "node_modules/@testing-library/dom",
     "version": "10.4.2",
     "license": "MIT",

@@ -52,6 +52,8 @@ export class ApiError extends Error {
   constructor(readonly status: number, message = errors[status] ?? 'Request unavailable.') { super(message); }
 }
 
+export const accessDenied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
+
 export async function bounded(url: string | URL, init: RequestInit = {}, maxBytes = 1_048_576) {
   const signal = AbortSignal.any([AbortSignal.timeout(15_000), ...(init.signal ? [init.signal] : [])]);
   const response = await fetch(url, {

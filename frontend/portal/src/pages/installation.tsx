@@ -1,4 +1,4 @@
-import { ApiError, record, rows, version } from '../api';
+import { accessDenied, ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 import { recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
@@ -61,7 +61,7 @@ export function registeredProviders(value: unknown) {
 
 function Providers({discover}:{discover:boolean}) {
   const view = useRead('/api/v1/platform/providers', registeredProviders);
-  if (withdrawn(view.error)) return null;
+  if (accessDenied(view.error)) return null;
   return <Panel title="Registered providers"><Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <Table caption="Registered providers" data={view.data} columns={[
       {key:'id',title:'Provider'}, {key:'enabled',title:'Enabled at startup'}, {key:'configuredModel'}, {key:'modelDiscovery'}, {key:'funding'}, {key:'location'},
@@ -71,10 +71,9 @@ function Providers({discover}:{discover:boolean}) {
   </Panel>;
 }
 
-function withdrawn(error: Error | null) { return error instanceof ApiError && [401,403,404].includes(error.status); }
 function Health() {
   const view = useRead('/api/v1/platform/observability', observedHealth);
-  if (withdrawn(view.error)) return null;
+  if (accessDenied(view.error)) return null;
   return <Panel title="Installation health"><Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <><Facts data={{ready:view.data.ready, observedAtUtc:view.data.observedAtUtc}}/>
       {view.data.measurement ? <Facts data={view.data.measurement}/> : <p>No retained worker measurement.</p>}</>}
@@ -82,7 +81,7 @@ function Health() {
 }
 function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) {
   const view = useRead('/api/v1/platform/configuration', deploymentSettings);
-  if (withdrawn(view.error)) return null;
+  if (accessDenied(view.error)) return null;
   return <Panel title="Installation startup configuration"><Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <>
       <Facts data={view.data} fields={['owner','revision','admissionEnabled','dispatchEnabled','publicationEnabled','restartRequired']}/>

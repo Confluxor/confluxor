@@ -1,4 +1,4 @@
-import { utcTimestamp,ApiError,digest,record} from '../api';
+import { accessDenied, utcTimestamp,ApiError,digest,record} from '../api';
 import {useRead} from '../session';
 import {Facts,Feedback,Panel} from '../ui';
 
@@ -34,7 +34,7 @@ export function infrastructure(raw:unknown) {
 }
 export function InstallationInfrastructure() {
   const view=useRead('/api/v1/platform/infrastructure',infrastructure);
-  if(view.error instanceof ApiError && [401,403,404].includes(view.error.status))return null;
+  if(accessDenied(view.error))return null;
   return <Panel title="Installation infrastructure" actions={<button type="button" onClick={()=>void view.refetch()}>Refresh infrastructure</button>}>
     <Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <>

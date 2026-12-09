@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {ApiError,digest,id,record,sameId,uuid} from '../api';
+import {accessDenied,ApiError,digest,id,record,sameId,uuid} from '../api';
 import {useAction,useRead} from '../session';
 import {Confirm,Feedback,Panel} from '../ui';
 
@@ -35,7 +35,7 @@ function ProviderRestriction({policy,path}:{policy:Policy;path:string}) {
   const prior=useRef<Intent|null>(null);
   const change=useAction<ReturnType<typeof providerReceipt>>();
   const same=policy.allowed!==null && allow.join(',')===policy.allowed.join(',');
-  const denied=change.error instanceof ApiError && [401,403,404].includes(change.error.status);
+  const denied=accessDenied(change.error);
   if(denied)return <Feedback error={change.error}/>;
   function save() {
     const previous=prior.current;

@@ -1,6 +1,6 @@
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
+import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
 import { membership, principal, signIn, type Membership } from './auth';
 import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
@@ -8,10 +8,10 @@ import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
 import {BillingAuthority,billingGrant} from './pages/billing-reconciliation';
 import { useInstallation } from './pages/installation-access';
+import { PersonalSetup } from './pages/personal-setup';
 import { PageBoundary } from './page-boundary';
 
 const InstallationAdministration = deferredPanel(panels => panels.InstallationAdministration);
-const PersonalSetup = deferredPanel(panels => panels.PersonalSetup);
 const WorkspaceProviders = deferredPanel(panels => panels.WorkspaceProviders);
 const WorkspaceDirectory = deferredPanel(panels => panels.WorkspaceDirectory);
 const WorkspaceSettings = deferredPanel(panels => panels.WorkspaceSettings);
@@ -97,15 +97,7 @@ function Portal({ current }: { current: Route }) {
     setLogin({ busy: false, error: message ? new Error(message) : undefined });
   };
   useEffect(() => {
-    const discard = () => {
-      holder.current?.abort();
-      holder.current = null;
-      setUser(null);
-      setKnown([]);
-      setActiveGrant(null);
-      setTarget('');
-      setLogin({ busy: false });
-    };
+    const discard = () => logout();
     window.addEventListener('pagehide', discard);
     return () => { holder.current?.abort(); window.removeEventListener('pagehide', discard); };
   }, []);
@@ -194,7 +186,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
             try {
               await checkAdmin(workspacePath(workspace) + '/members?limit=1', rows);
             } catch (reason) {
-              if (!(reason instanceof ApiError) || ![401, 403, 404].includes(reason.status)) throw reason;
+              if (!accessDenied(reason)) throw reason;
               grant = { ...grant, administrator: false };
             }
           }
