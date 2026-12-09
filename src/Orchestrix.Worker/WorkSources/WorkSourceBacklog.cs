@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Orchestrix.Core.Observability;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
@@ -34,16 +32,21 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     public Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, CancellationToken token, bool reconcile = false) =>
         SyncAsync(key, actor, () => true, token, reconcile);
 
+    internal bool HasDurableDecisions => storage is IWorkSourceDecisionStore;
+
     public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, Func<bool> hasCurrentIdentity,
         CancellationToken token, bool reconcile = false, Func<bool>? mayStart = null)
     {
-        if (mayStart?.Invoke() == false || CredentialEpoch?.Invoke() == false ||
-            !hasCurrentIdentity() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
+        bool Authorized() => mayStart?.Invoke() != false && CredentialEpoch?.Invoke() != false && hasCurrentIdentity();
+        if (!Authorized() || !sources.TryGetValue(key, out var adapter)) return new(SchedulingStatus.Denied);
         if (!inFlight.TryAdd(key, 0)) return new(SchedulingStatus.Conflict);
         try
         {
-            var tx = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock);
-            if (tx.ReadWorkSource(key, actor) is not { } checkpoint) return new(SchedulingStatus.Denied);
+            var durable = storage as IWorkSourceDecisionStore;
+            async Task<WorkSourceCheckpoint?> ReadCheckpoint() => durable != null
+                ? await durable.ReadWorkSourceCheckpointAsync(key, actor, adapter.Registration.Binding, token)
+                : SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock).ReadWorkSource(key, actor);
+            if (await ReadCheckpoint() is not { } checkpoint) return new(SchedulingStatus.Denied);
             if (checkpoint.RetryAt is { } retry && retry > clock.GetUtcNow()) return new(SchedulingStatus.Deferred, retry);
 
             var requestedAt = clock.GetUtcNow();
@@ -54,9 +57,15 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             var request = Guid.NewGuid();
             // Evidence identifies the approved connection and policy without copying the cursor,
             // raw source identifiers, response contents, or delegated credentials.
-            var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adapter.Registration.Binding)));
-            await RecordAsync(GovernanceOutcome.Allowed, null);
-            if (storage is IScopedGovernanceJournal)
+            var decision = new WorkSourceDecision(key, actor, checkpoint.Version, request, adapter.Registration.Binding,
+                reconcile, requestedAt, since);
+            if (durable != null)
+            {
+                var grant = await durable.DecideWorkSourceAsync(decision, null, Authorized, token);
+                if (grant != SchedulingStatus.Applied) return new(grant);
+            }
+            else await RecordAsync(GovernanceOutcome.Allowed, null);
+            if (durable == null && storage is IScopedGovernanceJournal)
             {
                 var current = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
                     .ReadWorkSource(key, actor);
@@ -66,49 +75,43 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                     return new(SchedulingStatus.Conflict);
                 }
             }
-            if (mayStart?.Invoke() == false || CredentialEpoch?.Invoke() == false || !hasCurrentIdentity())
+            if (!Authorized())
             {
                 await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied);
                 return new(SchedulingStatus.Denied);
             }
             WorkSourcePage page;
             try { page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            catch (Exception)
             {
                 using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await RecordAsync(GovernanceOutcome.Unconfirmed, null, recording.Token);
                 throw;
             }
             using var import = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var status = await storage.TransactAsync(transaction =>
+            SchedulingStatus status;
+            if (durable != null)
+                status = await durable.DecideWorkSourceAsync(decision, page, Authorized, import.Token);
+            else
             {
-                if (!hasCurrentIdentity()) return SchedulingStatus.Denied;
-                var result = transaction.ApplyWorkSourcePage(key, actor, checkpoint.Version, page, requestedAt, since);
-                // A malformed provider page must not preserve apparently actionable work.
-                return result == SchedulingStatus.Denied && transaction.ReadWorkSource(key, actor) is not null
-                    ? transaction.ApplyWorkSourcePage(key, actor, checkpoint.Version,
-                        new([], Availability: IssueAvailability.Inaccessible), requestedAt, since)
-                    : result;
-            }, import.Token);
-            await RecordAsync(status switch
-            {
-                SchedulingStatus.Applied => GovernanceOutcome.Resolved,
-                SchedulingStatus.Denied => GovernanceOutcome.Denied,
-                _ => GovernanceOutcome.Conflict
-            }, status, import.Token);
+                status = await storage.TransactAsync(tx => decision.Import(tx, Authorized(), page), import.Token);
+                await RecordAsync(status switch
+                {
+                    SchedulingStatus.Applied => GovernanceOutcome.Resolved,
+                    SchedulingStatus.Denied => GovernanceOutcome.Denied,
+                    _ => GovernanceOutcome.Conflict
+                }, status, import.Token);
+            }
+            if (!Authorized()) return new(SchedulingStatus.Denied);
             if (status != SchedulingStatus.Applied) return new(status);
+            var committed = await ReadCheckpoint();
+            if (committed == null || !Authorized()) return new(SchedulingStatus.Denied);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
-            var committed = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock)
-                .ReadWorkSource(key, actor);
-            return committed is null ? new(SchedulingStatus.Denied) :
-                new(status, More: committed.Cursor is not null,
-                    Unavailable: committed.Availability != IssueAvailability.Visible);
+            return new(status, More: committed.Cursor is not null, Unavailable: committed.Availability != IssueAvailability.Visible);
 
             Task RecordAsync(GovernanceOutcome outcome, SchedulingStatus? result, CancellationToken? recording = null) =>
                 storage is IScopedGovernanceJournal journal
-                ? journal.AppendGovernanceAsync(new OperationalEvent(0, 1, "source-authority", key.Workspace, null, null, null,
-                    null, null, key.Connection, checkpoint.Version, null, (int?)result, clock.GetUtcNow(), default, null, null)
-                    { Governance = new(GovernanceRule.SourceAuthority, outcome, request, actor, PolicyDigest: policy) }, recording ?? token)
+                ? journal.AppendGovernanceAsync(decision.Evidence(outcome, result, clock.GetUtcNow()), recording ?? token)
                 : Task.CompletedTask;
         }
         finally

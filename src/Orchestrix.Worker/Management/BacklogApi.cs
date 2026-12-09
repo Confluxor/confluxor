@@ -31,6 +31,7 @@ public static class BacklogApi
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
+            if (!backlog.HasDurableDecisions) return Results.NotFound();
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             WorkSourceSyncResult result;
             try
