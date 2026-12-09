@@ -229,9 +229,10 @@ public static class ManagementHost
             var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
             var workerCount = engineeringFile is null ? 0 : ReadInteger("ENGINEERING_WORKERS", 1, 1, 32);
             var runtimeTelemetry = observabilityFile is null ? null : new RuntimeTelemetry(
-                RuntimeTelemetryConfiguration.Load(observabilityFile), AbsolutePath("STATE_DIR"), workerCount,
+                RuntimeTelemetryConfiguration.Load(observabilityFile, out var currentObservability), AbsolutePath("STATE_DIR"), workerCount,
                 database, scheduling as IOperationalEventDeliveryStore, () => engineeringProviders?.ListRegistered()
-                    .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [])
+                    .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [],
+                currentExport: () => currentObservability() && epoch?.Current() != false)
                 { ManagementReadiness = () => queue.Ready };
 
             var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
