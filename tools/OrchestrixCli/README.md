@@ -117,3 +117,5 @@ An engineer investigating an authorized run uses `observe run TASK RUN`. To retr
 Workspace administrators can use `recovery list` and `recovery resolve JOB DISPATCH VERSION` to apply an existing coordinator receipt after an interrupted settlement. The server rechecks authority, identifiers and evidence. [Operator procedure and unresolvable cases](../../docs/verification/v05-recovery.md)
 
 With an authenticated user token, run `workspace list`, `platform capabilities`, `platform observability` or `platform configuration` before selecting a workspace. [Installation authority and configuration](../../docs/frontend/v06.1/integrated-management.md)
+
+An installation financial administrator can use `platform finance` to read global funding accounts. For an account with managed USD ceilings enabled, use `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING`. Use the account UUID and version from the funding page, a fresh operation UUID and an exact decimal amount. After a lost response, retry the same operation and values. The scheduler enforces committed exposure and the operator-declared ceiling.

@@ -83,6 +83,24 @@ foreach (var change in new[] { "stage","activate","rollback" })
 }
 Check(await lifecycle.ExecuteAsync(["platform","engineering","stage",owner.ToString(),"2",digest,"invalid-id"],true,true) != 0 &&
     lifecycleHandler.Calls == 6,"invalid generation is refused before transmission");
+using var funding = new FundingHandler(owner,member);
+using var fundingHttp = new HttpClient(funding);
+var fundingCli = new EngineerClient(fundingHttp,new Uri("https://management.invalid"),output);
+fundingCli.SignIn("synthetic-fixture");
+string[] ceiling = ["platform","ceiling",owner.ToString(),member.ToString(),"5","9007199254740993.000001"];
+Check(await fundingCli.ExecuteAsync(ceiling,true,true) == 0 && funding.Calls == 1,
+    "headless ceiling retains the reviewed amount and exact account version");
+foreach (var (position, replacement) in new (int,string)[] { (2,"invalid"), (3,Guid.Empty.ToString()), (4,"-1"),
+    (4,long.MaxValue.ToString()), (5,"1e6"), (5,"00.1"), (5,"1.0000001"), (5,"1000000000000000000000001"),
+    (5,"999999999999999999999999.123456"), (5,"") })
+{
+    var invalid = ceiling.ToArray();
+    invalid[position] = replacement;
+    Check(await fundingCli.ExecuteAsync(invalid,true,true) != 0 && funding.Calls == 1,
+        "malformed or inexact ceiling refused before transmission");
+}
+Check(await fundingCli.ExecuteAsync([..ceiling,"--poll","2"],true,true) != 0 && funding.Calls == 1,
+    "mutating financial commands cannot be polled");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
 
 void Check(bool condition, string label)
@@ -175,5 +193,22 @@ sealed class LifecycleHandler : HttpMessageHandler
             !value.GetProperty("publicationEnabled").GetBoolean() || value.GetProperty("disabledProviders")[0].GetString() != "model-a" :
             value.ValueKind != JsonValueKind.Null) throw new InvalidDataException("Lifecycle policy payload.");
         return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}",Encoding.UTF8,"application/json") };
+    }
+}
+
+sealed class FundingHandler(Guid operation,Guid account) : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        Calls++;
+        using var payload = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
+        var body = payload.RootElement;
+        if (request.Method != HttpMethod.Post || request.RequestUri!.PathAndQuery != "/api/v1/platform/finance/ceiling" ||
+            request.Headers.Authorization?.Parameter != "synthetic-fixture" || body.EnumerateObject().Count() != 5 ||
+            body.GetProperty("account").GetGuid() != account || body.GetProperty("operation").GetGuid() != operation ||
+            body.GetProperty("version").GetInt32() != 1 || body.GetProperty("expectedVersion").GetInt64() != 5 ||
+            body.GetProperty("ceiling").GetString() != "9007199254740993.000001") throw new InvalidDataException("Ceiling request.");
+        return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}", Encoding.UTF8,"application/json") };
     }
 }
