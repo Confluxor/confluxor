@@ -21,12 +21,20 @@ public sealed class QueueState : IDisposable
     private bool failed;
 
     private readonly CredentialEpochFence? epoch;
+    private readonly bool requireCoordinatedEpoch;
 
     public QueueState(string directory, int capacity) : this(directory, capacity, null) { }
 
+    internal static QueueState OpenHosted(string directory, int capacity, CredentialEpochFence? epoch) =>
+        new(directory, capacity, epoch, requireCoordinatedEpoch: true);
+
     internal QueueState(string directory, int capacity, CredentialEpochFence? epoch)
+        : this(directory, capacity, epoch, requireCoordinatedEpoch: false) { }
+
+    private QueueState(string directory, int capacity, CredentialEpochFence? epoch, bool requireCoordinatedEpoch)
     {
         this.epoch = epoch;
+        this.requireCoordinatedEpoch = requireCoordinatedEpoch;
         if (capacity is < 1 or > 4096 || !Path.IsPathFullyQualified(directory))
             throw new InvalidOperationException("Invalid management state configuration.");
         var root = new DirectoryInfo(Path.GetFullPath(directory));
@@ -144,7 +152,12 @@ public sealed class QueueState : IDisposable
     private bool TrySave(Dictionary<Guid, QueueEntry> next)
     {
         IDisposable? lease;
-        try { lease = epoch?.HoldDiagnosticOperation(); }
+        try
+        {
+            // The hosted writer must order snapshot publication with the coordinator even
+            // when the epoch does not configure a managed listener.
+            lease = requireCoordinatedEpoch ? epoch?.HoldActiveEpoch() : epoch?.HoldDiagnosticOperation();
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             // The coordinator may be fencing or holding the exclusive gate.
