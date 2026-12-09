@@ -48,13 +48,14 @@ export function runtimeHistory(raw:unknown){
   if(!['unavailable','awaiting-sample','retained'].includes(String(state)) || typeof state!=='string' ||
     (state==='unavailable'?sampleIntervalSeconds!==null:typeof sampleIntervalSeconds!=='number' || !Number.isSafeInteger(sampleIntervalSeconds) || sampleIntervalSeconds<1))
     throw invalid();
-  let previous=-Infinity;
+  let previous='';
   const samples=rows(page.samples).map(row=>{
     const {observedAtUtc}=row;
     if(!stamp(observedAtUtc))throw invalid();
-    const millis=Date.parse(observedAtUtc);
-    if(millis<=previous)throw invalid();
-    previous=millis;
+    const fraction=/\.(\d+)/.exec(observedAtUtc)?.[1]??'';
+    const instant=observedAtUtc.slice(0,19)+'.'+fraction.padEnd(7,'0');
+    if(instant<previous)throw invalid();
+    previous=instant;
     return {observedAtUtc,cpuCores:measured(row.cpuCores,false),residentBytes:measured(row.residentBytes,true),
       queued:measured(row.queued,true),running:measured(row.running,true),reconciliation:measured(row.reconciliation,true)};
   });
