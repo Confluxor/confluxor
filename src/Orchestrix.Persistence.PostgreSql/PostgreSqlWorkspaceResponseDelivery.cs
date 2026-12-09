@@ -15,6 +15,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
         var scope = projection switch
         {
+            WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),
             WorkspaceProjection.ReconciliationPage r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.After:N}/{r.Limit}"),
             WorkspaceProjection.ReconciliationReceipt r => FormattableString.Invariant($"workspace:admin/reconciliation/{r.Workspace:N}/{r.Job:N}/{r.Dispatch:N}/{r.Version}"),
@@ -28,6 +29,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         };
         var workspace = projection switch
         {
+            WorkspaceProjection.EngineeringOutput e => e.Workspace,
             WorkspaceProjection.ReconciliationPage r => r.Workspace,
             WorkspaceProjection.ReconciliationReceipt r => r.Workspace,
             WorkspaceProjection.History h => h.Workspace,
@@ -37,8 +39,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
-        var rule = projection is WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt
-            ? GovernanceRule.FinancialAuthority : GovernanceRule.MembershipAuthority;
+        var rule = projection switch
+        {
+            WorkspaceProjection.EngineeringOutput => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt => GovernanceRule.FinancialAuthority,
+            _ => GovernanceRule.MembershipAuthority
+        };
         var attribution = new GovernanceAttribution(rule, GovernanceOutcome.Unconfirmed, request, actor, digest,
             HashPersonal(scope+"/v1")) { Recipient=actor };
         await RecordGovernanceDecisionAsync(attribution, SecurityDecision.AuthorityAllowed, token);
@@ -124,6 +130,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
     {
         switch (scope)
         {
+            case WorkspaceProjection.EngineeringOutput e:
+                var authority = await ReadBacklogAuthorityAsync(db,e.Workspace,e.TaskId,actor,ct);
+                var grant = authority == null ? null : (await ReadEngineeringRunAsync(db,e.Run,ct)).AuthorizedOutput(authority);
+                return grant is { } accepted && accepted.Dispatch==e.Dispatch && accepted.Mode==e.Mode
+                    ? SchedulingStatus.Applied : SchedulingStatus.Denied;
             case WorkspaceProjection.Directory d when d.MaximumRows is > 0 and <= 101:
                 var rows = await ReadDirectoryPageAsync(db, actor, d.After, d.MaximumRows, ct);
                 if (!rows.SequenceEqual(d.Page.Entries.Select(e => e.Membership))) return SchedulingStatus.Conflict;

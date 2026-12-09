@@ -29,7 +29,11 @@ internal static class EngineeringWorkflowApi
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             var (result, output) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effect.Token,
                 () => Actor(context) == actor);
-            return Actor(context) == actor ? Reply(result, output) : Results.Unauthorized();
+            if (Actor(context) != actor) return Results.Unauthorized();
+            if (output == null) return Reply(result);
+            if (result.Status == SchedulingStatus.NotFound || result.Reason == SchedulingReason.PolicyDenied || result.Job?.DispatchId is not { } dispatch)
+                return Results.NotFound();
+            return await SendOutput(context,workspace,task,run,actor,dispatch,output,result);
         });
 
         app.MapGet(route + "/graph", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -43,13 +47,9 @@ internal static class EngineeringWorkflowApi
         app.MapGet(route + "/output", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
-            var output = await workflows.ReadOutputAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted);
-            return output switch
-            {
-                EngineeringModeOutput.Analysis analysis => Results.Json(analysis, EngineeringOutputJson.Default.Analysis),
-                EngineeringModeOutput.Assistance assistance => Results.Json(assistance, EngineeringOutputJson.Default.Assistance),
-                _ => (IResult)Results.NotFound()
-            };
+            var output = await workflows.ReadOutputDisclosureAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted);
+            return output == null ? Results.NotFound() :
+                await SendOutput(context,workspace,task,run,actor,output.Dispatch,output.Output,null);
         });
         app.MapPost(route + "/cancel", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
@@ -135,6 +135,33 @@ internal static class EngineeringWorkflowApi
             return Results.Json(new { State = result.State.ToString(), result.PullRequest }, statusCode: status);
         }
 
+        async Task<IResult> SendOutput(HttpContext context, Guid workspace, Guid task, Guid run, ApiActor actor,
+            Guid dispatch, EngineeringModeOutput output, SchedulingResult? result)
+        {
+            if (workflows.ResponseDelivery is not { } storage) return Results.StatusCode(503);
+            var scope = new WorkspaceProjection.EngineeringOutput(workspace,task,run,dispatch,
+                output is EngineeringModeOutput.Analysis ? WorkflowMode.Analyze : WorkflowMode.Assist,result != null);
+            bool Current() => Actor(context) == actor;
+            context.Response.Headers.CacheControl = "no-store";
+            if (result != null) context.Response.StatusCode = ReplyCode(result, hasOutput:true);
+            return (output,result) switch
+            {
+                (EngineeringModeOutput.Analysis a,null) =>
+                    await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,a,EngineeringOutputJson.Default.Analysis),
+                (EngineeringModeOutput.Assistance a,null) =>
+                    await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,a,EngineeringOutputJson.Default.Assistance),
+                (EngineeringModeOutput.Analysis a,{} r) =>
+                    await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,
+                        new EngineeringResponse<EngineeringModeOutput.Analysis>(r.Status.ToString(),r.Reason.ToString(),ReplyState(r),a),
+                        EngineeringOutputJson.Default.AnalysisResponse),
+                (EngineeringModeOutput.Assistance a,{} r) =>
+                    await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,
+                        new EngineeringResponse<EngineeringModeOutput.Assistance>(r.Status.ToString(),r.Reason.ToString(),ReplyState(r),a),
+                        EngineeringOutputJson.Default.AssistanceResponse),
+                _ => Results.NotFound()
+            };
+        }
+
         ApiActor? PublicationActor(HttpContext context) => identity.Authorize(context.Request.Headers.Authorization,
             "workflow:approve-publication", ApiIdentityKind.User, transport(context));
 
@@ -145,30 +172,32 @@ internal static class EngineeringWorkflowApi
     private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||
         context.Request.Headers.ContainsKey("Transfer-Encoding");
 
-    private static IResult Reply(SchedulingResult result, EngineeringModeOutput? output = null)
+    private static string? ReplyState(SchedulingResult result) =>
+        result.Job is {State:ScheduledState.Completed} && result.Status == SchedulingStatus.Denied ? "Failed" : result.Job?.State.ToString();
+
+    private static int ReplyCode(SchedulingResult result, bool hasOutput) => result.Status switch
+    {
+        SchedulingStatus.Applied when hasOutput => StatusCodes.Status200OK,
+        SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred => StatusCodes.Status202Accepted,
+        SchedulingStatus.Conflict => StatusCodes.Status409Conflict,
+        _ => StatusCodes.Status422UnprocessableEntity
+    };
+
+    private static IResult Reply(SchedulingResult result)
     {
         if (result.Status == SchedulingStatus.NotFound || result.Reason == SchedulingReason.PolicyDenied)
             return Results.NotFound();
-        var code = result.Status switch
-        {
-            SchedulingStatus.Applied when output is not null => StatusCodes.Status200OK,
-            SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred =>
-                StatusCodes.Status202Accepted,
-            SchedulingStatus.Conflict => StatusCodes.Status409Conflict,
-            _ => StatusCodes.Status422UnprocessableEntity
-        };
-        return Results.Json(new
-        {
-            Status = result.Status.ToString(),
-            Reason = result.Reason.ToString(),
-            State = result.Job is { State: ScheduledState.Completed } && result.Status == SchedulingStatus.Denied
-                ? "Failed" : result.Job?.State.ToString(),
-            Output = (object?)output
-        }, statusCode: code);
+        return Results.Json(new EngineeringResponse<string>(result.Status.ToString(),result.Reason.ToString(),ReplyState(result),null),
+            EngineeringOutputJson.Default.StatusResponse,statusCode:ReplyCode(result, hasOutput:false));
     }
 }
 
 
+internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<EngineeringModeOutput.Analysis>), TypeInfoPropertyName="AnalysisResponse")]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<EngineeringModeOutput.Assistance>), TypeInfoPropertyName="AssistanceResponse")]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<string>), TypeInfoPropertyName="StatusResponse")]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringRunGraph))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Analysis))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Assistance))]

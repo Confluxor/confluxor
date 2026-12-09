@@ -7,6 +7,8 @@ namespace Orchestrix.Core.Scheduling;
 public abstract record WorkspaceProjection
 {
     private WorkspaceProjection() { }
+    public sealed record EngineeringOutput(Guid Workspace, Guid TaskId, Guid Run, Guid Dispatch,
+        Orchestrix.Core.Workflows.WorkflowMode Mode, bool Continuation) : WorkspaceProjection;
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;
     public sealed record Membership(WorkspaceMembership View) : WorkspaceProjection;
     public sealed record ReconciliationPage(Guid Workspace, Guid After, int Limit, ImmutableArray<ReconciliationCase> Rows) : WorkspaceProjection;
