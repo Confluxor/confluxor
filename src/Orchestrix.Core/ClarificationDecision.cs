@@ -48,8 +48,9 @@ public sealed record ClarificationDecision(Guid Request,Guid Job,Guid Actor,long
             System.Text.Encoding.UTF8.GetBytes($"clarification-authority/v1/{Change.GetType().Name}/{RequireMembership}")));
         var workspace=allowed && Guid.TryParse(Scope.Workspace,out var w) ? w : (Guid?)null;
         var task=allowed && Guid.TryParse(Scope.Task,out var t) ? t : (Guid?)null;
+        // The security event carries the version through typed attribution and the exact command seal.
         return new OperationalEvent(0,1,"security-decision",workspace,task,null,allowed ? Job : null,null,null,null,
-            allowed ? Version : null,(int)(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied),
+            null,(int)(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied),
             (int)result.Reason,observed,default,null,null)
             {Governance=new(GovernanceRule.ClarificationAuthority,outcome,Request,Actor,
                 ArtifactDigest:CommandDigest,PolicyDigest:policy,
