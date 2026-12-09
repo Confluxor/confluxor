@@ -57,6 +57,7 @@ CRITICAL_MODULES = {
     "src/pages/configuration-plan.tsx": "versioned deployment configuration previews",
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
     "src/pages/installation-governance.tsx": "scope-bound retained installation decisions",
+    "src/pages/funding-ceiling.tsx": "exact USD ceilings with current installation authority",
     "src/pages/installation-finance.tsx": "exact global resource amounts",
     "src/pages/installation.tsx": "installation-level authority and projections",
     "src/main.tsx": "portal bootstrap",

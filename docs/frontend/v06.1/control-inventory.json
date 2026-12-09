@@ -1647,10 +1647,40 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "808f43a52ecc-1",
+      "component": "FundingCeiling",
+      "source": "pages/funding-ceiling.tsx",
+      "line": 35,
+      "element": "input",
+      "labelHint": "<input type=\"text\" inputMode=\"decimal\" maxLength={31} value={amount} onChange={e=>setAmount(e.target.value)}/>",
+      "capabilityIds": [
+        "platform.finance-ceiling"
+      ],
+      "authoredScenarios": [
+        "funding-ceiling.unit.tsx and test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2819c7a38a66-1",
+      "component": "FundingCeiling",
+      "source": "pages/funding-ceiling.tsx",
+      "line": 37,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Change financial ceiling\" disabled={!valid} action={apply}>",
+      "capabilityIds": [
+        "platform.finance-ceiling"
+      ],
+      "authoredScenarios": [
+        "funding-ceiling.unit.tsx and test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "4c1ed04d86ee-1",
       "component": "InstallationFinance",
       "source": "pages/installation-finance.tsx",
-      "line": 40,
+      "line": 46,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
       "capabilityIds": [
@@ -1665,7 +1695,7 @@
       "id": "76f880d9135d-1",
       "component": "InstallationFinance",
       "source": "pages/installation-finance.tsx",
-      "line": 48,
+      "line": 56,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0,-1))}>",
       "capabilityIds": [
@@ -1680,7 +1710,7 @@
       "id": "f3d6cd05bd18-1",
       "component": "InstallationFinance",
       "source": "pages/installation-finance.tsx",
-      "line": 49,
+      "line": 57,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>",
       "capabilityIds": [

@@ -2355,6 +2355,51 @@
           "test_integrated_engineering_generation_restart_and_rollback"
         ]
       }
+    },
+    {
+      "id": "platform.finance-ceiling",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.finance.read/manage and corresponding platform:finance:read/manage scopes; approved global USD account and deployment opt-in",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Confirm a versioned effective ceiling for one global account within its declared capacity and previously established exposure.",
+      "endpoint": "GET /api/v1/platform/finance; POST /api/v1/platform/finance/ceiling",
+      "request": "Exact operation, account, expected revision and decimal ceiling. No credentials or funding-provider requests.",
+      "response": "Operation and account IDs, actual new balance policy version and exact decimal ceiling.",
+      "expectedVisible": "Declared and effective ceilings, currency, consumed and reserved amounts and eligible controls.",
+      "durableState": "One attributed financial ceiling event for an accepted operation. The declared account capacity and existing spending are preserved.",
+      "financialConsequences": "Changes future available capacity within an existing USD account. No spend is created by the adjustment.",
+      "governanceEvidence": "Exact request, actor, deployment, financial account and version attributed in durable events.",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "funding-ceiling.unit.tsx and test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/funding-ceiling.unit.tsx :: submits an exact confirmed USD ceiling and refreshes the same durable account",
+          "tests/funding-ceiling.unit.tsx :: replays the exact financial operation after unavailable status and ignores a stale reject",
+          "tests/funding-ceiling.unit.tsx :: conceals adjustment when the account or grant is deployment-owned 0",
+          "tests/funding-ceiling.unit.tsx :: conceals adjustment when the account or grant is deployment-owned 1",
+          "tests/funding-ceiling.unit.tsx :: keeps lifecycle authorization scoped to a current matching financial read grant",
+          "tests/funding-ceiling.unit.tsx :: preserves amounts beyond JavaScript safe integer precision and less than one micro-unit margins"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "firefox :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "webkit :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "mobile :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     }
   ],
   "previousCandidate": {

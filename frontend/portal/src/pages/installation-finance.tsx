@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { ApiError, id, query, record, rows, sameId, uuid } from '../api';
+import { ApiError, id, query, record, rows, sameId, uuid, version } from '../api';
 import { useRead } from '../session';
 import { Feedback, Panel, Table } from '../ui';
+
+import { FundingCeiling, type ManagedAccount } from './funding-ceiling';
 
 const pageSize = 50;
 const resources = new Set(['MonetarySpend','PrepaidDebit','UsageCredits','SubscriptionPercent']);
@@ -24,13 +26,17 @@ export function financePage(value:unknown, after?:string) {
         !decimal(ceiling) || !decimal(consumed) || !decimal(reserved) ||
         !(startsAt === null || utc(startsAt)) || !(endsAt === null || utc(endsAt)) || (startsAt === null) !== (endsAt === null)) throw invalid();
     last = id(account.id);
-    return {id:last,resource,currency,quotaWindow,ceiling,consumed,reserved,startsAt,endsAt};
+    const baseline={id:last,resource,currency,quotaWindow,ceiling,consumed,reserved,startsAt,endsAt};
+    if (account.managed===undefined && account.version===undefined && account.declaredCeiling===undefined) return baseline;
+    if (typeof account.managed!=='boolean' || !version(account.version) || !decimal(account.declaredCeiling) ||
+        account.managed && (currency!=='USD' || !['MonetarySpend','PrepaidDebit'].includes(resource))) throw invalid();
+    return {...baseline,version:account.version,managed:account.managed,declaredCeiling:account.declaredCeiling};
   });
   if (page.nextAfter !== null && (!accounts.length || !sameId(page.nextAfter,last))) throw invalid();
   return {accounts,nextAfter:page.nextAfter === null ? null : last,observedAtUtc:page.observedAtUtc};
 }
 
-export function InstallationFinance() {
+export function InstallationFinance({canManage=false}:{canManage?:boolean}) {
   const [cursors,setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
   const view = useRead('/api/v1/platform/finance'+query({limit:pageSize,after}),value => financePage(value,after));
@@ -41,9 +47,11 @@ export function InstallationFinance() {
     <Feedback error={view.error} pending={view.isPending}/>
     {page && <>{page.accounts.length ? <Table caption="Global capacity accounts" data={page.accounts} columns={[
       {key:'id',title:'Account'}, {key:'resource',title:'Resource unit'}, {key:'currency'}, {key:'quotaWindow'},
-      {key:'ceiling'}, {key:'consumed'}, {key:'reserved'}, {key:'startsAt'}, {key:'endsAt'},
+      {key:'declaredCeiling',title:'Declared ceiling'}, {key:'ceiling',title:'Effective ceiling'}, {key:'version'}, {key:'consumed'}, {key:'reserved'}, {key:'startsAt'}, {key:'endsAt'},
     ]}/> : <p>No global accounts observed on this page.</p>}
       <p className="meta">Observed at <time dateTime={page.observedAtUtc}>{page.observedAtUtc}</time></p></>}
+    {canManage && !view.isFetching && page?.accounts.map(account=>'managed' in account && account.managed ?
+      <FundingCeiling key={account.id+'-'+account.version} account={account as ManagedAccount}/> : null)}
     <div className="actions">
       <button type="button" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0,-1))}>Previous accounts</button>
       <button type="button" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>More accounts</button>
