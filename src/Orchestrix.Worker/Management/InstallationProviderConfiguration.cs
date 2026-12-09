@@ -162,7 +162,7 @@ internal sealed partial class InstallationManagementApi
         if (!enrolled.CurrentFiles()) return (409, null);
         var qualified = enrolled.Approved.WithSelectionCheck(value => CurrentProviderSelection(enrolled, value));
         var result = await store.ChangeEngineeringGenerationAsync(deployment, actor, grant, qualified, command,
-            () => current() && enrolled.CurrentFiles(), ct);
+            () => enrolled.CurrentFiles() && current(), ct);
         return (result.Status, result.Event == null ? null :
             JsonSerializer.SerializeToUtf8Bytes(GenerationResponse(result.Event)!, GenerationWire.Default.GenerationEvent));
     }

@@ -86,9 +86,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringGen
                     null,null,null,null,null,new DateTimeOffset(clock)) with {
                     Governance = new(GovernanceRule.DeploymentControls,outcome,command.Operation,actor,
                         result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
-                if (!current()) throw new GenerationAuthorityWithdrawn();
                 if (result is { Status: 201, Event: { } selection } && !inventory.SelectionCurrent(selection.Generation))
                     throw new GenerationSelectionWithdrawn();
+                if (!current()) throw new GenerationAuthorityWithdrawn();
                 committing();
                 await transaction.CommitAsync(ct);
                 return result;
