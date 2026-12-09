@@ -45,8 +45,14 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential,
             new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token);
 
+    internal Task CreateAuthorizedAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
+        string credential, Func<CancellationToken, Task<bool>> authorizeLaunch, CancellationToken token) =>
+        CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential,
+            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token, authorizeLaunch);
+
     private async Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
-        GitOperation operation, bool requireAcknowledgement, CancellationToken token)
+        GitOperation operation, bool requireAcknowledgement, CancellationToken token,
+        Func<CancellationToken, Task<bool>>? authorizeLaunch = null)
     {
         if (!Supports(target))
             throw new InvalidOperationException("The selected Git transport cannot establish the required peer and negotiation evidence.");
@@ -65,11 +71,12 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
         var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true", "-c", "http.sslVersion=tlsv1.2",
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",
             "--force-with-lease=" + reference + ":", "--", url, candidate + ":" + reference);
+        using var reviewed = IsolatedGitRepository.IncludeReviewedObjects(start, target.ReviewedObjectDirectory, timeout.Token);
         if (!OperatingSystem.IsWindows() && target.SshProfile is { } ssh)
         {
             var log = GitOpenSshTransport.Configure(start, ssh);
             // The scratch owner retires this private file together with the invocation, including on recovery.
-            if (await repository.RunStartAsync(start, default, timeout.Token) is null || !GitOpenSshTransport.Confirm(log))
+            if (await repository.RunStartAsync(start, default, timeout.Token, authorizeLaunch) is null || !GitOpenSshTransport.Confirm(log))
                 throw new IOException("Git SSH branch creation was not acknowledged with its negotiated transport evidence.");
             return;
         }
@@ -83,7 +90,7 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             start.Environment["GIT_CONFIG_KEY_1"] = $"http.{url}.pinnedPubkey";
             start.Environment["GIT_CONFIG_VALUE_1"] = pin;
         }
-        if (await repository.RunStartAsync(start, default, timeout.Token) is null && requireAcknowledgement)
+        if (await repository.RunStartAsync(start, default, timeout.Token, authorizeLaunch) is null && requireAcknowledgement)
             throw new IOException("Git branch creation was not acknowledged.");
     }
 }
