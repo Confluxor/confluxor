@@ -11,7 +11,7 @@ const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it.each([{version:0},{workspace:operation},{revision:null},{revision:.5},{revision:-1},{installationRevision:'A'.repeat(64)},{operation},{allowedProviderRefs:[]},
   {revision:1},{revision:1,operation},{effectiveProviderRefs:['y']},{eligibleProviderRefs:null},{eligibleProviderRefs:Array(65).fill('x')},
-  {eligibleProviderRefs:[3]},{eligibleProviderRefs:['private/key']},{eligibleProviderRefs:['x','x']}])('rejects malformed workspace eligibility %#',value=>{
+  {eligibleProviderRefs:[3]},{eligibleProviderRefs:['/private/key']},{eligibleProviderRefs:['x','x']}])('rejects malformed workspace eligibility %#',value=>{
   expect(()=>workspaceProviderPolicy({...policy,...value},workspace)).toThrow();
 });
 it.each([{version:2},{workspace:operation},{operation:workspace},{revision:4},{installationRevision:'b'.repeat(64)},{allowedProviderRefs:[]}])('rejects mismatched restriction receipts %#',change=>{
@@ -55,3 +55,22 @@ it('does not mutate an unreadable scope, replaces changed commands and hides pri
   await submit();await screen.findByRole('alert');fireEvent.click(x);await submit();
   await waitFor(()=>expect(screen.queryByRole('checkbox')).toBeNull());expect(sends[0]?.operation).not.toBe(sends[1]?.operation);
 });
+
+
+it('accepts exact namespaced provider IDs only as checkbox text and opaque JSON values',async()=>{
+  const alias='acme:reviewers/model_1.2-gpu';
+  const boundary='X'+'.'.repeat(126)+'2';
+  const sends:(typeof intent)[]=[];
+  mount(body=>{
+    if(!body)return reply({...policy,eligibleProviderRefs:[alias,boundary],effectiveProviderRefs:[alias,boundary]});
+    sends.push(body);return reply({...receipt,operation:body.operation,allowedProviderRefs:body.allowedProviderRefs});
+  });
+  expect(await screen.findByLabelText(alias)).toBeTruthy();
+  expect(screen.queryByRole('link',{name:alias})).toBeNull();
+  fireEvent.click(screen.getByLabelText(boundary));await submit();
+  await waitFor(()=>expect(sends).toHaveLength(1));expect(sends[0]?.allowedProviderRefs).toEqual([alias]);
+});
+it.each(['.leading',':leading','/leading','_leading','-leading','a\u202eprivate','ä:other','model?x','<a>','a%2fb','acme#role','A'.repeat(129)])
+  ('rejects noncanonical provider identifier %#',bad=>{
+    expect(()=>workspaceProviderPolicy({...policy,eligibleProviderRefs:[bad],effectiveProviderRefs:[bad]},workspace)).toThrow();
+  });
