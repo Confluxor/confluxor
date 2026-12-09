@@ -17,14 +17,14 @@ export function Finance({ personal = false }: { personal?: boolean }) {
   const [pendingDimension,setPendingDimension] = useState('');
   const [dimension,setDimension] = useState('');
   const base = useWorkspace();
-  const balance = useRead(personal ? base + '/balance' : null, record);
+  const balance = useRead(personal ? base + '/balance' : null, record, { refetchOnMount: 'always' });
   const result = useOperational(view, dates, { dimension: dimension || undefined });
   const envelope = result.error ? undefined : result.data;
   const finance = object(envelope?.data);
   const trends = safeRows(finance?.trends);
   return <>
-    {personal && <Panel title="Current credit balance"><Feedback error={balance.error} pending={balance.isPending}/>
-      {!balance.error && balance.data && <Facts data={{ version: balance.data.version ?? null, ...(object(balance.data.balance) ?? { balance: null }) }}/>}</Panel>}
+    {personal && <Panel title="Current credit balance"><Feedback error={balance.error} pending={balance.isFetching}/>
+      {!balance.error && !balance.isFetching && balance.data && <Facts data={{ version: balance.data.version ?? null, ...(object(balance.data.balance) ?? { balance: null }) }}/>}</Panel>}
     <Panel title="Financial reporting window"><DateWindow onApply={window => { setDates(window); setDimension(pendingDimension); }}>
       <label>Attribution dimension<select value={pendingDimension} onChange={event => setPendingDimension(event.target.value)}><option value="">All permitted dimensions</option>
         {dimensions.map(key => <option key={key}>{key}</option>)}</select></label></DateWindow>
