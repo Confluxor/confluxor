@@ -231,7 +231,7 @@ public static class ManagementHost
             };
             var engineeringFault = 0;
             var stateDirectory = AbsolutePath("STATE_DIR");
-            using var queue = new QueueState(stateDirectory, capacity, epoch);
+            using var queue = QueueState.OpenHosted(stateDirectory, capacity, epoch);
             var directListener = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER") switch
             {
                 null or "enabled" => true,

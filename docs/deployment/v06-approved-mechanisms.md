@@ -119,6 +119,16 @@ Npgsql clears the local pool when a fenced checkout is attempted. Backend
 authorities still perform and prove server-side credential revocation and
 physical-session retirement. The typed cutover proof must show the relevant
 old-credential refusal, current trust or identity and verified replacement.
+The hosted diagnostic queue requires a canonical POSIX coordinator marker
+named `credential-epoch.json` and its private stable `rotation.lock` for
+durable queue writes when a credential epoch is configured. This applies
+to marker-only and managed-listener profiles. Admission and completion hold a
+shared lease through snapshot replacement. When the coordinator holds the
+exclusive lease, the Worker refuses new admissions or leaves queued work
+pending without changing the snapshot. Uncoordinated epoch profiles cannot
+write queue state. Queue deployments without a credential epoch continue to
+use their local queue ownership.
+
 On rollback, use an independently confirmed new epoch with verified restored
 material. The credential command deliberately depends on independently
 witnessed backend proofs. The optional [PostgreSQL runtime-login command](postgres-login-cutover.md) performs server-side withdrawal, physical-session retirement, observation of a separately staged replacement and admission while the Worker stays fenced. Independent login checks, installed interruption qualification and other backend lifecycle operations remain open. [ADR 0047](../adr/0047-archive-and-credential-epochs.md)
