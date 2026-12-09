@@ -1,7 +1,8 @@
 import { ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { telemetryProfileRead, telemetryProfileManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { InstallationTelemetryProfiles } from './telemetry-profiles';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
@@ -102,6 +103,8 @@ export function InstallationAdministration({ access }: { access:Installation }) 
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
     {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {installationPanels.map(([grant, View]) => access.grants.has(grant) && <View key={grant}/>)}
+    {access.grants.has(telemetryProfileRead) && <InstallationTelemetryProfiles
+      manage={access.grants.has(telemetryProfileManage)} actor={access.session.principal!}/>}
     {access.grants.has(teamWorkspaceGrant) && <TeamWorkspaceCreation
       grantRevision={access.revisions.get(teamWorkspaceGrant)!} principal={access.session.principal!}
       lifetime={access.session.life.signal}/>}

@@ -14,6 +14,7 @@ const bindings = {
   FundingCeiling:['platform.finance-ceiling'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
+  ProfileActions:['platform.telemetry-profiles'],
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   RecoveryReceiptLookup:['platform.recovery-receipt'],
   ProviderRegistration:['platform.provider-registration'], RegistrationActions:['platform.provider-registration'],

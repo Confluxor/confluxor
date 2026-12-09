@@ -3021,6 +3021,81 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "5135b3c2ad24-1",
+      "component": "ProfileActions",
+      "source": "pages/telemetry-profiles.tsx",
+      "line": 75,
+      "element": "select",
+      "labelHint": "<select value={choice} onChange={event => setChoice(event.target.value)}>",
+      "capabilityIds": [
+        "platform.telemetry-profiles"
+      ],
+      "authoredScenarios": [
+        "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "f7f0aac7e81e-1",
+      "component": "ProfileActions",
+      "source": "pages/telemetry-profiles.tsx",
+      "line": 80,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Stage telemetry profile\" disabled={result.busy} action={() => submit('stage', profile, 0)}>",
+      "capabilityIds": [
+        "platform.telemetry-profiles"
+      ],
+      "authoredScenarios": [
+        "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "da4d1c53314c-1",
+      "component": "ProfileActions",
+      "source": "pages/telemetry-profiles.tsx",
+      "line": 83,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Activate telemetry profile\" disabled={result.busy} action={() => submit('activate', staged, state.stage!.version)}>",
+      "capabilityIds": [
+        "platform.telemetry-profiles"
+      ],
+      "authoredScenarios": [
+        "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "d34b9c64aa34-1",
+      "component": "ProfileActions",
+      "source": "pages/telemetry-profiles.tsx",
+      "line": 87,
+      "element": "select",
+      "labelHint": "<select value={rollback} onChange={event => setRollback(event.target.value)}>",
+      "capabilityIds": [
+        "platform.telemetry-profiles"
+      ],
+      "authoredScenarios": [
+        "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "80c56f648004-1",
+      "component": "ProfileActions",
+      "source": "pages/telemetry-profiles.tsx",
+      "line": 91,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Roll back telemetry profile\" disabled={result.busy} action={() => submit('rollback', prior.profile, prior.version)}>",
+      "capabilityIds": [
+        "platform.telemetry-profiles"
+      ],
+      "authoredScenarios": [
+        "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "19547cfb8706-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",

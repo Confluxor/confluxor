@@ -101,3 +101,5 @@ export function EngineeringGenerations({grants,actor}:{grants:Set<string>;actor:
     </>}
   </Panel>;
 }
+
+export { event as generationEvent };

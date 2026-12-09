@@ -81,6 +81,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration', 'draft_publication_events' WHERE $12
             UNION ALL SELECT 'orchestration', 'installation_stop_policy' WHERE to_regclass('orchestration.installation_stop_policy') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'engineering_generation' WHERE to_regclass('orchestration.engineering_generation') IS NOT NULL
+            UNION ALL SELECT 'orchestration', 'telemetry_profiles' WHERE to_regclass('orchestration.telemetry_profiles') IS NOT NULL
             UNION ALL SELECT 'accounting','global_funding_ceilings' WHERE to_regclass('accounting.global_funding_ceilings') IS NOT NULL
             UNION ALL SELECT 'accounting','funding_wake_progress' WHERE to_regclass('accounting.funding_wake_progress') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_provider_policy_events' WHERE to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL
@@ -455,6 +456,25 @@ internal static class PortableBoundarySql
                      AND idx.indisvalid AND idx.indisready AND idx.indislive AND NOT idx.indisunique
                      AND idx.indnkeyatts=2 AND idx.indkey::text='1 2' AND idx.indoption::text='0 3'
                      AND pg_get_expr(idx.indpred,idx.indrelid)='(action = ANY (ARRAY[2, 3]))'))
+           AND (to_regclass('orchestration.telemetry_profiles') IS NULL OR (
+               SELECT count(*)=9 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                   AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                     ARRAY['deployment_id:uuid','version:bigint','operation_id:uuid','actor_id:uuid','action:smallint',
+                       'source_version:bigint','inventory_revision:text','generation_id:uuid','generation_revision:text']
+               FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.telemetry_profiles')
+                   AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=7 AND bool_and(c.convalidated AND NOT c.condeferrable
+                   AND pg_get_constraintdef(c.oid,true) = ANY(ARRAY[
+                      'PRIMARY KEY (deployment_id, version)','UNIQUE (deployment_id, operation_id)','CHECK (version > 0)',
+                      'CHECK (action >= 1 AND action <= 3)','CHECK (source_version >= 0 AND source_version < version)',
+                      'CHECK (inventory_revision ~ ''^[a-f0-9]{64}$''::text)','CHECK (generation_revision ~ ''^[a-f0-9]{64}$''::text)']))
+                   FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.telemetry_profiles'))
+               AND EXISTS (SELECT FROM pg_index idx
+                   WHERE idx.indrelid=to_regclass('orchestration.telemetry_profiles')
+                     AND idx.indexrelid=to_regclass('orchestration.telemetry_profiles_selected')
+                     AND idx.indisvalid AND idx.indisready AND idx.indislive AND NOT idx.indisunique
+                     AND idx.indnkeyatts=2 AND idx.indkey::text='1 2' AND idx.indoption::text='0 3'
+                     AND pg_get_expr(idx.indpred,idx.indrelid)='(action = ANY (ARRAY[2, 3]))'))
            AND (to_regclass('orchestration.installation_stop_policy') IS NULL OR (
                SELECT count(*)=11 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                    AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -478,6 +498,7 @@ internal static class PortableBoundarySql
            AND (SELECT count(*) FROM tables) - CASE WHEN journal.enabled THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.installation_stop_policy') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.engineering_generation') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.telemetry_profiles') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.global_funding_ceilings') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.funding_wake_progress') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL THEN 1 ELSE 0 END

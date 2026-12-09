@@ -503,6 +503,8 @@ The management workflow catalog binds run and stage grants to route qualificatio
 
 Set `ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
 
+Deployments can optionally enroll immutable sampling variants with an exact profile inventory digest. The default file remains deployment-owned. Managed selection takes effect on Worker restart. [Telemetry profile enrollment](frontend/v06.1/telemetry-profiles.md)
+
 ### Windows executable Build policy
 
 The Windows stock engineering catalog accepts optional `windowsExecutableBuild` for the existing Build path. It requires the declarative check, reviewed Hyper-V deployment, exact guest policy, private NTFS SSH inputs and pinned peer. Opt-in is independent of provider, authentication and funding. The catalog's profile and the rest of the desktop/macOS defaults are unchanged. [Configuration and native prerequisites](deployment/windows-native-qualification.md#isolated-executable-build)

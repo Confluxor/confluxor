@@ -31,6 +31,7 @@ internal sealed partial class InstallationManagementApi
         [TrustRead] = "platform:trust:read",
         [IncidentsRead] = IncidentsScope,
         [DeliveryRead] = DeliveryScope, [ExceptionsRead] = ExceptionsScope,
+        [TelemetryProfileRead] = TelemetryProfileReadScope, [TelemetryProfileManage] = TelemetryProfileManageScope,
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
@@ -133,7 +134,7 @@ internal sealed partial class InstallationManagementApi
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
         Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null,
-        Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null)
+        Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null, TelemetryProfiles? telemetryProfiles = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -166,6 +167,8 @@ internal sealed partial class InstallationManagementApi
         {
             DeliveryRead => telemetry?.ObservationPolicyCurrent() != false,
             ExceptionsRead => exceptionRegistry?.Current() != false,
+            TelemetryProfileRead or TelemetryProfileManage => telemetry?.ObservationPolicyCurrent() != false &&
+                telemetryProfiles?.Current() != false,
             _ => true
         };
 
@@ -176,6 +179,7 @@ internal sealed partial class InstallationManagementApi
             var providerRegistration = operation is ProviderRegistrationRead or ProviderRegistrationManage;
             var engineeringRouting = operation is RoutingRead or RoutingManage;
             var engineeringExecution = operation is ExecutionRead or ExecutionManage;
+            var telemetryConfiguration = operation is TelemetryProfileRead or TelemetryProfileManage;
             var providerEffect = ProviderConfigurationEffect(providerAction);
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) ||
                 operation is ManageFunding or ValidateCredentials || providerAction != null) && context.Request.ContentLength is > 0 &&
@@ -195,7 +199,7 @@ internal sealed partial class InstallationManagementApi
             if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead or ProviderRegistrationRead or RoutingRead or ExecutionRead ||
                 operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
-            if (operation is DeliveryRead or ExceptionsRead && (context.Request.Query.Count != 0 ||
+            if (operation is DeliveryRead or ExceptionsRead or TelemetryProfileRead && (context.Request.Query.Count != 0 ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
@@ -250,9 +254,12 @@ internal sealed partial class InstallationManagementApi
                     current.Grants.Contains(new(actor.PrincipalId, ExecutionRead)) && Authorize(ExecutionReadScope) == actor;
                 bool CanReadRecovery() => billing != null && journal is IRecoveryReceiptReader &&
                     Authorize("workspace:admin") == actor;
+                bool CanManageTelemetry() => telemetryProfiles != null && journal is ITelemetryProfileStore &&
+                    current.Grants.Contains(new(actor.PrincipalId, TelemetryProfileRead)) && Authorize(TelemetryProfileReadScope) == actor;
                 bool Permits(string op) => PurposeCurrent(op) && current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
+                    (op != TelemetryProfileManage || CanManageTelemetry()) &&
                     (op != RecoveryRead || CanReadRecovery()) &&
                     (op != IncidentsRead || journal is IInstallationIncidentReader && telemetry?.ObservationPolicyCurrent() != false) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
@@ -276,7 +283,9 @@ internal sealed partial class InstallationManagementApi
                 if (engineeringExecution && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ExecutionManage}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead or DeliveryRead => GovernanceRule.OperationalMonitoring, ExceptionsRead => GovernanceRule.GuardrailEligibility, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
+                if (telemetryConfiguration && providerAction != null)
+                    resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{TelemetryProfileManage}/{providerAction}")));
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead or DeliveryRead => GovernanceRule.OperationalMonitoring, ExceptionsRead => GovernanceRule.GuardrailEligibility, TelemetryProfileRead or TelemetryProfileManage => GovernanceRule.TelemetryConfigurationAuthority, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
                     RoutingRead or RoutingManage => GovernanceRule.EngineeringRoutingAuthority,
                     ExecutionRead or ExecutionManage => GovernanceRule.EngineeringExecutionAuthority,
                     _ => GovernanceRule.DeploymentControls };
@@ -444,7 +453,7 @@ internal sealed partial class InstallationManagementApi
                         return Results.StatusCode(503);
                     }
                 }
-                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead || providerRegistration || engineeringRouting || engineeringExecution)
+                if (lifecycle || operation is ManageFunding or ProviderConfigurationRead || providerRegistration || engineeringRouting || engineeringExecution || telemetryConfiguration)
                 {
                     bool Current()
                     {
@@ -454,14 +463,17 @@ internal sealed partial class InstallationManagementApi
                             (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding()) &&
                             (operation != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
                             (!providerRegistration || CanReadRegistrations()) && (!engineeringRouting || CanReadRouting()) &&
-                            (!engineeringExecution || CanReadExecution());
+                            (!engineeringExecution || CanReadExecution()) && (operation != TelemetryProfileManage || CanManageTelemetry()) && PurposeCurrent(operation);
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    if (engineeringExecution || engineeringRouting || providerRegistration ||
+                    if (telemetryConfiguration || engineeringExecution || engineeringRouting || providerRegistration ||
                         operation is ProviderConfigurationRead or EngineeringRead || EngineeringMutation(operation))
                     {
-                        var generation = engineeringExecution
+                        var generation = telemetryConfiguration
+                            ? await TelemetryProfileLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,telemetry,telemetryProfiles,
+                                journal as ITelemetryProfileStore,Current,() => InstallationGrantActivation.Hold(path,writer:false),holdRegistrationEpoch)
+                            : engineeringExecution
                             ? await EngineeringExecutionLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
                                 journal as IEngineeringExecutionChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch, ready)
                             : engineeringRouting
@@ -533,7 +545,7 @@ internal sealed partial class InstallationManagementApi
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
                     IDisposable? lease;
-                    try { lease = operation is DeliveryRead or ExceptionsRead ? holdRegistrationEpoch?.Invoke() : null; }
+                    try { lease = operation is DeliveryRead or ExceptionsRead or TelemetryProfileRead or TelemetryProfileManage ? holdRegistrationEpoch?.Invoke() : null; }
                     catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Unavailable }, false);
@@ -549,6 +561,7 @@ internal sealed partial class InstallationManagementApi
                         (!providerRegistration || CanReadRegistrations() && generations?.CurrentFiles() == true) &&
                         (!engineeringRouting || CanReadRouting() && generations?.CurrentFiles() == true) &&
                         (!engineeringExecution || CanReadExecution() && generations?.CurrentFiles() == true) &&
+                        (operation != TelemetryProfileManage || CanManageTelemetry()) &&
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
@@ -613,6 +626,10 @@ internal sealed partial class InstallationManagementApi
         app.MapGet(referenceRoute+"/{reference}",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ReadCredentials,provider:reference)));
         app.MapPost(referenceRoute+"/{reference}/operations",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ValidateCredentials,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapGet(TelemetryProfilePath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, TelemetryProfileRead)));
+        foreach (var effect in new[] { "stage", "activate", "rollback" })
+            app.MapPost(TelemetryProfilePath + "/" + effect, (Func<HttpContext, Task<IResult>>)
+                (context => Handle(context, TelemetryProfileManage, providerAction: effect)));
         app.MapGet(DeliveryPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, DeliveryRead)));
         app.MapGet("/api/v1/platform/observability/health", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/observability/security", (Func<HttpContext, Task<IResult>>)(c => Handle(c, TrustRead)));

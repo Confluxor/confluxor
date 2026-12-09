@@ -4,20 +4,38 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore, IEngineeringRoutingChangeStore, IEngineeringExecutionChangeStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore, IEngineeringRoutingChangeStore, IEngineeringExecutionChangeStore, ITelemetryProfileStore
 {
+    private const string EngineeringGenerationTable = "orchestration.engineering_generation";
+    private const string TelemetryProfileTable = "orchestration.telemetry_profiles";
     private const string GenerationColumns = "version,operation_id,actor_id,action,source_version,inventory_revision,generation_id,generation_revision";
 
     public Task<EngineeringGenerationState> ReadEngineeringGenerationsAsync(Guid deployment, CancellationToken token)
     {
         if (deployment == Guid.Empty) throw new ArgumentException("A deployment is required.");
-        return ReadAsync((db, ct) => GenerationState(db, deployment, ct), token);
+        return ReadAsync((db, ct) => GenerationState(db, deployment, EngineeringGenerationTable, ct), token);
     }
 
-    private static async Task<EngineeringGenerationState> GenerationState(Session db, Guid deployment, CancellationToken token)
+    public Task<EngineeringGenerationState> ReadTelemetryProfilesAsync(Guid deployment, CancellationToken token)
     {
-        using var command = db.Command($"(SELECT false AS selected,{GenerationColumns} FROM orchestration.engineering_generation WHERE deployment_id=$1 ORDER BY version DESC LIMIT 1) " +
-            $"UNION ALL (SELECT true AS selected,{GenerationColumns} FROM orchestration.engineering_generation WHERE deployment_id=$1 AND action IN (2,3) ORDER BY version DESC LIMIT 33)", Uuid(deployment));
+        if (deployment == Guid.Empty) throw new ArgumentException("A deployment is required.");
+        return ReadAsync((db, ct) => GenerationState(db, deployment, TelemetryProfileTable, ct), token);
+    }
+
+    public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeTelemetryProfileAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        string requestDigest, Func<bool> current, CancellationToken token)
+    {
+        if (!EngineeringGenerationInventory.Digest(requestDigest))
+            throw new ArgumentException("An exact telemetry profile request digest is required.");
+        return ChangeGenerationAsync(deployment, actor, grantRevision, inventory, command,
+            new(GovernanceRule.TelemetryConfigurationAuthority, requestDigest, null), current, token, TelemetryProfileTable);
+    }
+
+    private static async Task<EngineeringGenerationState> GenerationState(Session db, Guid deployment, string table, CancellationToken token)
+    {
+        using var command = db.Command($"(SELECT false AS selected,{GenerationColumns} FROM {table} WHERE deployment_id=$1 ORDER BY version DESC LIMIT 1) " +
+            $"UNION ALL (SELECT true AS selected,{GenerationColumns} FROM {table} WHERE deployment_id=$1 AND action IN (2,3) ORDER BY version DESC LIMIT 33)", Uuid(deployment));
         await using var reader = await command.ExecuteReaderAsync(token);
         EngineeringGenerationEvent? latest = null, selected = null;
         var selectedRows = new List<EngineeringGenerationEvent>();
@@ -80,7 +98,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
 
     private async Task<(int Status, EngineeringGenerationEvent? Event)> ChangeGenerationAsync(Guid deployment, Guid actor,
         string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
-        GenerationConsent? consent, Func<bool> current, CancellationToken token)
+        GenerationConsent? consent, Func<bool> current, CancellationToken token, string table = EngineeringGenerationTable)
     {
         if (deployment == Guid.Empty || actor == Guid.Empty || grantRevision.Length != 64 || !grantRevision.All(char.IsAsciiHexDigit))
             throw new ArgumentException("A deployment, actor and current grant digest are required.");
@@ -91,13 +109,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
             {
                 await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
                 var db = new Session(connection, transaction);
-                // All writers for this deployment take the same transaction lock, including its first insert.
-                await db.ExecuteAsync("SELECT pg_advisory_xact_lock(1869767524, hashtext($1))", ct, Text(deployment.ToString("D")));
+                // All writers for this deployment and profile family share a lock, including the first insert.
+                var lockScope = table == TelemetryProfileTable ? $"telemetry-profiles/{deployment:D}" : deployment.ToString("D");
+                await db.ExecuteAsync("SELECT pg_advisory_xact_lock(1869767524, hashtext($1))", ct, Text(lockScope));
                 if (!current()) throw new GenerationAuthorityWithdrawn();
-                var state = await GenerationState(db, deployment, ct);
+                var state = await GenerationState(db, deployment, table, ct);
                 async Task<EngineeringGenerationEvent?> Lookup(string selector, NpgsqlParameter value)
                 {
-                    using var lookup = db.Command($"SELECT {GenerationColumns} FROM orchestration.engineering_generation WHERE deployment_id=$1 AND {selector}", Uuid(deployment), value);
+                    using var lookup = db.Command($"SELECT {GenerationColumns} FROM {table} WHERE deployment_id=$1 AND {selector}", Uuid(deployment), value);
                     await using var reader = await lookup.ExecuteReaderAsync(ct);
                     return await reader.ReadAsync(ct) ? GenerationEvent(reader, 0) : null;
                 }
@@ -129,12 +148,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
 
                 if (result is { Status: 201, Event: { } accepted })
                 {
-                    await RequireOneAsync(db, """
-                        INSERT INTO orchestration.engineering_generation(deployment_id,version,operation_id,actor_id,action,source_version,
-                            inventory_revision,generation_id,generation_revision)
-                        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-                        """, ct, Uuid(deployment), Big(accepted.Version), Uuid(accepted.Operation), Uuid(actor), Small((short)accepted.Action),
-                        Big(accepted.SourceVersion), Text(accepted.Inventory), Uuid(accepted.Generation.Id), Text(accepted.Generation.Revision));
+                    NpgsqlParameter[] parameters = [Uuid(deployment), Big(accepted.Version), Uuid(accepted.Operation), Uuid(actor),
+                        Small((short)accepted.Action), Big(accepted.SourceVersion), Text(accepted.Inventory), Uuid(accepted.Generation.Id),
+                        Text(accepted.Generation.Revision)];
+                    if (table == TelemetryProfileTable)
+                        await RequireOneAsync(db, """
+                            INSERT INTO orchestration.telemetry_profiles(deployment_id,version,operation_id,actor_id,action,source_version,
+                                inventory_revision,generation_id,generation_revision)
+                            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                            """, ct, parameters);
+                    else
+                        await RequireOneAsync(db, """
+                            INSERT INTO orchestration.engineering_generation(deployment_id,version,operation_id,actor_id,action,source_version,
+                                inventory_revision,generation_id,generation_revision)
+                            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                            """, ct, parameters);
                 }
                 var outcome = result.Status switch
                 {

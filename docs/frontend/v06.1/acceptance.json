@@ -10,6 +10,43 @@
   },
   "capabilities": [
     {
+      "id": "platform.telemetry-profiles",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.telemetry.profiles.read and platform:telemetry:profiles:read with separately current management authority",
+      "identityScope": "Current linked human and activated installation grant",
+      "interaction": "Stage, activate and roll back a pinned telemetry sampling profile",
+      "endpoint": "GET /api/v1/configuration/installation/telemetry/operations and exact POST stage, activate or rollback",
+      "request": "Exact inventory, expected ledger version, operation UUID and profile or source version",
+      "response": "Current sampling and loaded identity, selected profile and immutable receipts",
+      "expectedVisible": "Sampling controls and pending Worker restart",
+      "durableState": "Independent telemetry ledger and unchanged destination and retention",
+      "financialConsequences": "None",
+      "governanceEvidence": "Current actor, exact inventory and operation, source actor and version, scoped sampling authority",
+      "acceptance": {
+        "positive": "Approved declared sample interval and percentage affect the restarted Worker.",
+        "negative": "Reject unapproved bytes, stale commands, other operators and destination or retention changes.",
+        "failureRecovery": "Replay the exact operation or roll back a retained approved profile and restart."
+      },
+      "automatedTest": "telemetry-profiles.unit.tsx and independent Worker, CLI, runtime and PostgreSQL mechanism fixtures",
+      "testClassification": "Component, Worker API and CLI, actual runtime and two-lineage PostgreSQL WASM mechanism",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-sql-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/telemetry-profiles.unit.tsx :: withholds invalid telemetry authority, provenance and sampling configurations",
+          "tests/telemetry-profiles.unit.tsx :: uses the exact CLI-compatible stage, activation and rollback versions while showing running sampling",
+          "tests/telemetry-profiles.unit.tsx :: shows deployment-owned sampling without write controls"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/telemetry-profiles/Profiles.csproj",
+        "tests/independent/telemetry-profiles/migrations.mjs"
+      ]
+    },
+    {
       "id": "auth.pkce",
       "interface": "shared",
       "route": "/console/{user,admin}/…",

@@ -49,7 +49,12 @@ internal sealed record RuntimeTelemetryConfiguration(int Version, int SampleSeco
             Interlocked.Exchange(ref retired,1);
             return false;
         };
-        var cfg = JsonSerializer.Deserialize<RuntimeTelemetryConfiguration>(original, Json);
+        return Parse(original);
+    }
+
+    internal static RuntimeTelemetryConfiguration Parse(ReadOnlySpan<byte> bytes)
+    {
+        var cfg = JsonSerializer.Deserialize<RuntimeTelemetryConfiguration>(bytes, Json);
         if (cfg is not { Version: 1, SampleSeconds: >= 1 and <= 3600, HistorySamples: >= 2 and <= 1024,
             TraceCapacity: >= 16 and <= 4096, RetentionDays: >= 1 and <= 365, BatchSize: >= 1 and <= 512 } ||
             cfg.TraceSamplePercent is < 0 or > 100 || cfg.NotificationDestination is not ("local-inbox" or "local-log") ||
