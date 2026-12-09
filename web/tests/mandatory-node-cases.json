@@ -1,0 +1,24 @@
+{
+  "unit": [
+    "a missing engine keeps all of its mandatory cases visibly blocked",
+    "preflight rejects omitted or duplicate mandatory browser results",
+    "browser result requires all selected cases to pass without skips or flaky results",
+    "Firefox probes own canonical private directories and clean up after launch failure",
+    "the default build is a closed publication state",
+    "pre-release ignores complete public metadata and artifacts",
+    "public mode fails closed when any independently required setting is absent",
+    "approval is bound to exact version, revision and docs edition",
+    "public base and canonical hostname are validated",
+    "unsafe external origins and credentials are rejected",
+    "only approved same-version artifacts are attached to an explicitly public build",
+    "rejects artifact traversal, unknown channels, and absent checksum or install command",
+    "Node acceptance requires every named case once with no skipped or cancelled results",
+    "only a matching missing-page browser diagnostic is expected"
+  ],
+  "test:publication": [
+    "production static server responds with security headers, redirects and real 404s",
+    "explicit public mode with missing release authority fails the real build",
+    "pre-release ignores canonical input and hides downloads in actual output",
+    "approved fixture builds static metadata and links under a GitHub Pages-style subpath"
+  ]
+}
