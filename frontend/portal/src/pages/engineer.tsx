@@ -5,6 +5,7 @@ import { Link, useNavigate } from '../app';
 import { href, type Route } from '../routes';
 import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } from '../ui';
 import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
+import { RunHistory } from './run-history';
 import { PersonalCases } from './personal-cases';
 import { PersonalGovernance } from './personal-governance';
 import { Investigation, StageGraph } from './execution';
@@ -124,7 +125,6 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
     if (!sameId(row.id, run) || !sameId(row.task, task) || !text(row.revision)) throw new ApiError(0, 'Run identity or revision could not be verified.');
     return row;
   }, { poll: 60_000 });
-  const history = useRead(tab === 'history' ? path + '/history' : null, rows);
   const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => rows(record(value).stages));
   const mutation = useAction<Row | null>();
   const binding = status.error ? undefined : status.data;
@@ -152,7 +152,7 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       {tab === 'overview' && <Investigation task={task} run={run}/>}
       {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}
       {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}
-      {tab === 'history' && <Panel title="Run history"><Feedback error={history.error} pending={history.isPending}/>{!history.error && history.data?.map((event, index) => <details key={index}><summary>{String(event.kind)} · {String(event.recordedAt)}</summary><Facts data={event}/></details>)}</Panel>}
+      {tab === 'history' && <RunHistory key={path} path={path+'/history'}/>}
       {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}
     </>}
   </>;
