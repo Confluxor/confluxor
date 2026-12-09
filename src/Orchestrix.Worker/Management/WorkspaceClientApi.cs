@@ -14,7 +14,13 @@ namespace Orchestrix.Worker.Management;
 public static class WorkspaceClientApi
 {
     public static void Map(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport)
+        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: false);
+
+    internal static void MapHosted(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: true);
+
+    private static void MapCore(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership)
     {
         const string root = "/api/v1/workspaces/{workspace:guid}";
         var memberships = new WorkspaceMembershipReads(storage);
@@ -24,6 +30,7 @@ public static class WorkspaceClientApi
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
             if (!ValidPage(limit)) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
+            if (requireDurableMembership && !WorkspaceApi.SupportsHostedMembership(storage)) return Results.StatusCode(503);
             if (storage is IWorkspaceMembersPageReader scoped)
             {
                 if (workspace == Guid.Empty) return Results.NotFound();

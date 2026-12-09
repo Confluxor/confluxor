@@ -14,7 +14,16 @@ namespace Orchestrix.Worker.Management;
 internal static partial class WorkspaceApi
 {
     internal static void Map(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport)
+        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: false);
+
+    internal static void MapHosted(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: true);
+
+    internal static bool SupportsHostedMembership(IAtomicSchedulingStorage? storage) =>
+        storage is IWorkspaceMembershipReader and IWorkspaceMembersPageReader and IWorkspaceResponseDelivery;
+
+    private static void MapCore(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership)
     {
         var memberships = new WorkspaceMembershipReads(storage);
         var scheduling = new DurableScheduling(storage);
@@ -66,6 +75,7 @@ internal static partial class WorkspaceApi
         {
             var actor = Actor(context, "workspace:read");
             if (actor is null) return Results.Unauthorized();
+            if (requireDurableMembership && !SupportsHostedMembership(storage)) return Results.StatusCode(503);
             var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
             if (member is not { Status: MembershipStatus.Active or MembershipStatus.Invited }) return await HiddenDenial(context, actor.PrincipalId);
             context.Response.Headers.CacheControl = "no-store";
@@ -79,6 +89,7 @@ internal static partial class WorkspaceApi
         {
             var actor = Actor(context, "workspace:admin");
             if (actor is null) return Results.Unauthorized();
+            if (requireDurableMembership && !SupportsHostedMembership(storage)) return Results.StatusCode(503);
             var history = await memberships.ReadMembershipHistoryAsync(workspace, actor.PrincipalId, context.RequestAborted);
             if (!history.HasValue) return await HiddenDenial(context, actor.PrincipalId);
             context.Response.Headers.CacheControl = "no-store";
