@@ -65,6 +65,18 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
             Check(Bind(kind,accepted:"unrelated:evidence")==null && Bind(kind,observed:job with {State=ScheduledState.Leased})==null,
                 $"{kind} requires a terminal Build and a canonical accepted candidate");
         }
+        var first=checkpoint.Inputs.Evidence.Single();
+        var future=first with {Value="no",Provenance=first.Provenance with {ObservedAt=now.AddSeconds(8)}};
+        var changing=checkpoint with {Inputs=checkpoint.Inputs with {Evidence=[first,future]}};
+        var window=new WorkspaceProjection.EngineeringRead(Bind(EngineeringPresentationKind.PublicationManifest,selected:changing)!);
+        Check(window.WithinValidity(now,TimeSpan.FromSeconds(7)) && !window.WithinValidity(now,TimeSpan.FromSeconds(8)) &&
+            Bind(EngineeringPresentationKind.PublicationManifest,selected:changing,at:now.AddSeconds(9))==null,
+            "a future contradictory observation caps the final grant before the later body chunk");
+        var sourceWindow=EngineeringPresentationBinding.Authorize(workspace,task,actor,run,EngineeringPresentationKind.Graph,
+            version,assignment,job,checkpoint,membership,null,now,now.AddSeconds(2));
+        var graphWindow=new WorkspaceProjection.EngineeringRead(sourceWindow!);
+        Check(graphWindow.WithinValidity(now,TimeSpan.FromSeconds(1)) && !graphWindow.WithinValidity(now,TimeSpan.FromSeconds(2)),
+            "the database source freshness deadline limits graph handoff independently of scheduler writes");
         Check(Bind(EngineeringPresentationKind.PublicationManifest,at:now.AddMinutes(2))==null &&
             Bind(EngineeringPresentationKind.PublicationManifest,selected:checkpoint with {Kind=ClarificationEventKind.Answered})==null,
             "publication manifest re-evaluates prerequisite expiry and the original dispatched checkpoint");

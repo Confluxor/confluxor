@@ -7,11 +7,13 @@ public enum EngineeringPresentationKind { Graph, Candidate, Review, PublicationM
 public sealed record EngineeringPresentationBinding(Guid Workspace, Guid TaskId, Guid Run, Guid Actor,
     string Revision, string Policy, long ObservationVersion, EngineeringPresentationKind Kind, string? CandidateReference)
 {
+    public DateTimeOffset? ExpiresAt { get; init; }
+
     public static EngineeringPresentationBinding? Authorize(Guid workspace, Guid task, Guid actor, Guid run,
         EngineeringPresentationKind kind, long version, StepInputAuthority? authority, ScheduledJob? job, ClarificationEvent? checkpoint,
-        WorkspaceMembership? member, string? reference, DateTimeOffset time)
+        WorkspaceMembership? member, string? reference, DateTimeOffset time, DateTimeOffset? sourceExpiry=null)
     {
-        if (workspace==Guid.Empty || task==Guid.Empty || actor==Guid.Empty || run==Guid.Empty || !Enum.IsDefined(kind) ||
+        if (sourceExpiry<=time || workspace==Guid.Empty || task==Guid.Empty || actor==Guid.Empty || run==Guid.Empty || !Enum.IsDefined(kind) ||
             authority?.Requester!=actor || job is not {Governed:true} || job.Work.Id!=run || checkpoint?.JobId!=run ||
             job.Work.WorkReference.StartsWith("v02-stage:",StringComparison.Ordinal) || checkpoint?.Inputs is not { } inputs ||
             inputs.EngineeringPolicyDigest is not { } policy || inputs.Definition==null || inputs.Authority.Scope!=authority.Scope ||
@@ -26,10 +28,27 @@ public sealed record EngineeringPresentationBinding(Guid Workspace, Guid TaskId,
                 member.Revision!=inputs.MembershipRevision || reference?.StartsWith(prefix,StringComparison.Ordinal)!=true ||
                 reference.Length!=prefix.Length+64 || !reference[prefix.Length..].All(char.IsAsciiHexDigit)) return null;
         }
-        if (kind==EngineeringPresentationKind.PublicationManifest && (checkpoint.Kind!=ClarificationEventKind.Dispatched ||
-            !inputs.Evaluate(WorkflowBoundary.PreparePublication,time).Covered)) return null;
-        return new(workspace,task,run,actor,authority.Scope.Revision,policy,kind==EngineeringPresentationKind.Graph ? version : job.Version,kind,
-            kind==EngineeringPresentationKind.Graph ? null : reference);
+        var cutoff=sourceExpiry;
+        if (kind==EngineeringPresentationKind.PublicationManifest)
+        {
+            if (checkpoint.Kind!=ClarificationEventKind.Dispatched) return null;
+            var evaluated=inputs.Evaluate(WorkflowBoundary.PreparePublication,time);
+            if (!evaluated.Covered) return null;
+            var ages=inputs.Definition.Requirements.ToDictionary(rule=>rule.Key,rule=>rule.MaximumAge,StringComparer.Ordinal);
+            foreach (var item in evaluated.Citations)
+            {
+                var remaining=ages[item.Key]-(time-item.Provenance.ObservedAt);
+                var expiry=remaining>=DateTimeOffset.MaxValue-time ? DateTimeOffset.MaxValue : time+remaining;
+                if (cutoff==null || expiry<cutoff) cutoff=expiry;
+            }
+            // A future observation can introduce a contradiction before current evidence expires.
+            foreach (var item in inputs.Evidence)
+                if (item.Scope==authority.Scope && ages.ContainsKey(item.Key) && item.Provenance.ObservedAt>time &&
+                    (cutoff==null || item.Provenance.ObservedAt<cutoff)) cutoff=item.Provenance.ObservedAt;
+        }
+        return new EngineeringPresentationBinding(workspace,task,run,actor,authority.Scope.Revision,policy,
+            kind==EngineeringPresentationKind.Graph ? version : job.Version,kind,kind==EngineeringPresentationKind.Graph ? null : reference)
+            { ExpiresAt=cutoff };
     }
 }
 

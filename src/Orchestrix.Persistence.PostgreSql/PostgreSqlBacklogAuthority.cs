@@ -16,13 +16,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBacklogAuthori
         }, token);
 
     private static async Task<StepInputAuthority?> ReadBacklogAuthorityAsync(Session db, Guid workspace, Guid task,
+        Guid requester, CancellationToken ct) =>
+        (await ReadBacklogWindowAsync(db,workspace,task,requester,ct))?.Authority;
+
+    private static async Task<(StepInputAuthority Authority,DateTimeOffset Until)?> ReadBacklogWindowAsync(Session db, Guid workspace, Guid task,
         Guid requester, CancellationToken ct)
     {
         var source = await ReadAuthoritySourceAsync(db, task, ct);
-        if (source is null || source.Registration.Key.Workspace != workspace) return null;
+        if (source is null || source.Registration.Key.Workspace != workspace || source.Checkpoint.FreshUntil is not { } until) return null;
         var members = await ReadSourceMembersAsync(db, workspace, source, requester, ct);
         var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
             ?? throw new InvalidOperationException("The database clock is unavailable."));
-        return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now));
+        return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now)) is { } authority ? (authority,until) : null;
     }
 }

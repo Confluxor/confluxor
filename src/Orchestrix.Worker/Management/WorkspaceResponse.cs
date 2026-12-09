@@ -16,7 +16,7 @@ internal static class WorkspaceResponse
         var began = false;
         try
         {
-            var status = await delivery.DeliverWorkspaceResponseAsync(actor, projection, bytes, currentIdentity, BeginWrite, context.RequestAborted);
+            var status = await delivery.DeliverCheckedResponseAsync(actor, projection, bytes, currentIdentity, BeginWrite, context.RequestAborted);
             return status switch { SchedulingStatus.Applied => Results.Empty, SchedulingStatus.Conflict => Results.Conflict(),
                 SchedulingStatus.Deferred => Results.StatusCode(503), _ => Results.NotFound() };
         }
@@ -25,10 +25,10 @@ internal static class WorkspaceResponse
             if (began) { context.Abort(); return Results.Empty; }
             return Results.StatusCode(503);
         }
-        Task BeginWrite(CancellationToken authority)
+        Task BeginWrite(Func<bool> stillAuthorized,CancellationToken authority)
         {
             began = true;
-            return BoundedResponseHandoff.WriteAsync(context, bytes, currentIdentity, authority);
+            return BoundedResponseHandoff.WriteAsync(context, bytes, stillAuthorized, authority);
         }
     }
 }
