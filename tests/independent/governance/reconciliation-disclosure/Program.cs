@@ -14,7 +14,7 @@ var identity = new ManagementIdentity(new ScopedApiIdentity(principal,
     new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), TimeProvider.System),[principal],"fixture-api");
 var store = new Store(workspace,actor,job,dispatch);
 var builder = WebApplication.CreateEmptyBuilder(new(){Args=[]});
-builder.WebHost.UseKestrel();
+builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
 builder.Services.AddRouting();
 await using var app = builder.Build();
 ReconciliationApi.Map(app,new(store,(_,_)=>throw new Exception("Replay must not reacquire receipt evidence."),TimeProvider.System),
@@ -45,6 +45,22 @@ foreach (var receipt in new[]{false,true})
     Check(other.Status==404 && other.Data.Length==0 && store.Writes==original,label+" undisclosed foreign workspace");
 }
 Check(store.Mutations==0,"replay and repeated disclosure never repeat the settlement effect");
+await app.StartAsync();
+try
+{
+    var listener=app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features
+        .Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses.Single();
+    using var http=new HttpClient{BaseAddress=new(listener),Timeout=TimeSpan.FromSeconds(5)};
+    http.DefaultRequestHeaders.Authorization=new("Bearer","synthetic");
+    var root=$"/api/v1/workspaces/{workspace:D}/reconciliation";
+    using var page=await http.GetAsync(root+"?limit=5");
+    using var reply=await http.PostAsync(root+$"/{job:D}/receipts/{dispatch:D}?version=7",null);
+    Check(page.IsSuccessStatusCode && page.Headers.CacheControl?.NoStore==true &&
+        (await page.Content.ReadAsStringAsync()).Contains(dispatch.ToString("D")),"Kestrel case page survives identity recheck after headers start");
+    Check(reply.IsSuccessStatusCode && reply.Headers.CacheControl?.NoStore==true &&
+        (await reply.Content.ReadAsStringAsync()).Contains("AlreadyApplied"),"Kestrel terminal receipt survives identity recheck after headers start");
+}
+finally {await app.StopAsync();}
 
 async Task<(int Status,byte[] Data)> Request(bool receipt,Guid scope)
 {

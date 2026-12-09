@@ -19,6 +19,7 @@ public static class ReconciliationApi
         const string route = "/api/v1/workspaces/{workspace:guid}/reconciliation";
         app.MapGet(route, async (HttpContext ctx, Guid workspace, Guid? after, int? limit) =>
         {
+            ctx.Response.Headers.CacheControl = "no-store";
             var actor = Actor(ctx);
             if (actor is null) return Results.Unauthorized();
             if (limit is < 1 or > 100) return Results.BadRequest();
@@ -34,6 +35,7 @@ public static class ReconciliationApi
         });
         app.MapPost(route + "/{job:guid}/receipts/{dispatch:guid}", async (HttpContext ctx, Guid workspace, Guid job, Guid dispatch, long version) =>
         {
+            ctx.Response.Headers.CacheControl = "no-store";
             var actor = Actor(ctx);
             if (actor is null) return Results.Unauthorized();
             if (version < 1 || ctx.Request.Query.Count != 1 || ctx.Request.Query["version"].Count != 1 ||
@@ -51,11 +53,8 @@ public static class ReconciliationApi
                 () => Actor(ctx) == actor, new ResolutionResponse(resolution.Status.ToString(), state.ToString()),
                 ResolutionJson.Default.ResolutionResponse);
         });
-        ApiActor? Actor(HttpContext ctx)
-        {
-            ctx.Response.Headers.CacheControl = "no-store";
-            return identity.Authorize(ctx.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(ctx));
-        }
+        ApiActor? Actor(HttpContext ctx) =>
+            identity.Authorize(ctx.Request.Headers.Authorization, "workspace:admin", ApiIdentityKind.User, transport(ctx));
     }
 }
 
