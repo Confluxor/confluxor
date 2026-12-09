@@ -134,6 +134,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
     }
 
     internal TimeSpan ObservationFreshness => TimeSpan.FromSeconds(2 * config.SampleSeconds);
+    internal bool ObservationPolicyCurrent() => currentExport?.Invoke() != false;
     internal Guid? OperationsWorkspace => config.OperationsWorkspace;
     internal RuntimeObservation? Read() => Volatile.Read(ref latest);
     internal RuntimeHistory History()

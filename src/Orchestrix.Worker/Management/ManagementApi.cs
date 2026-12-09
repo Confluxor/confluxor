@@ -17,17 +17,25 @@ public sealed class ManagementApi(QueueState queue, ManagementAccess access, boo
     internal async Task<IResult> Deliver(HttpContext context, IResult result, Action? observed = null)
     {
         if (result is not IValueHttpResult { Value: { } payload }) return result;
-        bool Recipient() => Epoch?.Current() != false &&
-            access.Authorize(context.Request.Headers.Authorization, submit: false) == 200;
+        var wire = DiagnosticReceiptJson.Default.GetTypeInfo(payload.GetType());
+        if (wire is null) return Results.StatusCode(503);
+        return await DeliverBytes(context, () => JsonSerializer.SerializeToUtf8Bytes(payload, wire),
+            (result as IStatusCodeHttpResult)?.StatusCode ?? 200, observed: observed);
+    }
+
+    internal int ReaderStatus(HttpContext context) => access.Authorize(context.Request.Headers.Authorization, submit: false);
+
+    internal async Task<IResult> DeliverBytes(HttpContext context, Func<byte[]> serialize, int status = 200,
+        string contentType = "application/json; charset=utf-8", Func<bool>? sourceCurrent = null, Action? observed = null)
+    {
+        bool Recipient() => Epoch?.Current() != false && ReaderStatus(context) == 200 && sourceCurrent?.Invoke() != false;
         try
         {
             using var lease = Epoch?.HoldDiagnosticOperation();
             if (!Recipient()) return Results.StatusCode(503);
-            var wire = DiagnosticReceiptJson.Default.GetTypeInfo(payload.GetType());
-            if (wire is null) return Results.StatusCode(503);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, wire);
-            context.Response.StatusCode = (result as IStatusCodeHttpResult)?.StatusCode ?? 200;
-            await BoundedResponseHandoff.WriteAsync(context, bytes, Recipient);
+            var bytes = serialize();
+            context.Response.StatusCode = status;
+            await BoundedResponseHandoff.WriteAsync(context, bytes, Recipient, contentType: contentType);
             observed?.Invoke();
             return Results.Empty;
         }

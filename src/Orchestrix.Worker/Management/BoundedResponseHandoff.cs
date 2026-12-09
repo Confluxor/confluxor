@@ -6,7 +6,7 @@ namespace Orchestrix.Worker.Management;
 /// authority. A stalled client is disconnected before the caller releases its grant.</summary>
 internal static class BoundedResponseHandoff
 {
-    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default, TimeSpan? maximumDuration = null)
+    internal static async Task WriteAsync(HttpContext context, ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, CancellationToken authority = default, TimeSpan? maximumDuration = null, string contentType = "application/json; charset=utf-8")
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, authority);
         deadline.CancelAfter(maximumDuration ?? TimeSpan.FromMilliseconds(750));
@@ -14,7 +14,7 @@ internal static class BoundedResponseHandoff
         try
         {
             RequireIdentity();
-            context.Response.ContentType = "application/json; charset=utf-8";
+            context.Response.ContentType = contentType;
             context.Response.ContentLength = bytes.Length;
             // Kestrel exposes its own response pipe after StartAsync. No custom awaitable
             // write can defer the actual copy beyond the authority check.

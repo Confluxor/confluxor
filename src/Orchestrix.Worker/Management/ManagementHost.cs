@@ -405,41 +405,10 @@ public static class ManagementHost
                 return await api.Deliver(request.HttpContext, result, () => telemetry?.Observe(id));
             });
             if (runtimeTelemetry is not null)
-            {
-                app.MapGet("/api/v1/observability/metrics", (HttpContext context) =>
-                {
-                    var status = access.Authorize(context.Request.Headers.Authorization, submit: false);
-                    if (status != 200) return Results.StatusCode(status);
-                    if (context.Request.Query.Count != 0) return Results.BadRequest();
-                    return Results.Text(runtimeTelemetry.Prometheus(), "text/plain; version=0.0.4; charset=utf-8");
-                });
-                app.MapGet("/api/v1/observability/operations", async (HttpContext context) =>
-                {
-                    var status = access.Authorize(context.Request.Headers.Authorization, submit: false);
-                    if (status != 200) return Results.StatusCode(status);
-                    if (context.Request.Query.Count != 0) return Results.BadRequest();
-                    var history = runtimeTelemetry.History();
-                    var latest = runtimeTelemetry.Read();
-                    var freshness = latest is null ? "Unknown" : DateTimeOffset.UtcNow - latest.ObservedAt > runtimeTelemetry.ObservationFreshness ? "Stale" : "Current";
-                    int? activeAlerts = null;
-                    if (runtimeTelemetry.OperationsWorkspace is {} operations && scheduling is PostgreSqlOrchestrationPersistence ledger)
-                    {
-                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                        deadline.CancelAfter(TimeSpan.FromSeconds(2));
-                        try
-                        {
-                            var incidents = await ledger.ReadIncidentsAsync(operations, deadline.Token);
-                            activeAlerts = incidents.Count(row => row.State is "Open" or "Escalated" or "Acknowledged");
-                        }
-                        catch (Exception error) when (error is PostgreSqlPersistenceException or OperationCanceledException)
-                        { /* The latest infrastructure samples remain available during an incident-store outage. */ }
-                    }
-                    return Results.Json(new { Version = 1, Source = rehearsalDatabase ? "Synthetic provider rehearsal" : "Deployment",
-                        history.Deployment, Freshness = freshness, ActiveAlerts = activeAlerts, Ready = queue.Ready, Latest = latest, History = history.Samples.TakeLast(60),
-                        Timings = history.Spans.GroupBy(span => span.Operation).OrderBy(group => group.Key)
-                            .Select(group => WorkspaceObservabilityApi.Timing(group.Key, group.Select(span => span.Milliseconds))) });
-                });
-            }
+                RuntimeObservationApi.Map(app, api, runtimeTelemetry, queue, rehearsalDatabase,
+                    scheduling is PostgreSqlOrchestrationPersistence ledger ? async (operations, token) =>
+                        (await ledger.ReadIncidentsAsync(operations, token)).Count(row =>
+                            row.State is "Open" or "Escalated" or "Acknowledged") : null);
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
