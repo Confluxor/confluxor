@@ -69,7 +69,10 @@ membership. User and service routes verify their own grants and recheck the
 same bearer before accepting response bytes. When the deployment composes a
 scheduler store or declares a governance deployment ID, the existing journal
 must acknowledge intent and a pending exact-payload receipt first. Standalone
-identity keeps its original scope. [CORE handoff flow](diagrams.md#core-draft-boundaries)
+identity keeps its original scope. The shared installation read boundary
+checks the process credential epoch after journal acknowledgement and before
+accepting response bytes. That check applies when the selected epoch covers
+the listener TLS material alone. [CORE handoff flow](diagrams.md#core-draft-boundaries) · [Installation trust flow](../frontend/v06.1/installation-trust.md)
 
 T02 drafts a server-side backlog over the same atomic store. Configured
 adapters read only approved Jira projects or GitHub repositories. Clients use

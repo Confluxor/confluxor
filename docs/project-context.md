@@ -22,6 +22,12 @@ Synthetic Kestrel tests confirm the boundary. Physical journal faults,
 independent verification and exact integrated qualification remain pending.
 [Verification scope](verification/v06-self-identity-disclosure.md)
 
+The shared installation response authority also rechecks the running
+credential epoch after the journal acknowledges a pending response. Trusted
+TLS evidence on an already admitted connection loses authority when its
+TLS-only epoch is withdrawn. Loopback checks exercise the production gate
+with real marker replacement and a synthetic journal. [Installation epoch evidence](verification/v06-installation-read-epoch.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS

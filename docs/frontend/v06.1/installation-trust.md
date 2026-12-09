@@ -1,6 +1,6 @@
 # Installation trust observation
 
-Installation administration at `/console/admin` and `orchestrix platform trust` read `GET /api/v1/platform/trust`. The operation requires a current linked human identity, the token scope `platform:trust:read` and the independently activated grant `installation.trust.read`. It accepts no query or body. The response is no-store. The existing installation disclosure boundary binds the response digest to the canonical recipient, rechecks authority at handoff and records the completed server-side write. Workspace administration and the general installation observability grant cannot substitute for trust authority. [Installation grants](integrated-management.md#installation-reads)
+Installation administration at `/console/admin` and `orchestrix platform trust` read `GET /api/v1/platform/trust`. The operation requires a current linked human identity, the token scope `platform:trust:read` and the independently activated grant `installation.trust.read`. It accepts no query or body. The response is no-store. The existing installation disclosure boundary binds the response digest to the canonical recipient, rechecks the grant, bearer and any configured running credential epoch at handoff and records the completed server-side write. A withdrawn TLS-only epoch prevents returning trust data even when the original connection and token passed authentication. [Boundary verification](../../verification/v06-installation-read-epoch.md) Workspace administration and the general installation observability grant cannot substitute for trust authority. [Installation grants](integrated-management.md#installation-reads)
 
 | Version 1 group | Meaning |
 | --- | --- |
@@ -19,6 +19,7 @@ flowchart LR
   A --> V[Bounded trust projection and grant-checked handoff]
   P[Installed identity policy] --> V
   T[Trusted listener or authenticated ingress feature] --> V
+  E[Current running credential epoch when configured] --> V
   S[Optional Worker runtime response sample] --> V
   V --> J[Existing durable disclosure journal]
 ```
