@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "backendRevision": "dcf70bbb828b9ea9cdd0004fffb6576071ab81de",
   "statusMeaning": {
     "bound": "Implemented client code mapped to baseline routes. Native Worker and browser execution evidence is tracked separately.",
     "bound-unmapped": "Implementation maps to a baseline API and full functional acceptance needs additional tests",
     "backend-blocked": "The canonical backend contract is missing, incomplete, or uses machine-only credentials.",
     "api-only": "Intentionally retained API/CLI or needs separate operator authority",
-    "guidance": "Read-only configuration guidance. No runtime configuration endpoint is called."
+    "guidance": "Read-only configuration guidance. No runtime configuration endpoint is called.",
+    "implemented": "Implemented against scoped integrated contracts; final native and frozen-candidate evidence are recorded separately."
   },
   "capabilities": [
     {
@@ -33,7 +33,15 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
+        ]
+      }
     },
     {
       "id": "auth.session",
@@ -59,7 +67,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: revocation clears workspace contents even when the backend hides the denial as 404"
+        ]
+      }
     },
     {
       "id": "workspace.select",
@@ -85,7 +98,15 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/lifecycle.unit.tsx :: checks current membership for each discovered workspace and drops withdrawn shortcuts"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "workspace.accept",
@@ -111,7 +132,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace administrator can disable and reinvite, and only the invitee can accept"
+        ]
+      }
     },
     {
       "id": "navigation.shared",
@@ -137,16 +163,22 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @responsive @accessibility keyboard, responsive reflow, dialog focus and dark theme",
+          "mobile :: journeys.browser.ts :: @responsive @accessibility keyboard, responsive reflow, dialog focus and dark theme"
+        ]
+      }
     },
     {
       "id": "platform.access",
       "interface": "admin",
       "route": "Pending canonical installation grant in Admin",
-      "requiredPermission": "Independent reader or submitter",
+      "requiredPermission": "Current canonical identity and exact installation operation grants",
       "identityScope": "Instance management credential",
-      "interaction": "Connect and disconnect",
-      "endpoint": "GET /api/v1/observability/operations; GET /api/v1/tasks/{id}",
+      "interaction": "Open independently granted Admin installation views",
+      "endpoint": "GET /api/v1/session/capabilities",
       "request": "Management bearer of exact configured kind",
       "response": "Management response or denial",
       "expectedVisible": "Existing headless result under its existing authority; Admin projection requires the canonical installation contract.",
@@ -158,21 +190,29 @@
         "negative": "Workspace tokens denied",
         "failureRecovery": "Reconnect current credential"
       },
-      "automatedTest": "direct navigation cannot grant workspace or platform authority",
+      "automatedTest": "enters installation administration with one canonical user session",
       "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
+      "status": "bound",
       "environmentA": "authoritative-contract-pending",
-      "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "environmentB": "integrated-only",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/lifecycle.unit.tsx :: enters installation administration with one canonical user session and no workspace membership"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.ready",
       "interface": "admin",
       "route": "Pending canonical installation grant in Admin",
-      "requiredPermission": "Public readiness and authenticated detailed telemetry",
+      "requiredPermission": "installation.observability.read and platform:observe",
       "identityScope": "Instance management credential",
       "interaction": "Reach readiness and dashboard links",
-      "endpoint": "GET /health/ready",
+      "endpoint": "GET /api/v1/platform/observability",
       "request": "No body",
       "response": "HTTP 200 or 503",
       "expectedVisible": "Existing headless result under its existing authority; Admin projection requires the canonical installation contract.",
@@ -184,12 +224,23 @@
         "negative": "503 is unavailable",
         "failureRecovery": "Recover on refresh"
       },
-      "automatedTest": "Static proposal and headless health/ready",
+      "automatedTest": "installation read authority opens independent of workspace",
       "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
+      "status": "bound",
       "environmentA": "authoritative-contract-pending",
-      "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "environmentB": "integrated-only",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.runtime",
@@ -319,7 +370,15 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
+        ]
+      }
     },
     {
       "id": "engineer.task-detail",
@@ -345,7 +404,15 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
+          "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
+        ]
+      }
     },
     {
       "id": "engineer.start-analyze",
@@ -371,7 +438,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: start Analyze binds task and generates a single run receipt"
+        ]
+      }
     },
     {
       "id": "engineer.start-assist",
@@ -397,7 +469,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: start Assist binds task and generates a single run receipt"
+        ]
+      }
     },
     {
       "id": "engineer.start-build",
@@ -423,7 +500,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: start Build binds task and generates a single run receipt"
+        ]
+      }
     },
     {
       "id": "engineer.runs",
@@ -449,7 +531,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @performance bounded list, latency and workspace navigation measurements"
+        ]
+      }
     },
     {
       "id": "engineer.run-actions",
@@ -475,7 +562,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: continuing and cancelling a run update the exact current execution"
+        ]
+      }
     },
     {
       "id": "engineer.stage-evidence",
@@ -501,7 +593,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence",
+          "firefox :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence",
+          "webkit :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence"
+        ]
+      }
     },
     {
       "id": "engineer.clarification",
@@ -527,7 +626,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run",
+          "firefox :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run",
+          "webkit :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run"
+        ]
+      }
     },
     {
       "id": "engineer.review",
@@ -553,7 +659,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: mismatched and stale approvals cannot publish"
+        ]
+      }
     },
     {
       "id": "engineer.draft-approve",
@@ -579,7 +690,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
+        ]
+      }
     },
     {
       "id": "engineer.draft-publish",
@@ -605,7 +723,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
+        ]
+      }
     },
     {
       "id": "engineer.draft-reconcile",
@@ -631,7 +756,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
+          "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
+        ]
+      }
     },
     {
       "id": "engineer.cost",
@@ -657,7 +789,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: financial and weekly charts preserve units, exact values and partial coverage"
+        ]
+      }
     },
     {
       "id": "engineer.reviewed-outcome",
@@ -683,7 +820,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: reviewed outcome confirmation and correction bind the current evidence without publishing"
+        ]
+      }
     },
     {
       "id": "report.weekly",
@@ -709,7 +851,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: small cohorts do not disclose derived counts"
+        ]
+      }
     },
     {
       "id": "workspace.execution",
@@ -735,7 +882,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace UTC filters and team assignment preserve exact source revision"
+        ]
+      }
     },
     {
       "id": "workspace.backlog",
@@ -761,7 +913,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace UTC filters and team assignment preserve exact source revision"
+        ]
+      }
     },
     {
       "id": "workspace.assignment",
@@ -787,7 +944,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace UTC filters and team assignment preserve exact source revision"
+        ]
+      }
     },
     {
       "id": "workspace.members",
@@ -813,7 +975,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: membership roles and source account mapping persist in the fixture backend"
+        ]
+      }
     },
     {
       "id": "workspace.member-role",
@@ -839,7 +1006,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: membership roles and source account mapping persist in the fixture backend"
+        ]
+      }
     },
     {
       "id": "workspace.member-disabled",
@@ -865,7 +1037,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace administrator can disable and reinvite, and only the invitee can accept"
+        ]
+      }
     },
     {
       "id": "workspace.member-invitation",
@@ -891,7 +1068,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace administrator can disable and reinvite, and only the invitee can accept"
+        ]
+      }
     },
     {
       "id": "workspace.credit",
@@ -917,7 +1099,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once",
+          "firefox :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once",
+          "webkit :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once"
+        ]
+      }
     },
     {
       "id": "workspace.funds",
@@ -943,7 +1132,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace allowance and versioned incident policy changes can be re-read"
+        ]
+      }
     },
     {
       "id": "workspace.member-usage",
@@ -969,7 +1163,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: member usage stays anchored to the selected principal and UTC interval"
+        ]
+      }
     },
     {
       "id": "workspace.sources",
@@ -995,7 +1194,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: membership roles and source account mapping persist in the fixture backend"
+        ]
+      }
     },
     {
       "id": "workspace.mapping",
@@ -1021,7 +1225,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: membership roles and source account mapping persist in the fixture backend"
+        ]
+      }
     },
     {
       "id": "workspace.provider",
@@ -1047,7 +1256,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: provider comparison and drill-down retain a qualified cohort and scope"
+        ]
+      }
     },
     {
       "id": "workspace.quality",
@@ -1073,7 +1287,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: small cohorts do not disclose derived counts"
+        ]
+      }
     },
     {
       "id": "workspace.policy",
@@ -1099,7 +1318,12 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: workspace allowance and versioned incident policy changes can be re-read"
+        ]
+      }
     },
     {
       "id": "workspace.incidents",
@@ -1125,7 +1349,14 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
+          "firefox :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
+          "webkit :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence"
+        ]
+      }
     },
     {
       "id": "workspace.recovery",
@@ -1152,7 +1383,14 @@
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate",
-      "actualWorkerTest": "BaselineReceipt.test_operator_terminal_receipt"
+      "actualWorkerTest": "BaselineReceipt.test_operator_terminal_receipt",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
+          "firefox :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
+          "webkit :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence"
+        ]
+      }
     },
     {
       "id": "blocked.global-provider",
@@ -1390,14 +1628,14 @@
     },
     {
       "id": "blocked.workspace-discovery",
-      "interface": "user",
-      "route": "See backend-contracts.md",
-      "requiredPermission": "Separate purpose-bound backend authority",
-      "identityScope": "Verified OIDC identity, current membership and resource scope",
+      "interface": "shared",
+      "route": "/console/user or /console/admin",
+      "requiredPermission": "workspace:read",
+      "identityScope": "Current principal memberships",
       "interaction": "Authorized workspace directory, labels and membership-aware invitations",
-      "endpoint": "No baseline browser contract",
+      "endpoint": "GET /api/v1/session/workspaces",
       "request": "Proposed versioned command or scoped read",
-      "response": "Proposed authoritative evidence",
+      "response": "Scoped active/invited entries and revisions, optional authorized personal name and default, opaque bounds given by cursor",
       "expectedVisible": "Availability and source documented",
       "durableState": "Required backend implementation",
       "financialConsequences": "None",
@@ -1407,12 +1645,20 @@
         "negative": "Refuse prohibited scope, stale version and invalid activation",
         "failureRecovery": "Verify rollback and exact receipt"
       },
-      "automatedTest": null,
-      "testClassification": "unassigned",
-      "status": "backend-blocked",
-      "environmentA": "unmapped",
-      "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "automatedTest": "checks current membership for each discovered workspace and drops withdrawn shortcuts",
+      "testClassification": "component-and-integrated",
+      "status": "bound",
+      "environmentA": "authored-unrun",
+      "environmentB": "integrated-only",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/lifecycle.unit.tsx :: checks current membership for each discovered workspace and drops withdrawn shortcuts"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "blocked.workspace-governance",
@@ -1647,7 +1893,15 @@
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate",
-      "automationFollowUp": "an unsubmitted Admin funding change is discarded when switching modes"
+      "automationFollowUp": "an unsubmitted Admin funding change is discarded when switching modes",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
+          "firefox :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
+          "mobile :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
+          "webkit :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority"
+        ]
+      }
     },
     {
       "id": "admin.setup-guide",
@@ -1673,7 +1927,12 @@
       "status": "guidance",
       "environmentA": "authored-unrun",
       "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/administration.unit.tsx :: starts with explicit read-only settings and never fetches proposed configuration APIs"
+        ]
+      }
     },
     {
       "id": "workspace.personal-setup",
@@ -1699,7 +1958,15 @@
       "status": "implemented",
       "environmentA": "authored-unrun",
       "environmentB": "integrated-only",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/personal-setup.unit.tsx :: rechecks the same owner and unclaimed revision before one normalized write and shows the actual receipt"
+        ],
+        "baseline": [
+          "test_integrated_personal_workspace_bootstrap"
+        ]
+      }
     },
     {
       "id": "blocked.cross-client-config",
@@ -1751,7 +2018,18 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.installation-configuration",
@@ -1777,7 +2055,18 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.installation-providers",
@@ -1803,7 +2092,21 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation.unit.tsx :: projects only granted registration fields and clears them on provider-specific withdrawal"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.configuration-plan",
@@ -1829,7 +2132,21 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/configuration-plan.unit.tsx :: posts the typed preview only and clears an outdated result when edited"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ]
+      }
     },
     {
       "id": "workspace.settings-read",
@@ -1855,7 +2172,15 @@
       "status": "bound",
       "environmentA": "authored-unrun",
       "environmentB": "blocked-prerequisite",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/directory.unit.tsx :: projects only evidence for the selected workspace and drops it after a concealed refusal"
+        ],
+        "baseline": [
+          "test_integrated_personal_workspace_bootstrap"
+        ]
+      }
     },
     {
       "id": "platform.installation-finance",
@@ -1881,7 +2206,21 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-finance.unit.tsx :: paginates by the exact last identity and displays each amount with its unit"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ]
+      }
     },
     {
       "id": "platform.installation-governance",
@@ -1907,7 +2246,21 @@
       "status": "bound",
       "environmentA": "components-passed-browser-authored-unrun",
       "environmentB": "integrated-contract-required",
-      "environmentC": "pending-final-candidate"
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-governance.unit.tsx :: renders bounded retention and clears earlier content when a refresh is empty or unavailable"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
+        ]
+      }
     }
   ],
   "previousCandidate": {
@@ -1958,7 +2311,6 @@
       "entry": "BaselineHeadless.test_headless_with_cli",
       "status": "authored-unrun",
       "blockedPredicates": [
-        "atomic first-owner provisioning",
         "headless runtime configuration parity for proposed API families"
       ]
     },
@@ -1969,8 +2321,7 @@
       "status": "authored-unrun",
       "blockedPredicates": [
         "real issuer qualification",
-        "alternate generic OIDC adapter",
-        "canonical installation-level grant revalidation"
+        "alternate generic OIDC adapter"
       ]
     },
     {
@@ -2003,6 +2354,27 @@
         "owner-native PostgreSQL and Chromium",
         "qualification of the final integrated revision"
       ]
+    },
+    {
+      "id": "personal-workspace-bootstrap",
+      "lane": "integrated-browser",
+      "entry": "BaselineBootstrap.test_integrated_personal_workspace_bootstrap",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Empty native PostgreSQL installation with published Worker, authenticated CLI and production assets",
+        "Final independently reviewed exact candidate"
+      ]
+    },
+    {
+      "id": "directory-activation-withdrawal",
+      "lane": "integrated-browser",
+      "entry": "BaselineBrowser.test_integrated_directory_onboarding_and_withdrawal",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Dedicated operator activation and current deployment, account, audit, and membership projections",
+        "Final independently reviewed exact candidate"
+      ]
     }
-  ]
+  ],
+  "backendRevision": "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 }

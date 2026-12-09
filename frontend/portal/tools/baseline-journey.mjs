@@ -1,4 +1,5 @@
 import { readFileSync, renameSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -311,6 +312,20 @@ async function directoryOnboarding() {
   assert.deepEqual(unchanged,config);
   step = 'same session loses installation projections after a fixture-owned policy withdrawal';
   renameSync(directoryMaterial.withdrawn, directoryMaterial.active);
+  const { dotnet, workerAssembly, deployment, active:grantFile, initialActivation, nextRevision } = directoryMaterial;
+  const operator = (...args) => spawnSync(dotnet,[workerAssembly,'installation-grants',...args],{encoding:'utf8',timeout:20_000,
+    env:{HOME:process.env.HOME,PATH:process.env.PATH,DOTNET_CLI_TELEMETRY_OPTOUT:'1'}});
+  const activate = () => operator('activate',grantFile,deployment,initialActivation,nextRevision);
+  const activation = activate();
+  assert.equal(activation.status,0,'Disposable grant withdrawal activation failed');
+  const currentActivation = activation.stdout.trim();
+  assert.match(currentActivation,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.notEqual(currentActivation,initialActivation);
+  const replay = activate(), readback = operator('status',grantFile,deployment);
+  for (const result of [replay,readback]) {
+    assert.equal(result.status,0);
+    assert.equal(result.stdout.trim(),currentActivation);
+  }
   const revoked = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.deepEqual(revoked.installationGrants, []);
   await expect(visitor.getByRole('region',{name:'Installation startup configuration'})).toHaveCount(0);
