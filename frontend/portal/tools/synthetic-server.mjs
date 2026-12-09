@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged','manageNames','discoverModels','credentialReferences','billingReconcile','runtimeHistory']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged','manageNames','discoverModels','credentialReferences','billingReconcile','runtimeHistory','delegateProviders']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -191,6 +191,21 @@ async function serve(request, response) {
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
       installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.infrastructure.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.discoverModels ? ['installation.providers.discover'] : []),...(state.runtimeHistory?['installation.runtime.read']:[]),...(state.billingReconcile?['installation.finance.reconcile']:[]),...(state.credentialReferences?['installation.credentials.read','installation.credentials.validate']:[]),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
+  if(pathname==='/api/v1/configuration/workspaces/'+W+'/providers/eligibility'){
+    if(principal!==ADMIN || state.revoked || !state.delegateProviders)return fail(response,404);
+    const previous=state.providerRestriction;
+    const installationRevision='e'.repeat(64),eligibleProviderRefs=['synthetic-registration'];
+    if(method==='GET')return json(response,{version:1,workspace:W,revision:previous?.revision??0,installationRevision,
+      operation:previous?.operation??null,eligibleProviderRefs,allowedProviderRefs:previous?.allowedProviderRefs??null,
+      effectiveProviderRefs:previous?eligibleProviderRefs.filter(p=>previous.allowedProviderRefs.includes(p)):eligibleProviderRefs});
+    if(method!=='POST')return fail(response,405);
+    const body=JSON.parse(await read(request));
+    if(body.expectedInstallationRevision!==installationRevision || body.expectedRevision!==(previous?.revision??0))return fail(response,409);
+    if(!Array.isArray(body.allowedProviderRefs) || !body.allowedProviderRefs.every(p=>eligibleProviderRefs.includes(p)))return fail(response,422);
+    state.providerRestriction={version:1,workspace:W,revision:body.expectedRevision+1,installationRevision,
+      operation:body.operation,allowedProviderRefs:body.allowedProviderRefs};
+    return json(response,state.providerRestriction,200);
+  }
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
     const current = {owner:'deployment',revision:'c'.repeat(64),admissionEnabled:true,dispatchEnabled:false,
@@ -442,6 +457,12 @@ async function serve(request, response) {
       return json(response,{workspace,revision:state.labelRevision,operation:input.operation},201);
     }
     return fail(response,404);
+  }
+  if(resource==='self' && a==='provider-evidence'){
+    if(workspace!==W || principal!==USER || searchParams.get('task')!==T || searchParams.get('run')!==R)return fail(response,404);
+    return json(response,{workspace:W,task:T,run:R,rows:[{job:R,dispatch:DISPATCH,provider:'fixture-worker',model:null,modelRevision:null,
+      providerOutcome:'Succeeded',observedAtUtc:stamp}],watermark:stamp,coverage:'operational-window-personal-run-provider-evidence',
+      suppression:'unattributed-and-other-recipients-excluded',nextAfter:null});
   }
   if (resource === 'self' && a==='unresolved') {
     if(workspace!==W || principal!==USER || searchParams.get('task')!==T || searchParams.get('run')!==R)return fail(response,404);

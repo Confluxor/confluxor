@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import {BillingAuthority,billingGrant} from './pages/billing-reconciliation';
 import { InstallationAdministration, useInstallation } from './pages/installation';
 import { PersonalSetup } from './pages/personal-setup';
+import { WorkspaceProviders } from './pages/workspace-providers';
 import { WorkspaceDirectory, WorkspaceSettings } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
@@ -245,6 +246,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.page === 'overview' && current.mode==='admin' && authority.administrator && <WorkspaceProviders key={workspace} workspace={workspace}/>}
     {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
   </Suspense></DataScope>;
 }
