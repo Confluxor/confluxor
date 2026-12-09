@@ -41,13 +41,13 @@ var underGrant = false;
 var deny = false;
 var handoffs = 0;
 var completed = 0;
-Task<bool> Mediate(GovernanceOutcome stage, Action? handoff)
+async Task<bool> Mediate(GovernanceOutcome stage, Func<Task>? handoff)
 {
     phaseLog.Add(stage);
-    if (stage == GovernanceOutcome.Allowed && deny) return Task.FromResult(false);
+    if (stage == GovernanceOutcome.Allowed && deny) return false;
     underGrant = true;
-    try { handoff?.Invoke(); } finally { underGrant = false; }
-    return Task.FromResult(true);
+    try { if (handoff != null) await handoff(); } finally { underGrant = false; }
+    return true;
 }
 Task Write()
 {
@@ -58,7 +58,7 @@ Task Write()
 Task Complete() { completed++; return Task.CompletedTask; }
 var send = OperationalResponseDelivery.RunAsync(Mediate,Write,Complete);
 await began.Task.WaitAsync(TimeSpan.FromSeconds(3));
-Check(!send.IsCompleted && !underGrant && completed==0,"Outstanding client write releases authority lock and retains uncertainty");
+Check(!send.IsCompleted && underGrant && completed==0,"Pending local handoff keeps the grant and retains uncertainty");
 flush.SetResult();
 Check(await send && completed==1,"Local write completion recorded only after successful flush");
 phaseLog.Clear(); deny=true;

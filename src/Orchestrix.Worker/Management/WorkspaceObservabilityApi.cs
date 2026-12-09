@@ -258,13 +258,7 @@ public static class WorkspaceObservabilityApi
             await delivery;
             return Results.Empty;
 
-            async Task BeginWrite()
-            {
-                context.Response.ContentType = "application/json; charset=utf-8";
-                context.Response.ContentLength = payload.Length;
-                var result = await context.Response.BodyWriter.WriteAsync(payload, context.RequestAborted);
-                if (result.IsCanceled || result.IsCompleted) throw new IOException("Operational response delivery is uncertain.");
-            }
+            Task BeginWrite() => BoundedResponseHandoff.WriteAsync(context, payload);
         }
 
         Task<SchedulingSnapshot> Snapshot(CancellationToken token) =>

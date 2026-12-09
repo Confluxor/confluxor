@@ -19,7 +19,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         return await OperationalResponseDelivery.RunAsync(Mediate, beginWrite, () => RecordGovernanceDecisionAsync(
             accepted! with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token));
 
-        async Task<bool> Mediate(GovernanceOutcome phase, Action? handoff)
+        async Task<bool> Mediate(GovernanceOutcome phase, Func<Task>? handoff)
         {
             try
             {
@@ -55,9 +55,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     if (allowed && handoff != null)
                     {
                         ct.ThrowIfCancellationRequested();
-                        // Begin the bounded response write now. Waiting on the client happens after
-                        // releasing the database transaction and its scheduler withdrawal lock.
-                        handoff();
+                        // Worker aborts the transport if the local handoff misses its deadline.
+                        await handoff().WaitAsync(TimeSpan.FromSeconds(1), ct);
                         accepted = decision;
                     }
                     committing();
