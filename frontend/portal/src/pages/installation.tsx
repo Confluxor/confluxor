@@ -21,6 +21,7 @@ import { InstallationTrust } from './installation-trust';
 import { TeamWorkspaceCreation } from './team-workspace-creation';
 import { InstallationIncidents } from './installation-incidents';
 import { EngineeringRouting } from './engineering-routing';
+import { RecoveryReceiptLookup } from './recovery-receipt';
 import { InstallationDeliveries, InstallationExceptionEligibility } from './installation-purpose-observations';
 import { ProviderRegistration } from './provider-registration';
 
