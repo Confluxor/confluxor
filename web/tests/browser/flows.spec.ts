@@ -129,6 +129,7 @@ test("clipboard refusal selects code for manual copy", async ({ page }) => {
 
 test("mobile navigation opens, closes with Escape, and reaches the portal", async ({
   page,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
@@ -137,13 +138,24 @@ test("mobile navigation opens, closes with Escape, and reaches the portal", asyn
   await page.keyboard.press("Enter");
   const nav = page.getByRole("navigation", { name: "Mobile primary" });
   await expect(nav).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("link", { name: "Features" })).toBeFocused();
+  // macOS WebKit uses Option+Tab to include links in sequential focus.
+  const tab =
+    browserName === "webkit" && process.platform === "darwin"
+      ? "Alt+Tab"
+      : "Tab";
+  const features = nav.getByRole("link", { name: "Features" });
+  await page.keyboard.press(tab);
+  await expect(features).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(nav).toBeHidden();
   await expect(menu).toBeFocused();
-  await menu.click();
-  await nav.getByRole("link", { name: "Portal" }).click();
+  await page.keyboard.press("Enter");
+  await expect(nav).toBeVisible();
+  for (const name of ["Features", "Architecture", "Portal"]) {
+    await page.keyboard.press(tab);
+    await expect(nav.getByRole("link", { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Portal");
   await page.getByText("Documentation navigation", { exact: true }).click();
   await expect(

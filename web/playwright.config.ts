@@ -40,7 +40,9 @@ export default defineConfig({
     {
       name: "webkit",
       testMatch: "**/browser/**/*.spec.ts",
-      use: { browserName: "webkit" },
+      // Playwright's WebKit screenshotter inserts a temporary inline stylesheet.
+      // Retained failure traces still contain screencast frames.
+      use: { browserName: "webkit", screenshot: "off" },
     },
   ],
   webServer: {

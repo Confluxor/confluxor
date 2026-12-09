@@ -1,10 +1,16 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
+import {
+  browserCoverage,
+  browserResult,
+  mandatoryBrowserTests,
+} from "./browser-coverage.mjs";
 
 const blocked = process.argv.includes("--record-browser-block");
 mkdirSync(".reports", { recursive: true });
 const stages = [];
+let browserTests;
 for (const file of ["playwright.json", "browser-preflight.json"]) {
   rmSync(`.reports/${file}`, { force: true });
 }
@@ -17,10 +23,15 @@ const cleanEnv = Object.fromEntries(
 );
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
-async function run(name, command, args, { quiet = false } = {}) {
+async function run(
+  name,
+  command,
+  args,
+  { quiet = false, env = cleanEnv } = {},
+) {
   const began = Date.now();
   const child = spawn(command, args, {
-    env: cleanEnv,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     shell: process.platform === "win32" && command === npm,
   });
@@ -77,6 +88,12 @@ if (built) {
 
 const playwright = "node_modules/@playwright/test/cli.js";
 if (!built || blocked) {
+  browserTests = {
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    blocked: mandatoryBrowserTests,
+  };
   stages.push({
     name: "Playwright functional, accessibility, visual and rendering-cost tests",
     status: "blocked",
@@ -85,35 +102,74 @@ if (!built || blocked) {
       : "Browser process restrictions recorded in docs/implementation-ledger.md.",
   });
 } else {
-  const canLaunch = await run("browser-preflight", process.execPath, [
+  await run("browser-preflight", process.execPath, [
     "scripts/browser-preflight.mjs",
   ]);
-  if (canLaunch) {
+  const preflight = stages.at(-1);
+  let coverage;
+  try {
     const engines = JSON.parse(
       readFileSync(".reports/browser-preflight.json", "utf8"),
     );
-    const active = engines
-      .filter((engine) => engine.available)
-      .map((engine) => engine.name);
-    for (const engine of engines.filter((engine) => !engine.available)) {
-      stages.push({
-        name: `Playwright ${engine.name}`,
-        status: "blocked",
-        reason: "Browser preflight failed. See .reports/browser-preflight.log.",
-      });
+    coverage = browserCoverage(engines);
+    if (preflight.exit !== Number(coverage.status === "blocked")) {
+      throw new Error("Preflight exit and per-engine report disagree.");
     }
-    if (active.length)
-      await run("playwright", process.execPath, [
-        playwright,
-        "test",
-        "--project",
-        ...active,
-      ]);
+    preflight.engines = engines;
+    preflight.blockedTests = coverage.blockedTests;
+    preflight.status = coverage.status;
+    if (coverage.status === "blocked") {
+      preflight.reason =
+        coverage.blocked.map(({ name }) => name).join(", ") +
+        ` unavailable (${coverage.blockedTests} mandatory tests). See ${preflight.log}.`;
+    }
+  } catch (error) {
+    coverage = undefined;
+    preflight.status = "failed";
+    preflight.reason = error.message;
+  }
+  if (coverage?.available.length) {
+    const projects = coverage.available.map(({ name }) => name);
+    const firefox = coverage.available.find(({ name }) => name === "firefox");
+    const env = { ...cleanEnv };
+    if (firefox) env.ORCHESTRIX_FIREFOX_LAUNCH_MODE = firefox.selectedMode;
+    await run(
+      "playwright",
+      process.execPath,
+      [playwright, "test", "--project", ...projects],
+      { env },
+    );
+    const playwrightStage = stages.at(-1);
+    try {
+      const result = JSON.parse(
+        readFileSync(".reports/playwright.json", "utf8"),
+      );
+      browserTests = browserResult(result.stats, coverage);
+      if (!browserTests.passedAllRunnable) {
+        playwrightStage.status = "failed";
+        playwrightStage.reason = `Required ${coverage.runnableTests} passing tests in available engines with zero failures or skips.`;
+      } else if (
+        playwrightStage.status === "passed" &&
+        coverage.status === "blocked"
+      ) {
+        playwrightStage.status = "blocked";
+        playwrightStage.reason = `${browserTests.passed} tests passed in available engines, ${browserTests.blocked} blocked.`;
+      }
+    } catch (error) {
+      playwrightStage.status = "failed";
+      playwrightStage.reason = error.message;
+    }
   } else {
+    browserTests = {
+      passed: 0,
+      failed: 0,
+      skipped: 0,
+      blocked: mandatoryBrowserTests,
+    };
     stages.push({
       name: "Playwright suites",
       status: "blocked",
-      reason: "Browser preflight could not report engine status.",
+      reason: "No mandatory browser reported ready.",
     });
   }
 }
@@ -124,6 +180,7 @@ const report = {
   node: process.version,
   os: `${process.platform}-${process.arch}`,
   stages,
+  browserTests,
 };
 writeFileSync(reportFile + ".json", JSON.stringify(report, null, 2) + "\n");
 const status = stages

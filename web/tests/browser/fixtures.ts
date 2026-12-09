@@ -1,7 +1,25 @@
-import { expect, test as base } from "@playwright/test";
+import { expect, test as base, type LaunchOptions } from "@playwright/test";
+import { withFirefoxLaunch } from "../../scripts/firefox-launch.mjs";
 
 export { expect };
-export const test = base.extend<{ browserHealth: void }>({
+export const test = base.extend<
+  { browserHealth: void },
+  { launchOptions: LaunchOptions }
+>({
+  launchOptions: [
+    async ({ browserName, launchOptions }, use) => {
+      const mode = process.env.ORCHESTRIX_FIREFOX_LAUNCH_MODE;
+      if (
+        browserName === "firefox" &&
+        (mode === "canonical-temp" || mode === "isolated-app-data")
+      ) {
+        await withFirefoxLaunch(mode, launchOptions, use);
+      } else {
+        await use(launchOptions);
+      }
+    },
+    { scope: "worker" },
+  ],
   browserHealth: [
     async ({ page, baseURL }, use) => {
       const origin = new URL(baseURL!).origin;
