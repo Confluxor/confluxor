@@ -14,6 +14,11 @@ journal write awaits acknowledgement. [Self-identity verification and limits](..
 
 The optional POSIX listener operator binds the approved port after Worker drain and observes successful new TLS and former-trust denial. Its exact private receipt gates epoch activation or rollback. This implements the root-changing direct-listener subset of R-SEC-040. Native Worker HTTPS, installed ingress and external custody retain their own gates. [Focused verification](../verification/v06-management-tls-cutover.md)
 
+The Worker adds an installation-scoped named-team creation command with
+matching console and CLI entry points. Additive database migrations bind
+the creator's exact command to canonical membership and name changes, and
+the protected response path rechecks current authority. [Verification](../verification/v06-team-workspace-creation.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS

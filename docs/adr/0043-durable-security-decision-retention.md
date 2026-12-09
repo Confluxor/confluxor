@@ -22,6 +22,12 @@ profile has no scheduler store or governance deployment ID and authenticates
 only its minimal self projection under this contract.
 [Self-identity boundary](../verification/v06-self-identity-disclosure.md)
 
+Named team creation appends an actor-attributed installation decision in
+the same transaction as canonical membership and the initial name. Its
+exact operation receipt identifies the created workspace to its authorized
+Administrator. The installation audit projection retains the bound resource
+digest. [Team workspace boundary](../frontend/v06.1/team-workspace-creation.md)
+
 Deployment upgrades the catalog before enabling a V06 management worker. Review binary rollback against schema compatibility. Restoring an older application must preserve all decisions and reconcile ambiguous effects before resuming. The migration does not introduce a second outbox, immutable proof store, global retention limit or operator exception path. Independent evidence custody, safe retention policy and end-to-end journal completeness remain qualification requirements.
 
 [Enforcement map](../audit/v06-enforcement-map.md) · [Recovery and upgrade](../deployment/recovery.md)

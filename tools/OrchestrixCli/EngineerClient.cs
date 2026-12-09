@@ -63,6 +63,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var commandGeneration = Volatile.Read(ref generation);
             var root = $"api/v1/workspaces/{workspace:D}";
             string path;
+            Guid? teamWorkspaceOperation = null;
             var method = HttpMethod.Get;
             byte[]? body = null;
             var poll = 1;
@@ -80,7 +81,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "provider-config" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "providers" or "finance" or "governance" or "governance-rules"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "create-workspace" or "models" or "provider-config" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "providers" or "finance" or "governance" or "governance-rules"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -155,6 +156,28 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     }
                     method = HttpMethod.Post;
                     path = "api/v1/platform/billing/reconciliation";
+                    break;
+                case ["platform", "create-workspace", var operation, var expectedGrant, var displayName]
+                    when Id(operation, out var creationId) && expectedGrant.Length == 64 &&
+                        expectedGrant.All(char.IsAsciiHexDigitLower) && displayName.Length is > 0 and <= 128:
+                    teamWorkspaceOperation = creationId;
+                    using (var payload = new MemoryStream())
+                    {
+                        using (var writer = new Utf8JsonWriter(payload))
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteNumber("version", 1);
+                            writer.WriteString("operation", creationId);
+                            writer.WriteString("action", "create");
+                            writer.WriteNumber("expectedRevision", 0);
+                            writer.WriteString("expectedGrantRevision", expectedGrant);
+                            writer.WriteString("displayName", displayName);
+                            writer.WriteEndObject();
+                        }
+                        body = payload.ToArray();
+                    }
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/workspaces/changes";
                     break;
                 case ["platform", "ceiling", var op, var account, var expectedVersion, var amount]:
                     body = FundingCeiling.Encode(op, account, expectedVersion, amount);
@@ -353,6 +376,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 if (response.Status != "waiting" || attempt + 1 == poll) break;
                 await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
             }
+            if (teamWorkspaceOperation is { } creation && response.Code is 200 or 201 &&
+                !MatchesTeamWorkspaceReceipt(response.Data, creation))
+                return Emit("invalid-response", 502, null, json);
             return Emit(response.Status, response.Code, response.Data, json);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or
@@ -362,6 +388,15 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             return Emit("unavailable-or-invalid-input", 503, null, json);
         }
     }
+
+    private static bool MatchesTeamWorkspaceReceipt(JsonElement? payload, Guid operation) =>
+        payload is { ValueKind: JsonValueKind.Object } receipt && receipt.EnumerateObject().Count() == 3 &&
+        receipt.TryGetProperty("operation", out var operationId) && operationId.ValueKind == JsonValueKind.String &&
+        operationId.TryGetGuid(out var returnedOperation) && returnedOperation == operation &&
+        receipt.TryGetProperty("workspace", out var workspaceId) && workspaceId.ValueKind == JsonValueKind.String &&
+        workspaceId.TryGetGuid(out var workspace) && workspace != Guid.Empty &&
+        receipt.TryGetProperty("revision", out var revision) && revision.ValueKind == JsonValueKind.Number &&
+        revision.TryGetInt64(out var version) && version == 1;
 
     private static bool ReviewMatches(JsonElement review, JsonElement publication, Guid workspace, Guid task, Guid run)
     {

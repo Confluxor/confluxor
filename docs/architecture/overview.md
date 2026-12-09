@@ -84,6 +84,12 @@ the scoped management API. Task revision, ownership and freshness participate
 in the scheduler's existing authority checks.
 [T02 boundaries](diagrams.md#t02-draft-boundaries)
 
+Installation-authorized team creation records its founder in the canonical
+workspace membership events. The same transaction stores the initial name,
+actor-scoped replay receipt and retained decision. The existing directory
+checks membership before displaying the name, and receipt delivery repeats
+current installation, token and Administrator authority. [Team creation flow](../frontend/v06.1/team-workspace-creation.md)
+
 ## Stable end-state boundaries
 
 These responsibilities are architectural boundaries, not claims that new classes

@@ -33,6 +33,7 @@ internal sealed partial class InstallationManagementApi
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
+        [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
     internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
@@ -121,7 +122,7 @@ internal sealed partial class InstallationManagementApi
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
-        Func<bool>? currentEpoch = null)
+        Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -220,6 +221,7 @@ internal sealed partial class InstallationManagementApi
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
                     (op != ProviderConfigurationRead || CanManageProviderConfiguration()) &&
+                    (op != TeamWorkspaceApi.Grant || teamWorkspaces is IWorkspaceResponseDelivery) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
@@ -408,7 +410,8 @@ internal sealed partial class InstallationManagementApi
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
                     _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Scopes.Keys.Where(op =>
-                        (op != ManageFunding || fundingManaged) && Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
+                        (op != ManageFunding || fundingManaged) && Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation",
+                        op == TeamWorkspaceApi.Grant ? TeamWorkspaceApi.GrantRevision(current) : current.Revision)).ToArray(), null),
                         Wire.Default.Capabilities)
                 });
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
@@ -440,6 +443,8 @@ internal sealed partial class InstallationManagementApi
             }
         }
 
+        if (path != null && config.Deployment is {} teamDeployment && teamWorkspaces != null)
+            TeamWorkspaceApi.Map(app, teamWorkspaces, identity, path, teamDeployment, CurrentTransport);
         if (path != null && billing?.ResponseDelivery is {} billingDelivery && journal != null && config.Deployment is {} billingDeployment)
             MapBilling(app, identity, CurrentTransport, journal, path, billingDeployment, billing, billingDelivery);
         app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));

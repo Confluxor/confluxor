@@ -6,6 +6,13 @@ For a V06 registered suite inventory failure, check the exact protected PostgreS
 
 ## V06 database and service verification
 
+A team creation conflict can reflect a changed grant activation, stale
+revision or mismatched replay input. Read the current creation grant in
+`platform capabilities` and keep the original operation and command after
+an uncertain response. Check `workspace list` for a confirmed visible
+workspace before issuing a new operation after a grant change.
+[Team creation recovery](frontend/v06.1/team-workspace-creation.md)
+
 When a configured self-identity request returns HTTP 503, check whether the
 deployment declares a governance deployment ID or composes a scheduler store.
 Those profiles require acknowledgment from the existing security-decision

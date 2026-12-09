@@ -421,7 +421,8 @@ public static class ManagementHost
                 var infrastructure = new InstallationInfrastructure(catalog, engineeringFile, generations, workerCount);
                 InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
-                    infrastructure, queue, epoch is null ? null : epoch.Current);
+                    infrastructure, queue, epoch is null ? null : epoch.Current,
+                    workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

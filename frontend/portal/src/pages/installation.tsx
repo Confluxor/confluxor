@@ -3,7 +3,7 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
-import { engineeringChanges, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant } from './installation-grants';
+import { engineeringChanges, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
 import {RuntimeHistory,runtimeGrant} from './runtime-history';
@@ -24,6 +24,8 @@ const InstallationQueue = lazy(() => import('./administration').then(module => (
 
 const InstallationTrust = lazy(() => import('./administration').then(module => ({default: module.InstallationTrust})));
 
+const TeamWorkspaceCreation = lazy(() => import('./administration').then(module => ({default: module.TeamWorkspaceCreation})));
+
 const auditGrant = 'installation.governance.read';
 const financeManage = 'installation.finance.manage';
 const financeGrant = 'installation.finance.read';
@@ -34,7 +36,7 @@ const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
-  infrastructureGrant, queueGrant, trustGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
+  infrastructureGrant, queueGrant, trustGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
   discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
@@ -70,7 +72,7 @@ export function installationGrants(value:unknown,principal:string) {
 }
 
 type Session = { secret:string; principal:string | null; canReadIdentity:boolean; life:AbortController };
-type Installation = { session:Session; grants:Set<string>; boundary:ReturnType<typeof createScope> };
+type Installation = { session:Session; grants:Set<string>; revisions:Map<string,string>; boundary:ReturnType<typeof createScope> };
 
 export function useInstallation(session: Session | null) {
   const [current,setCurrent] = useState<Installation | null>(null);
@@ -104,7 +106,7 @@ export function useInstallation(session: Session | null) {
           if (!installScope.signal.aborted) clear();
           throw new ApiError(403);
         };
-        setCurrent({session, grants, boundary});
+        setCurrent({session, grants, revisions, boundary});
       }).catch(() => { /* Optional installation access stays closed after a failed check. */ });
     };
     recheck();
@@ -194,6 +196,9 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
     {access.grants.has(queueGrant) && <Suspense fallback={<Feedback pending/>}><InstallationQueue/></Suspense>}
     {access.grants.has(trustGrant) && <Suspense fallback={<Feedback pending/>}><InstallationTrust/></Suspense>}
+    {access.grants.has(teamWorkspaceGrant) && <Suspense fallback={<Feedback pending/>}><TeamWorkspaceCreation
+      grantRevision={access.revisions.get(teamWorkspaceGrant)!} principal={access.session.principal!}
+      lifetime={access.session.life.signal}/></Suspense>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <Suspense fallback={<Feedback pending/>}><InstallationGovernance/><FoundationalRules/></Suspense>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
