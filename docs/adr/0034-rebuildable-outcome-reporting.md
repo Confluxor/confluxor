@@ -57,3 +57,10 @@ gates after local acceptance.
 Retention expires an entire optional logical evidence stream when its oldest record
 expires, including later corrections. This conservative policy avoids retaining old
 payloads indefinitely; execution and accounting source history is unaffected.
+
+A successful outcome, metadata or redaction mutation authorizes a separate receipt
+only for its originating actor with current reporting and resource rights. The
+database handoff matches the committed row and seals the wire body through the
+existing governance journal. A redaction marker records its originating actor.
+Historical markers without actor provenance still suppress reporting. The
+receipt for such a marker is unavailable. [V06 evidence](../verification/v06-report-mutation-receipts.md)

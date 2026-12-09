@@ -81,5 +81,6 @@ public sealed record ReportingConfiguration(int Version, ImmutableArray<Reportin
 [JsonSerializable(typeof(ReportingResponse))]
 [JsonSerializable(typeof(ReportingTaskResponse))]
 [JsonSerializable(typeof(ReportingWriteResponse))]
+[JsonSerializable(typeof(ReportingRedaction))]
 [JsonSerializable(typeof(OutcomeAggregateExport))]
 internal partial class ReportingJson : JsonSerializerContext;

@@ -10,6 +10,8 @@ An installation can grant a linked human permission to create a named team works
 A workspace Administrator with the matching installation grant can delegate a member's read of effective provider eligibility. [Recipient scope](docs/frontend/v06.1/workspace-provider-delegations.md)
 An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
 
+Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
+
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)
 
 The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the four remaining partial requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)

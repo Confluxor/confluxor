@@ -204,3 +204,7 @@ At engineering checkpoint `42a464be85a609861b1fec67b09c570dceaa9ff3` the compile
 Named outcome report reads and delegated task reads now require the current request identity in the reporting store's commit predicate before recording access for that recipient. A conflicting access record suppresses the response. Creating the first frozen aggregate release applies the same identity condition. The additive reporting-read-authority fixture exercises positive, early withdrawal, precommit withdrawal and conflict paths for the member and aggregate reports. Separate HTTP delivery and native retention/redaction verification remain open.
 
 The hosted reporting GETs now seal responses under the current recipient, reporting source revision and physical Kestrel handoff. [Reporting scope and verification](../verification/v06-outcome-report-delivery.md)
+
+The three reporting mutation receipts bind the originating actor, operation, task,
+policy, scheduler revision and outgoing body digest. The current receipt grant and
+committed event are checked through the bounded handoff. [Mutation receipt evidence](../verification/v06-report-mutation-receipts.md)

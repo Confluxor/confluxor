@@ -59,8 +59,8 @@ public static class OutcomeReportingApi
             {
                 var request=await JsonSerializer.DeserializeAsync(c.Request.Body,ReportingJson.Default.ReportingOutcomeRequest,c.RequestAborted);
                 if(request is null) return Results.BadRequest();
-                var result=await service.ConfirmAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted,()=>Actor(c)==actor);
-                return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
+                return await Mutate(c, actor, () =>
+                    service.ConfirmMutationAsync(workspace, actor.PrincipalId, task, request, c.RequestAborted, () => Actor(c) == actor));
             }
             catch(JsonException) { return Results.BadRequest(); }
         });
@@ -72,8 +72,8 @@ public static class OutcomeReportingApi
             {
                 var request=await JsonSerializer.DeserializeAsync(c.Request.Body,ReportingJson.Default.ReportingSignalRequest,c.RequestAborted);
                 if(request is null) return Results.BadRequest();
-                var result=await service.SignalAsync(workspace,actor.PrincipalId,task,request,c.RequestAborted,()=>Actor(c)==actor);
-                return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
+                return await Mutate(c, actor, () =>
+                    service.SignalMutationAsync(workspace, actor.PrincipalId, task, request, c.RequestAborted, () => Actor(c) == actor));
             }
             catch(JsonException) { return Results.BadRequest(); }
         });
@@ -81,8 +81,8 @@ public static class OutcomeReportingApi
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
             if(c.Request.Query.Count!=0 || c.Request.ContentLength is >0 || c.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
-            var result=await service.RedactAsync(workspace,actor.PrincipalId,task,operation,c.RequestAborted,()=>Actor(c)==actor);
-            return Actor(c)==actor ? Reply(result) : Results.Unauthorized();
+            return await Mutate(c, actor, () =>
+                service.RedactMutationAsync(workspace, actor.PrincipalId, task, operation, c.RequestAborted, () => Actor(c) == actor));
         });
         routes.MapGet("/export",async(HttpContext c,Guid workspace)=>
         {
@@ -93,6 +93,20 @@ public static class OutcomeReportingApi
                 await service.ExportAsync(workspace, actor.PrincipalId, week, c.RequestAborted, () => Actor(c) == actor)
                     is { } value ? JsonSerializer.SerializeToUtf8Bytes(value, ReportingJson.Default.OutcomeAggregateExport) : null);
         });
+        async Task<IResult> Mutate(HttpContext context, ApiActor actor, Func<Task<ReportingMutationResult>> apply)
+        {
+            if (requireDurable && !service.HasDurableMutationReceipts()) return Results.StatusCode(503);
+            try
+            {
+                var result = await apply();
+                return await service.DeliverMutationReceiptAsync(context, actor.PrincipalId, result, requireDurable, () => Actor(context) == actor);
+            }
+            catch (Exception error) when (error is IOException or Orchestrix.Persistence.PostgreSql.PostgreSqlPersistenceException)
+            {
+                // An unacknowledged commit never authorizes disclosure. Exact retry inspects the original operation.
+                return Results.StatusCode(503);
+            }
+        }
         async Task<IResult> Read(HttpContext c,Guid workspace,string scope,Guid? subject)
         {
             if(Actor(c) is not {} actor) return Results.Unauthorized();
@@ -140,6 +154,4 @@ public static class OutcomeReportingApi
         }
         return JsonSerializer.SerializeToUtf8Bytes(json, ReportingJson.Default.JsonNode);
     }
-    private static IResult Reply(ReportingWriteResponse response)=>Results.Json(response,ReportingJson.Default.ReportingWriteResponse,
-        statusCode:response.Status switch { "Applied" or "AlreadyApplied"=>200,"Conflict"=>409,_=>404 });
 }

@@ -4,6 +4,8 @@ The private integration includes operator-enrolled engineering generations, vers
 
 Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. V07–V11 and public release retain their existing gates. [Integrated management](frontend/v06.1/integrated-management.md)
 
+Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](verification/v06-report-mutation-receipts.md)
+
 The R-SEC-040 follow-up adds a managed POSIX direct listener lease and durable loopback TLS observation. Focused synthetic evidence covers activation and rollback after a fence. Installed HTTPS remains gated by native qualification. [Procedure and evidence](verification/v06-management-tls-cutover.md)
 
 The optional managed OIDC path verifies exact identity artifacts and retained revocations through stock authorization before publication. Synthetic key, issuer, principal and interrupt recovery cases have focused evidence. Installed issuer and TLS remain separate. [OIDC review](verification/v06-management-oidc-cutover.md)

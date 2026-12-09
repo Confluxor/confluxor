@@ -429,6 +429,9 @@ flowchart LR
     Reviewed[Authorized human outcomes and structured metadata] --> Journal[Retained reporting evidence journal]
     Journal --> Projection
     Rights[Current workspace and resource rights] --> API[Scoped reporting API]
+    Rights --> Handoff[Current mutation receipt authority]
+    Journal -->|Exact committed mutation| Handoff
+    Handoff -->|Bounded and journaled| Clients
     Projection --> API
     API --> Self[Self or explicitly granted named views]
     API --> Disclosure[Small-group suppression and frozen weekly releases]

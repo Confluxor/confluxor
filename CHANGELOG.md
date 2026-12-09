@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Gate outcome, annotation and redaction receipts separately against current reporting authority and the exact committed operation. [Evidence](docs/verification/v06-report-mutation-receipts.md)
+
 - Bind clarification and backlog/source response bytes to the current scheduler revision, recipient and source freshness. Recheck work-source write authority before commit.
 
 - Add a granted lifecycle for selecting already qualified provider and model configurations across Admin, the CLI and Worker. [Provider configuration](docs/frontend/v06.1/provider-configuration.md)
