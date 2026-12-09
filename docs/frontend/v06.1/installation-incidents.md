@@ -45,3 +45,10 @@ Both existing disposable PostgreSQL lineages are mapped in
 persist tenant and installation rules, evaluate them, compare the HTTP
 projection, change its source and check the exact archived intent and handoff.
 The authored native cases have not run in the current environment.
+
+The installed Worker scenario in
+`tests/independent/installation-incidents/installed.py` registers policies
+through HTTPS, waits for the stock evaluator, compares the aggregate to the
+canonical PostgreSQL rule and evaluation, and checks both the CLI projection
+and the archived exact-payload receipt. It remains pending in this environment.
+The focused panel coverage is 100% of lines and 97.43% of branches.
