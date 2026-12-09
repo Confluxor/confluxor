@@ -1,3 +1,4 @@
+import { pendingResponse } from './pending-response';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -46,6 +47,7 @@ it('legacy platform entry shares sign-in and cannot materialize instance authori
   const provider = oauth();
   const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
     const response = provider(String(input));
+    if (String(input).includes('/session/workspaces?')) return json({entries:[], nextAfter:null, asOfUtc:'2026-12-09T00:00:00Z'});
     if (!response) throw new Error('Unexpected legacy management request');
     return response;
   });
@@ -55,7 +57,7 @@ it('legacy platform entry shares sign-in and cannot materialize instance authori
   fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
   await screen.findByRole('heading',{name:'Choose a workspace'});
   expect(screen.queryByRole('link',{name:'System settings'})).toBeNull();
-  expect(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/'))).toEqual(['https://console.test/api/v1/identity']);
+  expect(fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/api/'))).toEqual(['https://console.test/api/v1/identity', 'https://console.test/api/v1/session/workspaces?limit=50']);
 });
 it('switches modes with one identity and revalidates authority before remounting Admin', async () => {
   history.replaceState(null,'','/console/admin/'+first+'/setup');
@@ -305,4 +307,156 @@ it('reconciles the existing exact draft after an unavailable publication respons
   expect((screen.getByRole('button',{name:'Publish approved draft'}) as HTMLButtonElement).disabled).toBe(true);
   const binding = path + '/candidate/publication/' + proof;
   expect(mutations).toEqual([binding+'/approve',binding+'/publish',binding+'/reconcile']);
+});
+
+it('discards pending membership history when focus revalidation withdraws workspace administration', async () => {
+  history.replaceState(null,'','/console/admin/'+first+'/members');
+  const provider = oauth();
+  let role = 1;
+  const oldHistory = pendingResponse();
+  let historySignal: AbortSignal | null | undefined;
+  const writes: string[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), origin);
+    const login = provider(url.href);
+    if (login) return login;
+    if (init?.method === 'PUT' || init?.method === 'POST') writes.push(url.pathname);
+    if (url.pathname.endsWith('/membership')) return json({ workspace:first, principal:actor, role, status:1, revision:role ? 1 : 2 });
+    if (url.pathname.endsWith('/members')) return json([{ principal:other, role:0, status:1, revision:4 }]);
+    if (url.pathname.endsWith('membership-history')) {
+      historySignal = init?.signal;
+      return oldHistory.promise;
+    }
+    return json({});
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button', {name:'Sign in'}));
+  fireEvent.click(await screen.findByRole('button', {name:/Manage member/}));
+  await waitFor(() => expect(historySignal).toBeTruthy());
+  role = 0;
+  fireEvent(window, new Event('focus'));
+  await screen.findByRole('heading', {name:'Workspace administration denied'});
+  expect(historySignal?.aborted).toBe(true);
+  oldHistory.resolve(json([{ membership:{ principal:other, role:0, status:1, revision:4 }, note:'Previously authorized history' }]));
+  await oldHistory.promise;
+  expect(screen.queryByText('Previously authorized history')).toBeNull();
+  expect(screen.queryByRole('button', {name:'Disable membership'})).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+it('checks current membership for each discovered workspace and drops withdrawn shortcuts', async () => {
+  history.replaceState(null,'','/console/admin');
+  const login = oauth();
+  let withdrawn = false;
+  let hidden = false;
+  const membershipReads: string[] = [];
+  vi.spyOn(document,'hidden','get').mockImplementation(() => hidden);
+  vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = new URL(String(input), origin);
+    const provider = login(url.href);
+    if (provider) return provider;
+    if (url.pathname.endsWith('/session/workspaces')) return json({entries:[first,other].map(id => ({id,relation:'active',membershipRevision:1})), nextAfter:null, asOfUtc:'2026-12-08T00:00:00Z'});
+    if (url.pathname.endsWith('/membership')) {
+      const workspace = url.pathname.split('/')[4]!;
+      membershipReads.push(workspace);
+      return workspace === first && withdrawn ? json({},404) : json({ workspace,principal:actor,role:1,status:1,revision:1 });
+    }
+    return json([]);
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  fireEvent.click(await screen.findByRole('button',{name:first}));
+  await screen.findByRole('heading',{name:'Workspace overview'});
+  expect(screen.queryByLabelText('Workspace',{exact:true})).toBeNull();
+  fireEvent.click(screen.getByRole('link',{name:'Switch workspace'}));
+  fireEvent.click(await screen.findByRole('button',{name:other}));
+  await screen.findByRole('heading',{name:'Workspace overview'});
+  const picker = screen.getByLabelText('Workspace',{exact:true});
+  hidden = true;
+  fireEvent(window,new Event('focus'));
+  expect(membershipReads).toEqual([first,other]);
+  hidden = false;
+  withdrawn = true;
+  fireEvent.change(picker,{target:{value:first}});
+  await screen.findByRole('heading',{name:'Workspace unavailable'});
+  expect(screen.queryByLabelText('Workspace',{exact:true})).toBeNull();
+  expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
+  withdrawn = false;
+  fireEvent.click(screen.getByRole('button',{name:'Recheck membership'}));
+  await screen.findByRole('heading',{name:'Workspace overview'});
+  expect(membershipReads).toEqual([first,other,first,first]);
+});
+
+it('binds a workspace-only registration to its first verified principal and rejects a later principal substitution', async () => {
+  history.replaceState(null,'','/console/admin/'+first+'/setup');
+  const login = oauth();
+  let principal = actor;
+  const requests: string[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = new URL(String(input),origin);
+    requests.push(url.pathname);
+    const provider = login(url.href);
+    if (url.pathname.endsWith('/registration')) return json({...await provider!.json(),scope:'workspace:read'});
+    if (provider) return provider;
+    if (url.pathname.endsWith('/membership')) return json({workspace:first,principal,role:1,status:1,revision:1});
+    return json([]);
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'System settings'});
+  fireEvent(window,new Event('focus'));
+  await waitFor(() => expect(requests.filter(path => path.endsWith('/members'))).toHaveLength(2));
+  principal = other;
+  fireEvent(window,new Event('focus'));
+  await screen.findByRole('heading',{name:'Workspace unavailable'});
+  expect(requests).not.toContain('/api/v1/identity');
+  expect(screen.queryByRole('heading',{name:'System settings'})).toBeNull();
+});
+
+it('shares a single in-flight revalidation and closes the admin surface on an unavailable authority service', async () => {
+  history.replaceState(null,'','/console/admin/'+first+'/setup');
+  const login = oauth();
+  const outage = pendingResponse();
+  let probes = 0;
+  let membershipReads = 0;
+  vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const url = new URL(String(input),origin);
+    const provider = login(url.href);
+    if (provider) return provider;
+    if (url.pathname.endsWith('/membership')) {
+      membershipReads++;
+      return json({workspace:first,principal:actor,role:1,status:1,revision:1});
+    }
+    if (url.pathname.endsWith('/members')) return ++probes === 1 ? json([]) : outage.promise;
+    throw new Error('Unexpected management request');
+  });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  await screen.findByRole('heading',{name:'System settings'});
+  fireEvent(window,new Event('focus'));
+  fireEvent(window,new Event('focus'));
+  await waitFor(() => expect(probes).toBe(2));
+  outage.resolve(json({},503));
+  await screen.findByRole('heading',{name:'Workspace unavailable'});
+  expect(screen.queryByRole('heading',{name:'System settings'})).toBeNull();
+  expect(membershipReads).toBe(2);
+});
+
+it('returns to signed-out navigation after cancellation and restores the selected theme and compact navigation state', async () => {
+  history.replaceState(null,'','/console/user');
+  const registration = pendingResponse();
+  vi.spyOn(globalThis,'fetch').mockReturnValue(registration.promise);
+  render(<App/>);
+  const navigation = screen.getByRole('button',{name:'Navigation'});
+  fireEvent.click(navigation);
+  expect(navigation.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByRole('button',{name:'Dark theme'}));
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  fireEvent.click(screen.getByRole('button',{name:'Light theme'}));
+  expect(document.documentElement.dataset.theme).toBe('light');
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel sign-in'}));
+  registration.resolve(json({},503));
+  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
+  expect(screen.queryByRole('link',{name:'Admin mode'})).toBeNull();
 });

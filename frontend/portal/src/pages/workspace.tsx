@@ -66,7 +66,7 @@ function Comparisons() {
         <button type="button" disabled={!uuid(linked.data.nextAfter)} onClick={() => setAfter(text(linked.data?.nextAfter))}>Next matching runs</button></>}
     </Panel>}</>;
 }
-function Quality({ workspace }: { workspace: string }) {
+function Quality({ workspace, principal }: { workspace: string; principal?: string }) {
   const [dates,setDates] = useState(defaultDates);
   const result = useOperational('quality', dates);
   const envelope = result.error ? undefined : result.data;
@@ -84,7 +84,7 @@ function Quality({ workspace }: { workspace: string }) {
       </Panel></>}
     <div className="link-grid"><Link className="tile-link" to={href('admin',workspace,'providers')}>Inspect comparable model cohorts</Link>
       <Link className="tile-link" to={href('admin',workspace,'incidents')}>Investigate drift incidents</Link></div>
-    <WeeklyReports workspace={workspace} admin/>
+    <WeeklyReports workspace={workspace} principal={principal} admin/>
   </>;
 }
 function Assignment({ task }: { task: string }) {
@@ -130,7 +130,7 @@ function FundingAllowance() {
       }}><p>Register {funding} with a limit of {limit} USD and {opening} USD opening consumption.</p></Confirm></div>
     <Feedback error={action.error} pending={action.busy}/>{action.result !== undefined && <p role="status">Workspace funding allowance recorded.</p>}</Panel>;
 }
-export default function Workspace({ route }: { route: Route }) {
+export default function Workspace({ route, principal }: { route: Route; principal?: string }) {
   const { workspace, page, args } = route;
   if (page === 'setup') return <InstallationSettings/>;
   if (page === 'overview') return <Overview workspace={workspace}/>;
@@ -141,7 +141,7 @@ export default function Workspace({ route }: { route: Route }) {
   if (page === 'sources') return <><Heading title="Work sources" description="Inspect registered work sources and maintain verified mappings."/><Sources/></>;
   if (page === 'finance') return <><Heading title="Budgets and usage" description="Workspace-level authoritative financial evidence and delegated allowance management."/><Finance/><Usage/><FundingAllowance/></>;
   if (page === 'providers') return <Comparisons/>;
-  if (page === 'quality') return <Quality workspace={workspace}/>;
+  if (page === 'quality') return <Quality workspace={workspace} principal={principal}/>;
   if (page === 'governance') return <><Heading title="Policies and audit" description="Versioned operational policy, baseline evidence and governance availability."/><Policies/></>;
   if (page === 'incidents') return <><Heading title="Workspace incidents" description="Investigate exact alert evidence, transitions and notification delivery."/><Incidents/></>;
   if (page === 'recovery') return <><Heading title="Workspace recovery" description="Investigate unresolved executions and apply existing, exact receipts."/><Recovery/></>;

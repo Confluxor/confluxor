@@ -21,7 +21,7 @@ function currentMonday() {
 export function reportEnvelope(value: unknown, workspace: string, scope: string, week: string, subject?: string) {
   const envelope = record(value);
   if (envelope.scope !== scope || !['current','frozen','suppressed'].includes(text(envelope.state)) ||
-    scope === 'aggregate' && envelope.subject !== null || scope !== 'aggregate' && subject && !sameId(envelope.subject, subject))
+    scope === 'aggregate' && envelope.subject !== null || scope !== 'aggregate' && !sameId(envelope.subject, subject))
     throw new ApiError(0, 'Weekly report authorization scope could not be verified.');
   if (envelope.state === 'suppressed') {
     if (envelope.report !== null) throw new ApiError(0, 'Invalid suppressed report envelope.');
