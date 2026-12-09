@@ -9,6 +9,7 @@ internal sealed class CredentialEpochFence
     private readonly string path;
     private readonly byte[] exactDigest;
     private readonly Dictionary<string, byte[]> artifacts = new(StringComparer.Ordinal);
+    private readonly HashSet<Guid> retiredProviderVersions = [];
     private int fenced;
     private readonly ManagedListener? listener;
 
@@ -31,7 +32,7 @@ internal sealed class CredentialEpochFence
             throw new InvalidOperationException("The credential epoch is fenced or invalid.");
         // Early v1 markers fence a process without activating a named backend.
         if (!value.TryGetProperty("artifacts", out var selected) && !value.TryGetProperty("managementListener", out _) &&
-            !value.TryGetProperty("managementOidc", out _)) return;
+            !value.TryGetProperty("managementOidc", out _) && !value.TryGetProperty("retiredProviderVersions", out _)) return;
         if (selected.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("The credential epoch has invalid artifacts.");
         foreach (var artifact in selected.EnumerateObject())
@@ -43,6 +44,15 @@ internal sealed class CredentialEpochFence
             artifacts.Add(artifact.Name, Convert.FromHexString(pin));
         }
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
+        if (value.TryGetProperty("retiredProviderVersions", out var retired))
+        {
+            if (!Selects("provider") || retired.ValueKind != JsonValueKind.Array || retired.GetArrayLength() is < 1 or > 1024)
+                throw new InvalidOperationException("Invalid retired provider credential floor.");
+            foreach (var item in retired.EnumerateArray())
+                if (item.ValueKind != JsonValueKind.String || !Guid.TryParseExact(item.GetString(), "D", out var providerVersion) ||
+                    providerVersion == Guid.Empty || !retiredProviderVersions.Add(providerVersion))
+                    throw new InvalidOperationException("Invalid retired provider credential version.");
+        }
         if (value.TryGetProperty("managementOidc", out var oidc))
         {
             if (!Selects("oidc") || OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json")
@@ -119,6 +129,8 @@ internal sealed class CredentialEpochFence
     internal string ApprovalReceipt => Convert.ToHexStringLower(exactDigest);
 
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
+
+    internal bool ProviderVersionRetired(Guid version) => retiredProviderVersions.Contains(version);
 
     internal string ArtifactPin(string backend)
     {

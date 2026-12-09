@@ -37,6 +37,12 @@ internal sealed partial class ProviderEpochCredentials
             manifest.Routes.DistinctBy(x => x.Provider).Count() != manifest.Routes.Length ||
             manifest.Routes.DistinctBy(x => x.CredentialVersion).Count() != manifest.Routes.Length)
             throw new InvalidDataException("Invalid public provider credential version inventory.");
+        foreach (var route in manifest.Routes)
+        {
+            if (epoch.ProviderVersionRetired(route.CredentialVersion))
+                throw new InvalidDataException("Credential epoch selects a retired provider version.");
+            ProviderCredentialVersion.RequireNotRetired(privateRoot, route.CredentialVersion);
+        }
         entries = manifest.Routes.ToDictionary(x => x.Provider,StringComparer.Ordinal);
     }
 

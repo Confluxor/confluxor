@@ -70,14 +70,21 @@ the existing checkpoint and ownership mechanism. Native Windows x64 and ARM64
 binaries and installed rekey behavior are qualification gates.
 [Guest execution settings](../../deploy/engineering/README.md)
 
-Git's local snapshot helper performs no network transfer. Git-owned HTTPS
-publication uses a separate Git process with its own network transport. Peer
-and protocol options in Git do not expose the selected group on that
-connection. A typed GitHub API request using libcurl qualifies only itself.
-Git-owned SSH needs separate host, executable, credential and repository
-binding, and a proof across the Git invocation's rekey. The supervised guest
-SSH session supplies evidence only for its own execution path. Strict Git-owned
-network transfer remains unsupported. [Git transport options](https://git-scm.com/docs/git-config)
+Git's local snapshot helper performs no network transfer. Stock publication
+can select `https-classical` with an exact repository, a dedicated credential,
+verified chain and hostname, and a repository-specific peer SPKI pin.
+`ssh-hybrid` selects the separately qualified POSIX OpenSSH transport. Its
+exact client and host-check executable, repository, credential and host key
+bind the Git invocation. The client restricts initial key exchange and rekeys
+to `mlkem768x25519-sha256`. The host check requires evidence of the initial
+group before user authentication, and the transfer's retained evidence is
+checked on completion. Native target qualification is tracked separately.
+
+Git-owned strict HTTPS remains unavailable. Its HTTPS helper has no maintained
+pre-authentication group restriction or same-connection group proof. A typed
+GitHub API request using libcurl qualifies its own transfer. The supervised
+guest SSH session supplies separate evidence for its execution path.
+[Connection ownership and evidence](../adr/0046-connection-owned-hybrid-transport.md)
 
 ## Archive sets and credential transitions
 
@@ -150,7 +157,30 @@ On POSIX the Worker selects a provider custody inventory with the existing crede
 
 Use the signed gateway route's existing credential binding. The custodian supplies the adapter's JSON credential envelope on private redirected standard input to `dotnet Orchestrix.Worker.dll provider-credential-version stage PRIVATE_DIRECTORY VERSION_UUID`. Staging creates a new service-owned, mode-0600 file exclusively. Only the public HMAC-SHA256 commitment is returned. Record this in the approved inventory. Its fresh, private, random 256-bit key stays in the staged version. The Worker verifies the commitment over the exact credential before use. Replacing either the file or its contents under the same UUID is refused. Use `provider-credential-version inspect PRIVATE_DIRECTORY VERSION_UUID` to recover the commitment after an ambiguous staging result. Assign fresh UUIDs to replacements and retain earlier versions according to custody policy. Every signed route must have one exact matching provider, model and binding. A selected provider epoch refuses unsupported catalog or storage combinations. An invocation with missing, withdrawn or unusable custody does not fall back to an environment token.
 
-The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence only after these local readers release it. Before activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. A local version selection cannot prove the upstream issuer revoked a token. Server-side credential administration and Windows custody still require their own mechanisms and qualification. No provider sign-in or live request is needed for the disposable custody fixture.
+The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence after those local readers release it. Before an ordinary activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. Server-side credential administration and Windows custody require separate mechanisms and qualification.
+
+### Retire one POSIX provider version
+
+Include `providerRetirement` in the independently pinned next `fence` approval.
+Its version-1 fields are `custody`, `previousInventory`,
+`replacementInventory` and `credentialVersion`. Use the same canonical private
+custody directory as the Worker and supply private copies of the two exact
+inventories and the old credential UUID. The fence changes the provider
+artifact alone. The replacement keeps all route bindings and replaces the
+selected UUID and commitment. The coordinator fences the Worker before writing
+the durable local retirement marker in custody. Replay the exact fence if the
+marker write is interrupted. The Worker refuses retired UUIDs in the active
+epoch floor and in private custody. Retained private envelope bytes and
+historical archive readers continue to follow their separate custody policies.
+
+The independently approved terminal proof contains the provider entry with
+`oldActivationFenced`, `oldRuntimeDrained`, `oldUpstreamCredentialDenied`
+and `newScopedCredentialVerified`. The upstream fact must come from the
+selected external credential authority. Local retirement does not supply it.
+The dedicated withdrawal resumes forward to the exact replacement. A return
+to the retired version is refused. External service administration and any
+potentially billable verification still require their own operator authority.
+[Disposable verification](../verification/v06-provider-credential-withdrawal.md)
 
 ### Selecting retained backend versions across restart and rollback
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using Orchestrix.Worker.Management;
 
 namespace Orchestrix.Worker.Inference;
@@ -12,10 +13,18 @@ internal static class ProviderCredentialVersion
     private static string Name(Guid version) => version != Guid.Empty ? version.ToString("N")+".cred" :
         throw new InvalidDataException("Missing provider credential version.");
 
+    internal static void RequireNotRetired(SafeFileHandle directory, Guid version)
+    {
+        using var retirement = PosixPrivateStorage.OpenReceipt(directory, version.ToString("N") + ".retired");
+        if (retirement is not null)
+            throw new InvalidDataException("Provider credential version has been retired.");
+    }
+
     internal static string Stage(string directory, Guid version, Stream input)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        RequireNotRetired(parent, version);
         var target = Path.Combine(directory,Name(version));
         var data = new byte[CredentialLimit+1];
         var key = RandomNumberGenerator.GetBytes(KeyBytes);
@@ -49,6 +58,7 @@ internal static class ProviderCredentialVersion
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        RequireNotRetired(parent, version);
         var descriptor = PosixPrivateStorage.OpenReceipt(parent,Name(version)) ?? throw new IOException("Missing provider credential version.");
         using var stream = new FileStream(descriptor,FileAccess.Read);
         if (stream.Length <= KeyBytes || stream.Length > KeyBytes+CredentialLimit) throw new InvalidDataException("Invalid provider version length.");
