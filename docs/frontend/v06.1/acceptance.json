@@ -2309,6 +2309,52 @@
           "test_integrated_managed_policy_restart_and_rollback"
         ]
       }
+    },
+    {
+      "id": "platform.engineering-generations",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.engineering.read and separate action-specific installation grant and OAuth scope",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Inspect checksum-bound approved engineering generations, their roles, provider and model metadata, routing and execution. Stage exact generations, activate and roll back.",
+      "endpoint": "GET /api/v1/platform/engineering/generations; POST /api/v1/platform/engineering/{stage,activate,rollback}",
+      "request": "Expected installation inventory SHA-256 and version, operation, approved generation or prior version.",
+      "response": "Current and default generation, selection and running version, provider metadata and attributable durable receipts.",
+      "expectedVisible": "Approved operator generation and revision, roles, execution and routing, loading status and explicit selection.",
+      "durableState": "A uniquely attributed event selects an approved stock catalog at startup. The deployment sets the permitted inventory.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Versioned stop-policy history and separate operation-specific grant and disclosure decisions.",
+      "acceptance": {
+        "positive": "Worker, CLI and production assets agree before and after restart and rollback.",
+        "negative": "Unprivileged subjects, stale versions and unmanaged deployment edits cannot change selections.",
+        "failureRecovery": "Exact retries preserve operation identity and a single durable event."
+      },
+      "automatedTest": "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback",
+      "testClassification": "component, cross-browser and Worker/CLI/PostgreSQL",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/engineering-generations.unit.tsx :: stages an approved catalog, activates it, and rolls back with exact versioned identities",
+          "tests/engineering-generations.unit.tsx :: retries uncertain stages under the same operation and hides malformed success",
+          "tests/engineering-generations.unit.tsx :: presents an externally controlled deployment with no mutation controls",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 401",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 403",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 404",
+          "tests/engineering-generations.unit.tsx :: provides inspection when the present installation grant is read only"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "firefox :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "webkit :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "mobile :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart"
+        ],
+        "baseline": [
+          "test_integrated_engineering_generation_restart_and_rollback"
+        ]
+      }
     }
   ],
   "previousCandidate": {
@@ -2431,6 +2477,16 @@
       "blockedPredicates": [
         "Published integrated Worker and CLI against one disposable PostgreSQL database across actual restarts",
         "Final independently reviewed exact candidate"
+      ]
+    },
+    {
+      "id": "engineering-generation-restart-rollback",
+      "lane": "integrated-browser",
+      "entry": "BaselineEngineeringGenerations.test_integrated_engineering_generation_restart_and_rollback",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Real stock catalogs plus published Worker and CLI and one isolated PostgreSQL database across restarts",
+        "Final integrated qualification"
       ]
     }
   ],

@@ -3,6 +3,7 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
+import { EngineeringGenerations, engineeringChanges, engineeringRead } from './engineering-generations';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import { InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
@@ -26,9 +27,10 @@ export function installationGrants(value: unknown, principal: string) {
   const grants = new Set<string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation)) grants.add(grant.operation);
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
+  if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
   return grants;
 }
 
@@ -148,6 +150,7 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
 }
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
+    {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <InstallationGovernance/>}
     {access.grants.has(financeGrant) && <InstallationFinance/>}

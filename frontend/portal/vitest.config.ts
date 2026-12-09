@@ -19,6 +19,7 @@ export default defineConfig({
         'src/pages/personal-setup.tsx':criticalThreshold,
         'src/pages/configuration-plan.tsx':criticalThreshold,
         'src/pages/configuration-lifecycle.tsx':criticalThreshold,
+        'src/pages/engineering-generations.tsx':criticalThreshold,
         'src/pages/installation-finance.tsx':criticalThreshold,
         'src/pages/installation-governance.tsx':criticalThreshold,
         'src/pages/installation.tsx':criticalThreshold,
