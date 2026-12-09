@@ -19,10 +19,11 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
     private readonly Func<Uri, HttpMessageHandler> transport;
     private readonly Func<string, string?> credentials;
     private readonly TimeProvider clock;
+    private readonly QualifiedGateway? gateway;
     public ProviderCapabilities Capabilities => route.Descriptor;
 
     internal OpenAiResponsesProvider(NativeInferenceRoute route, Func<Uri, HttpMessageHandler>? transport = null,
-        Func<string, string?>? credentials = null, TimeProvider? clock = null)
+        Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null)
     {
         route.Validate();
         if (route.Protocol is not (NativeInferenceRoute.Responses or NativeInferenceRoute.ChatGpt))
@@ -32,6 +33,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.credentials = credentials ?? (route.RegistrationDirectory is { } directory
             ? _ => new ChatGptCredentialStore(directory, route).Credential() : Environment.GetEnvironmentVariable);
         this.clock = clock ?? TimeProvider.System;
+        this.gateway = gateway;
     }
 
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token = default)
@@ -49,10 +51,12 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         if (duration <= TimeSpan.Zero) return Result(ExecutionStatus.PolicyUnavailable);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(duration);
+        Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> start) => gateway is null ?
+            request.StartProviderOperationAsync(start, deadline.Token) : gateway.StartQualifiedOperationAsync(request, start, deadline.Token);
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var auth = await request.StartProviderOperationAsync(_ => Task.FromResult(ReadCredential(duration)), deadline.Token);
+            var auth = await StartAsync(_ => Task.FromResult(ReadCredential(duration)));
             if (auth == null) return Result(ExecutionStatus.AuthenticationUnavailable);
             var input = new[] { new { role = "user", content = request.Prompt } };
             bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
@@ -68,7 +72,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             message.Content.Headers.ContentType = new("application/json");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
-            using var response = await request.StartProviderOperationAsync(ct => client.SendAsync(message, ct), deadline.Token);
+            using var response = await StartAsync(ct => client.SendAsync(message, ct));
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 var status = NativeInferenceRoute.Map(response.StatusCode);

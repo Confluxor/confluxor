@@ -3,6 +3,7 @@
 ## Private V06 and V06.1 integration
 
 - Add optional guarded hybrid HTTPS for typed GitHub and Jira reads through the versioned native bridge. [Source invocation](docs/verification/v06-work-source-invocation.md)
+- Add independent local provider custody verification, versioned discovery receipts and separately approved installed model qualifications. [Model qualification](docs/frontend/v06.1/provider-model-qualification.md)
 
 - Retire one exact POSIX provider credential version through the credential epoch and require separately observed upstream denial before activation. [Verification](docs/verification/v06-provider-credential-withdrawal.md)
 

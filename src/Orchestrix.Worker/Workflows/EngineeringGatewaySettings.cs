@@ -41,7 +41,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
     internal bool Current(DateTimeOffset now) =>
-        Service.VerifiedAt <= now && now < Service.StatusExpiresAt && now + TimeSpan.FromSeconds(30) <= Service.ExpiresAt &&
+        Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt && now + TimeSpan.FromSeconds(30) <= Service.ExpiresAt &&
         now + TimeSpan.FromSeconds(30) <= Grant.ExpiresAt;
 
     internal ImmutableArray<ResourceQuantity> Resources(bool localVerifier)
@@ -197,6 +197,13 @@ internal sealed class EngineeringGatewayRoutes
         .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value.EvidenceDigest);
 
     internal QualifiedGateway? FindService(string provider) => services.GetValueOrDefault(provider);
+
+    internal void RequireModelQualifications(Orchestrix.Worker.Management.ProviderModelQualifications qualifications)
+    {
+        foreach (var gateway in services.Values)
+            gateway.RequireModelQualification(qualifications.Bind(gateway));
+    }
+
 
     internal bool RegistrationCurrent(string provider, DateTimeOffset now)
     {

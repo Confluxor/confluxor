@@ -17,11 +17,13 @@ internal sealed class InstalledCredentialReferences
     internal sealed record Page(View[] References);
     private readonly ProviderEpochCredentials custody;
     private readonly Dictionary<string,View> views;
+    private readonly Func<string,QualifiedGateway?> route;
 
     internal InstalledCredentialReferences(Guid deployment, ProviderEpochCredentials custody, Func<string,QualifiedGateway?> route)
     {
         if (deployment == Guid.Empty) throw new InvalidDataException("Missing deployment identity.");
         this.custody = custody;
+        this.route = route;
         using var lease = custody.HoldInvocation();
         views = new(StringComparer.Ordinal);
         foreach (var (provider, model, version) in custody.SelectedVersions())
@@ -45,6 +47,24 @@ internal sealed class InstalledCredentialReferences
         try { return custody.HoldInvocation(); }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { return null; }
     }
+    internal bool VerifyCurrentCustody(View selection)
+    {
+        try
+        {
+            var gateway = route(selection.Provider);
+            if (gateway is null || gateway.Route.ProviderId != selection.Provider ||
+                selection.Receipt != Digest($"provider-enrollment-v1\n{custody.EpochReceipt}\n{selection.Reference}\n{selection.Version:D}\n{gateway.EvidenceDigest}") ||
+                !gateway.Current || gateway.Clock.GetUtcNow() >= gateway.StatusExpiresAt) return false;
+            custody.VerifySelected(selection.Provider, selection.Version);
+            return gateway.Current && gateway.Clock.GetUtcNow() < gateway.StatusExpiresAt && Current;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            InvalidOperationException or JsonException or CryptographicException)
+        {
+            return false;
+        }
+    }
+
     internal View? Find(string reference) => views.GetValueOrDefault(reference);
     internal Page List() => new(views.Values.OrderBy(v=>v.Provider,StringComparer.Ordinal).ToArray());
     internal static bool IsDigest(string? value) => value is {Length:64} && value.All(char.IsAsciiHexDigitLower);
@@ -55,11 +75,13 @@ internal sealed partial class InstallationManagementApi
 {
     internal const string ReadCredentials = "installation.credentials.read";
     internal const string ValidateCredentials = "installation.credentials.validate";
+    internal const string VerifyCredentialCustody = "installation.credentials.verify-custody";
     private sealed record CredentialCheck([property:JsonRequired] Guid Operation, [property:JsonRequired] Guid ExpectedVersion,
         [property:JsonRequired] string ExpectedReceipt, [property:JsonRequired] string Action);
-    private sealed record CredentialResult(Guid Operation, [property:JsonPropertyName("ref")] string Reference, Guid Version, string Receipt, string State);
+    private sealed record CredentialResult(Guid Operation, [property:JsonPropertyName("ref")] string Reference, Guid Version, string Receipt, string State,
+        [property:JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UpstreamValidity = null);
 
-    private static async Task<CredentialCheck?> ReadCredentialCheck(HttpContext context)
+    private static async Task<CredentialCheck?> ReadCredentialCheck(HttpContext context, string expectedAction)
     {
         var request=context.Request;
         if (!request.HasJsonContentType() || request.ContentLength is not (>0 and <=1024) ||
@@ -72,7 +94,7 @@ internal sealed partial class InstallationManagementApi
             await request.Body.ReadExactlyAsync(bytes,context.RequestAborted);
             if(await request.Body.ReadAsync(new byte[1],context.RequestAborted)!=0) return null;
             var body=JsonSerializer.Deserialize(bytes,CredentialWire.Default.CredentialCheck);
-            return body is {Action:"validate-selection"} && body.Operation!=Guid.Empty && body.ExpectedVersion!=Guid.Empty &&
+            return body != null && body.Action == expectedAction && body.Operation!=Guid.Empty && body.ExpectedVersion!=Guid.Empty &&
                 InstalledCredentialReferences.IsDigest(body.ExpectedReceipt) ? body : null;
         }
         catch(Exception error) when(error is JsonException or EndOfStreamException) {return null;}

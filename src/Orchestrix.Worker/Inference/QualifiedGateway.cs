@@ -73,7 +73,24 @@ public sealed class QualifiedGateway
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
     private Func<bool>? CredentialEpoch { get; init; }
-    internal bool Current => CredentialEpoch?.Invoke() != false && VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    private Func<bool>? modelQualification;
+
+    internal void RequireModelQualification(Func<bool> qualification)
+    {
+        if (Interlocked.CompareExchange(ref modelQualification, qualification, null) is not null)
+            throw new InvalidOperationException("The provider model qualification is already bound.");
+    }
+
+    private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
+        VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
+
+    internal Task<T> StartQualifiedOperationAsync<T>(ExecutionRequest request, Func<CancellationToken, Task<T>> begin,
+        CancellationToken token) => request.StartProviderOperationAsync(ct =>
+        {
+            if (!Current || Clock.GetUtcNow() >= StatusExpiresAt) throw new ModelQualificationUnavailableException();
+            return begin(ct);
+        }, token);
 
     private QualifiedGateway(Document evidence, string digest, ExecutionFunding funding, InferenceLocation location,
         Uri endpoint, TimeProvider clock)
@@ -205,7 +222,7 @@ public sealed class QualifiedGateway
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
     {
-        if (!Current) throw Invalid();
+        if (!BaseCurrent) throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
         var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);
@@ -230,7 +247,7 @@ public sealed class QualifiedGateway
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null);
     }
 
-    private static bool Identifier(string? value) => value is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(value[0])
+    internal static bool Identifier(string? value) => value is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(value[0])
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '/');
 
     private static byte[] ReadTrustedFile(string path, int maximum)
@@ -251,3 +268,5 @@ public sealed class QualifiedGateway
 
     private static InvalidDataException Invalid() => new("Gateway qualification is absent, expired, malformed or untrusted.");
 }
+
+internal sealed class ModelQualificationUnavailableException : Exception;

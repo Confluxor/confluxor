@@ -44,10 +44,13 @@ internal sealed partial class InstallationManagementApi
         [RecoveryRead] = RecoveryScope,
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
         [TeamWorkspaceApi.Grant] = TeamWorkspaceApi.Scope,
-        [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
+        [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate",
+        [VerifyCredentialCustody] = "platform:credentials:verify-custody"
     };
     internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
     internal sealed record DiscoveredModels(string Provider, PublicModelIdentifier[] Models, bool HasMore);
+    internal sealed record VersionedDiscovery(int Version, string Provider, PublicModelIdentifier[] Models, bool HasMore,
+        string Source, DateTimeOffset ObservedAtUtc, DateTimeOffset? ExpiresAtUtc, Guid? SourceRevision, string PageSha256, string Receipt);
     internal sealed record ProviderList(Provider[] Providers);
     internal sealed record Entry(Guid Principal, string Operation, Guid? Workspace = null, DateTimeOffset? ExpiresAtUtc = null);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
@@ -72,6 +75,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(CeilingReceipt))]
     [JsonSerializable(typeof(FundingPage))]
     [JsonSerializable(typeof(DiscoveredModels))]
+    [JsonSerializable(typeof(VersionedDiscovery))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
     [JsonSerializable(typeof(Capabilities))]
@@ -134,7 +138,8 @@ internal sealed partial class InstallationManagementApi
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
         Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null,
-        Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null, TelemetryProfiles? telemetryProfiles = null)
+        Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null,
+        TelemetryProfiles? telemetryProfiles = null, InstalledModelCatalogue? modelCatalogue = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -145,7 +150,7 @@ internal sealed partial class InstallationManagementApi
         if (fundingManaged && (path == null || journal is not IGlobalFundingCeilings))
             throw new InvalidOperationException("Managed financial ceilings require installation grants and durable accounting.");
         var discovery = ModelDiscoveryEnrollment.Read(Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY"));
-        if (discovery.Any(id => path == null || providers?.HasModelDiscovery(id) != true))
+        if (discovery.Any(id => path == null || modelCatalogue?.Contains(id) != true && providers?.HasModelDiscovery(id) != true))
             throw new InvalidOperationException("Model discovery requires a registered metadata adapter and installation grants.");
         bool CanDiscover(string id) => discovery.Contains(id) && !config.DisabledProviders.Contains(id);
         if (path != null)
@@ -172,17 +177,18 @@ internal sealed partial class InstallationManagementApi
             _ => true
         };
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null, bool discoveryReceipt = false)
         {
             context.Response.Headers.CacheControl = "no-store";
-            var namesCredential = operation is ReadCredentials or ValidateCredentials;
+            var verifiesCustody = operation == VerifyCredentialCustody;
+            var namesCredential = operation is ReadCredentials or ValidateCredentials or VerifyCredentialCustody;
             var providerRegistration = operation is ProviderRegistrationRead or ProviderRegistrationManage;
             var engineeringRouting = operation is RoutingRead or RoutingManage;
             var engineeringExecution = operation is ExecutionRead or ExecutionManage;
             var telemetryConfiguration = operation is TelemetryProfileRead or TelemetryProfileManage;
             var providerEffect = ProviderConfigurationEffect(providerAction);
             if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) ||
-                operation is ManageFunding or ValidateCredentials || providerAction != null) && context.Request.ContentLength is > 0 &&
+                operation is ManageFunding or ValidateCredentials or VerifyCredentialCustody || providerAction != null) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
                 context.Response.OnStarting(() =>
                 {
@@ -270,9 +276,9 @@ internal sealed partial class InstallationManagementApi
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
-                    (op is not (ReadCredentials or ValidateCredentials) || credentials != null && CanReadCredentials());
+                    (op is not (ReadCredentials or ValidateCredentials or VerifyCredentialCustody) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
-                var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}{(discoveryReceipt ? "/receipt" : null)}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (operation == ProviderConfigurationRead && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
@@ -369,16 +375,20 @@ internal sealed partial class InstallationManagementApi
                 // The same shared provider epoch remains held through final grant and identity checks and body handoff.
                 // Parsing a validation request cannot reserve that credential authority while a client is still sending bytes.
                 CredentialCheck? check = null;
-                if (operation == ValidateCredentials)
+                InstalledCredentialReferences.View? verifiedCustody = null;
+                ModelDiscoveryEnrollment.Observation? modelObservation = null;
+                if (operation is ValidateCredentials or VerifyCredentialCustody)
                 {
-                    check = await ReadCredentialCheck(context);
+                    check = await ReadCredentialCheck(context, verifiesCustody ? "validate-custody" : "validate-selection");
                     if (check == null)
                     {
                         await Record(decision with {Outcome=GovernanceOutcome.Denied},false);
                         ManagementGovernanceHttp.AlreadyRecorded(context);
                         return Results.BadRequest();
                     }
-                    decision = decision with { Request = check.Operation };
+                    decision = decision with { Request = check.Operation, ArtifactDigest = verifiesCustody ?
+                        PinnedProviderEvidence.Digest(Encoding.UTF8.GetBytes($"{target}/{check.Action}/{check.ExpectedVersion:D}/{check.ExpectedReceipt}")) :
+                        decision.ArtifactDigest };
                 }
                 using var credentialEpoch = namesCredential ? credentials!.TryHold() : null;
                 if (namesCredential)
@@ -413,13 +423,33 @@ internal sealed partial class InstallationManagementApi
                         ManagementGovernanceHttp.AlreadyRecorded(context);
                         return Results.Conflict();
                     }
+                    else if (verifiesCustody)
+                    {
+                        await Record(decision with { Outcome = GovernanceOutcome.Unconfirmed }, true);
+                        if (!CanReadCredentials() || Authorize(scope) != actor ||
+                            InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
+                        {
+                            await Record(decision with { Outcome = GovernanceOutcome.Denied }, false);
+                            ManagementGovernanceHttp.AlreadyRecorded(context);
+                            return Results.StatusCode(403);
+                        }
+                        if (!credentials.VerifyCurrentCustody(selected))
+                        {
+                            await Record(decision with { Outcome = GovernanceOutcome.Unavailable }, false);
+                            ManagementGovernanceHttp.AlreadyRecorded(context);
+                            return Results.StatusCode(503);
+                        }
+                        verifiedCustody = selected;
+                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(new CredentialResult(check.Operation, selected.Reference,
+                            selected.Version, selected.Receipt, "custody-verified", "unknown"), CredentialWire.Default.CredentialResult);
+                    }
                     else
                         lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(new CredentialResult(check.Operation,selected.Reference,
                             selected.Version,selected.Receipt,"selection-validated"),CredentialWire.Default.CredentialResult);
                 }
                 if (operation == DiscoverModels)
                 {
-                    bool Recipient() => CanReadProviders() && Authorize(scope) == actor &&
+                    bool Recipient() => CanDiscover(provider!) && CanReadProviders() && Authorize(scope) == actor &&
                         InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
                     using var lease = InstallationGrantActivation.Hold(path, writer:false);
                     if (!Recipient() || !CanDiscover(provider!))
@@ -433,10 +463,21 @@ internal sealed partial class InstallationManagementApi
                     deadline.CancelAfter(TimeSpan.FromSeconds(12));
                     try
                     {
-                        var page = await providers!.DiscoverModelsAsync(provider!, 64, Recipient, deadline.Token);
-                        var visible = ModelDiscoveryEnrollment.PublicPage(provider!, page);
+                        if (!Recipient()) return Results.StatusCode(403);
+                        if (modelCatalogue?.Contains(provider!) == true)
+                            modelObservation = modelCatalogue.Observe(provider!);
+                        else
+                        {
+                            var page = await providers!.DiscoverModelsAsync(provider!, 64, Recipient, deadline.Token);
+                            var visible = ModelDiscoveryEnrollment.PublicPage(provider!, page);
+                            var observed = TimeProvider.System.GetUtcNow();
+                            modelObservation = new(visible, "registered-adapter", observed, null, null,
+                                () => TimeProvider.System.GetUtcNow() < observed.AddSeconds(12));
+                        }
                         await Record(decision with { Outcome = GovernanceOutcome.Resolved }, true);
-                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(visible, Wire.Default.DiscoveredModels);
+                        lifecyclePayload = discoveryReceipt ?
+                            JsonSerializer.SerializeToUtf8Bytes(modelObservation.Receipt(deployment), Wire.Default.VersionedDiscovery) :
+                            JsonSerializer.SerializeToUtf8Bytes(modelObservation.Page, Wire.Default.DiscoveredModels);
                     }
                     catch (ModelDiscoveryBusyException)
                     {
@@ -556,13 +597,14 @@ internal sealed partial class InstallationManagementApi
                     bool CurrentRecipient() => Authorize(scope) == actor && PurposeCurrent(operation) &&
                         (operation != InfrastructureRead || infrastructure!.Current()) &&
                         (operation != ManageFunding || CanReadFunding()) &&
-                        (operation != DiscoverModels || CanReadProviders()) &&
+                        (operation != DiscoverModels || CanReadProviders() && CanDiscover(provider!) && modelObservation?.Current() == true) &&
                         (operation != ProviderConfigurationRead || CanManageProviderConfiguration() && generations?.CurrentFiles() != false) &&
                         (!providerRegistration || CanReadRegistrations() && generations?.CurrentFiles() == true) &&
                         (!engineeringRouting || CanReadRouting() && generations?.CurrentFiles() == true) &&
                         (!engineeringExecution || CanReadExecution() && generations?.CurrentFiles() == true) &&
                         (operation != TelemetryProfileManage || CanManageTelemetry()) &&
-                        (!namesCredential || CanReadCredentials() && credentials!.Current) &&
+                        (!namesCredential || CanReadCredentials() && credentials!.Current &&
+                            (verifiedCustody == null || credentials.VerifyCurrentCustody(verifiedCustody))) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
                         InstallationGrantActivation.Read(path, deployment).Activation == current.Activation && EpochCurrent();
@@ -621,10 +663,14 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)
             (context => Handle(context, DiscoverModels, provider: context.Request.RouteValues["provider"] as string)));
+        app.MapPost("/api/v1/platform/providers/{provider}/models/receipt", (Func<HttpContext, Task<IResult>>)
+            (context => Handle(context, DiscoverModels, provider: context.Request.RouteValues["provider"] as string, discoveryReceipt: true)));
         const string referenceRoute = "/api/v1/platform/credential-references";
         app.MapGet(referenceRoute,(Func<HttpContext,Task<IResult>>)(c=>Handle(c,ReadCredentials)));
         app.MapGet(referenceRoute+"/{reference}",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ReadCredentials,provider:reference)));
         app.MapPost(referenceRoute+"/{reference}/operations",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ValidateCredentials,provider:reference)));
+        app.MapPost(referenceRoute+"/{reference}/custody-verification",(Func<HttpContext,string,Task<IResult>>)
+            ((c,reference)=>Handle(c,VerifyCredentialCustody,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
         app.MapGet(TelemetryProfilePath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, TelemetryProfileRead)));
         foreach (var effect in new[] { "stage", "activate", "rollback" })
