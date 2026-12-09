@@ -382,28 +382,40 @@
     {
       "id": "platform.trust",
       "interface": "admin",
-      "route": "Pending canonical installation grant in Admin",
-      "requiredPermission": "Verified Worker origin and instance reader",
-      "identityScope": "Instance management credential",
-      "interaction": "Inspect transport and denial counts",
-      "endpoint": "GET /health/identity-crypto; GET /api/v1/observability/operations",
-      "request": "No query",
-      "response": "Effective crypto profile and denial counters",
-      "expectedVisible": "Existing headless result under its existing authority; Admin projection requires the canonical installation contract.",
-      "durableState": "Read only",
+      "route": "/console/admin",
+      "requiredPermission": "installation.trust.read and platform:trust:read",
+      "identityScope": "Current linked user with a dedicated installation grant",
+      "interaction": "Inspect installed identity policy, transport evidence for the current read and retained access responses",
+      "endpoint": "GET /api/v1/platform/trust",
+      "request": "No query or body",
+      "response": "Version 1 identity policy and current-request transport assessment, plus optional sampled HTTP 401 and 403 response totals.",
+      "expectedVisible": "Installed policy is separate from verified request evidence and Worker-hop TLS version. Exact response totals retain zero, unknown and stale states.",
+      "durableState": "Read only. Counter evidence comes from a retained sample of the active Worker process.",
       "financialConsequences": "None",
-      "governanceEvidence": "Existing API scope and outcome evidence",
+      "governanceEvidence": "Current installation grant and identity, exact response digest, durable intent and server-side handoff",
       "acceptance": {
-        "positive": "Policy version and measured counts visible",
-        "negative": "Tenant token cannot inspect instance observations",
-        "failureRecovery": "Endpoint absence explicit"
+        "positive": "Separate actual Worker transport evidence from effective policy. Compare exact counts with the admitted management requests independently known to return 401 and 403.",
+        "negative": "Workspace administration, machine credentials or generic observability confer no trust read. TLS protocol version supplies no post-quantum or negotiated-group assertion.",
+        "failureRecovery": "Keep no-sampler, awaiting-sample and stale distinct; show no prior facts after a read failure or grant withdrawal."
       },
-      "automatedTest": "headless identity transport API and retained instance projection",
-      "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
-      "environmentA": "authoritative-contract-pending",
-      "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "automatedTest": "installation-trust.unit.tsx and independent installation-trust Worker and CLI fixtures",
+      "testClassification": "Component, Kestrel using fixture handshake metadata and actual runtime sampler, and authored native Worker on negotiated TLS",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-trust.unit.tsx :: keeps optional sampling visible with exact counts and clears data after an unavailable response",
+          "tests/installation-trust.unit.tsx :: rejects incoherent trust evidence without inventing protocols, time or counts",
+          "tests/installation-trust.unit.tsx :: retains exact counters and separates policy, request transport and unavailable observations",
+          "tests/installation-trust.unit.tsx :: shows the authenticated read only when the independently held trust grant is current"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/installation-trust/Trust.csproj",
+        "tests/independent/installation-trust/installed.py"
+      ]
     },
     {
       "id": "engineer.task-list",

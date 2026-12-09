@@ -16,6 +16,8 @@ The integrated billing command accepts `version`, `operation`, `workspace`, `job
 
 The integrated Worker exposes a purpose-scoped queue projection at `GET /api/v1/platform/queue`. The current human needs `installation.queue.read` and `platform:queue:read`. The projection reads readiness, capacity and bounded totals for the existing local diagnostic queue and uses the durable installation disclosure handoff. Protected machine credentials continue to authorize the separate instance, exact diagnostic status, submission and telemetry routes. [Queue contract](installation-queue.md)
 
+The integrated trust read uses the installed identity policy, the evidence that authorized the current request and optional retained HTTP 401/403 counters. It requires `installation.trust.read` and `platform:trust:read`. The credential-free health and protected machine-observation routes retain their own authority. [Trust projection](installation-trust.md)
+
 Assigned-run provider evidence implements the exact interactive `workspace:read` projection at `GET /api/v1/workspaces/{workspace}/self/provider-evidence?task={task}&run={run}`. The route returns an unpaged bounded snapshot and exposes unavailable labels as null. [Wire contract and evidence](personal-provider-evidence.md)
 
 ## Configuration consistency

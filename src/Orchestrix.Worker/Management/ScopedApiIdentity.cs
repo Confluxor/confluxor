@@ -89,6 +89,7 @@ public sealed class ScopedApiIdentity(IApiIdentityLinks links, ApiTokenPolicy po
     }
 
     internal int PolicyVersion => policy.PolicyVersion;
+    internal (CryptoRequirement Transport, CryptoRequirement Signature) CryptoRequirements => (policy.Transport, policy.Signature);
 
     public ApiCryptoStatus Describe(CryptoEvidence transport, CryptoEvidence signature) =>
         policy.IsSupported ? new(Status(policy.Transport, transport), Status(policy.Signature, signature)) :

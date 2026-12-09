@@ -28,6 +28,7 @@ internal sealed partial class InstallationManagementApi
         [ReconcileBilling] = "platform:finance:reconcile", [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
         [QueueRead] = "platform:queue:read",
+        [TrustRead] = "platform:trust:read",
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [WorkspaceProviderPolicyApi.Grant] = WorkspaceProviderPolicyApi.Scope,
@@ -64,6 +65,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(Capabilities))]
     [JsonSerializable(typeof(StopPolicy))]
     [JsonSerializable(typeof(QueueObservation))]
+    [JsonSerializable(typeof(TrustPage))]
     [JsonSerializable(typeof(RuntimePage))]
     [JsonSerializable(typeof(Telemetry))]
     internal sealed partial class Wire : JsonSerializerContext;
@@ -158,7 +160,7 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
-            if (operation is InfrastructureRead or QueueRead && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+            if (operation is InfrastructureRead or QueueRead or TrustRead && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
@@ -205,7 +207,7 @@ internal sealed partial class InstallationManagementApi
                 var target = foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
@@ -366,6 +368,7 @@ internal sealed partial class InstallationManagementApi
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
                     InfrastructureRead => JsonSerializer.SerializeToUtf8Bytes(infrastructure!.Read(), InfrastructureWire.Default.Inventory),
                     QueueRead => JsonSerializer.SerializeToUtf8Bytes(queue!.Observe(), Wire.Default.QueueObservation),
+                    TrustRead => JsonSerializer.SerializeToUtf8Bytes(ProjectTrust(identity, context, transport(context), telemetry), Wire.Default.TrustPage),
                     RuntimeRead => JsonSerializer.SerializeToUtf8Bytes(ProjectRuntime(telemetry), Wire.Default.RuntimePage),
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
@@ -421,6 +424,7 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/infrastructure", (Func<HttpContext, Task<IResult>>)(c => Handle(c, InfrastructureRead)));
+        app.MapGet("/api/v1/platform/trust", (Func<HttpContext, Task<IResult>>)(c => Handle(c, TrustRead)));
         app.MapGet("/api/v1/platform/queue", (Func<HttpContext, Task<IResult>>)(c => Handle(c, QueueRead)));
         app.MapGet("/api/v1/platform/runtime", (Func<HttpContext, Task<IResult>>)(c => Handle(c, RuntimeRead)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
