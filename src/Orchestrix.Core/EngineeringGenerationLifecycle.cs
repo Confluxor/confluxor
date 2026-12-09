@@ -113,3 +113,12 @@ public sealed class EngineeringGenerationInventory
         return (201, new(state.Version + 1, cmd.Operation, actor, cmd.Action, cmd.SourceVersion, Revision, next));
     }
 }
+
+/// <summary>An independently enrolled installation telemetry profile sequence.</summary>
+public interface ITelemetryProfileStore
+{
+    Task<EngineeringGenerationState> ReadTelemetryProfilesAsync(Guid deployment, CancellationToken token);
+    Task<(int Status, EngineeringGenerationEvent? Event)> ChangeTelemetryProfileAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        string requestDigest, Func<bool> current, CancellationToken token);
+}

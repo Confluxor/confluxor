@@ -260,12 +260,32 @@ public static class ManagementHost
             var telemetry = CreateTelemetry(queue, access);
 
             var observabilityFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE");
+            var telemetryInventory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TELEMETRY_PROFILES_FILE");
+            var telemetryPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TELEMETRY_PROFILES_SHA256");
+            TelemetryProfiles? telemetryProfiles = null;
+            RuntimeTelemetryConfiguration? telemetryProfile = null;
+            Func<bool>? currentObservability = null;
+            if ((telemetryInventory is null) != (telemetryPin is null))
+                throw new InvalidOperationException("Managed telemetry requires an inventory and its approved digest.");
+            if (telemetryInventory != null)
+            {
+                if (observabilityFile == null || operationConfiguration.Deployment is not { } telemetryDeployment ||
+                    scheduling is not ITelemetryProfileStore approvals)
+                    throw new InvalidOperationException("Managed telemetry requires its default profile, deployment and durable selector.");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                telemetryProfiles = await TelemetryProfiles.LoadAsync(telemetryInventory, telemetryPin!, telemetryDeployment,
+                    observabilityFile, approvals, deadline.Token);
+                telemetryProfile = telemetryProfiles.Running;
+                currentObservability = telemetryProfiles.Current;
+            }
+            else if (observabilityFile != null)
+                telemetryProfile = RuntimeTelemetryConfiguration.Load(observabilityFile, out currentObservability);
             var workerCount = engineeringFile is null ? 0 : ReadInteger("ENGINEERING_WORKERS", 1, 1, 32);
-            var runtimeTelemetry = observabilityFile is null ? null : new RuntimeTelemetry(
-                RuntimeTelemetryConfiguration.Load(observabilityFile, out var currentObservability), AbsolutePath("STATE_DIR"), workerCount,
+            var runtimeTelemetry = telemetryProfile is null ? null : new RuntimeTelemetry(
+                telemetryProfile, AbsolutePath("STATE_DIR"), workerCount,
                 database, scheduling as IOperationalEventDeliveryStore, () => engineeringProviders?.ListRegistered()
                     .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [],
-                currentExport: () => currentObservability() && epoch?.Current() != false,
+                currentExport: () => currentObservability!() && epoch?.Current() != false,
                 holdExportEpoch: epoch is null ? null : epoch.HoldActiveEpoch)
                 { ManagementReadiness = () => queue.Ready };
 
@@ -428,7 +448,7 @@ public static class ManagementHost
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
-                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility);
+                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility, telemetryProfiles: telemetryProfiles);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
