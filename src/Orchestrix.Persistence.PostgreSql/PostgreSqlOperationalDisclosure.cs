@@ -19,12 +19,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         var request = Guid.NewGuid();
         var resource = input.ResourceDigest();
         var digest = Convert.ToHexStringLower(SHA256.HashData(payload.Span));
-        GovernanceAttribution? accepted = null;
-        return await OperationalResponseDelivery.RunWithGrantAsync<(Func<bool> Current,CancellationToken Token)>(Mediate,
-            grant => beginWrite(grant.Current,grant.Token), () => RecordGovernanceDecisionAsync(
-            accepted! with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token));
+        if (!await Mediate(GovernanceOutcome.Unconfirmed, null)) return false;
+        return await Mediate(GovernanceOutcome.Allowed, beginWrite);
 
-        async Task<bool> Mediate(GovernanceOutcome phase, Func<(Func<bool> Current,CancellationToken Token),Task>? handoff)
+        async Task<bool> Mediate(GovernanceOutcome phase, Func<Func<bool>,CancellationToken,Task>? handoff)
         {
             try
             {
@@ -103,8 +101,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                             // A bounded HTTP handoff also has its own subsecond timeout. Never extend the grant.
                             authority.CancelAfter(remaining < TimeSpan.FromSeconds(5) ? remaining : TimeSpan.FromSeconds(5));
                         }
-                        await handoff((Current,authority.Token));
-                        accepted = decision;
+                        await handoff(Current,authority.Token);
+                        // The client may disconnect after consuming the entire response. Finalize the
+                        // authorized handoff and its completion together under a bounded database budget.
+                        using var completion = new CancellationTokenSource(source.OperationTimeout);
+                        var completedAt = await DirectoryClockAsync(db, completion.Token);
+                        await AppendOperationalEventsAsync(db,
+                            [SecurityEvent(SecurityDecision.AuthorityAllowed, input.Workspace, null, null, null, null, completedAt)
+                                with { Governance = decision with { Outcome = GovernanceOutcome.Resolved } }], completion.Token);
+                        committing();
+                        await transaction.CommitAsync(completion.Token);
+                        return true;
                     }
                     committing();
                     await transaction.CommitAsync(ct);
