@@ -27,7 +27,7 @@ funding defaults or existing migration bytes were changed.
 
 ```sh
 dotnet build tests/independent/team-workspace-creation/TeamWorkspaceCreationChecks.csproj \
-  --disable-build-servers -m:1 -p:NuGetAudit=false
+  --disable-build-servers -m:1
 TMPDIR=/private/tmp dotnet tests/independent/team-workspace-creation/bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll
 node tests/independent/team-workspace-creation/postgres-wasm.mjs /path/to/vetted-pglite/dist/index.js
 npm --prefix frontend/portal test -- tests/team-workspace-creation.unit.tsx
@@ -52,3 +52,8 @@ audit with the canonical actor. It has compiled. A separately qualified
 session must run both lineages, physical lost commit acknowledgement and
 actual independent transport checks. Stock browser parity and exact
 integrated native qualification remain open.
+
+The installed directory journey creates a team through the production portal,
+checks that another user cannot discover it, and compares the creator’s CLI
+directory against the recorded operation, actor, deployment and name in
+PostgreSQL. This is an authored native obligation pending execution.

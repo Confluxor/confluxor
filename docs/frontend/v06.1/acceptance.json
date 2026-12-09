@@ -2930,6 +2930,48 @@
       "environmentA": "original-machine-route-and-adapter-tests-retained",
       "environmentB": "native-required",
       "environmentC": "pending-final-candidate"
+    },
+    {
+      "id": "platform.team-workspace-create",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.workspaces.create and platform:workspaces:create on the same active grant revision",
+      "identityScope": "Linked current human principal",
+      "interaction": "Create a named workspace and become its initial administrator",
+      "endpoint": "POST /api/v1/platform/workspaces/changes",
+      "request": "Version 1 create command, operation UUID, expected revision zero, grant revision and display name",
+      "response": "Bounded versioned operation and created workspace receipt",
+      "expectedVisible": "Authorized creator sees the resulting workspace identifier and directory membership",
+      "durableState": "Scheduler workspace and owner membership, canonical display name, immutable command receipt and attributable audit commit together",
+      "financialConsequences": "No capacity, funding, provider or external infrastructure entitlement is created",
+      "governanceEvidence": "Admission grant, committed actor and scope, current first administrator receipt delivery",
+      "acceptance": {
+        "positive": "One named team workspace and its first administrator membership",
+        "negative": "Absent or changed authority, invalid body or another recipient receives no private receipt",
+        "failure": "An uncertain response retains the same operation and normalized request",
+        "recovery": "Exact retry after remount reconciles the same operation and detects conflicting input"
+      },
+      "automatedTest": "tests/team-workspace-creation.unit.tsx :: reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority",
+      "testClassification": "Portal components, real Kestrel and CLI with synthetic collaborators, both PostgreSQL 17.5 WASM migrations and separate native fixtures",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/team-workspace-creation.unit.tsx :: accepts the explicit team creation grant for the signed-in human only",
+          "tests/team-workspace-creation.unit.tsx :: validates the exact operation and refuses extra response data",
+          "tests/team-workspace-creation.unit.tsx :: retries the same normalized, exactly bound request after an unavailable result",
+          "tests/team-workspace-creation.unit.tsx :: reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/team-workspace-creation/TeamWorkspaceCreationChecks.csproj",
+        "tests/independent/team-workspace-creation/postgres-wasm.mjs"
+      ]
     }
   ],
   "previousCandidate": {

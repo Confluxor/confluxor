@@ -320,6 +320,16 @@ async function directoryOnboarding() {
     () => button(page, 'Refresh directory').click())).json()).entries;
   const ownerEntries = await refresh(owner.page);
   assert.ok(ownerEntries.some(row => row.id === workspace && row.relation === 'active'));
+  const create = owner.page.getByRole('region', {name:'Create a team workspace'});
+  await create.getByLabel('Workspace name').fill('Portal team qualification');
+  const created = await assertStatus(owner.page, 'POST', '/api/v1/platform/workspaces/changes', 201,
+    () => create.getByRole('button',{name:'Create workspace',exact:true}).click());
+  const createdTeam = await created.json();
+  assert.equal(createdTeam.operation, created.request().postDataJSON().operation);
+  assert.equal(createdTeam.revision, 1);
+  await expect(create).toContainText(createdTeam.workspace);
+  assert.ok((await refresh(owner.page)).some(row => row.id === createdTeam.workspace &&
+    row.displayName === 'Portal team qualification' && row.relation === 'active'));
   await button(owner.page, workspace).click();
   await heading(owner.page, 'Workspace overview').waitFor();
   const delegated='/api/v1/configuration/workspaces/'+workspace+'/providers/eligibility';
@@ -452,7 +462,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.infrastructure.read','installation.observability.read','installation.providers.discover','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.infrastructure.read','installation.observability.read','installation.providers.discover','installation.providers.read','installation.runtime.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -522,7 +532,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, workspaceRestriction, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
+  return { ownerEntries, createdTeam, workspaceRestriction, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {

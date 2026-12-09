@@ -2761,6 +2761,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "9c9a0f77ad97-1",
+      "component": "TeamWorkspaceCreation",
+      "source": "pages/team-workspace-creation.tsx",
+      "line": 77,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => { setName(''); setIntent(null); action.clear(); }}>",
+      "capabilityIds": [
+        "platform.team-workspace-create"
+      ],
+      "authoredScenarios": [
+        "tests/team-workspace-creation.unit.tsx :: reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0f65e222ba78-1",
+      "component": "TeamWorkspaceCreation",
+      "source": "pages/team-workspace-creation.tsx",
+      "line": 79,
+      "element": "input",
+      "labelHint": "<input value={name} required maxLength={128} disabled={action.busy || !!intent} onChange={event => setName(event.target.value)}/>",
+      "capabilityIds": [
+        "platform.team-workspace-create"
+      ],
+      "authoredScenarios": [
+        "tests/team-workspace-creation.unit.tsx :: reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "4de2ec39faea-1",
+      "component": "TeamWorkspaceCreation",
+      "source": "pages/team-workspace-creation.tsx",
+      "line": 82,
+      "element": "button",
+      "labelHint": "<button type=\"submit\" disabled={!normalizedName || action.busy}>",
+      "capabilityIds": [
+        "platform.team-workspace-create"
+      ],
+      "authoredScenarios": [
+        "tests/team-workspace-creation.unit.tsx :: reconciles a lost response after revalidation reproduces the panel and limits cached intent to the exact session authority"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "19547cfb8706-1",
       "component": "WorkspaceDirectory",
       "source": "pages/workspace-directory.tsx",

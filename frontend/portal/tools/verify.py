@@ -57,6 +57,7 @@ CRITICAL_MODULES = {
     "src/pages/configuration-plan.tsx": "versioned deployment configuration previews",
     "src/pages/personal-setup.tsx": "separately authenticated personal workspace setup",
     "src/pages/provider-models.tsx": "explicit metadata discovery authority",
+    "src/pages/team-workspace-creation.tsx": "installation grant and exact team creation replay",
     "src/pages/provider-configuration.tsx": "enrolled provider and model lifecycle with exact plan and confirmation",
     "src/pages/credential-references.tsx": "scoped public credential selection and validation",
     "src/pages/billing-reconciliation.ts": "dual-authority terminal receipt reconciliation",

@@ -251,7 +251,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read platform:workspace-providers:manage"
+        self.portal_scopes = PID_SCOPE + " platform:workspaces:create platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read platform:workspace-providers:manage"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
@@ -262,7 +262,8 @@ class BaselineBrowser(BaselineFixture):
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
                     {"principal": self.outsider, "operation": operation} for operation in operations
-                ]+([{"principal":self.owner,"workspace":self.workspace,"operation":"installation.workspace-providers.manage"}] if operations else [])}).encode())
+                ]+([{"principal":self.owner,"workspace":self.workspace,"operation":"installation.workspace-providers.manage"},
+                    {"principal":self.owner,"operation":"installation.workspaces.create"}] if operations else [])}).encode())
         revision = hashlib.sha256(active.read_bytes()).hexdigest()
         worker = self.root / "worker/Orchestrix.Worker.dll"
         activation = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "activate",
@@ -295,6 +296,18 @@ class BaselineBrowser(BaselineFixture):
         before_attempts=self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip()
         report = self.browser_journey("directory", "cognito")
         self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
+        team = report["createdTeam"]
+        team_id = str(uuid.UUID(team["workspace"]))
+        team_op = str(uuid.UUID(team["operation"]))
+        self.assertEqual(1, team["revision"])
+        self.assertEqual("1", self.sql("orchestrix_test", f"""SELECT count(*)
+            FROM orchestration.team_workspace_creation c
+            JOIN orchestration.workspace_name_events n ON n.workspace_id=c.workspace_id AND n.revision=1
+            WHERE c.deployment_id='{deployment}' AND c.actor_id='{self.owner}' AND c.operation_id='{team_op}'
+            AND c.workspace_id='{team_id}' AND n.display_name='Portal team qualification'""").stdout.strip())
+        directory = self.cli("workspace", "list")["entries"]
+        self.assertTrue(any(item["id"]==team_id and item["relation"]=="active" and
+                            item["displayName"]=="Portal team qualification" for item in directory))
         self.assertEqual(report["modelMetadata"],self.directory_material["cliModels"])
         self.assertIn(self.directory_material["cliRuntime"],report["runtimeSamples"])
         restriction=report["workspaceRestriction"]
