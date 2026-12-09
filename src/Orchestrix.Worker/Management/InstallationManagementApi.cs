@@ -30,6 +30,7 @@ internal sealed partial class InstallationManagementApi
         [QueueRead] = "platform:queue:read",
         [TrustRead] = "platform:trust:read",
         [IncidentsRead] = IncidentsScope,
+        [DeliveryRead] = DeliveryScope, [ExceptionsRead] = ExceptionsScope,
         [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ProviderConfigurationRead] = "platform:providers:configure",
@@ -132,7 +133,7 @@ internal sealed partial class InstallationManagementApi
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
         WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure, QueueState? queue = null,
         Func<bool>? currentEpoch = null, ITeamWorkspaceCreation? teamWorkspaces = null,
-        Func<IDisposable>? holdRegistrationEpoch = null)
+        Func<IDisposable>? holdRegistrationEpoch = null, OperationExceptionRegistry? exceptionRegistry = null)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -161,6 +162,13 @@ internal sealed partial class InstallationManagementApi
         CryptoEvidence CurrentTransport(HttpContext context) =>
             EpochCurrent() ? transport(context) : CryptoEvidence.Unverified;
 
+        bool PurposeCurrent(string? operation) => operation switch
+        {
+            DeliveryRead => telemetry?.ObservationPolicyCurrent() != false,
+            ExceptionsRead => exceptionRegistry?.Current() != false,
+            _ => true
+        };
+
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -186,6 +194,9 @@ internal sealed partial class InstallationManagementApi
             if (actor == null) return Results.Unauthorized();
             if ((operation is InfrastructureRead or QueueRead or TrustRead or IncidentsRead or ProviderRegistrationRead or RoutingRead or ExecutionRead ||
                 operation == ProviderConfigurationRead && providerAction == null) && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+                return Results.BadRequest();
+            if (operation is DeliveryRead or ExceptionsRead && (context.Request.Query.Count != 0 ||
+                context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
                 return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
@@ -239,7 +250,7 @@ internal sealed partial class InstallationManagementApi
                     current.Grants.Contains(new(actor.PrincipalId, ExecutionRead)) && Authorize(ExecutionReadScope) == actor;
                 bool CanReadRecovery() => billing != null && journal is IRecoveryReceiptReader &&
                     Authorize("workspace:admin") == actor;
-                bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
+                bool Permits(string op) => PurposeCurrent(op) && current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != InfrastructureRead || infrastructure != null) &&
                     (op != QueueRead || queue != null) &&
                     (op != RecoveryRead || CanReadRecovery()) &&
@@ -265,7 +276,7 @@ internal sealed partial class InstallationManagementApi
                 if (engineeringExecution && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ExecutionManage}/{providerAction}")));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
+                var rule = operation switch { Observe or RuntimeRead or QueueRead or TrustRead or IncidentsRead or DeliveryRead => GovernanceRule.OperationalMonitoring, ExceptionsRead => GovernanceRule.GuardrailEligibility, Finance or ManageFunding => GovernanceRule.FinancialAuthority, ProviderRegistrationRead or ProviderRegistrationManage => GovernanceRule.ProviderRegistrationAuthority,
                     RoutingRead or RoutingManage => GovernanceRule.EngineeringRoutingAuthority,
                     ExecutionRead or ExecutionManage => GovernanceRule.EngineeringExecutionAuthority,
                     _ => GovernanceRule.DeploymentControls };
@@ -493,6 +504,11 @@ internal sealed partial class InstallationManagementApi
                         GuardrailExceptionApi.FoundationalRules()), Wire.Default.FoundationalRules),
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
+                    DeliveryRead => JsonSerializer.SerializeToUtf8Bytes(await DeliveryObservation(telemetry, context.RequestAborted),
+                        PurposeBoundWire.Default.DeliveryPage),
+                    ExceptionsRead => JsonSerializer.SerializeToUtf8Bytes(
+                        new StockExceptionPage(1, "installation", exceptionRegistry is null ? "stock" : "pinned-stock",
+                            exceptionRegistry?.EligibleCount ?? 0), PurposeBoundWire.Default.StockExceptionPage),
                     InfrastructureRead => JsonSerializer.SerializeToUtf8Bytes(infrastructure!.Read(), InfrastructureWire.Default.Inventory),
                     QueueRead => JsonSerializer.SerializeToUtf8Bytes(queue!.Observe(), Wire.Default.QueueObservation),
                     TrustRead => JsonSerializer.SerializeToUtf8Bytes(ProjectTrust(identity, context, transport(context), telemetry), Wire.Default.TrustPage),
@@ -516,7 +532,16 @@ internal sealed partial class InstallationManagementApi
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    bool CurrentRecipient() => Authorize(scope) == actor &&
+                    IDisposable? lease;
+                    try { lease = operation is DeliveryRead or ExceptionsRead ? holdRegistrationEpoch?.Invoke() : null; }
+                    catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+                    {
+                        await Record(disclosure with { Outcome = GovernanceOutcome.Unavailable }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(503);
+                    }
+                    using var epochLease = lease;
+                    bool CurrentRecipient() => Authorize(scope) == actor && PurposeCurrent(operation) &&
                         (operation != InfrastructureRead || infrastructure!.Current()) &&
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders()) &&
@@ -588,6 +613,12 @@ internal sealed partial class InstallationManagementApi
         app.MapGet(referenceRoute+"/{reference}",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ReadCredentials,provider:reference)));
         app.MapPost(referenceRoute+"/{reference}/operations",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ValidateCredentials,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
+        app.MapGet(DeliveryPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, DeliveryRead)));
+        app.MapGet("/api/v1/platform/observability/health", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
+        app.MapGet("/api/v1/platform/observability/security", (Func<HttpContext, Task<IResult>>)(c => Handle(c, TrustRead)));
+        app.MapGet("/api/v1/platform/observability/financial", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance)));
+        app.MapGet("/api/v1/platform/governance/decisions", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
+        app.MapGet("/api/v1/platform/governance/exceptions", (Func<HttpContext, Task<IResult>>)(c => Handle(c, ExceptionsRead)));
         app.MapGet("/api/v1/platform/governance/rules", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit, foundational: true)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
         app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));

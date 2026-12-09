@@ -33,3 +33,6 @@ export const routingManage = 'installation.routing.manage';
 export const executionRead = 'installation.execution.read';
 export const executionManage = 'installation.execution.manage';
 export const recoveryGrant = 'installation.recovery.read';
+
+export const deliveryGrant = 'installation.telemetry.deliveries.read';
+export const exceptionsGrant = 'installation.governance.exceptions.read';
