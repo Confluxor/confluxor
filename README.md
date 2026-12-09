@@ -16,6 +16,8 @@ The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid 
 
 The optional POSIX management TLS cutover verifies listener drain and replacement trust before activation or rollback. Synthetic loopback TLS passed. Installed Worker HTTPS qualification remains open. [Deployment procedure](docs/deployment/management-tls-cutover.md)
 
+Managed POSIX OIDC uses the stock identity verifier to check credential withdrawal and retain approved revocations across activation and rollback. External issuer and installed HTTPS qualification remain open. [OIDC cutover](docs/deployment/management-oidc-cutover.md)
+
 V06 adds durable trusted Git and artifact recovery, qualified late provider settlement and branch-only publication continuation. The adopted Mac publication cases stopped before readiness on the proxy restarts. Native recovery qualification and V06 private integration remain open. [V06 recovery evidence](docs/verification/v06-execution-recovery-completion.md)
 
 V06 adds cutoff-bound workspace recovery, current-authority rechecks, bounded engineering drain and exact publication reconciliation after uncertain database commits. The reference Mac passed both GUI and explicit user/Background Worker lifecycles. Native commit fault injection and independent qualification remain open. [V06 residual evidence](docs/verification/v06-residual-closure.md)

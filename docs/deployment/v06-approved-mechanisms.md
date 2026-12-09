@@ -158,3 +158,7 @@ The ingress forwarder can likewise retain versions under `ORCHESTRIX_MANAGEMENT_
 For a direct POSIX listener changing trust roots, an optional managed listener
 can bind the Worker lifetime to the epoch and require a confirmed physical
 loopback probe before publication. [Managed listener cutover](management-tls-cutover.md)
+
+The optional managed OIDC profile couples exact identity bytes with an observed
+stock token-verification receipt and a retained revocation floor.
+[OIDC cutover and custody](management-oidc-cutover.md)

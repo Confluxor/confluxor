@@ -20,6 +20,7 @@
 
 - Select retained OIDC profiles, database trust roots, listener credentials and ingress peer/root bindings from the approved process epoch.
 - Add an optional POSIX management listener cutover with physical TLS observation and exact retry or rollback under the credential epoch.
+- Require an optional managed OIDC observation and retain the approved principal withdrawal floor across Worker restart and rollback.
 - Apply versioned stop-control and enrolled engineering configurations through the Worker, CLI and console; enforce managed global USD ceilings in the scheduler while preserving declared capacity.
 - Provision a personal workspace with independent owner reauthentication and a durable owner revocation fence. Recheck membership directory and complete history disclosures at transport handoff.
 - Serve the optional unified console from the Worker and expose scoped installation reads and workspace discovery through the CLI.

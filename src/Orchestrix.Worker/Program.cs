@@ -7,6 +7,14 @@ if (args is [var operation, var directory, var provider, var model] && operation
 if (args.Length > 0 && args[0] == "owner-revocations")
     return await OwnerRevocationActivation.Run(args[1..]);
 
+if (args.Length > 0 && args[0] == "management-oidc-cutover")
+{
+    if (!OperatingSystem.IsWindows())
+        return ManagedOidcCutover.Run(args[1..]);
+    Console.Error.WriteLine("The managed OIDC coordinator requires supported POSIX storage.");
+    return 2;
+}
+
 if (args.Length > 0 && args[0] == "workspace-names")
     return WorkspaceNameConfiguration.Run(args[1..]);
 

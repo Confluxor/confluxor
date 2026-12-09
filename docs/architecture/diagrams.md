@@ -1572,6 +1572,10 @@ flowchart LR
     Outcome --> Disclosure[Separate current disclosure decision]
     Epoch[Operator epoch pin] --> Host[Worker composition]
     Host --> OIDC[Verified identity configuration bytes]
+    OIDC --> Floor[Managed OIDC retained withdrawal floor]
+    Fence --> Witness[Stock verifier compares exact OIDC profiles and signed witnesses]
+    Witness --> Receipt
+    Witness --> Floor
     Host --> TLS[Verified listener certificate bytes]
     Host --> Root[VerifyFull CA bundle held by Npgsql]
     TLS --> Lease[Optional POSIX listener lifetime lease]

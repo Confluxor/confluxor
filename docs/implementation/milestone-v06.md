@@ -24,6 +24,8 @@ eligibility reads with independent installation authority, exact CAS,
 retained audit and CLI and Admin support. Its handoff applies both current
 memberships and the existing scheduler lock. [Qualification scope](../verification/v06-workspace-provider-delegations.md)
 
+The managed POSIX OIDC operator validates real signed witnesses through stock management identity and gates activation and rollback with an exact observation. The published floor survives process replacement. [Verification](../verification/v06-management-oidc-cutover.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS

@@ -609,3 +609,13 @@ retained listener materials. On a managed macOS sandbox, a temporary Keychain
 failure prevents the stock Worker from attaching its PEM private key. Use the
 authorized target host for the installed HTTPS test.
 [Managed listener recovery](deployment/management-tls-cutover.md#interruption)
+
+### Managed OIDC observation refused
+
+Check that the exact live revocation file matches the retained selected floor
+and that the floor includes every already-confirmed withdrawal. Reissue
+expired witnesses through approved custody and use a fresh witness approval
+for the pending observation. Reusing signing material under another key
+identifier cannot demonstrate withdrawal. When marker publication was
+interrupted, resume the already committed activation before reversing it.
+[Managed OIDC recovery](deployment/management-oidc-cutover.md#interruption-and-rollback)

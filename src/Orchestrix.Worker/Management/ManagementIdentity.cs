@@ -97,7 +97,8 @@ public sealed partial class ManagementIdentity
             ? WindowsManagementStorage.OpenPrivateFile(path)
             : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
 
-    private static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256, Func<string, FileStream> openRevocations)
+    private static ManagementIdentity Load(Stream stream, string? recoveryRevocationsSha256, Func<string, Stream> openRevocations,
+        string? requiredRevocationFile = null, Revocations? retainedFloor = null)
     {
         byte[]? expectedRevocations = null;
         if (recoveryRevocationsSha256 is not null)
@@ -130,6 +131,8 @@ public sealed partial class ManagementIdentity
         }).ToArray();
         if (config.Links.Any(link => !adapters.Any(adapter => adapter.Issuer == link.Issuer)))
             throw new InvalidOperationException("Identity links require a trusted issuer.");
+        if (requiredRevocationFile != null && config.RevocationFile != requiredRevocationFile)
+            throw new InvalidOperationException("The configured identity differs from the managed revocation source.");
         Func<Revocations?>? currentRevocations = null;
         if (config.RevocationFile is { } file)
         {
@@ -138,12 +141,23 @@ public sealed partial class ManagementIdentity
             if (!Path.IsPathFullyQualified(file))
                 throw new InvalidOperationException("An absolute revocation file is required.");
             var initial = ReadRevocations(file, context, openRevocations, expectedRevocations);
+            if (retainedFloor != null && !initial.Includes(retainedFloor))
+                throw new InvalidOperationException("Current revocations omit the managed withdrawal floor.");
+            var observedMinimum = initial;
             currentRevocations = () =>
             {
                 try
                 {
                     var current = ReadRevocations(file, context, openRevocations);
-                    return expectedRevocations is null || current.Includes(initial) ? current : null;
+                    if (retainedFloor == null)
+                        return expectedRevocations is null || current.Includes(initial) ? current : null;
+                    while (true)
+                    {
+                        var minimum = Volatile.Read(ref observedMinimum);
+                        if (!current.Includes(minimum)) return null;
+                        if (ReferenceEquals(Interlocked.CompareExchange(ref observedMinimum, current, minimum), minimum))
+                            return current;
+                    }
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or
                     InvalidOperationException or JsonException)
@@ -166,7 +180,7 @@ public sealed partial class ManagementIdentity
         return new(boundary, adapters, config.Resource) { Owner = config.Owner, OwnerRevocationFile = config.Owner == null ? null : config.RevocationFile };
     }
 
-    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, Func<string, FileStream> open, byte[]? expectedDigest = null)
+    private static Revocations ReadRevocations(string path, ConfigurationJsonContext context, Func<string, Stream> open, byte[]? expectedDigest = null)
     {
         const int limit = 64 * 1024;
         using var file = open(path);
@@ -182,9 +196,11 @@ public sealed partial class ManagementIdentity
         return ParseRevocations(bytes, context);
     }
 
-    internal static Func<VerifiedApiToken, Guid, bool> ReadRevocationDecision(byte[] bytes) =>
+    internal static Func<VerifiedApiToken, Guid, bool> ReadRevocationDecision(byte[] bytes) => ReadRevocationSnapshot(bytes).Allows;
+
+    private static Revocations ReadRevocationSnapshot(byte[] bytes) =>
         ParseRevocations(bytes, new ConfigurationJsonContext(new JsonSerializerOptions {
-            AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })).Allows;
+            AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }));
 
     private static Revocations ParseRevocations(byte[] bytes, ConfigurationJsonContext context)
     {

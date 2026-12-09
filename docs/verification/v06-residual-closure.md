@@ -96,3 +96,10 @@ TLS replacement and prior client trust rejection after drain. The separate
 activation and rollback evidence remains bound to the exact fenced epoch.
 R-SEC-040 remains partial across the full installed backend matrix.
 [Scope and focused evidence](v06-management-tls-cutover.md)
+
+## Subsequent R-SEC-040 OIDC work
+
+An enrolled POSIX identity transition now verifies genuine former and selected
+credentials through the stock boundary and retains the selected revocation
+floor. Installed issuer administration, TLS and platform custody remain
+separately gated. [OIDC evidence](v06-management-oidc-cutover.md)

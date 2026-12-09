@@ -44,3 +44,8 @@ exchange plus former-client-trust denial. The coordinator requires the exact
 confirmed journal before publication. A retained rollback intent prevents
 forward publication. Activation of Kestrel and the actual target configuration
 receive independent native evidence. [Managed listener cutover](../deployment/management-tls-cutover.md)
+
+An enrolled OIDC transition requires an observed stock authorization matrix and
+a private durable receipt. The selected active marker pins the observed floor.
+A rollback must retain withdrawals from already confirmed observations.
+[Managed OIDC cutover](../deployment/management-oidc-cutover.md)
