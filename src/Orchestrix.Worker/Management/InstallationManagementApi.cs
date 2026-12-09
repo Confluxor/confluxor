@@ -26,7 +26,7 @@ internal sealed partial class InstallationManagementApi
         [Audit] = "platform:governance:read",
         [ReconcileBilling] = "platform:finance:reconcile", [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
-        [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
+        [InfrastructureRead] = "platform:infrastructure:read", [RuntimeRead] = "platform:observe", [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
         [DiscoverModels] = "platform:providers:discover",
         [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
@@ -104,7 +104,13 @@ internal sealed partial class InstallationManagementApi
     internal static void MapIntegrated(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
         ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
-        WorkspaceReconciliation? billing)
+        WorkspaceReconciliation? billing) =>
+        MapWithInfrastructure(app,identity,journal,config,telemetry,ready,transport,providers,model,generations,credentials,billing,null);
+
+    internal static void MapWithInfrastructure(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials,
+        WorkspaceReconciliation? billing, InstallationInfrastructure? infrastructure)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -145,6 +151,8 @@ internal sealed partial class InstallationManagementApi
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Authorize(scope);
             if (actor == null) return Results.Unauthorized();
+            if (operation == InfrastructureRead && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+                return Results.BadRequest();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
                 return Results.BadRequest();
@@ -180,6 +188,7 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadCredentials() => current.Grants.Contains(new(actor.PrincipalId,ReadCredentials)) &&
                     Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
+                    (op != InfrastructureRead || infrastructure != null) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
@@ -335,12 +344,19 @@ internal sealed partial class InstallationManagementApi
                         return Results.StatusCode(status);
                     }
                 }
+                if (operation == InfrastructureRead && !infrastructure!.Current())
+                {
+                    await Record(decision with { Outcome = GovernanceOutcome.Conflict },false);
+                    ManagementGovernanceHttp.AlreadyRecorded(context);
+                    return Results.Conflict();
+                }
                 var payload = lifecyclePayload ?? (operation switch
                 {
                     Audit when foundational => JsonSerializer.SerializeToUtf8Bytes(new FoundationalRules(GuardrailExceptionApi.PolicyVersion,
                         GuardrailExceptionApi.FoundationalRules()), Wire.Default.FoundationalRules),
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
+                    InfrastructureRead => JsonSerializer.SerializeToUtf8Bytes(infrastructure!.Read(), InfrastructureWire.Default.Inventory),
                     RuntimeRead => JsonSerializer.SerializeToUtf8Bytes(ProjectRuntime(telemetry), Wire.Default.RuntimePage),
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
@@ -361,6 +377,7 @@ internal sealed partial class InstallationManagementApi
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
                     bool CurrentRecipient() => Authorize(scope) == actor &&
+                        (operation != InfrastructureRead || infrastructure!.Current()) &&
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders()) &&
                         (!namesCredential || CanReadCredentials() && credentials!.Current) &&
@@ -394,6 +411,7 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/engineering/activate", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringActivate,true)));
         app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
+        app.MapGet("/api/v1/platform/infrastructure", (Func<HttpContext, Task<IResult>>)(c => Handle(c, InfrastructureRead)));
         app.MapGet("/api/v1/platform/runtime", (Func<HttpContext, Task<IResult>>)(c => Handle(c, RuntimeRead)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)

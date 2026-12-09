@@ -445,8 +445,9 @@ public static class ManagementHost
                     ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
                 var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
                     ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) : null;
-                InstallationManagementApi.MapIntegrated(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation);
+                InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
+                    new InstallationInfrastructure(catalog,engineeringFile,generations,workerCount));
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
