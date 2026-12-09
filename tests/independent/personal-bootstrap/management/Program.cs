@@ -7,6 +7,12 @@ using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Worker.Management;
 
+if (args is ["--native-handoff"])
+{
+    await BoundedHandoffChecks.Run();
+    return;
+}
+
 const string issuer = "https://issuer.invalid", resource = "bootstrap-resource", acr = "fixture-user-presence";
 using var key = RSA.Create(2048);
 var owner = Guid.NewGuid();

@@ -24,13 +24,10 @@ internal static class WorkspaceResponse
             if (began) { context.Abort(); return Results.Empty; }
             return Results.StatusCode(503);
         }
-        async Task BeginWrite()
+        Task BeginWrite()
         {
             began = true;
-            context.Response.ContentType = "application/json; charset=utf-8";
-            context.Response.ContentLength = bytes.Length;
-            var result = await context.Response.BodyWriter.WriteAsync(bytes, context.RequestAborted);
-            if (result.IsCanceled || result.IsCompleted) throw new IOException("Workspace response delivery is uncertain.");
+            return BoundedResponseHandoff.WriteAsync(context, bytes);
         }
     }
 }

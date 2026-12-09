@@ -24,7 +24,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
         var attribution = new GovernanceAttribution(GovernanceRule.MembershipAuthority, GovernanceOutcome.Unconfirmed, request, actor, digest,
             HashPersonal(scope+"/v1")) { Recipient=actor };
         await RecordGovernanceDecisionAsync(attribution, SecurityDecision.AuthorityAllowed, token);
-        Task? sending = null;
+        var sent = false;
         try
         {
             var result = await UseAsync(async (connection, committing, ct) =>
@@ -44,7 +44,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 {
                     if (!currentIdentity()) throw new WorkspaceDeliveryWithdrawn();
                     ct.ThrowIfCancellationRequested();
-                    sending = beginWrite();
+                    await beginWrite().WaitAsync(TimeSpan.FromSeconds(1), ct);
+                    sent = true;
                 }
                 committing();
                 await transaction.CommitAsync(ct);
@@ -58,13 +59,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 SecurityDecision.AuthorizationDenied, token);
             return SchedulingStatus.Denied;
         }
-        catch
-        {
-            // Commit failure after handoff retains the prior uncertain receipt.
-            if (sending != null) await sending;
-            throw;
-        }
-        await sending!;
+        if (!sent) throw new InvalidOperationException("Missing workspace response handoff.");
         await RecordGovernanceDecisionAsync(attribution with { Outcome = GovernanceOutcome.Resolved }, SecurityDecision.AuthorityAllowed, token);
         return SchedulingStatus.Applied;
     }
