@@ -49,6 +49,14 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
         if (keys.Count is < 1 or > 32) throw new ArgumentException("Between one and 32 signing keys are required.");
     }
 
+    internal bool RetainsSigningMaterial(OfflineRsaApiIssuer other, string keyId)
+    {
+        if (!other.keys.TryGetValue(keyId, out var withdrawn)) return false;
+        return keys.Values.Any(candidate =>
+            candidate.Parameters.Modulus.AsSpan().SequenceEqual(withdrawn.Parameters.Modulus) &&
+            candidate.Parameters.Exponent.AsSpan().SequenceEqual(withdrawn.Parameters.Exponent));
+    }
+
     public VerifiedApiToken? VerifyAccessToken(string bearer)
     {
         if (bearer.Length > 8192) return null;

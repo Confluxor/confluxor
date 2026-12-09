@@ -13,6 +13,7 @@ rotation = storage.rotation
 LOGIN_OBSERVATION = "independently-staged-v1"
 LISTENER_LEASE = "management-listener.lock"
 LISTENER_OBSERVATION = "orchestrix-management-tls-loopback-v1"
+OIDC_OBSERVATION = "orchestrix-management-oidc-v1"
 
 CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
@@ -82,6 +83,40 @@ def require_completed_listener_cutover(root, state, direction, proof):
         raise ValueError("management TLS cutover lacks a confirmed listener observation")
 
 
+def oidc_configuration(configuration, artifacts):
+    if (not isinstance(configuration, dict) or set(configuration) != {"versions", "revocationFile", "revocationVersions"} or
+            "oidc" not in artifacts):
+        raise ValueError("invalid managed OIDC configuration")
+    for key, value in configuration.items():
+        if not isinstance(value, str):
+            raise ValueError("managed OIDC requires canonical custody paths")
+        path = Path(value)
+        if not path.is_absolute() or str(path.resolve(strict=True)) != value:
+            raise ValueError("managed OIDC requires canonical custody paths")
+        if not (path.is_file() if key == "revocationFile" else path.is_dir()):
+            raise ValueError("managed OIDC custody does not exist")
+
+
+def require_completed_oidc_cutover(root, state, direction, proof):
+    if state["artifacts"]["oidc"] == state["priorArtifacts"]["oidc"]:
+        return state["oidcRevocations"]
+    generation = state["generation"]
+    prefix = f"credential-{generation}-oidc-"
+    if direction == "activate" and rotation.present(root / (prefix + "rollback.json")):
+        raise ValueError("OIDC rollback superseded this activation")
+    receipt = storage.load(root / (prefix + direction + ".json"), proof["oidc"]["observation"])
+    storage.expect(receipt, ("version", "epoch", "approval", "direction", "artifact", "revocations", "observation", "confirmed"))
+    storage.digest(receipt["approval"])
+    pin = storage.digest(receipt["revocations"])
+    if (receipt["epoch"] != seal(state) or receipt["direction"] != direction or
+            receipt["artifact"] != proof["oidc"]["artifact"] or receipt["observation"] != OIDC_OBSERVATION or
+            receipt["confirmed"] is not True):
+        raise ValueError("OIDC cutover lacks a confirmed identity observation")
+    floor = Path(state["managementOidc"]["revocationVersions"]) / (pin + ".json")
+    storage.load(floor, pin)
+    return pin
+
+
 def require_completed_login_cutover(root, state, operation):
     prefix = f"credential-{state['generation']}-postgres-login-"
     paths = {name: root / (prefix + name + ".json") for name in ("activate", "rollback")}
@@ -121,8 +156,11 @@ def operate(args):
     with rotation.rotation_lock(root):
         approval = storage.load(args.approval, storage.digest(args.approval_sha256))
         fields = ("version", "operation", "prior", "generation", "artifacts", "proof")
-        if args.operation == "initialize" and isinstance(approval, dict) and "managementListener" in approval:
-            fields += ("managementListener",)
+        if args.operation == "initialize" and isinstance(approval, dict):
+            if "managementListener" in approval:
+                fields += ("managementListener",)
+            if "managementOidc" in approval:
+                fields += ("managementOidc", "oidcRevocations")
         storage.expect(approval, fields)
         if approval["operation"] != args.operation:
             raise ValueError("credential operation differs from approval")
@@ -132,13 +170,19 @@ def operate(args):
         state = storage.load(path) if rotation.present(path) else None
         if state and state["approval"] == args.approval_sha256:
             return state
-        listener = {}
+        enrolled = {}
         if args.operation == "initialize":
             if state is not None or approval["prior"] is not None or generation != 1:
                 raise ValueError("credential epoch is already initialized")
             if "managementListener" in approval:
                 listener_configuration(approval["managementListener"], artifacts)
-                listener["managementListener"] = approval["managementListener"]
+                enrolled["managementListener"] = approval["managementListener"]
+            if "managementOidc" in approval:
+                oidc_configuration(approval["managementOidc"], artifacts)
+                pin = storage.digest(approval["oidcRevocations"])
+                floor = Path(approval["managementOidc"]["revocationVersions"]) / (pin + ".json")
+                storage.load(floor, pin)
+                enrolled.update(managementOidc=approval["managementOidc"], oidcRevocations=pin)
         elif state is None or seal(state) != storage.digest(approval["prior"]):
             raise ValueError("credential transition started from a different state")
         elif args.operation == "fence":
@@ -147,8 +191,9 @@ def operate(args):
                 raise ValueError("cutover requires exact next epoch and a changed backend artifact")
             fenced = {"version": 1, "phase": "fenced", "generation": generation, "artifacts": artifacts,
                       "priorArtifacts": state["artifacts"], "approval": args.approval_sha256, "proof": None}
-            if "managementListener" in state:
-                fenced["managementListener"] = state["managementListener"]
+            for field in ("managementListener", "managementOidc", "oidcRevocations"):
+                if field in state:
+                    fenced[field] = state[field]
             publish(root, fenced)
             return fenced
         else:
@@ -159,15 +204,18 @@ def operate(args):
             if artifacts != expected:
                 raise ValueError("the credential artifacts differ from the fenced cutover or rollback")
             if "managementListener" in state:
-                listener["managementListener"] = state["managementListener"]
+                enrolled["managementListener"] = state["managementListener"]
 
         if args.proof is None:
             raise ValueError("independently obtained backend proof is required")
         proofs = backend_proofs(args.proof, approval["proof"], artifacts, generation)
         if args.operation != "initialize":
             require_completed_listener_cutover(root, state, args.operation, proofs)
+            if "managementOidc" in state:
+                enrolled.update(managementOidc=state["managementOidc"],
+                                oidcRevocations=require_completed_oidc_cutover(root, state, args.operation, proofs))
         active = {"version": 1, "phase": "active", "generation": generation, "artifacts": artifacts,
-                  "approval": args.approval_sha256, "proof": approval["proof"], **listener}
+                  "approval": args.approval_sha256, "proof": approval["proof"], **enrolled}
         publish(root, active)
         return active
 

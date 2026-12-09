@@ -14,6 +14,8 @@ journal write awaits acknowledgement. [Self-identity verification and limits](..
 
 The optional POSIX listener operator binds the approved port after Worker drain and observes successful new TLS and former-trust denial. Its exact private receipt gates epoch activation or rollback. This implements the root-changing direct-listener subset of R-SEC-040. Native Worker HTTPS, installed ingress and external custody retain their own gates. [Focused verification](../verification/v06-management-tls-cutover.md)
 
+The managed POSIX OIDC operator validates real signed witnesses through stock management identity and gates activation and rollback with an exact observation. The published floor survives process replacement. [Verification](../verification/v06-management-oidc-cutover.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS

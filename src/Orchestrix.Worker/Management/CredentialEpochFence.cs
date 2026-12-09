@@ -30,7 +30,8 @@ internal sealed class CredentialEpochFence
             !value.TryGetProperty("phase", out var phase) || phase.GetString() != "active")
             throw new InvalidOperationException("The credential epoch is fenced or invalid.");
         // Early v1 markers fence a process without activating a named backend.
-        if (!value.TryGetProperty("artifacts", out var selected) && !value.TryGetProperty("managementListener", out _)) return;
+        if (!value.TryGetProperty("artifacts", out var selected) && !value.TryGetProperty("managementListener", out _) &&
+            !value.TryGetProperty("managementOidc", out _)) return;
         if (selected.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("The credential epoch has invalid artifacts.");
         foreach (var artifact in selected.EnumerateObject())
@@ -42,6 +43,13 @@ internal sealed class CredentialEpochFence
             artifacts.Add(artifact.Name, Convert.FromHexString(pin));
         }
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
+        if (value.TryGetProperty("managementOidc", out var oidc))
+        {
+            if (!Selects("oidc") || OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json")
+                throw new InvalidOperationException("The approved managed identity requires its POSIX credential coordinator.");
+            ManagedOidc = ManagedOidcConfiguration.Read(oidc);
+            OidcRevocations = ManagedOidcConfiguration.Digest(value.GetProperty("oidcRevocations").GetString());
+        }
         if (value.TryGetProperty("managementListener", out var configuration))
         {
             var port = configuration.GetProperty("port").GetInt32();
@@ -55,6 +63,9 @@ internal sealed class CredentialEpochFence
             listener = new(port, minimumTls, versions);
         }
     }
+
+    internal ManagedOidcConfiguration? ManagedOidc { get; }
+    internal string? OidcRevocations { get; }
 
     internal IDisposable? HoldManagementListener(int port, string minimumTls, bool directEnabled, int ingressPort)
     {

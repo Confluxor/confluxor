@@ -20,6 +20,8 @@ V06 continuation admission and incident administration use the PostgreSQL schedu
 
 An enrolled POSIX TLS listener holds an exclusive process lease through Kestrel disposal. While the Worker is fenced, the operator must obtain that lease and validate the exact selected loopback leaf before the coordinator can publish activation or rollback. [Credential activation diagram](diagrams.md#v06-continuation-and-credential-activation-boundaries)
 
+An enrolled POSIX identity transition holds the operator epoch while the stock verifier checks the former and selected credentials, mixed evidence and current withdrawals. The active marker retains the observed revocation floor. [Managed OIDC boundary](../deployment/management-oidc-cutover.md)
+
 The management cancellation, incident and reporting write paths pass
 the current HTTP identity into their trusted effect boundary. Native
 Windows single-archive recipient rotation reuses the existing private NTFS
