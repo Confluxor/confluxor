@@ -10,7 +10,10 @@ namespace Orchestrix.Worker.Management;
 public static class ReconciliationApi
 {
     public static void Map(WebApplication app, WorkspaceReconciliation service, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport)
+        Func<HttpContext, CryptoEvidence> transport) => MapAuthenticated(app, service, identity, transport);
+
+    private static void MapAuthenticated(WebApplication app, IAuthenticatedWorkspaceReconciliation service,
+        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/reconciliation";
         app.MapGet(route, async (HttpContext ctx, Guid workspace, Guid? after, int? limit) =>

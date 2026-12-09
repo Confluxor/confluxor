@@ -7,9 +7,17 @@ namespace Orchestrix.Core.Scheduling;
 public sealed record ReconciliationCase(Guid Job, Guid Dispatch, long Version, string Reason);
 public sealed record ReceiptResolution(SchedulingStatus Status, ScheduledState? State = null);
 
+public interface IAuthenticatedWorkspaceReconciliation
+{
+    Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
+        Func<bool> currentIdentity, CancellationToken token);
+    Task<ReceiptResolution> ResolveAsync(Guid workspace, Guid actor, Guid job, Guid dispatch, long version,
+        Func<bool> hasCurrentIdentity, CancellationToken token);
+}
+
 /// <summary>Review outstanding effects and apply only terminal evidence already persisted by the coordinator.</summary>
 public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
-    Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock)
+    Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock) : IAuthenticatedWorkspaceReconciliation
 {
     public async Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
         Func<bool> currentIdentity, CancellationToken token)
