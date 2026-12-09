@@ -505,6 +505,52 @@ async function directoryOnboarding() {
   await assertStatus(visitor, 'POST', root + '/invitations/accept', 204, () => button(visitor, 'Accept invitation').click());
   await heading(visitor, 'Engineering overview').waitFor();
   await expect(link(visitor, 'Admin mode')).toHaveCount(0);
+
+  step = 'provider delegation rejects invalid expiry and reconciles the command without replacing the target';
+  const recipientRoute = root + '/delegations/provider-eligibility';
+  const recipientPanel = visitor.getByRole('region', { name:'My delegated provider eligibility', exact:true });
+  await assertStatus(visitor, 'GET', recipientRoute, 404, () => button(recipientPanel, 'View delegated providers').click());
+  renameSync(directoryMaterial.recipientOuter, grantFile);
+  const recipientAuthority = operator('activate', grantFile, deployment, currentActivation, directoryMaterial.recipientOuterRevision);
+  assert.equal(recipientAuthority.status, 0, 'Disposable exact-workspace delegation envelope activation failed');
+  const activeDelegation = recipientAuthority.stdout.trim();
+  assert.match(activeDelegation, /^[a-f0-9-]{36}$/u);
+  await link(owner.page, 'Overview').click();
+  const grantPanel = owner.page.getByRole('region', { name:'Manage workspace provider read grants', exact:true });
+  await grantPanel.getByLabel('Member principal UUID').fill(outsider);
+  const targetRoute = root + '/delegations/' + outsider;
+  const state = await (await assertStatus(owner.page, 'GET', targetRoute, 200,
+    () => button(grantPanel, 'Read member delegation').click())).json();
+  assert.equal(state.revision, 0);
+  await grantPanel.getByLabel('Optional expiry in UTC').fill('2000-01-01T00:00:00Z');
+  const changeRoute = root + '/delegations/changes';
+  const rejected = await assertStatus(owner.page, 'POST', changeRoute, 422,
+    () => button(grantPanel, 'Grant provider read').click());
+  const reviewed = await (await assertStatus(owner.page, 'GET', targetRoute, 200,
+    () => button(grantPanel, 'Refresh recorded delegation and edit').click())).json();
+  assert.equal(reviewed.revision, 0);
+  await grantPanel.getByLabel('Optional expiry in UTC').fill('');
+  const grant = await (await assertStatus(owner.page, 'POST', changeRoute, 201,
+    () => button(grantPanel, 'Grant provider read').click())).json();
+  assert.deepEqual([grant.workspace, grant.principal, grant.revision], [workspace, outsider, 1]);
+  assert.notEqual(rejected.request().postDataJSON().operation, grant.operation);
+  const scopedRead = await (await assertStatus(visitor, 'GET', recipientRoute, 200,
+    () => button(recipientPanel, 'Refresh delegated providers').click())).json();
+  assert.deepEqual(scopedRead, { workspace, policyRevision:1, effectiveProviderRefs:[] });
+  await expect(recipientPanel).toContainText('No effective provider references.');
+
+  step = 'recipient provider read loses authority on explicit withdrawal';
+  await button(grantPanel, 'Review another change').click();
+  const withdrawal = await (await assertStatus(owner.page, 'POST', changeRoute, 201,
+    () => button(grantPanel, 'Withdraw provider read').click())).json();
+  assert.deepEqual([withdrawal.workspace, withdrawal.principal, withdrawal.revision], [workspace, outsider, 2]);
+  await assertStatus(visitor, 'GET', recipientRoute, 404, () => button(recipientPanel, 'Refresh delegated providers').click());
+  renameSync(directoryMaterial.revokedAfterDelegation, grantFile);
+  const restoredWithdrawal = operator('activate', grantFile, deployment, activeDelegation, nextRevision);
+  assert.equal(restoredWithdrawal.status, 0, 'Disposable installation grant withdrawal restore failed');
+  await link(owner.page, 'Members & access').click();
+  const recipientDelegation = { grant, withdrawal, rejected:rejected.request().postDataJSON().operation };
+
   await link(visitor, 'Switch workspace').click();
   assert.deepEqual(await refresh(visitor), [{ id:workspace, relation:'active', membershipRevision:2 }]);
   step = 'owner withdraws membership and active session loses directory and direct entry';
@@ -522,7 +568,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, workspaceRestriction, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
+  return { ownerEntries, workspaceRestriction, recipientDelegation, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {

@@ -252,6 +252,7 @@ class BaselineBrowser(BaselineFixture):
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
         self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read platform:workspace-providers:manage"
+        self.portal_scopes += " workspace:delegations:manage workspace:providers:read"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
@@ -263,6 +264,14 @@ class BaselineBrowser(BaselineFixture):
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
                     {"principal": self.outsider, "operation": operation} for operation in operations
                 ]+([{"principal":self.owner,"workspace":self.workspace,"operation":"installation.workspace-providers.manage"}] if operations else [])}).encode())
+        recipient_outer = authority_root / "workspace-provider-delegation-grant.json"
+        revoked_after_delegation = authority_root / "withdrawn-after-delegation.json"
+        for filename, contents in ((recipient_outer, json.dumps({"version": 1, "deployment": deployment, "grants": [
+                {"principal": self.owner, "workspace": self.workspace, "operation": "installation.workspace-providers.manage"}
+        ]}).encode()), (revoked_after_delegation, withdrawn.read_bytes())):
+            with filename.open("xb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(contents)
         revision = hashlib.sha256(active.read_bytes()).hexdigest()
         worker = self.root / "worker/Orchestrix.Worker.dll"
         activation = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "activate",
@@ -279,7 +288,9 @@ class BaselineBrowser(BaselineFixture):
                                       "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.directory_material = {"active": str(active), "withdrawn": str(withdrawn), "revision": revision,
                                    "nextRevision": hashlib.sha256(withdrawn.read_bytes()).hexdigest(),
-                                   "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id}
+                                   "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id,
+                                   "recipientOuter": str(recipient_outer), "recipientOuterRevision": hashlib.sha256(recipient_outer.read_bytes()).hexdigest(),
+                                   "revokedAfterDelegation": str(revoked_after_delegation)}
         # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
         spend, quota, scoped, usd = (str(uuid.uuid4()) for _ in range(4))
         self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
@@ -302,6 +313,18 @@ class BaselineBrowser(BaselineFixture):
         persisted=self.sql("orchestrix_test",f"""SELECT actor_id::text||':'||revision::text||':'||cardinality(allowed_providers)::text
             FROM orchestration.workspace_provider_policy_events WHERE workspace_id='{self.workspace}' AND operation_id='{operation}'""")
         self.assertEqual(f"{self.owner}:1:0",persisted.stdout.strip())
+        delegation = report["recipientDelegation"]
+        grant_operation = str(uuid.UUID(delegation["grant"]["operation"]))
+        withdrawal = str(uuid.UUID(delegation["withdrawal"]["operation"]))
+        rejected = str(uuid.UUID(delegation["rejected"]))
+        witness = self.sql("orchestrix_test", f"""SELECT operation_id::text,actor_id::text,principal_id::text,revision::text,active::text
+            FROM orchestration.workspace_provider_read_delegations WHERE workspace_id='{self.workspace}' ORDER BY revision""")
+        self.assertEqual([f"{grant_operation}|{self.owner}|{self.outsider}|1|true",
+                          f"{withdrawal}|{self.owner}|{self.outsider}|2|false"], witness.stdout.splitlines())
+        refusals = self.sql("orchestrix_test", f"""SELECT count(*) FROM observability.operational_events
+            WHERE kind='security-decision' AND governance->>'request'='{rejected}' AND governance->>'outcome'='2'
+              AND governance->>'actor'='{self.owner}' AND governance->>'workspace'='{self.workspace}'""")
+        self.assertEqual("1", refusals.stdout.strip(), "Expired delegation command must leave exact refusal evidence")
         self.assertEqual(404,self.api("GET",f"/api/v1/configuration/workspaces/{self.workspace}/providers/eligibility")[0])
         self.assertEqual(403,self.api("GET","/api/v1/platform/runtime",subject="outsider")[0])
         self.assertEqual(403,self.api("POST","/api/v1/platform/providers/offline-rehearsal/models",subject="outsider")[0])
