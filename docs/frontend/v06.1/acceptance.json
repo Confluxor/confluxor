@@ -1562,6 +1562,76 @@
       ]
     },
     {
+      "interface": "admin",
+      "route": "/console/admin",
+      "identityScope": "Current linked human and exact installation grant activation",
+      "financialConsequences": "None",
+      "testClassification": "Component and production Worker/CLI with focused SQL mechanism",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "id": "platform.telemetry-deliveries",
+      "requiredPermission": "installation.telemetry.deliveries.read and platform:telemetry:deliveries:read",
+      "interaction": "Inspect the designated installation export consumer",
+      "endpoint": "GET /api/v1/platform/observability/deliveries",
+      "request": "Bodyless, parameterless read",
+      "response": "Coverage, suppression, durable expired count, retained pending and observed time",
+      "expectedVisible": "Delivery loss and pending retained records for eligible operations export",
+      "durableState": "Existing committed consumer and retained event store",
+      "governanceEvidence": "Current installation authorization, exporter custody and exact redacted handoff",
+      "acceptance": {
+        "positive": "Return durable loss and retained pending state for the designated installed consumer.",
+        "negative": "Withdrawn or unauthorized reads fail and tenant exports or missing consumers withhold counts.",
+        "failureRecovery": "Recheck current eligibility and retained observation without advancing the cursor."
+      },
+      "automatedTest": "installation-purpose-observations.unit.tsx and independent HTTP, CLI and PostgreSQL read fixtures",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-purpose-observations.unit.tsx :: displays durable delivery status and withholds noninstallation traffic",
+          "tests/installation-purpose-observations.unit.tsx :: rejects inconsistent or unscoped delivery observations"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/purpose-bound-observations/Observations.csproj",
+        "tests/independent/purpose-bound-observations/projection.mjs"
+      ]
+    },
+    {
+      "interface": "admin",
+      "route": "/console/admin",
+      "identityScope": "Current linked human and exact installation grant activation",
+      "financialConsequences": "None",
+      "testClassification": "Component and production Worker/CLI with focused SQL mechanism",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "id": "platform.exception-eligibility",
+      "requiredPermission": "installation.governance.exceptions.read and platform:governance:exceptions:read",
+      "interaction": "Check current stock exception eligibility",
+      "endpoint": "GET /api/v1/platform/governance/exceptions",
+      "request": "Bodyless, parameterless read",
+      "response": "Authorized aggregate stock eligibility count and registry provenance",
+      "expectedVisible": "Eligible operations in stock registry",
+      "durableState": "Independently pinned registry and closed compiled eligibility",
+      "governanceEvidence": "Separate current eligibility read grant and bounded handoff",
+      "acceptance": {
+        "positive": "The empty stock registry reports zero eligible actions.",
+        "negative": "Generic audit authority cannot inspect exceptions or change eligibility.",
+        "failureRecovery": "Reassess the current registry under an active grant."
+      },
+      "automatedTest": "installation-purpose-observations.unit.tsx and independent HTTP/CLI fixture",
+      "caseRefs": {
+        "unit": [
+          "tests/installation-purpose-observations.unit.tsx :: shows stock exception eligibility and rejects a fabricated count"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/purpose-bound-observations/Observations.csproj"
+      ]
+    },
+    {
       "id": "engineer.personal-incidents",
       "interface": "engineer",
       "route": "/console/user/{workspace}/runs/{task}/{run}",

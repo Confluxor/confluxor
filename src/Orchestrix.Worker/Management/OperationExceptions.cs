@@ -107,6 +107,7 @@ internal sealed class OperationExceptionRegistry
                 request.Workspace, request.Resources, request.Exposure, request.MaximumUsd, request.Reason, request.ExpiresAt),
             OperationExceptionJson.Default.ExceptionBinding)));
 
+    internal int EligibleCount => policy.Operations.Length;
     internal long Epoch => policy.Epoch;
 
     internal static bool Identifier(string? text) => text is { Length: > 0 and <= 80 } &&

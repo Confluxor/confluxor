@@ -1,5 +1,8 @@
 {
   "unit": {
+    "tests/installation-purpose-observations.unit.tsx :: displays durable delivery status and withholds noninstallation traffic": 1,
+    "tests/installation-purpose-observations.unit.tsx :: rejects inconsistent or unscoped delivery observations": 1,
+    "tests/installation-purpose-observations.unit.tsx :: shows stock exception eligibility and rejects a fabricated count": 1,
     "tests/personal-incidents.unit.tsx :: binds retained incident evidence to the exact workspace run and displays coverage": 1,
     "tests/personal-incidents.unit.tsx :: withholds incident evidence returned for a different run": 1,
     "tests/engineering-execution.unit.tsx :: validates execution mechanism, partition and listener readiness without exposing source paths": 1,
