@@ -220,6 +220,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         CancellationToken token, int? maximumRows, int? maximumBytes)
     {
         if (build is null && generatedCandidates is null) return null;
+        if (storage is IEngineeringPresentationReader reader && maximumRows == null && maximumBytes == null)
+        {
+            var rows = await reader.ReadPresentationRowsAsync(workspace,task,principal,run,EngineeringPresentationKind.Candidate,token);
+            return rows == null ? null : await ReadAcceptedCandidateAsync(rows,token);
+        }
         var snapshot = maximumRows.HasValue && maximumBytes.HasValue && storage is IOperationalSnapshotReader bounded
             ? Authorized(SchedulingTransaction.ReadAtCurrentTime(await bounded.ReadOperationalSnapshotAsync(maximumRows.Value, maximumBytes.Value, token), clock))
             : await storage.TransactAsync(Authorized, token);
@@ -240,6 +245,30 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             : build is null ? null : await build.ReadAcceptedAsync(snapshot, run, token);
     }
 
+    public async Task<PresentedEngineering<EngineeringCandidate>?> ReadCandidatePresentationAsync(Guid workspace,Guid task,Guid actor,Guid run,CancellationToken token)
+    {
+        var rows=await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Candidate,token);
+        return rows!=null && await ReadAcceptedCandidateAsync(rows,token) is { } candidate ? new(rows.Binding,candidate) : null;
+    }
+
+    private async Task<EngineeringCandidate?> ReadAcceptedCandidateAsync(EngineeringPresentationRows rows, CancellationToken token)
+    {
+        var candidate = generatedCandidates != null && plans is IGeneratedEngineeringCatalog
+            ? await generatedCandidates.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token)
+            : build == null ? null : await build.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token);
+        return candidate?.Run==rows.Binding.Run && candidate.TaskRevision==rows.Binding.Revision ? candidate : null;
+    }
+
+    public async Task<PresentedEngineering<ReviewedBuild>?> ReadReviewPresentationAsync(Guid workspace,Guid task,Guid actor,Guid run,CancellationToken token)
+    {
+        var rows=await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Review,token);
+        if (rows==null) return null;
+        var candidate = await ReadAcceptedCandidateAsync(rows,token);
+        if (candidate == null) return null;
+        var inspected = await InspectReviewAsync(rows.Binding.Workspace,rows.Binding.TaskId,rows.Binding.Actor,rows.Binding.Run,token,candidate);
+        return inspected?.Plan.ComputePolicyDigest()==rows.Binding.Policy ? new(rows.Binding,inspected.Value.Review) : null;
+    }
+
     public async Task<ReviewedBuild?> ReadReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token)
     {
@@ -248,9 +277,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     private async Task<(ReviewedBuild Review, EngineeringSubmissionPlan Plan)?> InspectReviewAsync(
-        Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token)
+        Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token, EngineeringCandidate? prepared = null)
     {
-        var candidate = await ReadCandidateAsync(workspace, task, principal, run, token);
+        var candidate = prepared ?? await ReadCandidateAsync(workspace, task, principal, run, token);
         if (candidate is null || (build is null && generatedCandidates is null)) return null;
         var review = generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
             ? await generatedCandidates.ReadReviewAsync(candidate, token)
@@ -266,11 +295,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         return (review, plan);
     }
 
-    public async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
-        Guid run, CancellationToken token)
+    public Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token) => PrepareDraftAsync(workspace,task,principal,run,token,null);
+
+    private async Task<DraftReviewManifest?> PrepareDraftAsync(Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token, EngineeringPresentationRows? presentation)
     {
         if (gitReviews is null) return null;
-        if (await InspectReviewAsync(workspace, task, principal, run, token) is not { } inspected) return null;
+        var candidate = presentation == null ? null : await ReadAcceptedCandidateAsync(presentation,token);
+        if (presentation != null && candidate == null) return null;
+        if (await InspectReviewAsync(workspace, task, principal, run, token, candidate) is not { } inspected) return null;
         var (review, plan) = inspected;
         if (!review.Candidate.RequiredChecksPassed(plan.Step.RequiredChecks) ||
             executableCheck is not null && !review.Candidate.Checks.Any(c => c.Name == IEngineeringExecutableCheck.EvidenceName) ||
@@ -283,18 +317,35 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var requiredChecks = executableCheck is null ? plan.Step.RequiredChecks :
             plan.Step.RequiredChecks.Add(IEngineeringExecutableCheck.EvidenceName);
         var checks = requiredChecks.Order(StringComparer.Ordinal).ToImmutableArray();
-        return await storage.TransactAsync(tx =>
-        {
-            var reference = tx.PublicationEvidence(workspace, task, principal, run, review.Candidate.TaskRevision, policy);
-            return reference is null ? null : new DraftReviewManifest(workspace, task, run, principal,
-                review.Candidate.TaskRevision, git, review.Candidate.DiffDigest, report, policy, reference, checks);
-        }, token);
+        var reference = presentation == null
+            ? await storage.TransactAsync(tx => tx.PublicationEvidence(workspace,task,principal,run,review.Candidate.TaskRevision,policy),token)
+            : presentation.Binding.Policy==policy ? presentation.Binding.CandidateReference : null;
+        return reference == null ? null : new DraftReviewManifest(workspace, task, run, principal,
+            review.Candidate.TaskRevision, git, review.Candidate.DiffDigest, report, policy, reference, checks);
     }
 
-    public async Task<DraftReviewManifest?> PresentDraftReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        Func<bool> hasCurrentIdentity, CancellationToken token)
+    public Task<DraftReviewManifest?> PresentDraftReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Func<bool> hasCurrentIdentity, CancellationToken token) =>
+        PresentDraftReviewAsync(workspace,task,principal,run,hasCurrentIdentity,token,null);
+
+    public async Task<PresentedEngineering<DraftReviewManifest>?> ReadManifestPresentationAsync(Guid workspace,Guid task,Guid actor,Guid run,
+        Func<bool> current,CancellationToken token)
     {
-        var manifest = await PrepareDraftAsync(workspace, task, principal, run, token);
+        var rows=await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.PublicationManifest,token);
+        if (rows==null)
+        {
+            await JournalDraftAsync(DraftGovernanceStage.ReviewDenied,null,null,GovernanceRule.DraftReview,GovernanceOutcome.Denied,actor,Guid.NewGuid(),token);
+            return null;
+        }
+        var manifest=await PresentDraftReviewAsync(workspace,task,actor,run,current,token,rows);
+        return manifest != null && manifest.TaskRevision==rows.Binding.Revision && manifest.AcceptedEvidence==rows.Binding.CandidateReference &&
+            manifest.PolicyDigest==rows.Binding.Policy ? new(rows.Binding,manifest) : null;
+    }
+
+    private async Task<DraftReviewManifest?> PresentDraftReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Func<bool> hasCurrentIdentity, CancellationToken token, EngineeringPresentationRows? presentation)
+    {
+        var manifest = await PrepareDraftAsync(workspace, task, principal, run, token,presentation);
         if (!hasCurrentIdentity()) manifest = null;
         await JournalDraftAsync(manifest is null ? DraftGovernanceStage.ReviewDenied : DraftGovernanceStage.ReviewPresented,
             manifest, null, GovernanceRule.DraftReview, manifest is null ? GovernanceOutcome.Denied : GovernanceOutcome.Allowed,

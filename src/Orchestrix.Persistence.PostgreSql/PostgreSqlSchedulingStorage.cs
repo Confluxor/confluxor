@@ -123,8 +123,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     }
 
     private static async Task<SchedulingSnapshot> LoadSchedulingAsync(Session db, CancellationToken token, Guid[]? selected = null,
-        MutationDependencies? dependencies = null, DateTimeOffset? clock = null)
+        MutationDependencies? dependencies = null, DateTimeOffset? clock = null, EngineeringPresentationKind? presentation = null)
     {
+        if (presentation.HasValue && selected == null) throw new ArgumentException("Engineering presentation requires exact jobs.");
         var registration = dependencies?.Registration;
         var digest = dependencies?.Digest;
         NpgsqlCommand JobRows(string sql, string column, string order = "") => selected is null ?
@@ -145,17 +146,31 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5)));
 
         var settlements = ImmutableArray.CreateBuilder<RecordedSettlement>();
-        using (var command = JobRows("""
-            SELECT event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at
-            FROM accounting.settlement_events
-            """, "job_id"))
+        const string settlementColumns = "event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at";
+        var settlementQuery = $"SELECT {settlementColumns} FROM accounting.settlement_events";
+        using (var command = presentation.HasValue
+            ? db.Command($"""
+                SELECT event.* FROM unnest($1::uuid[]) AS selected(id)
+                CROSS JOIN LATERAL (
+                    {settlementQuery} WHERE job_id=selected.id AND ($2 OR terminal_confirmed AND starts_with(evidence_reference,'t04-candidate:'))
+                    ORDER BY recorded_at DESC,event_id DESC LIMIT 1
+                ) event
+                """,Ids(selected!),Param(NpgsqlDbType.Boolean,presentation==EngineeringPresentationKind.Graph))
+            : JobRows(settlementQuery, "job_id"))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 settlements.Add(new(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetBoolean(3),
                     JsonSerializer.Deserialize(reader.GetString(4), SchedulingTypes.ImmutableArrayResourceObservation),
                     reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
         var clarifications = ImmutableArray.CreateBuilder<ClarificationEvent>();
-        using (var command = JobRows("SELECT payload::text FROM orchestration.clarification_events", "job_id", " ORDER BY job_id, job_version"))
+        using (var command = presentation.HasValue
+            ? db.Command("""
+                SELECT current.payload::text FROM unnest($1::uuid[]) AS selected(id)
+                CROSS JOIN LATERAL (
+                    SELECT payload FROM orchestration.clarification_events WHERE job_id=selected.id ORDER BY job_version DESC LIMIT 1
+                ) current
+                """, Ids(selected!))
+            : JobRows("SELECT payload::text FROM orchestration.clarification_events", "job_id", " ORDER BY job_id, job_version"))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
@@ -194,7 +209,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             c.Kind == ClarificationEventKind.Registered)?.Inputs.Authority.Scope.Workspace;
         var fundingScope = Guid.TryParse(workspaceText, out var ownerId) ? CapacityDefinition.WorkspaceFundingScope(ownerId) : null;
         var backing = reservations.Select(r => r.AccountId).Distinct().ToArray();
-        using (var command = selected is null ? db.Command(accountRows) : registration is null
+        using (var command = selected is null ? db.Command(accountRows) :
+            presentation.HasValue ? db.Command(accountRows + " WHERE account_id=ANY($1)",Ids(backing)) : registration is null
             ? db.Command(accountRows + LifecycleAccountFilter, Ids(backing),
                 Param(NpgsqlDbType.Array | NpgsqlDbType.Text, accountWorkspaces), Text(target?.ProviderId),
                 Text(target?.ProjectId), Text(target?.TaskId), Text(fundingScope), Time(clock))
@@ -208,6 +224,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     reader.GetDecimal(7), reader.GetDecimal(8), OptionalTime(reader, 11), OptionalTime(reader, 12),
                     OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10))
                     { ManagedCeiling=reader.IsDBNull(13) ? null : reader.GetDecimal(13) });
+
+        if (presentation.HasValue)
+            return new(accounts.ToImmutable(),jobs.ToImmutable(),reservations.ToImmutable(),settlements.ToImmutable())
+            { Clarifications = clarifications.ToImmutable() };
 
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
         using (var command = ScopeRows("""

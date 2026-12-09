@@ -7,6 +7,7 @@ namespace Orchestrix.Core.Scheduling;
 public abstract record WorkspaceProjection
 {
     private WorkspaceProjection() { }
+    public sealed record EngineeringRead(Orchestrix.Core.Workflows.EngineeringPresentationBinding Binding) : WorkspaceProjection;
     public sealed record EngineeringOutput(Guid Workspace, Guid TaskId, Guid Run, Guid Dispatch,
         Orchestrix.Core.Workflows.WorkflowMode Mode, bool Continuation) : WorkspaceProjection;
     public sealed record Directory(Guid After, int MaximumRows, WorkspaceDirectoryDisclosure Page) : WorkspaceProjection;

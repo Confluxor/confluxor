@@ -40,8 +40,9 @@ internal static class EngineeringWorkflowApi
         {
             context.Response.Headers.CacheControl = "no-store";
             if (Actor(context) is not { } actor) return Results.Unauthorized();
-            var graph = await workflows.ReadGraphAsync(workspace, task, actor.PrincipalId, run, context.RequestAborted);
-            return graph is null ? Results.NotFound() : Results.Json(graph, EngineeringOutputJson.Default.EngineeringRunGraph);
+            var graph = await workflows.ReadGraphPresentationAsync(workspace,task,actor.PrincipalId,run,context.RequestAborted);
+            return graph == null ? Results.NotFound() : await SendPresentation(context,graph.Binding,() => Actor(context)==actor,
+                graph.Value,EngineeringOutputJson.Default.EngineeringRunGraph);
         });
 
         app.MapGet(route + "/output", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -62,9 +63,9 @@ internal static class EngineeringWorkflowApi
         app.MapGet(route + "/candidate", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
-            var candidate = await workflows.ReadCandidateAsync(workspace, task, actor.PrincipalId, run,
-                context.RequestAborted);
-            return candidate is null ? Results.NotFound() : Results.Json(candidate);
+            var candidate = await workflows.ReadCandidatePresentationAsync(workspace,task,actor.PrincipalId,run,context.RequestAborted);
+            return candidate == null ? Results.NotFound() : await SendPresentation(context,candidate.Binding,() => Actor(context)==actor,
+                candidate.Value,EngineeringOutputJson.Default.EngineeringCandidate);
         });
 
         app.MapGet(route + "/candidate/review", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -72,22 +73,22 @@ internal static class EngineeringWorkflowApi
             context.Response.Headers.CacheControl = "no-store";
             if (identity.Authorize(context.Request.Headers.Authorization, "workflow:review",
                     ApiIdentityKind.User, transport(context)) is not { } reviewer) return Results.Unauthorized();
-            var review = await workflows.ReadReviewAsync(workspace, task, reviewer.PrincipalId, run,
-                context.RequestAborted);
-            if (identity.Authorize(context.Request.Headers.Authorization, "workflow:review",
-                    ApiIdentityKind.User, transport(context)) != reviewer) return Results.Unauthorized();
-            if (review is null) return Results.NotFound();
-            return Results.Json(new { Evidence = review.Candidate, Changes = review.ReadChanges(), review.ReportDigest });
+            bool Current() => identity.Authorize(context.Request.Headers.Authorization,"workflow:review",ApiIdentityKind.User,transport(context))==reviewer;
+            var review = await workflows.ReadReviewPresentationAsync(workspace,task,reviewer.PrincipalId,run,context.RequestAborted);
+            if (!Current()) return Results.Unauthorized();
+            return review == null ? Results.NotFound() : await SendPresentation(context,review.Binding,Current,
+                new EngineeringReviewResponse(review.Value.Candidate,review.Value.ReadChanges(),review.Value.ReportDigest),EngineeringOutputJson.Default.EngineeringReviewResponse);
         });
 
         app.MapGet(route + "/candidate/publication", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
-            var manifest = await workflows.PresentDraftReviewAsync(workspace, task, reviewer.PrincipalId, run,
-                () => PublicationActor(context) == reviewer, context.RequestAborted);
-            if (PublicationActor(context) != reviewer) return Results.Unauthorized();
-            return manifest is null ? Results.NotFound() : Results.Json(new { Manifest = manifest, Digest = manifest.Seal() });
+            bool Current() => PublicationActor(context)==reviewer;
+            var manifest=await workflows.ReadManifestPresentationAsync(workspace,task,reviewer.PrincipalId,run,Current,context.RequestAborted);
+            if (!Current()) return Results.Unauthorized();
+            return manifest==null ? Results.NotFound() : await SendPresentation(context,manifest.Binding,Current,
+                new EngineeringManifestResponse(manifest.Value,manifest.Value.Seal()),EngineeringOutputJson.Default.EngineeringManifestResponse);
         });
         app.MapPost(route + "/candidate/publication/{digest}/approve", async (HttpContext context, Guid workspace,
             Guid task, Guid run, string digest) =>
@@ -133,6 +134,15 @@ internal static class EngineeringWorkflowApi
                 _ => StatusCodes.Status503ServiceUnavailable
             };
             return Results.Json(new { State = result.State.ToString(), result.PullRequest }, statusCode: status);
+        }
+
+        Task<IResult> SendPresentation<T>(HttpContext context, EngineeringPresentationBinding binding, Func<bool> current, T payload,
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> wire)
+        {
+            context.Response.Headers.CacheControl="no-store";
+            return workflows.ResponseDelivery is { } storage
+                ? WorkspaceResponse.Write(context,storage,binding.Actor,new WorkspaceProjection.EngineeringRead(binding),current,payload,wire)
+                : Task.FromResult(Results.StatusCode(503));
         }
 
         async Task<IResult> SendOutput(HttpContext context, Guid workspace, Guid task, Guid run, ApiActor actor,
@@ -193,11 +203,16 @@ internal static class EngineeringWorkflowApi
 }
 
 
+internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, IReadOnlyList<ReviewFileChange> Changes, string ReportDigest);
+internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);
 internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<EngineeringModeOutput.Analysis>), TypeInfoPropertyName="AnalysisResponse")]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<EngineeringModeOutput.Assistance>), TypeInfoPropertyName="AssistanceResponse")]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<string>), TypeInfoPropertyName="StatusResponse")]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringReviewResponse))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringManifestResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringRunGraph))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Analysis))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringModeOutput.Assistance))]
