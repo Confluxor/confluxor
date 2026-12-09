@@ -8,7 +8,7 @@ for (const [path, title] of routes) {
     expect(response?.headers()["content-security-policy"]).toContain(
       "connect-src 'none'",
     );
-    await expect(page).toHaveTitle(`${title} | Orchestrix`);
+    await expect(page).toHaveTitle(`${title} | Confluxor`);
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toBeVisible();

@@ -23,9 +23,9 @@ export const articles = {
       claims: ["routing", "providers", "accounting"],
     },
     {
-      title: "Start with the documented checkout workflow",
+      title: "Check installation availability",
       paragraphs: [
-        "If you already have a checkout, validate your configuration and run the reference heartbeat worker offline. For an authorised workspace workflow, configure the management host and durable store, then use an approved client registration.",
+        "Release qualification covers the client, packaging and deployment prerequisites. Each installation channel has its own availability status.",
       ],
       links: [
         ["Installation and availability", "installation/"],
@@ -42,7 +42,7 @@ export const articles = {
       ],
       links: [
         ["Core and persistence", "architecture/"],
-        ["Run the configuration probe", "installation/#channels"],
+        ["Installation channel status", "installation/#channels"],
       ],
       claims: ["architecture", "source", "security"],
     },
@@ -129,7 +129,7 @@ export const articles = {
         "Separate subscription capacity, paid or prepaid usage, and local resource consumption. Inspect settled charges and unresolved exposure with authorisation for personal or workspace reports.",
         "Recovery uses the original receipt or attributable evidence to resolve interrupted settlement. An absent measurement remains unknown.",
       ],
-      links: [["CLI investigation commands", "cli/#investigation"]],
+      links: [["CLI investigation workflow", "cli/#investigation"]],
       claims: ["accounting", "recovery"],
     },
     {
@@ -153,7 +153,7 @@ export const articles = {
     {
       title: "Licence and attribution",
       paragraphs: [
-        "Orchestrix uses the Apache License, Version 2.0. The project contribution policy asks contributors to submit material they have authority to contribute and preserve applicable notices and third-party attribution.",
+        "Confluxor uses the Apache License, Version 2.0. The project contribution policy asks contributors to submit material they have authority to contribute and preserve applicable notices and third-party attribution.",
       ],
       claims: ["license"],
     },
@@ -161,7 +161,7 @@ export const articles = {
       title: "Engineering contributions",
       paragraphs: [
         "Keep provider and platform specifics behind adapters. Use synthetic fixtures for offline changes, retain meaningful behavioural coverage and document implementation and verification scope.",
-        "Review candidate changes for private data. Report suspected vulnerabilities through the repository’s approved private security process.",
+        "Review candidate changes for private data. Project contributors with repository access use the private security reporting process.",
       ],
       claims: ["license", "architecture"],
     },

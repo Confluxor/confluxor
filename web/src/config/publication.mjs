@@ -1,16 +1,21 @@
 import approvedArtifacts from "../content/release-artifacts.json" with { type: "json" };
 
+const productionOrigin = "https://confluxor.io";
 const repository = "https://github.com/mmeshref/orchestrix";
 const modes = {
   "private-preview": [
     "Private preview",
-    "Orchestrix V1 is in private development.",
+    "Confluxor V1 is in private development.",
   ],
   "pre-release": [
     "Pre-release",
-    "Orchestrix V1 is pending public release approval.",
+    "Confluxor V1 is pending public release approval.",
   ],
-  "public-release": ["Public release", "Orchestrix V1 is available."],
+  "public-prelaunch": [
+    "Public pre-launch",
+    "Confluxor V1.0 is awaiting release qualification and owner approval.",
+  ],
+  "public-release": ["Public release", "Confluxor V1 is available."],
 };
 const safePath = /^\/(?:[a-z0-9][a-z0-9-]*\/)*$/;
 const releaseTag = /^v1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -58,6 +63,26 @@ export function resolvePublication(env = {}, artifacts = approvedArtifacts) {
     throw new Error("Expected a slash-delimited ORCHESTRIX_BASE_PATH.");
   const [label, description] = modes[mode];
   const common = { mode, label, description, base, repository };
+  if (mode === "public-prelaunch") {
+    if (
+      base !== "/" ||
+      (env.ORCHESTRIX_CANONICAL_URL &&
+        safeHttps(env.ORCHESTRIX_CANONICAL_URL).href !== productionOrigin + "/")
+    )
+      throw new Error(
+        "Public pre-launch requires the canonical apex domain at its root.",
+      );
+    return {
+      ...common,
+      repository: "",
+      indexable: true,
+      site: productionOrigin + "/",
+      version: "",
+      docsVersion: "Pre-launch guides",
+      revision: "",
+      downloads: [],
+    };
+  }
   if (mode !== "public-release") {
     return {
       ...common,
@@ -78,22 +103,18 @@ export function resolvePublication(env = {}, artifacts = approvedArtifacts) {
     docsVersion !== version ||
     !/^[a-f0-9]{40}$/.test(revision) ||
     env.ORCHESTRIX_OWNER_APPROVAL !== `approved:${version}:${revision}` ||
+    env.ORCHESTRIX_V11_REVISION !== revision ||
     env.ORCHESTRIX_REPOSITORY_PUBLIC !== "confirmed"
   )
     throw new Error(
-      "Public build requires the approved V1 tag and revision, matching documentation version, and confirmed public repository.",
+      "Public build requires the approved V1 tag and revision, matching V11 assurance revision, matching documentation version, and confirmed public repository.",
     );
   const site = safeHttps(env.ORCHESTRIX_CANONICAL_URL);
   if (
+    site.origin !== productionOrigin ||
     site.pathname !== base ||
     site.search ||
-    site.hash ||
-    site.port ||
-    !site.hostname.includes(".") ||
-    /^(?:\d+\.){3}\d+$|\.(?:example|test|invalid|local|localhost)$/.test(
-      site.hostname,
-    ) ||
-    ["example.org", "example.com", "example.net"].includes(site.hostname)
+    site.hash
   )
     throw new Error(
       "Canonical URL must use the approved HTTPS domain and exact website base path.",

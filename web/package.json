@@ -19,15 +19,16 @@
     "lock": "node scripts/dependencies.mjs",
     "audit": "npm audit --audit-level=low",
     "content": "node scripts/content.mjs",
-    "unit": "node --test tests/unit/*.test.mjs",
+    "unit": "node --test --test-reporter=tap tests/unit/*.test.mjs",
     "output:check": "node scripts/check-output.mjs",
-    "test:publication": "node --test tests/content/*.test.mjs",
+    "test:publication": "node --test --test-reporter=tap tests/content/*.test.mjs",
     "test:browsers": "playwright test tests/browser",
     "test:a11y": "playwright test tests/accessibility",
     "test:visual": "playwright test tests/visual",
     "verify": "node scripts/verify.mjs",
     "verify:native": "npm ci --ignore-scripts && playwright install chromium firefox webkit && npm run verify",
-    "visual:baseline": "playwright test tests/visual --project=chromium --update-snapshots=missing"
+    "visual:baseline": "playwright test tests/visual --project=chromium --update-snapshots=missing",
+    "review:native": "python3 -B scripts/visual-record.py prepare && npm ci --ignore-scripts && playwright install chromium firefox webkit && node scripts/verify.mjs --propose-visuals && python3 -B scripts/visual-record.py record"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

@@ -1,0 +1,10 @@
+.terraform/
+*.tfstate*
+*.tfvars*
+!*.tfvars.example
+*.plan
+*.tfplan
+*.tfbackend
+crash*.log
+private/
+backend.local.tf

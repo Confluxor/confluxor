@@ -1,39 +1,65 @@
-# Static hosting and publication
+# Website publication
 
-Build in `web/` with Node.js 24 or 26 and npm 11+. Use `npm ci --ignore-scripts` and `npm run build`. The output is `web/dist/`, which has one directory index per route, a custom `404.html`, a robots file and local assets. Serve the directory with a static host and HTTPS. The output does not depend on the product runtime, portal, database, service credentials, identity provider or Node.js.
+The website has its own release decision. A local public pre-launch build is a review artifact. The publishing controller requires separate owner authority for the exact website revision and artifact digest.
 
-## Publication settings
+| Build state                          | Discovery                                                                                                            | Product access                                                    |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `private-preview` (default)          | No sitemap, canonical URL or social metadata. Robots deny crawling. Serve locally or behind access control.          | Private checkout guidance for authorised engineers.               |
+| `public-prelaunch`                   | Indexable guides, canonical URLs, social cards, structured data and sitemap at the apex. The error page is excluded. | Informational content only. Public resources display Coming Soon. |
+| `public-release`                     | Public metadata for the approved release.                                                                            | Only the specified release and validated same-version artifacts.  |
+| `pre-release` (legacy private build) | Same crawl restrictions as private preview.                                                                          | Private review only.                                              |
 
-| Setting                        | Purpose                                                                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ORCHESTRIX_PUBLICATION`       | `private-preview` by default. `pre-release` uses the same indexing and availability restrictions. Only `public-release` enables public metadata. |
-| `ORCHESTRIX_BASE_PATH`         | Exact slash-delimited site prefix, such as `/orchestrix/`. Default is `/`.                                                                       |
-| `ORCHESTRIX_CANONICAL_URL`     | Owner-selected HTTPS canonical site base including any path prefix. Used only for public release.                                                |
-| `ORCHESTRIX_VERSION`           | Approved stable V1 Git tag.                                                                                                                      |
-| `ORCHESTRIX_DOCS_VERSION`      | Reviewed public documentation edition, matching the release tag.                                                                                 |
-| `ORCHESTRIX_RELEASE_REVISION`  | Approved commit identifier for the exact product candidate.                                                                                      |
-| `ORCHESTRIX_OWNER_APPROVAL`    | `approved:<V1 tag>:<full product commit>`, set by the operator after recording exact-candidate authority.                                        |
-| `ORCHESTRIX_REPOSITORY_PUBLIC` | `confirmed` after the operator verifies that the existing source repository is public.                                                           |
+## Local pre-launch review
 
-The build checks completeness and consistency of the operator-supplied values. The release record and the operator’s actions establish authority. The preview modes omit canonical URLs, Open Graph metadata and sitemap, deny crawling in robots.txt, and emit page-level `noindex`. Use local or approved access-controlled preview hosting. Crawling directives provide no access restriction.
+From `web/`, with the locked dependencies installed, build a separate candidate and serve it on loopback:
 
-## Host setup
+```sh
+ORCHESTRIX_PUBLICATION=public-prelaunch npm run build -- --outDir .reports/prelaunch/public-dist
+ORCHESTRIX_PUBLICATION=public-prelaunch ORCHESTRIX_SERVE_DIR=.reports/prelaunch/public-dist npm run preview
+```
 
-| Host              | Configuration                                                                                                                                                                                                                                                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloudflare Pages  | Set project root to `web`, build to `npm ci --ignore-scripts && npm run build`, and output to `dist`. Convert each line in `hosting/headers.example` to an indented entry under a `/*` rule in the deployment copy’s `_headers`. Preserve the static 404.                                                                                               |
-| GitHub Pages      | Publish the approved static output as a Pages artifact, including `.nojekyll`. Set the build prefix for project pages, and use `404.html`. A project-path robots file does not govern the origin root. GitHub Pages does not offer arbitrary response headers. If the release requires the complete policy, use a static edge or host that supports it. |
-| S3 and CloudFront | Use a private bucket origin and an authorised CDN origin-access configuration. Resolve directory URLs to `index.html` and map missing documents to the website’s `404.html` with HTTP 404. Set the CSP and related headers via a response headers policy.                                                                                               |
-| Other static host | Enable directory indexes and a real 404 response. Use the [header template](../hosting/headers.example) on HTML and asset responses.                                                                                                                                                                                                                    |
+Open the URL printed by the preview server. Review the homepage in both themes, follow the guides, and inspect the releases, installation, contribution and portal pages. The [production identity guide](../brand/README.md) gives the approved logo and theme tokens. Review the [actual native reference images](../tests/visual/refined-hybrid/README.md) before signing off the visual baseline.
 
-When serving previews through an authorised access-controlled host, set `X-Robots-Tag: noindex, nofollow, nosnippet, noarchive`. For public mode indexing, serve the origin-level robots policy, remove any preview-only `X-Robots-Tag`, and check the sitemap and metadata over the selected HTTPS origin. If the site is under a path prefix, manage the origin robots policy independently.
+## Publication inputs
 
-Cache content-hashed files under `_astro/` for one year with `immutable`. Give HTML, robots, sitemap, `site.js` and non-hashed images/icons short TTLs or revalidation. Use negotiated gzip or Brotli on static text types. Correct MIME types are required with `nosniff`. The browser owns the local theme preference. This site has no sign-in, backend forms, cookies or analytics.
+`ORCHESTRIX_PUBLICATION` selects the output. Private builds support a slash-delimited `ORCHESTRIX_BASE_PATH`. Public pre-launch uses the apex root and rejects a conflicting canonical URL or path prefix. Production CDN settings redirect WWW to HTTPS at the apex.
 
-## Publication and rollback
+The owner sets the UTC `target` and reference `timeZone` in [launch.json](../src/config/launch.json). Set `target` to JSON `null` when unconfirmed. Rebuilding updates the clock and human-readable target. Without scripting the page displays the exact target in London. With scripting it measures elapsed wall time, refreshes on resumption and stops at zero with a final-approval notice.
 
-1. Reconcile the site with V06 through V11 evidence and record the owner’s decision for the exact product candidate. Review the artwork, public licence/notice coverage, approved package instructions and genuine portal imagery.
-2. Review `src/content/release-artifacts.json`. For each approved release artifact record its exact tag, channel, filename, SHA-256 and verified installation commands. The static URL is derived from the verified repository and tag. Leave unapproved channels empty.
-3. Verify repository visibility, release-tag identity, artifact digests and the approved canonical domain. Set public settings in the authorised build environment.
-4. Run the complete native preview verification, then `npm run build` and `npm run output:check` with the approved public settings. Inspect the final release, documentation and indexing output. Save the exact static artifact and checksum. Confirm the host applies the required headers and error behaviour.
-5. Publish the exact approved artifact only with the matching release decision. Retain the previous approved artifact and host configuration. To roll back, restore those bytes and settings, invalidate mutable cached paths and recheck release labels, metadata, redirects, headers and unavailable channels. Where earlier public output cannot be used, remove access at the host or edge.
+[Resource availability](../src/config/availability.mjs) and the release registry determine product access at build time. The clock cannot grant any authority. The production deployment controller accepts public pre-launch envelopes only. A future public product release requires a separately reviewed process for V11 and the owner's exact publication decision.
+
+For a separately authorised product-release build, provide all of the following:
+
+| Input                                                    | Verified value                                                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `ORCHESTRIX_VERSION`, `ORCHESTRIX_DOCS_VERSION`          | Same approved stable V1 tag                                                         |
+| `ORCHESTRIX_RELEASE_REVISION`, `ORCHESTRIX_V11_REVISION` | Same full commit, after independent V11 assurance                                   |
+| `ORCHESTRIX_OWNER_APPROVAL`                              | `approved:<V1 tag>:<full product commit>`                                           |
+| `ORCHESTRIX_REPOSITORY_PUBLIC`                           | `confirmed` after separate owner-approved visibility change                         |
+| `ORCHESTRIX_CANONICAL_URL`                               | Approved HTTPS origin and exact base path. Use the apex root for this installation. |
+
+The build checks consistency of these operator attestations. Independent assurance records, actual repository visibility and owner authority must be checked at the release boundary. Approved channel files need an exact matching version, SHA-256 and verified installation details in [the artifact registry](../src/content/release-artifacts.json).
+
+## Hosting and recovery
+
+```mermaid
+flowchart LR
+    Visitor --> DNS[Cloudflare authoritative DNS]
+    Registrar[GoDaddy delegation] -.-> DNS
+    Visitor --> Edge[CloudFront HTTPS and canonical redirects]
+    Owner --> Switch[Approve exact traffic plan]
+    Stage[Frozen stage and independent readiness] --> Switch
+    Switch --> DNS
+    Deploy --> Stage
+    Edge --> Evidence[Encrypted v2 access logs]
+    Evidence --> Stage
+    Edge -->|OAC| Content[Private S3 content]
+    Owner[Owner approval] --> Deploy[Exact digest deployment with GitHub OIDC]
+    Deploy --> Content
+    Deploy --> Archive[Private release archive and journal]
+    Admin[Infrastructure administrator] --> State[Separate private Terraform state]
+```
+
+The response-header policy sources the same CSP and permissions policy as local HTTP verification. The edge handles directory indexes, an actual 404, compression, HSTS and HTTPS. All public pre-launch image and script URLs include a checksum. Astro versions its CSS. This lets a browser holding older HTML continue loading its matching assets through a deployment or rollback.
+
+[Infrastructure bootstrap, DNS and recovery](../infra/README.md) · [Routine deployment, verification and rollback](../deployment/README.md) · [Owner readiness and lead handoff](prelaunch-review.md)

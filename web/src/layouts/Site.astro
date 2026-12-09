@@ -2,32 +2,39 @@
 import { canonical, href, publication } from "../config/publication.mjs";
 import { getRoute, navigation } from "../content/routes.mjs";
 import "../styles/site.css";
+import primaryLogo from "../../brand/primary.svg?raw";
 const { path, title, description, article = false } = Astro.props;
 const current =
   path === "404"
     ? {
         title: "Page not found",
-        description: "Find your way back to the Orchestrix website.",
+        description: "Find your way back to the Confluxor website.",
       }
     : getRoute(path);
 const pageTitle = title ?? current.title;
 const summary = description ?? current.description;
 const indexable = publication.indexable && path !== "404";
 const url = indexable ? canonical(path) : undefined;
-const siteTitle = `${pageTitle} | Orchestrix`;
-const sourceText = publication.indexable
-  ? "View source on GitHub"
-  : "View private source";
+const siteTitle = `${pageTitle} | Confluxor`;
+const sourceText =
+  publication.mode === "public-release"
+    ? "View source on GitHub"
+    : "View private source";
 const schema =
   url && path === ""
     ? JSON.stringify({
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        name: "Orchestrix",
-        applicationCategory: "DeveloperApplication",
+        "@type":
+          publication.mode === "public-prelaunch"
+            ? "WebSite"
+            : "SoftwareApplication",
+        name: "Confluxor",
+        applicationCategory: publication.version
+          ? "DeveloperApplication"
+          : undefined,
         url,
         description: summary,
-        softwareVersion: publication.version,
+        softwareVersion: publication.version || undefined,
         license: "https://www.apache.org/licenses/LICENSE-2.0",
       }).replaceAll("<", "\\u003c")
     : undefined;
@@ -52,14 +59,14 @@ const schema =
       <>
         <link rel="canonical" href={url} />
         <meta property="og:url" content={url} />
-        <meta property="og:site_name" content="Orchestrix" />
+        <meta property="og:site_name" content="Confluxor" />
         <meta property="og:type" content={article ? "article" : "website"} />
         <meta property="og:title" content={siteTitle} />
         <meta property="og:description" content={summary} />
         <meta property="og:image" content={canonical("images/share.png")} />
         <meta
           property="og:image:alt"
-          content="Orchestrix logo and product name"
+          content="Confluxor logo and product name"
         />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={siteTitle} />
@@ -67,7 +74,7 @@ const schema =
         <meta name="twitter:image" content={canonical("images/share.png")} />
         <meta
           name="twitter:image:alt"
-          content="Orchestrix logo and product name"
+          content="Confluxor logo and product name"
         />
       </>
     )}
@@ -82,9 +89,8 @@ const schema =
     </a>
     <header class="site-header">
       <div class="wrap header-inner">
-        <a href={href()} class="brand" aria-label="Orchestrix home">
-          <img src={href("mark.svg")} width="32" height="32" alt="" />{" "}
-          Orchestrix
+        <a href={href()} class="brand" aria-label="Confluxor home">
+          <span aria-hidden="true" set:html={primaryLogo} />
         </a>
         <nav class="primary-nav" aria-label="Primary">
           {navigation.map((item) => (
@@ -139,9 +145,8 @@ const schema =
     <footer class="site-footer">
       <div class="wrap footer-layout">
         <div>
-          <a href={href()} class="brand">
-            <img src={href("mark.svg")} width="25" height="25" alt="" />{" "}
-            Orchestrix
+          <a href={href()} class="brand" aria-label="Confluxor home">
+            <span aria-hidden="true" set:html={primaryLogo} />
           </a>
           <p>{publication.description}</p>
           <span class="status">
@@ -155,9 +160,13 @@ const schema =
           <a href={href("contributing/")}>Contributing</a>
           <a href={href("security/")}>Security and governance</a>
           <a href={href("observability/")}>Observability</a>
-          <a href={publication.repository} rel="external">
-            {sourceText}
-          </a>
+          {publication.repository ? (
+            <a href={publication.repository} rel="external">
+              {sourceText}
+            </a>
+          ) : (
+            <a href={href("releases/")}>Product availability</a>
+          )}
         </nav>
       </div>
     </footer>

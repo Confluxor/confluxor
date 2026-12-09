@@ -1,0 +1,14 @@
+{
+  "account": "111111111111",
+  "region": "eu-west-2",
+  "prefix": "confluxor-website",
+  "state_bucket": "example-website-private-state",
+  "custody_model": "single-owner",
+  "trustees": {
+    "audit": "arn:aws:iam::111111111111:role/ExampleWebsiteOwner",
+    "recovery": "arn:aws:iam::111111111111:role/ExampleWebsiteOwner",
+    "custodian": "arn:aws:iam::111111111111:role/ExampleWebsiteOwner"
+  },
+  "key_arns": {},
+  "edge_ids": {}
+}

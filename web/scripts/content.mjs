@@ -189,7 +189,7 @@ z.array(
   }),
 ).parse(artifacts);
 for (const artifact of artifacts) validateArtifact(artifact, artifact.version);
-mkdirSync(".reports", { recursive: true });
+mkdirSync(".reports/prelaunch", { recursive: true });
 const report = {
   pages: routes.length,
   claims: Object.keys(claims).length,
@@ -198,5 +198,8 @@ const report = {
   documentationEntries: listed.length,
   publication: publication.mode,
 };
-writeFileSync(".reports/content.json", JSON.stringify(report, null, 2) + "\n");
+writeFileSync(
+  ".reports/prelaunch/content.json",
+  JSON.stringify(report, null, 2) + "\n",
+);
 console.log(report);

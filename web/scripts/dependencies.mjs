@@ -32,9 +32,9 @@ const inventory = Object.entries(lock.packages)
       integrity: pkg.integrity,
     };
   });
-mkdirSync(".reports", { recursive: true });
+mkdirSync(".reports/prelaunch", { recursive: true });
 writeFileSync(
-  ".reports/dependencies.json",
+  ".reports/prelaunch/dependencies.json",
   JSON.stringify(inventory, null, 2) + "\n",
 );
 console.log(

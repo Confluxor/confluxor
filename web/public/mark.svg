@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-<g fill="none" stroke="#247754" stroke-width="3.6" stroke-linejoin="round">
-<path d="M21 14v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v1"/>
-<path d="M14 26v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V16a2 2 0 0 0-2-2H16a2 2 0 0 0-2 2v5"/>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img"><title>Confluxor favicon</title><rect width="64" height="64" fill="#142B23"/><g transform="translate(3 3) scale(0.9)" color="#C2E5A7"><path fill="currentColor" d="M4 6H18L38 26H60V38H38L18 58H4V46H13L21 38H4V26H21L13 18H4Z"/></g></svg>

@@ -41,11 +41,17 @@ test("production static server responds with security headers, redirects and rea
     assert.equal(page.headers.get("referrer-policy"), "no-referrer");
     assert.equal(page.headers.get("x-content-type-options"), "nosniff");
     assert.match(await page.text(), /Keep engineering in control/);
-    const redirect = await fetch(address + "/architecture", {
-      redirect: "manual",
-    });
+    const redirect = await fetch(
+      address + "/architecture?view=scope&view=cost",
+      {
+        redirect: "manual",
+      },
+    );
     assert.equal(redirect.status, 308);
-    assert.equal(redirect.headers.get("location"), "/architecture/");
+    assert.equal(
+      redirect.headers.get("location"),
+      "/architecture/?view=scope&view=cost",
+    );
     const file = await fetch(address + "/site.js", { method: "HEAD" });
     assert.equal(file.status, 200);
     assert.match(file.headers.get("content-type"), /javascript/);

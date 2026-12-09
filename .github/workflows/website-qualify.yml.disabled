@@ -1,0 +1,49 @@
+name: Website candidate qualification
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact 40-character website candidate commit
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.actor && github.run_attempt == '1'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - name: Require an immutable source revision
+        run: '[[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Verify exact checkout and full acceptance
+        working-directory: web
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(uname -m)" = arm64
+          bash scripts/qualify-native.sh
+      - name: Build and seal public pre-launch candidate
+        working-directory: web
+        env:
+          ORCHESTRIX_PUBLICATION: public-prelaunch
+        run: |
+          npm run build
+          npm run output:check
+          python3 -B deployment/artifact.py dist "$REVISION" "$RUNNER_TEMP/review"
+          cat "$RUNNER_TEMP/review/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain private review envelope
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: website-${{ inputs.revision }}
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 14

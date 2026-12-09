@@ -1,11 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { deployments } from "../src/content/product.ts";
 
-const ink = "#16382a";
-const green = "#205b45";
+const ink = "#142b23";
+const green = "#285741";
 const grid =
-  '<defs><pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" fill="none" stroke="#ccddd0"/></pattern><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M2 1 6 4 2 7" fill="none" stroke="#27513e" stroke-width="1.4"/></marker></defs>';
-const mono = "Menlo,Consolas,monospace";
+  '<defs><pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" fill="none" stroke="#ccddd0"/></pattern><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M2 1 6 4 2 7" fill="none" stroke="#285741" stroke-width="1.4"/></marker></defs>';
+const mono = "ui-monospace,SFMono-Regular,Consolas,monospace";
 function label(x, y, content, options = "") {
   return `<text x="${x}" y="${y}" ${options}>${content}</text>`;
 }
@@ -14,8 +14,8 @@ function box(x, y, w, h, value, strong = false) {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${strong ? green : "#f7fbf5"}" stroke="${ink}"/>${lines.map((line, i) => label(x + w / 2, y + h / 2 + 5 + (i - (lines.length - 1) / 2) * 17, line, `text-anchor="middle" fill="${strong ? "#fff" : ink}"`)).join("")}`;
 }
 const line = (path, arrow = true, dashed = false) =>
-  `<path d="${path}" fill="none" stroke="#27513e" stroke-width="1.6"${dashed ? ' stroke-dasharray="5 4"' : ""}${arrow ? ' marker-end="url(#arrow)"' : ""}/>`;
-function svg(width, height, content, background = "#e8f1e8") {
+  `<path d="${path}" fill="none" stroke="#285741" stroke-width="1.6"${dashed ? ' stroke-dasharray="5 4"' : ""}${arrow ? ' marker-end="url(#arrow)"' : ""}/>`;
+function svg(width, height, content, background = "#f2f5ec") {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${grid}<rect width="100%" height="100%" fill="${background}"/><rect width="100%" height="100%" fill="url(#grid)"/><g font-family="${mono}" font-size="14" font-weight="700" fill="${ink}">${content}</g></svg>\n`;
 }
 function write(file, width, height, content) {
@@ -26,7 +26,7 @@ function write(file, width, height, content) {
 }
 
 const system = [
-  label(27, 34, "SYSTEM ARCHITECTURE", 'letter-spacing="2" fill="#205b45"'),
+  label(27, 34, "SYSTEM ARCHITECTURE", 'letter-spacing="2" fill="#285741"'),
   line("M176 79H192Q205 79 205 92V136Q205 145 215 145H244"),
   line("M176 145H244"),
   line("M176 211H192Q205 211 205 198V154Q205 145 215 145", false),
@@ -201,30 +201,24 @@ for (const view of portal) {
       label(
         76,
         53,
-        "Orchestrix Portal",
-        'font-family="Arial,sans-serif" font-size="19"',
+        "Confluxor Portal",
+        'font-family="system-ui,sans-serif" font-size="19"',
       ),
       box(522, 35, 74, 25, view.name, true),
       label(
         200,
         107,
         view.title,
-        'font-family="Arial,sans-serif" font-size="25"',
+        'font-family="system-ui,sans-serif" font-size="25"',
       ),
       ...view.nav.map(
         (item, i) =>
-          `${i === 0 ? '<rect x="36" y="85" width="130" height="30" rx="4" fill="#e0efe5"/>' : ""}${label(46, 104 + 34 * i, item, 'font-family="Arial,sans-serif" font-size="13"')}`,
+          `${i === 0 ? '<rect x="36" y="85" width="130" height="30" rx="4" fill="#deecd0"/>' : ""}${label(46, 104 + 34 * i, item, 'font-family="system-ui,sans-serif" font-size="13"')}`,
       ),
       ...view.rows.map(
         ([title, note], i) =>
-          `<rect x="201" y="${126 + 62 * i}" width="393" height="53" rx="5" fill="#f3f8f2" stroke="#a7bcad"/>${label(217, 148 + 62 * i, title, 'font-family="Arial,sans-serif" font-size="16"')}${label(217, 166 + 62 * i, note, 'font-family="Arial,sans-serif" font-size="12" font-weight="400"')}`,
+          `<rect x="201" y="${126 + 62 * i}" width="393" height="53" rx="5" fill="#f3f8f2" stroke="#a7bcad"/>${label(217, 148 + 62 * i, title, 'font-family="system-ui,sans-serif" font-size="16"')}${label(217, 166 + 62 * i, note, 'font-family="system-ui,sans-serif" font-size="12" font-weight="400"')}`,
       ),
     ].join(""),
   );
 }
-write(
-  "images/share",
-  1200,
-  630,
-  '<path d="M80 304h104v-99H80zm55 50h104v-99H135z" fill="none" stroke="#205b45" stroke-width="13" stroke-linejoin="round"/><text x="286" y="328" font-family="Arial,sans-serif" font-weight="700" font-size="132">Orchestrix</text><text x="290" y="402" font-family="Arial,sans-serif" font-size="36">Engineering orchestration</text>',
-);

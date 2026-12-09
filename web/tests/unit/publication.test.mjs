@@ -67,20 +67,21 @@ test("public base and canonical hostname are validated", () => {
     resolvePublication({
       ...cleanRelease,
       ORCHESTRIX_BASE_PATH: "/orchestrix/",
-      ORCHESTRIX_CANONICAL_URL:
-        "https://release-fixture.example.org/orchestrix/",
+      ORCHESTRIX_CANONICAL_URL: "https://confluxor.io/orchestrix/",
     }).base,
     "/orchestrix/",
   );
   for (const url of [
     "https://127.0.0.1/",
     "https://localhost/",
+    "https://www.confluxor.io/",
+    "https://unapproved-host.org/",
     "https://example.org/",
     "https://test.local/",
-    "https://release-fixture.example.org/?q=1",
-    "https://release-fixture.example.org/#test",
-    "https://release-fixture.example.org/other/",
-    "https://release-fixture.example.org:1234/",
+    "https://confluxor.io/?q=1",
+    "https://confluxor.io/#test",
+    "https://confluxor.io/other/",
+    "https://confluxor.io:1234/",
   ]) {
     assert.throws(
       () =>

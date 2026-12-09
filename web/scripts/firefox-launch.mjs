@@ -6,8 +6,8 @@ import { join } from "node:path";
  * @param {(options: import("@playwright/test").LaunchOptions) => Promise<void>} launch
  */
 export async function withFirefoxLaunch(mode, options, launch) {
-  mkdirSync(".reports", { recursive: true });
-  const root = mkdtempSync(join(realpathSync(".reports"), "ff-"));
+  mkdirSync(".reports/prelaunch", { recursive: true });
+  const root = mkdtempSync(join(realpathSync(".reports/prelaunch"), "ff-"));
   const previousTmp = process.env.TMPDIR;
   try {
     // Playwright's Node launcher calls os.tmpdir() before spawning Firefox.

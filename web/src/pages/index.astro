@@ -1,4 +1,7 @@
 ---
+import Availability from "../components/Availability.astro";
+import Countdown from "../components/Countdown.astro";
+import ExecutionDiagram from "../components/ExecutionDiagram.astro";
 import Site from "../layouts/Site.astro";
 import Code from "../components/Code.astro";
 import Diagram from "../components/Diagram.astro";
@@ -7,6 +10,8 @@ import Sign from "../components/Sign.astro";
 import { href, publication } from "../config/publication.mjs";
 import { features, deployments, workflow } from "../content/product";
 import { commands } from "../content/commands";
+const privatePreview = publication.mode === "private-preview";
+const released = publication.mode === "public-release";
 const highlights = [
   [
     "coordinate",
@@ -32,11 +37,19 @@ const highlights = [
     <section class="hero">
       <div class="hero-copy">
         <h1>
-          Orchestrate AI. <span>Keep engineering in control.</span>
+          {privatePreview ? (
+            <>
+              Orchestrate AI. <span>Keep engineering in control.</span>
+            </>
+          ) : (
+            <>
+              Engineering <span>orchestration.</span>
+            </>
+          )}
         </h1>
         <p>
-          Coordinate models, agents and engineering work with explicit
-          authority, bounded spending and independent verification.
+          Route work across providers, set execution and spending limits, and
+          verify each candidate before an engineer approves it.
         </p>
         <div class="actions">
           <a class="button primary" href={href("getting-started/")}>
@@ -45,19 +58,24 @@ const highlights = [
           <a class="button" href={href("architecture/")}>
             View architecture
           </a>
-          <a class="text-action" href={publication.repository} rel="external">
-            {publication.indexable ? "View source" : "View private source"}{" "}
-            <Sign id="external" />
-          </a>
+          {(privatePreview || released) && (
+            <a class="text-action" href={publication.repository} rel="external">
+              {publication.indexable ? "View source" : "View private source"}{" "}
+              <Sign id="external" />
+            </a>
+          )}
         </div>
       </div>
-      <Diagram
-        id="system"
-        alt="A work item, policy and provider route feed Orchestrix Core. Verification and human review feed attributable evidence."
-        width={700}
-        height={290}
-        eager
-      />
+      <div class="execution-panel">
+        <ExecutionDiagram />
+        {released ? (
+          <a class="button" href={href("releases/")}>
+            View release information
+          </a>
+        ) : (
+          <Countdown />
+        )}
+      </div>
     </section>
     <div class="highlights">
       {highlights.map(([icon, title, copy]) => (
@@ -72,10 +90,11 @@ const highlights = [
     </div>
     <section class="home-section">
       <header class="section-intro">
-        <h2>Engineering controls, built in</h2>
+        <h2>Engineering controls</h2>
         <p>
-          Choose how work runs. Keep authority, verification, costs and evidence
-          connected to the work item.
+          Each control has its own implementation and qualification status.
+          Explore how authority, verification, spending and evidence fit
+          together.
         </p>
       </header>
       <div class="capabilities">
@@ -116,10 +135,10 @@ const highlights = [
     </section>
     <section class="home-section">
       <header class="section-intro">
-        <h2>Run it in your environment</h2>
+        <h2>Deployment options</h2>
         <p>
-          Start with a local CLI workflow. Add the optional portal, more users
-          or hosted infrastructure as your requirements change.
+          The deployment design supports a headless CLI and API for individual
+          or team operation. An optional portal adds a browser interface.
         </p>
       </header>
       <div class="deployment-grid">
@@ -142,31 +161,44 @@ const highlights = [
         </p>
       </header>
       <PortalPreview path="" />
+      {publication.mode === "public-prelaunch" && (
+        <Availability resources={["screenshots"]} />
+      )}
       <a class="text-action" href={href("portal/")}>
         Explore the intended portal <Sign id="arrow" />
       </a>
     </section>
     <section class="home-section home-end">
       <div>
-        <h2>Get started from source</h2>
-        <p>
-          Engineers with checkout access can validate a configuration without
-          acquiring provider or database resources.{" "}
-          {publication.indexable
-            ? "Use the installation guide for approved release channels."
-            : "Public packaging is planned for V07."}
-        </p>
-        <Code {...commands.probe} />
-        <a href={href("installation/")}>Read the installation guide</a>
+        {privatePreview ? (
+          <>
+            <h2>Get started from source</h2>
+            <p>
+              Engineers with checkout access can validate a configuration
+              without acquiring provider or database resources.{" "}
+              {publication.indexable
+                ? "Use the installation guide for approved release channels."
+                : "Public packaging is planned for V07."}
+            </p>
+            <Code {...commands.probe} />
+            <a href={href("installation/")}>Read the installation guide</a>
+          </>
+        ) : (
+          <>
+            <h2>Product availability</h2>
+            <Availability resources={["source", "downloads"]} />
+            <a href={href("releases/")}>View release information</a>
+          </>
+        )}
       </div>
       <div>
         <h2>Open-source intent</h2>
         <p>
-          Orchestrix uses the Apache License, Version 2.0.{" "}
+          Confluxor uses the Apache License, Version 2.0.{" "}
           {publication.description} The contribution policy asks for reviewable
           changes, synthetic fixtures and preserved attribution.
         </p>
-        <a href={href("contributing/")}>Read the contribution guide</a>
+        <a href={href("contributing/")}>Contribution status</a>
       </div>
     </section>
   </div>

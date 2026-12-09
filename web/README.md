@@ -1,61 +1,40 @@
-# Orchestrix website
+# Confluxor website
 
-Static product website for Orchestrix. Astro produces HTML, CSS and local assets in `dist/`. The site uses a small progressive enhancement script for the theme, installation tabs and code copying. All guides and essential navigation work without JavaScript.
+The informational website builds to static HTML, CSS, JavaScript and local artwork with Astro. It operates independently of the Orchestrix runtime. Public website identity and the deferred runtime rename have separate gates.
 
-The default build is a private preview. Only share it within the authorised review environment. The public settings are described in [Deployment and publication](docs/deployment.md).
+[Start here](#start-here) · [Local verification](#local-verification) · [Publication](docs/deployment.md) · [Infrastructure](infra/README.md) · [Owner review](docs/prelaunch-review.md)
 
-## Local development
+## Start here
 
-Use Node.js 24 or 26 and npm 11 or later. From `web/`:
+The website uses the owner-approved [Refined Hybrid assets and tokens](brand/README.md). To run the existing website from `web/`, use Node.js 24 or 26 and npm 11+:
 
 ```sh
 npm ci --ignore-scripts
 npm run dev
 ```
 
-`npm run build` generates `dist/`. `npm run preview` serves the static files on the loopback interface with the proposed response headers. The preview process is for verification on the development machine. Static hosts serve the files directly.
+The default is a private preview for engineers with repository access. `npm run build` writes `dist/` and `npm run preview` serves it on loopback. Follow the [local pre-launch review](docs/deployment.md#local-pre-launch-review) to inspect the exact informational mode, countdown and Coming Soon presentation.
 
-## Verification
+## Local verification
 
-```sh
-npx playwright install chromium firefox webkit
-npm run verify
-```
-
-`npm run verify:native` installs the pinned npm dependencies and Playwright browsers before running the same gates. It reads the npm registry for advisory and signature checks. On Linux use an environment with the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies) already installed.
-
-`npm run verify` checks the default private-preview build and creates stage logs, a JSON summary and a text summary in `.reports/`. It exits nonzero if any mandatory gate fails or is blocked. The browser suite exercises the generated files with the locally served production CSP. Its JSON, JUnit and HTML reports are also written under `.reports/`.
-
-| Command                    | Checks                                                                    |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `npm run static`           | Astro and TypeScript diagnostics, ESLint, Prettier and lockfile inventory |
-| `npm run audit`            | npm advisory check                                                        |
-| `npm run unit`             | Publication settings and artifact validation                              |
-| `npm run content`          | Product schemas, asset references, claims and documentation allowlist     |
-| `npm run output:check`     | Generated files, references, publication safety and byte budgets          |
-| `npm run test:publication` | Real publication-mode builds and static HTTP behaviour                    |
-| `npm run test:browsers`    | Chromium, Firefox and WebKit flows                                        |
-| `npm run test:a11y`        | Chromium axe scans and keyboard focus tests                               |
-| `npm run test:visual`      | Chromium screenshots against reviewed baselines                           |
-
-Only the first explicit baseline command creates missing baselines. Run it on the owner-native reference host after inspecting the private preview. PNGs are grouped by host platform and architecture because font rendering differs. Review each proposed PNG before committing it. For subsequent intentional updates use Playwright’s explicit `--update-snapshots=changed` after examining the diffs. The default verification command treats missing or differing baselines as failures.
+On the owner-native reference Mac, run the following once to capture the candidate visual proposals and execute the regression gates:
 
 ```sh
-npm ci --ignore-scripts
-npx playwright install chromium firefox webkit
-npm run build
-npm run visual:baseline
-npm run verify
+npm run review:native
 ```
 
-See the [implementation ledger](docs/implementation-ledger.md) for the browser launch dispositions and the [content maintenance guide](docs/content.md) for how to qualify and update claims.
+This installs locked dependencies and the corresponding Playwright engines, builds both publication states, and creates only missing proposal images in `tests/visual/refined-hybrid/darwin-arm64/`. It freezes the visual clock and compares all scenarios with snapshot updates disabled during the verification pass. Review those images against the qualified originals in `tests/visual/baselines/`. Follow the [exact visual receipt and approval procedure](tests/visual/refined-hybrid/README.md). Owner approval attaches to the exact proposal digest. An automatically captured image has proposal status until reviewed.
+
+For the final exact-candidate gate on the reference Mac use `bash scripts/qualify-native.sh` from `web/`. This validates both website workflows, the historical hashes and the sealed public deployment envelope. It runs the infrastructure inventory with mocked providers, then `npm run verify:native` for the website and content deployment. The gate requires the reviewed proposal images in a clean commit and runs with snapshot updates disabled. It fails on missing or differing images, a missing browser, skips, failures and count mismatches. Darwin Firefox uses an isolated application-data directory. Node diagnostics, lint, formatting, dependency inventory, npm advisories and registry signatures, production builds, publication/static HTTP tests, browser flows, accessibility, rendering budgets and visual comparisons all contribute to the gate. Logs and stage receipts are in `.reports/prelaunch/`. The parent's native receipts stay in `.reports/`.
+
+The offline infrastructure and deployment suites are documented alongside [Terraform](infra/README.md) and the [content deployment controller](deployment/README.md). Authorised live verification is a separate step. The original qualification history is recorded in the [implementation ledger](docs/implementation-ledger.md).
 
 ## Source layout
 
-- `src/pages/` and `src/layouts/` define the static routes and documentation rail.
-- `src/content/` holds product descriptions, evidence status, commands, the release artifact registry, the documentation allowlist and screenshot metadata.
-- `src/config/publication.mjs` controls availability, URLs and indexing.
-- `public/` holds the proposed mark, original diagrams, portal concepts and progressively enhanced controls.
-- `tests/` and `scripts/` contain verification and asset generation. `hosting/` holds a header template.
+- `src/pages/`, `src/layouts/` and `src/components/` own the site content and rendering.
+- `src/content/` contains evidence-backed product descriptions, commands for authorised checkouts and the artifact registry. [Content review](docs/content.md)
+- `src/config/` defines the build states, resource availability and single configurable launch timestamp.
+- `branding/` holds the private design review. `public/` contains the approved production mark, diagrams, concept illustrations and local scripts.
+- `hosting/`, `infra/` and `deployment/` cover headers, persistent resources and routine content releases. The product CI workflows are independent.
 
-The website source follows the root Orchestrix Apache-2.0 licence and applicable notice. See [Dependency inventory](docs/dependencies.md) before changing the toolchain or redistributing build dependencies.
+The website and original artwork follow the root Apache-2.0 licence and applicable notices. [Dependency inventory](docs/dependencies.md)

@@ -25,3 +25,7 @@ git ls-remote --refs origin refs/heads/feature/orchestrix-website
 ```
 
 A non-fast-forward push requires owner review. Bundle adoption and branch publication do not approve public release or deployment.
+
+## Website IAM bootstrap handoff
+
+The dedicated IAM candidate descends from the exact Refined Hybrid revision `263c2c9415fd0c988075915083f0dab992f9a9cc`. The private package in the supplied workspace is `web/.delivery/website-iam/`. Its receipt binds the candidate, source and changed-path inventory to the offline results and separate scanner reports. The bundle requires the qualified website ancestor `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Start with the [owner IAM procedure](../infra/iam/README.md). The static website matches the parent build. Account credentials, actual Terraform plans and Terraform state stay outside the handoff.

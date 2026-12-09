@@ -1,0 +1,7 @@
+# Refined Hybrid visual review
+
+On the Darwin ARM64 reference Mac, run `npm run review:native` in `web/` from the clean candidate. Open the [side-by-side review page](index.html) after capture. The single review directory `darwin-arm64/` will contain the 22 full-page PNGs, eleven each for private preview and public pre-launch. Compare matching names side by side. Review home desktop, mobile, dark mode, architecture, features, installation, mobile dark installation, documentation, portal, releases and the 404 page.
+
+Both sites are real Astro builds. The browser uses UTC at 12:00:00 on 9 December 2026, a device pixel ratio of one, local fonts and reduced motion. The proposal receipt binds both builds and every PNG to the source. The [historical reference images](../baselines/darwin-arm64/) keep their separate identities.
+
+After the owner reviews every image and explicitly approves the printed proposal SHA-256, record that exact decision from the same checkout with `python3 -B scripts/visual-record.py approve --sha256 "$OWNER_APPROVED_SHA256"` in `web/`. Commit only these reference images and their two receipts. Run `bash scripts/qualify-native.sh` against that clean commit. The final pass rebuilds both sites, checks the owner's digest and reruns every comparison with updates disabled. For an interrupted or rejected capture preserve its output separately and start again in a clean candidate checkout.

@@ -11,13 +11,16 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   updateSnapshots: "none",
-  outputDir: ".reports/playwright-results",
-  snapshotPathTemplate: `{testDir}/visual/baselines/${process.platform}-${process.arch}/{arg}{ext}`,
+  outputDir: ".reports/prelaunch/playwright-results",
+  snapshotPathTemplate: `{testDir}/visual/refined-hybrid/${process.platform}-${process.arch}/{arg}{ext}`,
   reporter: [
     ["list"],
-    ["json", { outputFile: ".reports/playwright.json" }],
-    ["html", { outputFolder: ".reports/playwright-html", open: "never" }],
-    ["junit", { outputFile: ".reports/playwright.xml" }],
+    ["json", { outputFile: ".reports/prelaunch/playwright.json" }],
+    [
+      "html",
+      { outputFolder: ".reports/prelaunch/playwright-html", open: "never" },
+    ],
+    ["junit", { outputFile: ".reports/prelaunch/playwright.xml" }],
   ],
   use: {
     baseURL: origin + base,
@@ -45,11 +48,25 @@ export default defineConfig({
       use: { browserName: "webkit", screenshot: "off" },
     },
   ],
-  webServer: {
-    command: "node scripts/serve.mjs",
-    url: origin + base,
-    timeout: 15_000,
-    reuseExistingServer: false,
-    env: { ORCHESTRIX_PORT: String(port) },
-  },
+  webServer: [
+    {
+      command: "node scripts/serve.mjs",
+      url: origin + base,
+      timeout: 15_000,
+      reuseExistingServer: false,
+      env: { ORCHESTRIX_PORT: String(port) },
+    },
+    {
+      command:
+        "node scripts/astro.mjs build --outDir .reports/prelaunch/public-dist && node scripts/serve.mjs",
+      url: `http://127.0.0.1:${port + 1}/`,
+      timeout: 30_000,
+      reuseExistingServer: false,
+      env: {
+        ORCHESTRIX_PORT: String(port + 1),
+        ORCHESTRIX_PUBLICATION: "public-prelaunch",
+        ORCHESTRIX_SERVE_DIR: ".reports/prelaunch/public-dist",
+      },
+    },
+  ],
 });
