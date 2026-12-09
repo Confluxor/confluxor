@@ -68,5 +68,14 @@ internal static class NativeFunding
         int calls = 0;
         check((await Change(Guid.NewGuid(), 3, 11, () => Interlocked.Increment(ref calls) == 1)).Status == 403 &&
             (await store.ReadGlobalFundingAsync(Guid.Empty, 10, default)).Single().Version == 3, "late withdrawal rolls back mutation and audit transaction");
+        var cut = Change(Guid.NewGuid(), 3, 11);
+        var reserve = store.TransactAsync(tx => tx.Acquire(ids[1], "fixture", Guid.NewGuid(), TimeSpan.FromSeconds(30)));
+        await Task.WhenAll(cut, reserve);
+        var final = (await store.ReadAsync()).Accounts.Single(a => a.Definition.Id == global.Id);
+        var serialized = cut.Result.Status == 201 && reserve.Result.Status == SchedulingStatus.Deferred &&
+            final.Reserved == 11 && final.EffectiveLimit == 11 ||
+            cut.Result.Status == 422 && reserve.Result.Status == SchedulingStatus.Applied &&
+            final.Reserved == 22 && final.EffectiveLimit == 100;
+        check(serialized, "concurrent reservation and administrative cut have one consistent serial outcome");
     }
 }
