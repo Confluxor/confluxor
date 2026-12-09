@@ -9,7 +9,6 @@ const pg = new URL('../',migrations);
 const membershipSource=await readFile(new URL('PostgreSqlWorkspaceMembership.cs',pg),'utf8');
 const disclosureSource=await readFile(new URL('PostgreSqlDirectoryDisclosure.cs',pg),'utf8');
 const directorySql=literal(membershipSource,'private static async Task<ImmutableArray<WorkspaceMembership>> ReadDirectoryPageAsync');
-const revalidateSql=literal(disclosureSource,'var current = ImmutableArray.CreateBuilder');
 const personalSql=literal(disclosureSource,'private static async Task<(Guid Workspace, Guid Owner, string Name)?> ReadVisiblePersonalAsync');
 const history = await readFile(new URL('MigrationHistorySql.cs', migrations),'utf8');
 const boundary = await readFile(new URL('PortableBoundarySql.cs', migrations),'utf8');
@@ -93,10 +92,14 @@ for (const portable of [false,true]) {
             await db.query(update,[ws,guest,2,1,actor]);
             check(await personal(guest,[ws]),[[ws,actor,'Personal workspace']]);
             check(await personal(guest,[]),[]);
+            const newlyVisible = '00000000-0000-0000-0000-000000000001';
+            await db.query(member,[newlyVisible,actor]);
+            const firstId = await rows(directorySql,[actor,'00000000-0000-0000-0000-000000000000',1,0,1]);
+            check(firstId.map(row=>row[0]),[newlyVisible]);
+            check((await dir(actor)).map(row=>row[0]),[newlyVisible,ws]);
             await db.query(update,[ws,actor,2,2,actor]);
-            const latest=await rows(revalidateSql,[actor,firstPage.map(row=>row[0])]);
-            check(latest.map(row=>[row[0],row[3]]),[[ws,2]]);
-            check(await dir(actor),[]);
+            check((await dir(actor)).map(row=>row[0]),[newlyVisible]);
+            check(await personal(actor,[newlyVisible]),[]);
             check(await personal(actor,[ws]),[]);
         } finally {await db.exec('ROLLBACK');}
         const verifyRows='SELECT workspace_id,owner_id,operation_id,receipt_id,display_name FROM orchestration.personal_workspace';

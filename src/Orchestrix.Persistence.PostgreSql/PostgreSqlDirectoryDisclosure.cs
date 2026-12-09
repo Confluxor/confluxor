@@ -25,16 +25,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceDirec
             if (currentIdentity())
             {
                 Guid[] ids = original.Select(member => member.Workspace).ToArray();
-                var current = ImmutableArray.CreateBuilder<WorkspaceMembership>();
-                using (var command = db.Command("""
-                    SELECT w.id,m.revision,m.member_role,m.member_status FROM unnest($2::uuid[]) w(id)
-                    JOIN LATERAL (SELECT revision,member_role,member_status FROM orchestration.workspace_membership_events
-                        WHERE workspace_id=w.id AND principal_id=$1 ORDER BY revision DESC LIMIT 1) m ON true
-                    ORDER BY w.id
-                    """, Uuid(actor), Ids(ids)))
-                await using (var reader = await command.ExecuteReaderAsync(ct))
-                    while (await reader.ReadAsync(ct)) current.Add(new(reader.GetGuid(0), actor, reader.GetInt64(1),
-                        (WorkspaceRole)reader.GetInt16(2), (MembershipStatus)reader.GetInt16(3)));
+                // A newly visible workspace can sort into this page without changing any
+                // previously returned row. Re-read the whole same principal/cursor/limit.
+                var current = await ReadDirectoryPageAsync(db, actor, after, maximumRows, ct);
                 if (!original.SequenceEqual(current)) status = SchedulingStatus.Conflict;
                 else
                 {
