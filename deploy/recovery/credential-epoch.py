@@ -44,6 +44,22 @@ def backend_proofs(path, pin, expected, generation):
             raise ValueError("credential proof did not demonstrate all backend conditions")
 
 
+def require_completed_login_cutover(root, state, operation):
+    prefix = f"credential-{state['generation']}-postgres-login-"
+    paths = {name: root / (prefix + name + ".json") for name in ("activate", "rollback")}
+    if not any(rotation.present(path) for path in paths.values()):
+        return  # Existing independently operated credential backends supply their own proof.
+    if operation == "activate" and rotation.present(paths["rollback"]):
+        raise ValueError("a rollback superseded the pending PostgreSQL cutover")
+    receipt = storage.load(paths[operation])
+    storage.expect(receipt, ("version", "epoch", "approval", "direction", "target", "confirmed"))
+    storage.digest(receipt["approval"])
+    storage.digest(receipt["target"])
+    if (receipt["epoch"] != seal(state) or receipt["direction"] != operation or
+            type(receipt["confirmed"]) is not int or receipt["confirmed"] != 3):
+        raise ValueError("PostgreSQL cutover has an unconfirmed backend operation")
+
+
 def publish(root, state):
     # Each exact transition has its own durable checkpoint. If publication is interrupted,
     # replay checks the retained checkpoint before publishing the same state.
@@ -86,6 +102,7 @@ def operate(args):
         else:
             if state["phase"] != "fenced" or state["generation"] != generation:
                 raise ValueError("cutover must follow the acknowledged fence")
+            require_completed_login_cutover(root, state, args.operation)
             expected = state["artifacts"] if args.operation == "activate" else state["priorArtifacts"]
             if artifacts != expected:
                 raise ValueError("the credential artifacts differ from the fenced cutover or rollback")

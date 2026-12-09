@@ -1,0 +1,107 @@
+-- A single scoped command per retained epoch phase. Inputs are public version
+-- references and catalog identities. No server verifier is returned to psql.
+SET search_path TO pg_catalog;
+SET lock_timeout TO '5s';
+SET statement_timeout TO '125s';
+SET synchronous_commit TO on;
+SELECT 1 / CASE WHEN current_setting('server_version_num')::int BETWEEN 170000 AND 179999
+  AND inet_client_addr() IS NULL AND system_user = :'operator' AND NOT pg_is_in_recovery()
+  AND (SELECT system_identifier::text FROM pg_control_system()) = :'cluster'
+  AND current_database() = :'database' AND (SELECT oid FROM pg_database WHERE datname = current_database()) = :'databaseOid'::oid
+  AND session_user = :'admin' AND current_user = session_user
+  AND pg_try_advisory_lock(1729481526, hashtext(:'role'))
+  THEN 1 ELSE 0 END;
+
+-- The operator exclusively controls this cluster's credential store. These
+-- views exist only in this client session. Runtime and staging roles must
+-- never be able to assume another role, or be assumed by an application role.
+CREATE TEMP VIEW login_scope AS
+ SELECT r.oid AS role_oid, r.rolname AS role_name, r.rolcanlogin AS enabled,
+        r.rolpassword = b.rolpassword AS has_previous, r.rolpassword = a.rolpassword AS has_replacement
+   FROM pg_authid r, pg_authid b, pg_authid a
+  WHERE (r.oid,r.rolname) = (:'roleOid'::oid,:'role'::name)
+    AND (b.oid,b.rolname) = (:'beforeOid'::oid,:'before'::name)
+    AND (a.oid,a.rolname) = (:'afterOid'::oid,:'after'::name)
+    AND NOT b.rolcanlogin AND NOT a.rolcanlogin AND b.rolpassword <> a.rolpassword
+    AND b.rolpassword LIKE 'SCRAM-SHA-256$%' AND a.rolpassword LIKE 'SCRAM-SHA-256$%'
+    AND NOT EXISTS (SELECT FROM pg_authid t WHERE t.oid IN (r.oid,b.oid,a.oid)
+       AND (t.rolsuper OR t.rolcreaterole OR t.rolcreatedb OR t.rolreplication OR t.rolbypassrls))
+    AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE
+       m.member IN (r.oid,b.oid,a.oid) OR m.roleid IN (r.oid,b.oid,a.oid))
+    AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE owner = r.rolname)
+    AND NOT EXISTS (SELECT FROM pg_stat_activity s WHERE s.usesysid = r.oid AND s.datid IS DISTINCT FROM :'databaseOid'::oid);
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE has_previous OR has_replacement) THEN 1 ELSE 0 END;
+
+\if :withdraw
+BEGIN;
+LOCK TABLE pg_catalog.pg_authid, pg_catalog.pg_auth_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE has_previous OR has_replacement) THEN 1 ELSE 0 END;
+ALTER ROLE :"role" NOLOGIN;
+COMMIT;
+BEGIN;
+-- The signal executes with the exact application role's permissions. A
+-- vanished or recycled PID belonging to another principal cannot be signalled.
+SET LOCAL ROLE :"role";
+SELECT 1 / CASE WHEN pg_terminate_backend(pid, 5000) THEN 1 ELSE 0 END
+  FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid AND datid = :'databaseOid'::oid AND backend_type = 'client backend';
+COMMIT;
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled)
+  AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid) THEN 1 ELSE 0 END;
+\elif :replace
+BEGIN;
+LOCK TABLE pg_catalog.pg_authid, pg_catalog.pg_auth_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled AND (has_previous OR has_replacement))
+  AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid)
+  AND current_setting('shared_preload_libraries') = '' AND current_setting('session_preload_libraries') = ''
+  AND current_setting('local_preload_libraries') = '' THEN 1 ELSE 0 END;
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_duration_statement = -1;
+SET LOCAL log_min_duration_sample = -1;
+SET LOCAL log_transaction_sample_rate = 0;
+SET LOCAL log_statement_sample_rate = 0;
+SET LOCAL log_duration = off;
+SET LOCAL log_statement_stats = off;
+SET LOCAL log_parser_stats = off;
+SET LOCAL log_planner_stats = off;
+SET LOCAL log_executor_stats = off;
+SET LOCAL log_min_error_statement = 'panic';
+SET LOCAL log_min_messages = 'panic';
+SET LOCAL track_activities = off;
+SET LOCAL debug_print_parse = off;
+SET LOCAL debug_print_rewritten = off;
+SET LOCAL debug_print_plan = off;
+SELECT set_config('orchestrix.staged_oid', :'afterOid', true);
+DO $replace$
+DECLARE
+    target name;
+    staged text;
+BEGIN
+    SELECT role_name INTO STRICT target FROM pg_temp.login_scope WHERE NOT enabled;
+    SELECT rolpassword INTO STRICT staged FROM pg_authid WHERE oid = current_setting('orchestrix.staged_oid')::oid;
+    EXECUTE format('ALTER ROLE %I PASSWORD %L', target, staged);
+END
+$replace$;
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE NOT enabled AND has_replacement) THEN 1 ELSE 0 END;
+COMMIT;
+\elif :admit
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE has_replacement) THEN 1 ELSE 0 END;
+SELECT NOT enabled AS must_enable FROM pg_temp.login_scope \gset
+\if :must_enable
+-- Let authentication exchanges that started before the replacement expire
+-- while LOGIN is still fenced. Longer configured windows require a separate
+-- qualified procedure; never shorten a server authentication timeout.
+SELECT 1 / CASE WHEN setting::int BETWEEN 1 AND 120 AND unit = 's' THEN 1 ELSE 0 END
+  FROM pg_settings WHERE name = 'authentication_timeout';
+SELECT pg_sleep(setting::int + 1) FROM pg_settings WHERE name = 'authentication_timeout';
+BEGIN;
+LOCK TABLE pg_catalog.pg_authid, pg_catalog.pg_auth_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE has_replacement AND NOT enabled)
+  AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid = :'roleOid'::oid) THEN 1 ELSE 0 END;
+ALTER ROLE :"role" LOGIN;
+COMMIT;
+\endif
+SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE enabled AND has_replacement) THEN 1 ELSE 0 END;
+\else
+SELECT 1/0;
+\endif
+\echo ORCHESTRIX_LOGIN_PHASE_CONFIRMED

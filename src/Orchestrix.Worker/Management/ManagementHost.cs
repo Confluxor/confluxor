@@ -75,6 +75,8 @@ public static class ManagementHost
                 throw new InvalidOperationException("Clarification requires verified API identity.");
             if (databaseEnabled && scheduling is not null)
                 throw new InvalidOperationException("Select one clarification storage source.");
+            if (!databaseEnabled && (epoch?.Selects("postgres-login") == true || epoch?.Selects("postgres-trust") == true))
+                throw new InvalidOperationException("The selected PostgreSQL credential epoch requires a database.");
             await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database);
             if (eligibility is not null && (identity?.Owner is null || scheduling is not PostgreSqlOrchestrationPersistence))
@@ -587,6 +589,15 @@ public static class ManagementHost
         var secretDirectory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY");
         var windowsDirectory = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY");
         var password = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_PASSWORD");
+        if (epoch?.Selects("postgres-login") == true)
+        {
+            if (password is not null || (secretDirectory is null) == (windowsDirectory is null))
+                throw new InvalidOperationException("A PostgreSQL login epoch requires one versioned private credential directory.");
+            using var approved = epoch.OpenApprovedPublicArtifact("postgres-login", AbsolutePath("DB_LOGIN_REFERENCE"), 512);
+            var version = PostgreSqlLoginEpoch.ReadVersion(approved, database, login);
+            if (secretDirectory is not null) secretDirectory = Path.Combine(secretDirectory, version);
+            if (windowsDirectory is not null) windowsDirectory = Path.Combine(windowsDirectory, version);
+        }
         if (windowsService && windowsDirectory is null)
             throw new InvalidOperationException("The Windows service requires a private database credential directory.");
         if (windowsDirectory is not null)
@@ -595,7 +606,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Select one management database credential source.");
             if (!OperatingSystem.IsWindows())
                 throw new InvalidOperationException("The Windows database credential backend is unavailable.");
-            password = WindowsManagementStorage.LoadDatabasePassword(AbsolutePath("WINDOWS_DB_SECRET_DIRECTORY"), rehearsal);
+            password = WindowsManagementStorage.LoadDatabasePassword(windowsDirectory, rehearsal);
         }
         if (secretDirectory is not null)
         {
