@@ -1,5 +1,6 @@
 using Orchestrix.Core;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 using System.Text.Json;
 
 internal static class SchedulerFunding
@@ -34,6 +35,10 @@ internal static class SchedulerFunding
             check(lease.Status == SchedulingStatus.Applied && tx.Snapshot.Accounts.All(a => a.Reserved == (a.Definition.Resource == key ? 11 : 1) && a.Consumed == 0 && a.Definition.Limit == 100),
                 kind + " actual scheduler reserves against both immutable accounts");
             _ = new SchedulingTransaction(tx.Snapshot, now);
+            var signals = EvidenceProjection.Capacity(new(new(Guid.NewGuid(),Guid.NewGuid())),rows[0] with { ManagedCeiling=30 },
+                1, now, new(kind, Currency:1)).ToArray();
+            check(signals.Single(s=>s.Signal==Signal.CapacityLimit).Value==30 && rows[0].Definition.Limit==100 &&
+                signals.Single(s=>s.Signal==Signal.CapacityReserved).Value==0, kind+" telemetry reflects the effective limit, retaining observed liabilities");
             var old = JsonSerializer.Serialize(new CapacityAccount(global, 0, 0));
             check(!old.Contains("ManagedCeiling") && !old.Contains("EffectiveLimit"), kind + " original snapshot shape retained without override");
         }
