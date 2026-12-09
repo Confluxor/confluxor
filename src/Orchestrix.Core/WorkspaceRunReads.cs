@@ -10,6 +10,12 @@ public interface IWorkspaceRunReader
         CancellationToken token);
 }
 
+public interface IWorkspaceQuestionPageReader : IWorkspaceRunReader
+{
+    Task<WorkspaceResourceObservation<ImmutableArray<ClarificationEvent>>> ObserveQuestionPageAsync(
+        Guid workspace, Guid actor, Guid after, int limit, CancellationToken token);
+}
+
 public sealed record WorkspaceRunEvidence(ScheduledJob Job, ScheduledStepInputs Inputs, BacklogItem VisibleTask,
     bool InvalidOutput, bool FailedVerification)
 {

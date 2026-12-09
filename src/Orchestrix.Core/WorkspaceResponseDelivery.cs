@@ -61,6 +61,14 @@ public abstract record WorkspaceProjection
             SchedulerResource(Version, Until);
         public sealed record BacklogTask(Guid Workspace, Guid Task, long Version, DateTimeOffset? Until) :
             SchedulerResource(Version, Until);
+        public sealed record Runs(Guid Workspace, Guid? Task, Guid After, int Limit, long Version, DateTimeOffset? Until)
+            : SchedulerResource(Version, Until);
+        public sealed record Questions(Guid Workspace, Guid After, int Limit, long Version, DateTimeOffset? Until)
+            : SchedulerResource(Version, Until);
+        public sealed record Sources(Guid Workspace, Guid? AfterConnection, string? AfterContainer, int Limit, long Version)
+            : SchedulerResource(Version, null);
+        public sealed record Mappings(WorkSourceKey Key, string? AfterAccount, int Limit, long Version)
+            : SchedulerResource(Version, null);
         public enum SourceKind { Checkpoint, History, SyncReceipt }
         public sealed record Source(WorkSourceKey Key, SourceKind Kind, long Version) : SchedulerResource(Version, null);
     }

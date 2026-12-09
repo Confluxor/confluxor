@@ -32,12 +32,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceResou
                 Guid.TryParse(question.Scope.Workspace, out var id) ? id : Guid.Empty,
             WorkspaceProjection.SchedulerResource.BacklogPage page => page.Workspace,
             WorkspaceProjection.SchedulerResource.BacklogTask task => task.Workspace,
+            WorkspaceProjection.SchedulerResource.Runs runs => runs.Workspace,
+            WorkspaceProjection.SchedulerResource.Questions questions => questions.Workspace,
+            WorkspaceProjection.SchedulerResource.Sources sources => sources.Workspace,
+            WorkspaceProjection.SchedulerResource.Mappings mappings => mappings.Key.Workspace,
             WorkspaceProjection.SchedulerResource.Source source => source.Key.Workspace,
             _ => (Guid?)null
         };
         if (workspace is { } bound &&
             (bound == Guid.Empty || await CurrentMembershipAsync(db, bound, actor, ct) is not { Status: MembershipStatus.Active } member ||
-                resource is WorkspaceProjection.SchedulerResource.Source && member.Role != WorkspaceRole.Administrator))
+                resource is (WorkspaceProjection.SchedulerResource.Source or WorkspaceProjection.SchedulerResource.Sources or
+                    WorkspaceProjection.SchedulerResource.Mappings) && member.Role != WorkspaceRole.Administrator))
             return SchedulingStatus.Denied;
 
         return await SchedulingRevisionAsync(db, ct) == resource.SchedulerVersion

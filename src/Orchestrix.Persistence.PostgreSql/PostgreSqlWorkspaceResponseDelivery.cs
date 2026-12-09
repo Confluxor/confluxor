@@ -35,6 +35,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 $"question:read/{q.Job:N}/{q.RequireMembership}/{q.Scope.Workspace.Length}:{q.Scope.Workspace}/{q.Scope.Task.Length}:{q.Scope.Task}/{q.Scope.Revision.Length}:{q.Scope.Revision}"),
             WorkspaceProjection.SchedulerResource.BacklogPage p => FormattableString.Invariant($"workspace:read/backlog/{p.Workspace:N}/{p.After:N}/{p.Limit}"),
             WorkspaceProjection.SchedulerResource.BacklogTask b => $"workspace:read/backlog/{b.Workspace:N}/{b.Task:N}",
+            WorkspaceProjection.SchedulerResource.Runs r => FormattableString.Invariant($"workflow:run/list/{r.Workspace:N}/{r.Task:N}/{r.After:N}/{r.Limit}/{r.Version}"),
+            WorkspaceProjection.SchedulerResource.Questions q => FormattableString.Invariant($"question:read/list/{q.Workspace:N}/{q.After:N}/{q.Limit}/{q.Version}"),
+            WorkspaceProjection.SchedulerResource.Sources s => FormattableString.Invariant(
+                $"workspace:admin/work-sources/{s.Workspace:N}/{s.AfterConnection:N}/{s.AfterContainer?.Length}:{s.AfterContainer}/{s.Limit}/{s.Version}"),
+            WorkspaceProjection.SchedulerResource.Mappings m => FormattableString.Invariant(
+                $"workspace:admin/work-source-mappings/{m.Key.Workspace:N}/{m.Key.Connection:N}/{m.Key.Container.Length}:{m.Key.Container}/{m.AfterAccount?.Length}:{m.AfterAccount}/{m.Limit}/{m.Version}"),
             WorkspaceProjection.SchedulerResource.Source s => FormattableString.Invariant(
                 $"workspace:admin/work-source/{s.Key.Workspace:N}/{s.Key.Connection:N}/{s.Key.Container.Length}:{s.Key.Container}/{s.Kind}"),
             WorkspaceProjection.RegisteredRun r => FormattableString.Invariant($"workflow:run/{r.View.Workspace:N}/{r.View.TaskId:N}/{r.View.Run:N}/{r.View.RegisteredRevision}/{r.View.Version}/{r.View.HistoryVersion}/{r.View.Page?.AfterVersion}/{r.View.Page?.Limit}"),
@@ -66,6 +72,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource.Clarification q when q.RequireMembership && Guid.TryParse(q.Scope.Workspace, out var id) => id,
             WorkspaceProjection.SchedulerResource.BacklogPage p => p.Workspace,
             WorkspaceProjection.SchedulerResource.BacklogTask b => b.Workspace,
+            WorkspaceProjection.SchedulerResource.Runs r => r.Workspace,
+            WorkspaceProjection.SchedulerResource.Questions q => q.Workspace,
+            WorkspaceProjection.SchedulerResource.Sources s => s.Workspace,
+            WorkspaceProjection.SchedulerResource.Mappings m => m.Key.Workspace,
             WorkspaceProjection.SchedulerResource.Source s => s.Key.Workspace,
             WorkspaceProjection.RegisteredRun r => r.View.Workspace,
             WorkspaceProjection.EngineeringRead e => e.Binding.Workspace,
@@ -95,7 +105,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 => GovernanceRule.FinancialAuthority,
             WorkspaceProjection.ProviderPolicy or WorkspaceProjection.ProviderDelegationAdmin or WorkspaceProjection.DelegatedProviderRead
                 => GovernanceRule.RouteScope,
-            WorkspaceProjection.SchedulerResource.Clarification => GovernanceRule.ClarificationAuthority,
+            WorkspaceProjection.SchedulerResource.Runs => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.SchedulerResource.Questions or WorkspaceProjection.SchedulerResource.Clarification
+                => GovernanceRule.ClarificationAuthority,
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             WorkspaceProjection.TeamCreation => GovernanceRule.WorkspaceAuthorization,
             WorkspaceProjection.OutcomeReport or WorkspaceProjection.OutcomeMutationReceipt => GovernanceRule.OutcomeReporting,
