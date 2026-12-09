@@ -7,7 +7,7 @@ public sealed record WorkspaceProviderPolicy(Guid Workspace, long Revision, Guid
     ImmutableArray<string> AllowedProviderRefs, string InstallationRevision)
 {
     public static bool ValidProvider(string? value) => value is { Length: > 0 and <= 128 } &&
-        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+        char.IsAsciiLetterOrDigit(value[0]) && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/');
 
     public static bool ValidProviders(ImmutableArray<string> providers) => !providers.IsDefault &&
         providers.Length <= 64 && providers.All(ValidProvider) &&

@@ -3,6 +3,7 @@ using Orchestrix.Core;
 using Orchestrix.Core.Context;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
+using Orchestrix.Worker.Management;
 
 internal static class RuntimeChecks
 {
@@ -44,7 +45,7 @@ internal static class RuntimeChecks
 
         var factories = 0;
         await using var registry = new ProviderRegistry();
-        foreach (var provider in new[] { "primary", "alternate" })
+        foreach (var provider in new[] { "primary", "alternate", "catalog:team/fixture" })
         {
             registry.Register(new(provider,
                 ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty.Add(ExecutionMode.PureInference, CapabilitySupport.Supported),
@@ -56,6 +57,10 @@ internal static class RuntimeChecks
                 Funding = ExecutionFunding.Local, InferenceLocation = InferenceLocation.InsideDeployment
             }, true, _ => { factories++; throw new InvalidOperationException("Never initialize a provider during admission."); });
         }
+        var configuration = ManagementOperationalConfiguration.Read(_ => null);
+        var envelope = WorkspaceProviderPolicyApi.FromInstallation(registry, new string('a', 64), configuration, null);
+        check(envelope.Eligible.SequenceEqual(["alternate", "catalog:team/fixture", "primary"]) && factories == 0,
+            "installed namespaced provider joins the policy envelope without invoking an adapter");
         var admission = new EngineeringWorkflowAdmission(scheduler, registry, new Quote(now));
         Task<SchedulingResult> Admit(Guid run, string provider, Guid? fallback = null) =>
             admission.EnqueueAsync(workspace, task.Id, engineer,

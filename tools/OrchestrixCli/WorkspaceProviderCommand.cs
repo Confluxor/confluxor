@@ -12,7 +12,8 @@ internal static class WorkspaceProviderCommand
             revision is < 0 or long.MaxValue || installation.Length != 64 || !installation.All(char.IsAsciiHexDigitLower) ||
             providers.Length > 64 || providers.Distinct(StringComparer.Ordinal).Count() != providers.Length ||
             providers.Any(provider => provider.Length is < 1 or > 128 ||
-                !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+                !char.IsAsciiLetterOrDigit(provider[0]) ||
+                !provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/')))
             throw new ArgumentException("Invalid workspace provider restriction.");
         using var bytes = new MemoryStream();
         using (var writer = new Utf8JsonWriter(bytes))

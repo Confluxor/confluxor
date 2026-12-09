@@ -48,7 +48,7 @@ try
     }
     Activate();
 
-    var baseline = new WorkspaceProviderPolicyApi.Baseline(new string('a', 64), ["fixture"]);
+    var baseline = new WorkspaceProviderPolicyApi.Baseline(new string('a', 64), ["fixture", "catalog:team/fixture"]);
     var store = new ApiStore(actor, workspace);
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
@@ -111,6 +111,11 @@ try
     Check(await cli.ExecuteAsync(["workspace", "restrict-providers", Guid.NewGuid().ToString("D"), "1", baseline.Revision],
         true, true) == 0 && store.Policy is { Revision: 2, AllowedProviderRefs.IsEmpty: true },
         "CLI sends an explicit empty provider list through the same mutation endpoint");
+    Check(await cli.ExecuteAsync(["workspace", "restrict-providers", Guid.NewGuid().ToString("D"), "2", baseline.Revision,
+        "catalog:team/fixture"], true, true) == 0 && store.Policy?.AllowedProviderRefs.SequenceEqual(["catalog:team/fixture"]) == true,
+        "CLI sends the namespaced provider as an opaque JSON value through the scoped HTTP route");
+    Check((await Send(workspace, command: Change(3, ["/unqualified"]))).Status == 400,
+        "an identifier starting with a separator cannot enter the workspace policy");
     Activate(DateTimeOffset.UtcNow.AddSeconds(-2));
     Check((await Send(workspace)).Status == 404 && (await Send(workspace, command: Change(2, []))).Status == 404,
         "expired installation delegation cannot read or mutate");
@@ -159,6 +164,8 @@ sealed class ApiStore(Guid administrator, Guid team) : IWorkspaceProviderPolicie
         if (!Authorized(workspace, actor, current)) return Task.FromResult<WorkspaceProviderPolicyResult>(new(404));
         if (change.ExpectedRevision != (Policy?.Revision ?? 0) || change.ExpectedInstallationRevision != installationRevision)
             return Task.FromResult<WorkspaceProviderPolicyResult>(new(409));
+        if (change.AllowedProviderRefs.Except(installationProviders, StringComparer.Ordinal).Any())
+            return Task.FromResult<WorkspaceProviderPolicyResult>(new(422));
         Changes++;
         Policy = new(workspace, change.ExpectedRevision + 1, change.Operation, change.AllowedProviderRefs, installationRevision);
         return Task.FromResult<WorkspaceProviderPolicyResult>(new(200, Policy));
