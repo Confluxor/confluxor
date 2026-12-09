@@ -64,6 +64,7 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
     private readonly ActivityListener listener;
     private readonly Meter meter = new("Orchestrix.Operations", "1");
     private readonly HttpClient? exporter;
+    private readonly Func<bool>? currentExport;
     private readonly long start = Stopwatch.GetTimestamp();
     private long previousTick, authenticationDenials, authorizationDenials;
     private double? previousCpu;
@@ -76,9 +77,10 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
 
     internal RuntimeTelemetry(RuntimeTelemetryConfiguration config, string state, int workers,
         PostgreSqlConnectionSource? database, IOperationalEventDeliveryStore? delivery, Func<ProviderObservation[]> qualifications,
-        HttpMessageHandler? exportTransport = null)
+        HttpMessageHandler? exportTransport = null, Func<bool>? currentExport = null)
     {
         this.config = config;
+        this.currentExport = currentExport;
         historyCache = new(config.Deployment);
         this.state = Path.Combine(state, "operations-v1.json");
         this.database = database;
@@ -89,6 +91,8 @@ internal sealed partial class RuntimeTelemetry : BackgroundService
         if (config.Export is not null)
         {
             if (delivery is null) throw new InvalidDataException("Workspace export requires durable evidence storage.");
+            if (currentExport != null && delivery is not IGovernanceDecisionJournal)
+                throw new InvalidDataException("Stock export requires the mandatory decision journal.");
             try { ReadQuarantine(); }
             catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
             { rejectedThrough = long.MaxValue; }

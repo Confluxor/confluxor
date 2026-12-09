@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -93,7 +92,6 @@ internal sealed partial class RuntimeTelemetry
         if (batch.Events.IsEmpty) return false;
         if (rejectedThrough.HasValue && batch.Events[0].Sequence <= rejectedThrough)
             throw new ReceiverRejection();
-        var observed = Nanos(DateTimeOffset.UtcNow);
         var records = batch.Events.Select(e =>
         {
             if (e.Workspace != target.Workspace || e.SchemaVersion != 1 || e.Sequence <= batch.Cursor ||
@@ -116,7 +114,7 @@ internal sealed partial class RuntimeTelemetry
             if (e.LeaseEpoch is {} epoch) attrs.Add(Attribute("orchestrix.lease_epoch", epoch.ToString(CultureInfo.InvariantCulture)));
             if (e.State is {} stateCode) attrs.Add(Attribute("orchestrix.state", stateCode.ToString(CultureInfo.InvariantCulture)));
             if (e.Reason is {} reason) attrs.Add(Attribute("orchestrix.reason", reason.ToString(CultureInfo.InvariantCulture)));
-            return new { timeUnixNano = Nanos(e.ObservedAt), observedTimeUnixNano = observed,
+            return new { timeUnixNano = Nanos(e.ObservedAt), observedTimeUnixNano = Nanos(e.PersistedAt),
                 traceId = e.TraceId, spanId = e.SpanId, body = new { stringValue = e.Kind }, attributes = attrs };
         }).ToArray();
         var payload = new { resourceLogs = new[] { new {
@@ -141,20 +139,26 @@ internal sealed partial class RuntimeTelemetry
 
     private async Task SendAsync(string signal, string rejectionField, object payload, CancellationToken token)
     {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web);
         if (delivery is not IGovernanceDecisionJournal journal)
         {
-            await SendToReceiverAsync(signal, rejectionField, payload, token);
+            await SendToReceiverAsync(signal, rejectionField, bytes, token);
             return;
         }
         var target = config.Export!;
         var endpoint = new Uri(target.Endpoint, "v1/" + signal);
-        var content = Convert.ToHexStringLower(SHA256.HashData(
-            JsonSerializer.SerializeToUtf8Bytes(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        var content = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var policy = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
             $"operational-delivery-v1\n{config.Deployment:D}\n{target.Workspace:D}\n{target.Destination:D}\n{endpoint.AbsoluteUri}"))));
         var request = Guid.NewGuid();
+        if (currentExport?.Invoke() == false)
+        {
+            await Record(GovernanceOutcome.Denied, token);
+            throw new InvalidOperationException("Export declaration or credential epoch was withdrawn.");
+        }
         await Record(GovernanceOutcome.Allowed, token);
-        try { await SendToReceiverAsync(signal, rejectionField, payload, token); }
+        await Record(GovernanceOutcome.Unconfirmed, token);
+        try { await SendToReceiverAsync(signal, rejectionField, bytes, token); }
         catch (Exception error)
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -171,9 +175,38 @@ internal sealed partial class RuntimeTelemetry
             outcome == GovernanceOutcome.Denied ? SecurityDecision.AuthorityDenied : SecurityDecision.AuthorityAllowed, ct);
     }
 
-    private async Task SendToReceiverAsync(string signal, string rejectionField, object payload, CancellationToken token)
+    private sealed class ScopedExportContent : HttpContent
     {
-        using var response = await exporter!.PostAsJsonAsync(new Uri(config.Export!.Endpoint, "v1/" + signal), payload, token);
+        private readonly ReadOnlyMemory<byte> payload;
+        private readonly Func<bool>? current;
+        internal ScopedExportContent(byte[] bytes, Func<bool>? current)
+        {
+            payload=bytes;
+            this.current=current;
+            Headers.ContentType=new MediaTypeHeaderValue("application/json") { CharSet="utf-8" };
+        }
+
+        protected override bool TryComputeLength(out long length) { length=payload.Length; return true; }
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token)
+        {
+            for (var offset=0; offset<payload.Length;)
+            {
+                token.ThrowIfCancellationRequested();
+                if (current?.Invoke()==false) throw new IOException("Export authority was withdrawn before payload transfer.");
+                var count=Math.Min(64*1024,payload.Length-offset);
+                await stream.WriteAsync(payload.Slice(offset,count),token);
+                offset+=count;
+            }
+        }
+    }
+
+    private async Task SendToReceiverAsync(string signal, string rejectionField, byte[] payload, CancellationToken token)
+    {
+        using var body = new ScopedExportContent(payload,currentExport);
+        if (currentExport?.Invoke() == false) throw new InvalidOperationException("Export authority was withdrawn.");
+        using var response = await exporter!.PostAsync(new Uri(config.Export!.Endpoint, "v1/" + signal), body, token);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or
             HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)
             throw new ReceiverRejection();

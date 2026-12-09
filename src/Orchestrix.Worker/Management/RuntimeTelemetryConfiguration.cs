@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 
 namespace Orchestrix.Worker.Management;
@@ -20,12 +21,35 @@ internal sealed record RuntimeTelemetryConfiguration(int Version, int SampleSeco
         RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true
     };
 
-    internal static RuntimeTelemetryConfiguration Load(string file)
+    internal static RuntimeTelemetryConfiguration Load(string file) => Load(file, out _);
+
+    internal static RuntimeTelemetryConfiguration Load(string file, out Func<bool> current)
     {
         if (!Path.IsPathFullyQualified(file)) throw new InvalidDataException("Observability requires an absolute profile path.");
-        using var input = File.OpenRead(file);
-        if (input.Length > 8192) throw new InvalidDataException("Observability profile too large.");
-        var cfg = JsonSerializer.Deserialize<RuntimeTelemetryConfiguration>(input, Json);
+        byte[] ReadProfile()
+        {
+            using var input = File.OpenRead(file);
+            if (input.Length is < 1 or > 8192) throw new InvalidDataException("Observability profile size is invalid.");
+            var bytes = new byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            if (input.ReadByte() != -1) throw new InvalidDataException("Observability profile changed during read.");
+            return bytes;
+        }
+        var original = ReadProfile();
+        var digest = SHA256.HashData(original);
+        var retired = 0;
+        current = () =>
+        {
+            if (Volatile.Read(ref retired) != 0) return false;
+            try
+            {
+                if (CryptographicOperations.FixedTimeEquals(digest,SHA256.HashData(ReadProfile()))) return Volatile.Read(ref retired)==0;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            Interlocked.Exchange(ref retired,1);
+            return false;
+        };
+        var cfg = JsonSerializer.Deserialize<RuntimeTelemetryConfiguration>(original, Json);
         if (cfg is not { Version: 1, SampleSeconds: >= 1 and <= 3600, HistorySamples: >= 2 and <= 1024,
             TraceCapacity: >= 16 and <= 4096, RetentionDays: >= 1 and <= 365, BatchSize: >= 1 and <= 512 } ||
             cfg.TraceSamplePercent is < 0 or > 100 || cfg.NotificationDestination is not ("local-inbox" or "local-log") ||
