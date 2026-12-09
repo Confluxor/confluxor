@@ -266,8 +266,8 @@ public static class ManagementHost
             builder.Services.AddRouting();
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
             if (epoch is not null)
-                builder.Services.AddHostedService(services => new CredentialEpochMonitor(epoch,
-                    services.GetRequiredService<IHostApplicationLifetime>(), database is null ? null : database.WithdrawPool));
+                builder.Services.AddHostedService(services => PostgreSqlRuntimeEpoch.Monitor(epoch,
+                    services.GetRequiredService<IHostApplicationLifetime>(), database));
             if (scheduling is PostgreSqlOrchestrationPersistence fundedStorage)
                 builder.Services.AddHostedService(_ => new FundingWaiterMaintenance(fundedStorage));
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
@@ -569,7 +569,7 @@ public static class ManagementHost
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(2));
-            await using var connection = await database.OpenConnectionAsync(timeout.Token);
+            await using var checkout = await database.OpenRuntimeCheckoutAsync(timeout.Token);
             return true;
         }
         catch (Exception error) when (error is NpgsqlException or InvalidOperationException or
@@ -726,23 +726,7 @@ public static class ManagementHost
             },
             ApplicationName = "Orchestrix Management"
         };
-        if (epoch?.Selects("postgres-trust") != true)
-            return new(options, password ?? "", epoch is null ? null : epoch.Current);
-        if (rehearsal || rootFile is null)
-            throw new InvalidOperationException("A PostgreSQL trust epoch requires its approved VerifyFull root bundle.");
-        var roots = new X509Certificate2Collection();
-        try
-        {
-            using var approved = epoch.OpenApprovedPublicArtifact("postgres-trust", rootFile, 256 * 1024);
-            using var pem = new StreamReader(approved, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
-            roots.ImportFromPem(pem.ReadToEnd());
-            return new(options, password ?? "", epoch.Current, roots);
-        }
-        catch
-        {
-            foreach (var root in roots) root.Dispose();
-            throw;
-        }
+        return PostgreSqlRuntimeEpoch.Create(options,password ?? "",epoch);
     }
 
     private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)

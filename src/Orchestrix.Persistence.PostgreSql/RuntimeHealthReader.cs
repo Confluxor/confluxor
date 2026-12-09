@@ -15,7 +15,8 @@ public static class RuntimeHealthReader
     public static async Task<SchedulerHealth> ReadAsync(PostgreSqlConnectionSource source, string[] providers, CancellationToken token)
     {
         if (providers.Length > 128) throw new ArgumentOutOfRangeException(nameof(providers));
-        await using var connection = await source.OpenConnectionAsync(token);
+        await using var checkout = await source.OpenRuntimeCheckoutAsync(token);
+        var connection = checkout.Connection;
         const string query = """
             SELECT count(*) FILTER (WHERE state IN (0,1)), count(*) FILTER (WHERE lease_expires_at > now()),
                 count(*) FILTER (WHERE state IN (2,3)), count(*) FILTER (WHERE state=8),

@@ -56,7 +56,7 @@ class NativeLogin(DisposablePostgreSqlFixture, unittest.TestCase):
             cls.create_database(database, role+"_owner", role+"_migrator", role)
         project=Path(__file__).with_name("driver")/"NativeCheckout.csproj"
         cls.command("dotnet","build","-m:1","-c","Release",str(project),"--artifacts-path",str(cls.root/"managed"))
-        cls.driver=cls.root/"managed/bin/NativeCheckout/release/NativeCheckout.dll"
+        cls.driver=cls.root/"managed/bin/NativeCheckout/release/Orchestrix.Workflows.Tests.dll"
         cls.psql = Path(cls.tools["psql"]).resolve(strict=True)
         with cls.psql.open("rb") as stream:
             cls.psql_pin = hashlib.file_digest(stream,"sha256").hexdigest()
@@ -127,8 +127,14 @@ class NativeLogin(DisposablePostgreSqlFixture, unittest.TestCase):
                 finally:
                     if held.poll() is None:held.terminate();held.wait(timeout=8)
             self.assertEqual("f",scalar(f"SELECT rolcanlogin FROM pg_roles WHERE rolname='{role}'"))
-            self.assertNotEqual(0,runtime(current,"SELECT 1").returncode)
-            self.assertNotEqual(0,runtime(target,"SELECT 1").returncode)
+            witness = self.command("psql","-X","-qAtw","-h","127.0.0.1","-p",str(self.port),"-U",role+"_migrator","-d",database,
+                "-c","SELECT current_user=session_user AND EXISTS(SELECT FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl AND version='TLSv1.3')",
+                env={**self.env,"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(self.root/"first.pem"),"PGPASSWORD":self.password})
+            self.assertEqual("t",witness.stdout.strip(),"Independent fixture login must succeed on the same TLS endpoint")
+            for denied_password in (current,target):
+                denial = self.command("dotnet",str(self.driver),"checkout",lineage,str(self.port),str(self.root/"first.pem"),
+                                      data=denied_password+"\n",expected=None)
+                self.assertIn(denial.returncode,(4,6),"Only PostgreSQL SQLSTATE 28P01 or 28000 proves login refusal")
             with self.assertRaises(cutover.ReplacementPending):transition()
             with self.assertRaises(ValueError):cutover.epoch.require_completed_login_cutover(folder,state,direction)
             stage(target_version)
@@ -180,6 +186,13 @@ class NativeLogin(DisposablePostgreSqlFixture, unittest.TestCase):
         retire_pooled_connection("second", "first")
         checkout(first,"second",5)
         checkout(first,"first")
+        self.trust_reload(database,role,lineage,first)
+
+    def trust_reload(self,database,role,lineage,password):
+        module = importlib.util.spec_from_file_location("orchestrix_fixture_trust_reload", Path(__file__).with_name("trust_reload.py"))
+        procedure = importlib.util.module_from_spec(module)
+        module.loader.exec_module(procedure)
+        procedure.exercise_trust_reload(self,cutover,database,role,lineage,password)
 
     def test_legacy_physical_withdrawal_interrupted_activation_and_rollback(self):
         self.exercise("engineering_orchestrator_test","orchestrator_test")

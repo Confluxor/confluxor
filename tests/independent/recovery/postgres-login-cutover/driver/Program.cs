@@ -5,7 +5,7 @@ using System.Security.Authentication;
 
 if (args is not [var action,var name,var portText,var root] || !int.TryParse(portText,out var port) ||
     port is < 1024 or > 65535 || !Path.IsPathFullyQualified(root) || !Console.IsInputRedirected ||
-    action is not ("migrate" or "checkout" or "hold") || name is not ("legacy" or "portable")) return 2;
+    action is not ("migrate" or "checkout" or "hold" or "owned" or "standby" or "handshake") || name is not ("legacy" or "portable")) return 2;
 var password = Console.ReadLine();
 if (password is not {Length:64}) return 2;
 var lineage = name == "legacy" ? PostgreSqlMigrationLineage.Legacy : PostgreSqlMigrationLineage.PortableV1;
@@ -15,10 +15,12 @@ var options = new PostgreSqlConnectionOptions(purpose, PostgreSqlTlsMode.VerifyF
 {
     Host = "127.0.0.1", Port = port, Database = identity.Test.Database,
     Username = action == "migrate" ? identity.Test.Migrator : identity.Test.Runtime,
-    RootCertificateFile = root, TransportPolicy = PostgreSqlTransportPolicy.Tls13
+    RootCertificateFile = root, TransportPolicy = PostgreSqlTransportPolicy.Tls13,
+    ApplicationName = action is "owned" or "standby" or "handshake" ? "Orchestrix fixture trust " + action : "Orchestrix fixture SQL"
 };
 try
 {
+    if (action is "owned" or "standby" or "handshake") return await EnrolledCheckout.Run(action,options,password);
     await using var source = new PostgreSqlConnectionSource(options,password);
     if (action == "migrate")
     {
@@ -51,4 +53,5 @@ try
     return 0;
 }
 catch(PostgresException e) when(e.SqlState=="28P01"){return 4;}
+catch(PostgresException e) when(e.SqlState=="28000"){return 6;}
 catch(NpgsqlException e) when(e.GetBaseException() is AuthenticationException || e.InnerException is AuthenticationException){return 5;}
