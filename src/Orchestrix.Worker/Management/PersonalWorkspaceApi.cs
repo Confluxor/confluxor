@@ -25,7 +25,8 @@ internal static class PersonalWorkspaceApi
             if (Owner(context) is not { } actor) return await Refuse(context, null);
             if (context.Request.Query.Count != 0 || context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
             var result = await store.ReadPersonalWorkspaceAsync(actor.PrincipalId, () => Owner(context) == actor, context.RequestAborted);
-            return result != null && Owner(context) == actor ? Results.Json(new BootstrapStatus(result.State, result.Revision, actor.PrincipalId,
+            return result != null && Owner(context) == actor ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapStatus(result),
+                () => Owner(context) == actor, new BootstrapStatus(result.State, result.Revision, actor.PrincipalId,
                 result.PersonalWorkspace, result.ReadinessReceipt), BootstrapJson.Default.BootstrapStatus) : Results.NotFound();
         });
         routes.MapPost("/personal-workspace", async (HttpContext context) =>
@@ -45,7 +46,8 @@ internal static class PersonalWorkspaceApi
             if (Owner(context) != actor) return Results.NotFound();
             if (decision.Status == SchedulingStatus.Conflict) return Results.Conflict();
             return decision.Claim is { } claim && decision.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied
-                ? Results.Json(new BootstrapReply("claimed", claim.Workspace, claim.Owner, 1, claim.Receipt), BootstrapJson.Default.BootstrapReply) : Results.NotFound();
+                ? await WorkspaceResponse.Write(context, store, actor.PrincipalId, new WorkspaceProjection.BootstrapClaim(claim),
+                    () => Owner(context) == actor, new BootstrapReply("claimed", claim.Workspace, claim.Owner, 1, claim.Receipt), BootstrapJson.Default.BootstrapReply) : Results.NotFound();
         });
         async Task<IResult> Refuse(HttpContext context, ApiActor? owner)
         {
