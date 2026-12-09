@@ -7,6 +7,7 @@ Installation reads recheck the current transport credential epoch before returni
 The separately granted Admin trust read reports the installed identity policy, verified request transport and optional retained access counters. [Trust contract](docs/frontend/v06.1/installation-trust.md)
 The Admin console and CLI can declare and activate one approved provider registration at a time for Worker restart. [Provider registrations](docs/frontend/v06.1/provider-registration.md)
 Installation administrators can validate and select approved provider and model configurations for the next Worker start. [Enrolled provider configuration](docs/frontend/v06.1/provider-configuration.md)
+The Worker and CLI support separately granted local provider custody verification, versioned model discovery and optional independent qualification of exact installed models. [Model qualifications](docs/frontend/v06.1/provider-model-qualification.md)
 Clarification and backlog reads use current workspace authority and source freshness at response handoff. [Verification](docs/verification/v06-clarification-backlog-delivery.md)
 An installation can grant a linked human permission to create a named team workspace from Admin or the headless CLI. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
 A workspace Administrator with the matching installation grant can delegate a member's read of effective provider eligibility. [Recipient scope](docs/frontend/v06.1/workspace-provider-delegations.md)

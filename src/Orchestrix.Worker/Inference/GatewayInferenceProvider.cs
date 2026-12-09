@@ -144,8 +144,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (!OperatingSystem.IsMacOS())
                 message.Headers.ConnectionClose = true;
             message.Content.Headers.ContentType = new("application/json");
-            if (!gateway.Current) return Failure(ExecutionStatus.PolicyUnavailable);
-            using var response = await request.StartProviderOperationAsync(
+            using var response = await gateway.StartQualifiedOperationAsync(request,
                 ct => client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct), budget.Token);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"
@@ -190,6 +189,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 Stopwatch.GetElapsedTime(start), null)
             { ChargeReceipt = actual, AdditionalUsageCreditsConsumed = result.AdditionalUsageCredits, LocalComputeSlotsUsed = gateway.Funding == ExecutionFunding.Local ? 1 : null };
         }
+        catch (ModelQualificationUnavailableException) { return Failure(ExecutionStatus.PolicyUnavailable); }
         catch (OperationCanceledException) { return Failure(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or InvalidOperationException or CryptographicException)
         {

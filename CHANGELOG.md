@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Add independent local provider custody verification, versioned discovery receipts and separately approved installed model qualifications. [Model qualification](docs/frontend/v06.1/provider-model-qualification.md)
+
 - Retire one exact POSIX provider credential version through the credential epoch and require separately observed upstream denial before activation. [Verification](docs/verification/v06-provider-credential-withdrawal.md)
 
 - Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)

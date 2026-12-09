@@ -149,6 +149,12 @@ public static class ManagementHost
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
+            var qualificationEvidence = PinnedProviderEvidence.Configured("ORCHESTRIX_MANAGEMENT_MODEL_QUALIFICATIONS");
+            var catalogueEvidence = PinnedProviderEvidence.Configured("ORCHESTRIX_MANAGEMENT_MODEL_CATALOGUE");
+            if ((qualificationEvidence != null || catalogueEvidence != null) &&
+                (engineeringFile == null || operationConfiguration.Deployment == null))
+                throw new InvalidOperationException("Provider model evidence requires an installed engineering catalog and deployment identity.");
+
             if (rehearsalPublisher is not null && (!rehearsalDatabase || engineeringFile is null))
                 throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
             if (engineeringFile is not null)
@@ -168,6 +174,14 @@ public static class ManagementHost
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
+                if (qualificationEvidence != null)
+                {
+                    if (!catalog.HasQualifiedGateway)
+                        throw new InvalidOperationException("Independent model qualifications require a registered qualified gateway.");
+                    var modelQualifications = new ProviderModelQualifications(qualificationEvidence, operationConfiguration.Deployment!.Value);
+                    foreach (var candidate in generations?.Catalogs.Values ?? [catalog])
+                        candidate.RequireModelQualifications(modelQualifications);
+                }
                 catalog.Register(engineeringProviders!,providerCredentials);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
@@ -415,9 +429,14 @@ public static class ManagementHost
                     scheduling is PostgreSqlOrchestrationPersistence ledger ? async (operations, token) =>
                         (await ledger.ReadIncidentsAsync(operations, token)).Count(row =>
                             row.State is "Open" or "Escalated" or "Acknowledged") : null);
+            if (catalogueEvidence != null && (identity == null ||
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null))
+                throw new InvalidOperationException("Model catalogue disclosures require installation identity and grants.");
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
+                var modelCatalogue = catalogueEvidence == null ? null : new InstalledModelCatalogue(catalogueEvidence,
+                    operationConfiguration.Deployment!.Value, id => catalog?.CredentialRoute(id) != null, clock);
                 var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
                     Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null
                     ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
@@ -428,7 +447,8 @@ public static class ManagementHost
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
-                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility);
+                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility,
+                    modelCatalogue: modelCatalogue);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

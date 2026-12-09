@@ -9,7 +9,7 @@ namespace Orchestrix.Worker.Inference;
 
 internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimeProvider clock,
     Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport,
-    ExecutionRequest? dispatch = null) : HttpMessageHandler
+    ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null) : HttpMessageHandler
 {
     internal sealed record Credential(string AccessKeyId, string SecretAccessKey, string? SessionToken,
         DateTimeOffset? Expiration)
@@ -48,7 +48,8 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
     }
 
     private Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
-        dispatch is null ? begin(token) : dispatch.StartProviderOperationAsync(begin, token);
+        dispatch is null ? begin(token) : gateway is null ? dispatch.StartProviderOperationAsync(begin, token) :
+            gateway.StartQualifiedOperationAsync(dispatch, begin, token);
 
     private Credential? MountedIdentity()
     {
