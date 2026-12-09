@@ -180,13 +180,13 @@ internal static partial class WorkspaceApi
         async Task<IResult> Activity(HttpContext context, Guid workspace, Guid? target,
             DateTimeOffset fromUtc, DateTimeOffset toUtc, bool self)
         {
-            var actor = Actor(context, self ? "workspace:read" : "workspace:admin");
+            var scope = self ? "workspace:read" : "workspace:admin";
+            var actor = Actor(context, scope);
             if (actor is null) return Results.Unauthorized();
             if (fromUtc.Offset != TimeSpan.Zero || toUtc.Offset != TimeSpan.Zero || toUtc <= fromUtc)
                 return Results.BadRequest();
-            var report = await reports.ReadAsync(workspace, actor.PrincipalId, self ? actor.PrincipalId : target,
-                fromUtc, toUtc, context.RequestAborted);
-            return report is null ? Results.NotFound() : Results.Json(report);
+            return await WorkspaceFinancialDelivery.ActivityAsync(context, storage, reports, workspace, actor.PrincipalId,
+                self ? actor.PrincipalId : target, !self, fromUtc, toUtc, () => Actor(context, scope) == actor);
         }
 
         async Task<IResult> HiddenDenial(HttpContext context, Guid actor)
@@ -257,6 +257,7 @@ internal sealed record WorkspaceSettings(Guid Workspace, long Revision, string O
 [JsonSerializable(typeof(WorkspaceDirectoryPage))]
 [JsonSerializable(typeof(WorkspaceSettings))]
 [JsonSerializable(typeof(MemberCreditCommand))]
+[JsonSerializable(typeof(MemberActivityReport))]
 [JsonSerializable(typeof(WorkspaceMembership))]
 [JsonSerializable(typeof(ImmutableArray<MembershipEvent>))]
 internal partial class LegacyCreditJson : JsonSerializerContext;

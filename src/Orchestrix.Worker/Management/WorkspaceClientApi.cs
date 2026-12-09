@@ -137,13 +137,14 @@ public static class WorkspaceClientApi
                 var result = await WorkspaceApi.CommitMutationAsync(storage,
                     tx => Adjust(tx, workspace, actor.PrincipalId, principal, command),
                     () => CurrentActor(context, "workspace:admin") == actor,
-                    (Status: SchedulingStatus.NotFound, Receipt: (ClientCreditReceipt?)null), context.RequestAborted);
+                    new CreditMutationResult(SchedulingStatus.NotFound), context.RequestAborted);
                 await ManagementGovernanceHttp.RecordRejectedMutationAsync(context, storage, GovernanceRule.FinancialAuthority,
                     actor.PrincipalId, command.Operation, result.Status, app.Lifetime.ApplicationStopping);
                 return result.Status switch
                 {
-                    SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => Results.Json(result.Receipt,
-                        ClientApiJson.Default.ClientCreditReceipt),
+                    SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied => await WorkspaceFinancialDelivery.CreditReceiptAsync(
+                        context, storage, workspace, actor.PrincipalId, principal, command.Version, result,
+                        () => CurrentActor(context, "workspace:admin") == actor),
                     SchedulingStatus.Conflict => Results.Conflict(),
                     _ => Results.NotFound()
                 };
@@ -205,15 +206,10 @@ public static class WorkspaceClientApi
         }
         async Task<IResult> Balance(HttpContext context, Guid workspace, Guid? target)
         {
-            if (Actor(context, target.HasValue ? "workspace:admin" : "workspace:read") is not { } actor)
-                return Results.Unauthorized();
-            var tx = await Read(context);
-            var member = target ?? actor.PrincipalId;
-            if (target.HasValue ? tx.ReadMembershipHistory(workspace, actor.PrincipalId) is null :
-                    !tx.IsActiveMember(workspace, actor.PrincipalId)) return Results.NotFound();
-            if (tx.FindMembership(workspace, member) is null) return Results.NotFound();
-            return Results.Json(new ClientBalance(CreditVersion(tx, workspace, member),
-                tx.ReadMemberCredit(workspace, actor.PrincipalId, member)), ClientApiJson.Default.ClientBalance);
+            var scope = target.HasValue ? "workspace:admin" : "workspace:read";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            return await WorkspaceFinancialDelivery.BalanceAsync(context, storage, workspace, actor.PrincipalId,
+                target ?? actor.PrincipalId, target.HasValue, () => CurrentActor(context, scope) == actor);
         }
     }
 
@@ -257,30 +253,32 @@ public static class WorkspaceClientApi
                 item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
     }
 
-    private static long CreditVersion(SchedulingTransaction tx, Guid workspace, Guid member) =>
-        tx.Snapshot.MemberCreditEvents.LongCount(e => e.Workspace == workspace && e.Member == member);
-
-    private static (SchedulingStatus Status, ClientCreditReceipt? Receipt) Adjust(SchedulingTransaction tx,
-        Guid workspace, Guid actor, Guid member, ClientCreditAdjustment request)
+    private static CreditMutationResult Adjust(SchedulingTransaction tx, Guid workspace, Guid actor, Guid member,
+        ClientCreditAdjustment request)
     {
         if (tx.ReadMembershipHistory(workspace, actor) is null || !tx.IsActiveMember(workspace, member))
-            return (SchedulingStatus.Denied, null);
-        var history = tx.Snapshot.MemberCreditEvents.Where(e => e.Workspace == workspace && e.Member == member).ToArray();
+            return new(SchedulingStatus.Denied);
+        var history = tx.Snapshot.MemberCreditEvents.Where(entry => entry.Workspace == workspace && entry.Member == member).ToArray();
         var command = new MemberCreditCommand(request.Operation, request.Change, request.Usd, request.Reason);
         var before = tx.ReadMemberCredit(workspace, actor, member);
-        var prior = Array.FindIndex(history, e => e.Command.Operation == request.Operation);
+        var prior = Array.FindIndex(history, entry => entry.Command.Operation == request.Operation);
         if (prior >= 0)
         {
-            if (request.Version != prior) return (SchedulingStatus.Conflict, null);
+            if (request.Version != prior) return new(SchedulingStatus.Conflict);
             var replay = tx.ChangeMemberCredit(workspace, actor, member, command);
-            return (replay, replay == SchedulingStatus.AlreadyApplied
-                ? new(history.LongLength, before, before, true) : null);
+            return replay == SchedulingStatus.AlreadyApplied
+                ? new(replay, new(history.LongLength, before, before, true), history[prior]) : new(replay);
         }
-        if (request.Version != history.LongLength) return (SchedulingStatus.Conflict, null);
+
+        if (request.Version != history.LongLength) return new(SchedulingStatus.Conflict);
         var status = tx.ChangeMemberCredit(workspace, actor, member, command);
-        return (status, status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied
-            ? new(CreditVersion(tx, workspace, member), before, tx.ReadMemberCredit(workspace, actor, member),
-                status == SchedulingStatus.AlreadyApplied) : null);
+        return status switch
+        {
+            SchedulingStatus.Applied => new(status, new(history.LongLength + 1, before,
+                tx.ReadMemberCredit(workspace, actor, member), false), tx.Snapshot.MemberCreditEvents[^1]),
+            SchedulingStatus.AlreadyApplied => new(status, new(history.LongLength, before, before, true)),
+            _ => new(status)
+        };
     }
 
 }

@@ -64,6 +64,16 @@ public abstract record WorkspaceProjection
         public enum SourceKind { Checkpoint, History, SyncReceipt }
         public sealed record Source(WorkSourceKey Key, SourceKind Kind, long Version) : SchedulerResource(Version, null);
     }
+    public abstract record Finance(Guid Workspace, Guid? Member, long SchedulerVersion) : WorkspaceProjection
+    {
+        public sealed record Balance(Guid Workspace, Guid Principal, bool Named, long Revision)
+            : Finance(Workspace, Principal, Revision);
+        public sealed record CreditReceipt(MemberCreditEvent Entry, long PreviousVersion, long Version, bool Replayed, long Revision)
+            : Finance(Entry.Workspace, Entry.Member, Revision);
+        public sealed record Activity(Guid Workspace, Guid? Principal, bool NamedOrAggregate, DateTimeOffset FromUtc,
+            DateTimeOffset ToUtc, long Revision, ImmutableArray<Observability.MemberActivityExecutionVersion> Executions)
+            : Finance(Workspace, Principal, Revision);
+    }
     public sealed record BootstrapStatus(PersonalWorkspaceStatus Status, Guid AuthorityReceipt) : WorkspaceProjection;
     public sealed record BootstrapClaim(PersonalWorkspaceClaim Claim, Guid AuthorityReceipt) : WorkspaceProjection;
 }

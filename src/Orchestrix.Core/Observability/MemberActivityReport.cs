@@ -15,18 +15,34 @@ public sealed record MemberActivityReport(DateTimeOffset FromUtc, DateTimeOffset
     int SubscriptionAttempts, int UnratedAttempts, int SettledUsdAttempts, decimal ProviderSettledUsd,
     int? DraftsPublished);
 
+public sealed record MemberActivityExecutionVersion(Guid Dispatch, long? Version);
+public sealed record MemberActivityObservation(MemberActivityReport Report, ImmutableArray<MemberActivityExecutionVersion> Executions);
+
 /// <summary>Projects the durable B ledger and I execution evidence with current workspace authority.</summary>
 public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrchestrationPersistence? executions = null)
 {
     public async Task<MemberActivityReport?> ReadAsync(Guid workspace, Guid actor, Guid? member,
         DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token = default)
     {
-        if (fromUtc.Offset != TimeSpan.Zero || toUtc.Offset != TimeSpan.Zero || toUtc <= fromUtc)
-            throw new ArgumentException("A half-open UTC reporting period is required.");
+        ValidateWindow(fromUtc, toUtc);
         var snapshot = await storage.ReadAsync(token).ConfigureAwait(false);
+        var observation = await ProjectAsync(snapshot, workspace, actor, member, fromUtc, toUtc, token).ConfigureAwait(false);
+        if (observation is null) return null;
+        // Direct callers still check workspace authority after external execution reads.
+        if (executions is not null && !Allows(SchedulingTransaction.ReadAtCurrentTime(
+            await storage.ReadAsync(token).ConfigureAwait(false), TimeProvider.System), workspace, actor, member))
+            return null;
+        return observation.Report;
+    }
+
+    /// <summary>Projects a scheduler snapshot and the exact observed versions of its separate execution facts.</summary>
+    public async Task<MemberActivityObservation?> ProjectAsync(SchedulingSnapshot snapshot, Guid workspace, Guid actor,
+        Guid? member, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token = default)
+    {
+        ValidateWindow(fromUtc, toUtc);
         var asOf = DateTimeOffset.UtcNow;
         var tx = new SchedulingTransaction(snapshot, asOf.AddTicks(-(asOf.Ticks % TimeSpan.TicksPerMicrosecond)));
-        if (!Allowed(tx)) return null;
+        if (!Allows(tx, workspace, actor, member)) return null;
 
         var histories = snapshot.Clarifications.ToLookup(e => e.JobId);
         var jobs = snapshot.Jobs.Select(job => (Job: job, Events: histories[job.Work.Id].ToArray()))
@@ -40,6 +56,7 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
         var settlements = snapshot.Settlements.ToLookup(s => s.Evidence.JobId);
         var previouslyAttempted = new HashSet<(string? Project, string Task, WorkflowMode Mode)>();
         var activity = new List<Activity>();
+        var observedExecutions = ImmutableArray.CreateBuilder<MemberActivityExecutionVersion>();
         foreach (var row in jobs)
         {
             var job = row.Job;
@@ -48,8 +65,12 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             var inPeriod = job.EnqueuedAt >= fromUtc && job.EnqueuedAt < toUtc;
             var localBuild = mode == WorkflowMode.Build && job.Work.Funding == ExecutionFunding.Local &&
                 row.Events[0].Inputs.EngineeringPolicyDigest is not null;
-            var execution = !localBuild && job.DispatchId is { } dispatch && executions is not null
-                ? await executions.GetExecutionAsync(dispatch, token).ConfigureAwait(false) : null;
+            ExecutionRecord? execution = null;
+            if (!localBuild && job.DispatchId is { } dispatch && executions is not null)
+            {
+                execution = await executions.GetExecutionAsync(dispatch, token).ConfigureAwait(false);
+                observedExecutions.Add(new(dispatch, execution?.Version));
+            }
             if (execution is not null && (execution.TaskId != job.Work.TaskId ||
                 execution.ProjectId != job.Work.ProjectId || execution.ProviderId != job.Work.ProviderId))
                 throw new InvalidOperationException("Execution does not match workspace work.");
@@ -78,13 +99,6 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
                 costs.SingleOrDefault()));
         }
 
-        // Recheck current membership after external history reads. The aggregates use the original ledger snapshot.
-        if (executions is not null)
-        {
-            var latest = new SchedulingTransaction(await storage.ReadAsync(token).ConfigureAwait(false),
-                asOf.AddTicks(-(asOf.Ticks % TimeSpan.TicksPerMicrosecond)));
-            if (!Allowed(latest)) return null;
-        }
         var modes = activity.GroupBy(a => a.Item.Mode).OrderBy(g => g.Key).Select(g =>
         {
             var known = g.Count(a => a.KnownOutcome);
@@ -102,15 +116,21 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
         var balance = member is { } principal ? tx.GetMemberCredit(workspace, principal) :
             Rollup(snapshot.MemberCreditEvents.Where(e => e.Workspace == workspace).Select(e => e.Member)
                 .Distinct().Select(id => tx.GetMemberCredit(workspace, id)!));
-        return new(fromUtc, toUtc, "USD", asOf, balance, modes,
+        var report = new MemberActivityReport(fromUtc, toUtc, "USD", asOf, balance, modes,
             activity.Count(a => a.Invoked == 1 && a.Funding == ExecutionFunding.Subscription),
             activity.Count(a => a.Invoked == 1 && a.Funding != ExecutionFunding.Subscription && a.Cost is null),
             activity.Count(a => a.Invoked == 1 && a.Cost.HasValue), activity.Sum(a => a.Cost ?? 0), DraftsPublished: null);
-
-        bool Allowed(SchedulingTransaction state) => member is { } target
-            ? state.CanReadMemberActivity(workspace, actor, target)
-            : state.IsWorkspaceAdministrator(workspace, actor);
+        return new(report, observedExecutions.ToImmutable());
     }
+
+    private static void ValidateWindow(DateTimeOffset fromUtc, DateTimeOffset toUtc)
+    {
+        if (fromUtc.Offset != TimeSpan.Zero || toUtc.Offset != TimeSpan.Zero || toUtc <= fromUtc)
+            throw new ArgumentException("A half-open UTC reporting period is required.");
+    }
+
+    private static bool Allows(SchedulingTransaction tx, Guid workspace, Guid actor, Guid? member) =>
+        member is { } target ? tx.CanReadMemberActivity(workspace, actor, target) : tx.IsWorkspaceAdministrator(workspace, actor);
 
     private static (bool Passed, DateTimeOffset At)? BuildOutcome(ScheduledJob job,
         IEnumerable<RecordedSettlement> settlements)

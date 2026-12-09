@@ -84,6 +84,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
 
         return await WriteAsync(async (db, token) =>
         {
+            await HoldExecutionInsertionAsync(db, execution.ExecutionId, token);
             using (var insert = CreateExecutionInsertCommand(db, execution, timestamp))
             {
                 if (await insert.ExecuteNonQueryAsync(token) == 1)
