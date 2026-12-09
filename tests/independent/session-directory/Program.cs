@@ -72,6 +72,17 @@ foreach (var tail in new string[][] {
     ["activate",owner.ToString(),"2",digest,"0","--poll","2"] })
     Check(await lifecycle.ExecuteAsync(["platform",..tail],true,true) != 0 && lifecycleHandler.Calls == 3,
         "invalid lifecycle operation made no request");
+Check(await cli.ExecuteAsync(["platform","engineering","generations"],true,true) == 0 &&
+    httpHandler.Paths[^1] == "/api/v1/platform/engineering/generations","headless generation inventory");
+foreach (var change in new[] { "stage","activate","rollback" })
+{
+    var selected = change == "stage" ? member.ToString("D") : "1";
+    Check(await lifecycle.ExecuteAsync(["platform","engineering",change,owner.ToString("D"),"2",digest,selected],true,true) == 0 &&
+        lifecycleHandler.Action == change && lifecycleHandler.Operation == owner && lifecycleHandler.Generation ==
+            (change == "stage" ? member : null),"engineering generation CAS and selected version through canonical API");
+}
+Check(await lifecycle.ExecuteAsync(["platform","engineering","stage",owner.ToString(),"2",digest,"invalid-id"],true,true) != 0 &&
+    lifecycleHandler.Calls == 6,"invalid generation is refused before transmission");
 Console.WriteLine($"Session directory: {cases} passed, 0 failed, 0 skipped.");
 
 void Check(bool condition, string label)
@@ -138,18 +149,27 @@ sealed class LifecycleHandler : HttpMessageHandler
     public int Calls { get; private set; }
     public string? Action { get; private set; }
     public Guid Operation { get; private set; }
+    public Guid? Generation { get; private set; }
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         Calls++;
         Action = request.RequestUri!.Segments.Last();
-        if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/api/v1/platform/configuration/"+Action ||
+        var engineering = request.RequestUri.AbsolutePath.StartsWith("/api/v1/platform/engineering/",StringComparison.Ordinal);
+        var root = engineering ? "/api/v1/platform/engineering/" : "/api/v1/platform/configuration/";
+        if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != root+Action ||
             request.Headers.Authorization?.Parameter != "synthetic-fixture") throw new InvalidDataException("Lifecycle route.");
         using var doc = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
         var command = doc.RootElement;
         Operation = command.GetProperty("operation").GetGuid();
         if (command.EnumerateObject().Count() != 6 || command.GetProperty("version").GetInt32() != 1 ||
-            command.GetProperty("expectedBase").GetString() != new string('a',64) || command.GetProperty("expectedVersion").GetInt64() != 2 ||
+            command.GetProperty(engineering ? "expectedInventory" : "expectedBase").GetString() != new string('a',64) || command.GetProperty("expectedVersion").GetInt64() != 2 ||
             command.GetProperty("sourceVersion").GetInt64() != (Action == "stage" ? 0 : 1)) throw new InvalidDataException("Version.");
+        if (engineering)
+        {
+            var gen = command.GetProperty("generation");
+            Generation = gen.ValueKind == JsonValueKind.Null ? null : gen.GetGuid();
+            return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}",Encoding.UTF8,"application/json") };
+        }
         var value = command.GetProperty("proposed");
         if (Action == "stage" ? value.GetProperty("admissionEnabled").GetBoolean() || !value.GetProperty("dispatchEnabled").GetBoolean() ||
             !value.GetProperty("publicationEnabled").GetBoolean() || value.GetProperty("disabledProviders")[0].GetString() != "model-a" :

@@ -78,7 +78,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(name[2..] + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "providers" or "finance" or "governance"])
                 return Emit("workspace-required", 400, null, json);
             if (paging.Count > 0 && args is not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
@@ -109,6 +109,12 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post;
                     path = "api/v1/platform/configuration/plan";
                     break;
+                case ["platform", "engineering", "generations"]:
+                    path = "api/v1/platform/engineering/generations"; break;
+                case ["platform", "engineering", "stage" or "activate" or "rollback", var op, var expectedVersion, var inventory, var target]:
+                    body = StopPolicyPlan.EngineeringGeneration(args[2], op, expectedVersion, inventory, target);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/engineering/" + args[2]; break;
                 case ["platform", "lifecycle"]:
                     path = "api/v1/platform/configuration/lifecycle"; break;
                 case ["platform", "stage", var op, var expectedVersion, var expectedBase, .. var proposed]:

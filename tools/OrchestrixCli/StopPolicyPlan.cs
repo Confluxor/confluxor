@@ -42,6 +42,34 @@ internal static class StopPolicyPlan
         });
     }
 
+    internal static byte[] EngineeringGeneration(string action, string operation, string expected, string inventory, string target)
+    {
+        CheckRevision(inventory);
+        if (!Guid.TryParseExact(operation,"D",out var id) || id == Guid.Empty ||
+            !long.TryParse(expected,NumberStyles.None,CultureInfo.InvariantCulture,out var version))
+            throw new ArgumentException("Expected an operation UUID and nonnegative inventory version.");
+        var sourceVersion = 0L;
+        Guid? generation = null;
+        if (action == "stage")
+        {
+            if (!Guid.TryParseExact(target,"D",out var selected) || selected == Guid.Empty)
+                throw new ArgumentException("An approved generation UUID is required.");
+            generation = selected;
+        }
+        else if (action is not ("activate" or "rollback") ||
+                 !long.TryParse(target,NumberStyles.None,CultureInfo.InvariantCulture,out sourceVersion))
+            throw new ArgumentException("Expected an exact source version.");
+        return Encode(writer =>
+        {
+            writer.WriteString("operation",id);
+            writer.WriteNumber("expectedVersion",version);
+            writer.WriteString("expectedInventory",inventory);
+            writer.WriteNumber("sourceVersion",sourceVersion);
+            if (generation.HasValue) writer.WriteString("generation",generation.Value);
+            else writer.WriteNull("generation");
+        });
+    }
+
     private static byte[] Encode(Action<Utf8JsonWriter> fields)
     {
         using var stream = new MemoryStream();
