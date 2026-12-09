@@ -59,6 +59,7 @@ CRITICAL_MODULES = {
     "src/pages/provider-models.tsx": "explicit metadata discovery authority",
     "src/pages/credential-references.tsx": "scoped public credential selection and validation",
     "src/pages/billing-reconciliation.ts": "dual-authority terminal receipt reconciliation",
+    "src/pages/runtime-history.tsx": "explicit host measurement and runtime history scope",
     "src/pages/workspace-name.tsx": "managed workspace naming authority",
     "src/pages/personal-cases.tsx": "exact attributed unresolved run dispatches",
     "src/pages/personal-governance.tsx": "exact principal and run personal decision evidence",

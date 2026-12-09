@@ -245,28 +245,44 @@
     {
       "id": "platform.runtime",
       "interface": "admin",
-      "route": "Pending canonical installation grant in Admin",
-      "requiredPermission": "Management reader/submitter",
-      "identityScope": "Instance management credential",
-      "interaction": "Refresh, set interval and expand time series",
-      "endpoint": "GET /api/v1/observability/operations",
+      "route": "/console/admin",
+      "requiredPermission": "installation.runtime.read and installation.observability.read at one active revision with platform:observe",
+      "identityScope": "Current installation administrator with independently granted host runtime projection",
+      "interaction": "Select a retained runtime measure, expand accessible sample values, refresh and change the client refresh interval",
+      "endpoint": "GET /api/v1/platform/runtime",
       "request": "No query",
-      "response": "RuntimeObservation version 1, history and timing distributions",
-      "expectedVisible": "Existing headless result under its existing authority; Admin projection requires the canonical installation contract.",
+      "response": "Sampler state, interval, up to 60 chronological host measurements and per-operation nearest-rank timing groups from retained completed spans.",
+      "expectedVisible": "CPU cores, resident bytes, scheduler job counts and operation duration statistics in milliseconds, including p95, sample count and small-sample status. Missing readings remain unknown.",
       "durableState": "Read only",
       "financialConsequences": "None",
-      "governanceEvidence": "Existing API scope and outcome evidence",
+      "governanceEvidence": "Current scoped installation grants, separate exact response disclosure and operational measurements",
       "acceptance": {
-        "positive": "CPU cores and p95 match retained samples",
-        "negative": "No cumulative CPU substituted and no unauthorised cross-scope access",
-        "failureRecovery": "Current stale or unavailable state"
+        "positive": "Preserve exact measurement units and compare a completed workflow operation count, extrema and nearest-rank p50/p95/p99 to separately read retained spans.",
+        "negative": "Absent grant, withdrawal or unsupported sample cannot produce an authorized chart or a fabricated zero",
+        "failureRecovery": "Awaiting the first sample and unavailable sampling remain distinct and remove stale charts"
       },
-      "automatedTest": "headless machine credential scopes; retained instance observations component test",
-      "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
-      "environmentA": "authoritative-contract-pending",
-      "environmentB": "backend-contract-pending",
-      "environmentC": "pending-final-candidate"
+      "automatedTest": "runtime-history.unit.tsx, journeys.browser.ts and test_integrated_directory_onboarding_and_withdrawal and test_individual_workflow",
+      "testClassification": "component, synthetic browser, native Worker and CLI with retained sample equivalence",
+      "status": "implemented",
+      "environmentA": "component-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/runtime-history.unit.tsx :: renders authoritative units and missing samples then removes prior charts after denial or sampler loss",
+          "tests/runtime-history.unit.tsx :: retains exact known singletons, suppresses unavailable groups and rejects duplicates"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
+          "firefox :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
+          "mobile :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
+          "webkit :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal",
+          "test_individual_workflow"
+        ]
+      }
     },
     {
       "id": "platform.queue",
@@ -2650,6 +2666,32 @@
           "test_integrated_terminal_billing_reconciliation"
         ]
       }
+    },
+    {
+      "id": "platform.runtime-machine",
+      "interface": "admin",
+      "route": "Headless machine management API",
+      "requiredPermission": "Existing machine management credential",
+      "identityScope": "Instance management credential",
+      "interaction": "Access machine-authorized diagnostic details and raw trace metadata through the independently retained operator route.",
+      "endpoint": "GET /api/v1/observability/operations (existing machine management authority)",
+      "request": "No query",
+      "response": "RuntimeObservation version 1, history and timing distributions",
+      "expectedVisible": "Original machine-level operational observations and timing distributions only under machine management authority.",
+      "durableState": "Read only",
+      "financialConsequences": "None",
+      "governanceEvidence": "Existing API scope and outcome evidence",
+      "acceptance": {
+        "positive": "CPU cores and p95 match retained samples",
+        "negative": "No cumulative CPU substituted and no unauthorised cross-scope access",
+        "failureRecovery": "Current stale or unavailable state"
+      },
+      "automatedTest": "Existing operator diagnostics and synthetic API machine-contract assertions",
+      "testClassification": "headless-api-or-retained-component",
+      "status": "api-only",
+      "environmentA": "original-machine-route-and-adapter-tests-retained",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate"
     }
   ],
   "previousCandidate": {

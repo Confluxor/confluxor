@@ -703,3 +703,18 @@ test('@critical @responsive billing reconciliation preserves uncertain exposure 
   await confirm(page,'Reconcile recorded billing receipt');
   await expect(page.getByText(/uncertain exposure remains held/)).toBeVisible();await a11y(page);
 });
+
+test('@critical @responsive installation runtime history preserves measurement scopes, units and gaps',async({page,request})=>{
+  await fixture(request,{installationGrant:true,runtimeHistory:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const panel=page.getByRole('region',{name:'Installation runtime history'});
+  await expect(panel.getByText('2 retained samples. Sampling interval 5 seconds.')).toBeVisible();
+  await panel.getByText('Process CPU usage data and accessible chart alternative').click();
+  const table=panel.getByRole('table',{name:'Process CPU usage (cores)'});
+  await expect(table).toContainText('Unavailable');await expect(table).toContainText('0.125');
+  const durations=panel.getByRole('table',{name:'Retained operation durations in milliseconds'});
+  await expect(durations).toContainText('4.25');await expect(durations).toContainText('Retained completed spans');
+  await panel.getByLabel('Runtime measure').selectOption('queued');
+  await expect(panel.getByRole('table',{name:'Queued jobs (jobs)'})).toContainText('0');
+  await a11y(page);
+});

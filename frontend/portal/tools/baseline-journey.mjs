@@ -146,8 +146,21 @@ async function workflow() {
   await heading(page, 'Quality and outcomes').waitFor();
   await button(page, 'View weekly reports').click();
   await page.getByRole('table', { name:'Reporting interval, freshness and coverage', exact:true }).waitFor();
+  let runtimeDurations;
+  if(integrated && journey==='workflow'){
+    const reply=await assertStatus(page,'GET','/api/v1/platform/runtime',200,()=>link(page,'Installation administration').click());
+    runtimeDurations=(await reply.json()).timings;
+    assert.ok(runtimeDurations.length>0,'Actual completed workflow spans must reach the installation projection');
+    const table=page.getByRole('table',{name:'Retained operation durations in milliseconds'});
+    for(const group of runtimeDurations){
+      const row=table.getByRole('row').filter({has:page.getByRole('cell',{name:group.operation,exact:true})});
+      await expect(row.getByRole('cell').nth(1)).toHaveText(String(group.samples));
+      await expect(row.getByRole('cell').nth(4)).toHaveText(String(group.p95Ms));
+      await expect(row.getByRole('cell').nth(8)).toHaveText(group.smallSample?'Yes':'No');
+    }
+  }
   assert.deepEqual(errors, []);
-  return { runs, digest, governance };
+  return { runs, digest, governance, runtimeDurations };
 }
 
 async function team() {
@@ -295,20 +308,33 @@ async function directoryOnboarding() {
   await visitor.getByText('No workspaces on this page.', { exact:true }).waitFor();
   await expect(button(visitor, workspace)).toHaveCount(0);
   step = 'independent installation grants disclose only the approved host and configuration fields';
-  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse] = await Promise.all([
+  const [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse] = await Promise.all([
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/configuration'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/observability'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/providers'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/finance?limit=50'),
     visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/governance'),
+    visitor.waitForResponse(response => response.url() === origin+'/api/v1/platform/runtime'),
     link(visitor, 'Installation administration').click(),
   ]);
-  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse]) {
+  for (const reply of [configResponse, healthResponse, providersResponse, financeResponse, auditResponse, runtimeResponse]) {
     assert.equal(reply.status(), 200);
     assert.match(reply.headers()['cache-control'] ?? '', /no-store/i);
   }
   const config = await configResponse.json();
   const health = await healthResponse.json();
+  const runtime=await runtimeResponse.json();
+  assert.equal(runtime.state,'retained');assert.equal(runtime.sampleIntervalSeconds,5);
+  assert.ok(runtime.samples.length>0 && runtime.samples.length<=60);
+  for(const sample of runtime.samples)assert.deepEqual(Object.keys(sample).sort(),
+    ['cpuCores','observedAtUtc','queued','reconciliation','residentBytes','running']);
+  const common=runtime.samples.find(s=>s.observedAtUtc===directoryMaterial.cliRuntime.observedAtUtc);
+  assert.deepEqual(common,directoryMaterial.cliRuntime);
+  const runtimePanel=visitor.getByRole('region',{name:'Installation runtime history'});
+  await runtimePanel.getByLabel('Runtime measure').selectOption('residentBytes');
+  await runtimePanel.getByText('Resident memory data and accessible chart alternative').click();
+  const observed=runtimePanel.getByRole('table',{name:'Resident memory (bytes)'}).getByRole('row').filter({hasText:common.observedAtUtc});
+  await expect(observed).toContainText(common.residentBytes===null?'Unavailable':String(common.residentBytes));
   const audit = await auditResponse.json();
   assert.equal(audit.source,'retained-operational-events');
   assert.ok(audit.decisions.length > 0 && audit.decisions.length <= 100);
@@ -405,6 +431,7 @@ async function directoryOnboarding() {
   assert.deepEqual(revoked.installationGrants, []);
   await expect(visitor.getByRole('region',{name:'Installation startup configuration'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Installation health'})).toHaveCount(0);
+  await expect(runtimePanel).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Registered providers'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Global financial accounts'})).toHaveCount(0);
   await expect(visitor.getByRole('region',{name:'Recent installation governance decisions'})).toHaveCount(0);
@@ -437,7 +464,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts, auditRequests, modelMetadata, ceilingOperation:receipt.operation };
+  return { ownerEntries, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {
