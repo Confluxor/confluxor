@@ -1,9 +1,14 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Orchestrix.Core.Observability;
 
 namespace Orchestrix.Worker.Management;
+
+internal sealed record DiagnosticTaskTelemetry(TaskReceipt Task, TelemetrySlice? Telemetry);
+internal sealed record DiagnosticOperations(DateTimeOffset ObservedAt, bool Ready, long? CpuTicks,
+    long? WorkingSetBytes, long RejectedAtCapacity);
 
 // G currently grants access to one management instance. This adapter has no B/F reader or export sink.
 internal sealed class ManagementTelemetry(QueueState queue, ManagementAccess access, TelemetryJournal journal,
@@ -11,6 +16,14 @@ internal sealed class ManagementTelemetry(QueueState queue, ManagementAccess acc
 {
     private readonly Guid scope = Guid.NewGuid();
     private readonly object gate = new();
+
+    internal void Map(WebApplication app, ManagementApi api)
+    {
+        app.MapGet("/api/v1/tasks/{id:guid}/telemetry", (HttpContext context, Guid id) =>
+            api.Deliver(context, Read(context.Request.Headers.Authorization, id)));
+        app.MapGet("/api/v1/telemetry/operations", (HttpRequest request) =>
+            api.Deliver(request.HttpContext, Operations(request.Headers.Authorization)));
+    }
 
     internal IResult Read(string? authorization, Guid id)
     {
@@ -20,11 +33,7 @@ internal sealed class ManagementTelemetry(QueueState queue, ManagementAccess acc
         {
             if (queue.Find(id) is not { } task) return Results.NotFound();
             var key = new TelemetryTask(scope, id);
-            return Results.Json(new
-            {
-                task,
-                telemetry = journal.Read(key, key)
-            });
+            return Results.Json(new DiagnosticTaskTelemetry(task, journal.Read(key, key)));
         }
     }
 
@@ -44,14 +53,8 @@ internal sealed class ManagementTelemetry(QueueState queue, ManagementAccess acc
         {
             // Keep supported values. Do not send operating-system diagnostics to the client.
         }
-        return Results.Json(new
-        {
-            observedAt = clock.GetUtcNow(),
-            ready = queue.Ready,
-            cpuTicks,
-            workingSetBytes,
-            rejectedAtCapacity = journal.RejectedAtCapacity
-        });
+        return Results.Json(new DiagnosticOperations(clock.GetUtcNow(), queue.Ready, cpuTicks,
+            workingSetBytes, journal.RejectedAtCapacity));
     }
 
     // Called only after an authenticated management operation. QueueState remains the source of truth.

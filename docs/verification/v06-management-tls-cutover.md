@@ -39,3 +39,9 @@ on loopback. It compares persisted bytes before and after withdrawal.
 Run `dotnet run -c Release --project tests/independent/governance/diagnostic-queue-epoch/DiagnosticQueueEpoch.csproj`
 on POSIX. Marker-only profiles reread the active digest at publication and
 handoff. The native Worker and Windows coverage remain separate.
+
+The related task telemetry and process telemetry routes are exercised by
+`tests/independent/governance/diagnostic-telemetry-epoch/TelemetryEpoch.csproj`.
+For each actual route the test verifies anonymous denial, the original
+authorized wire schema and zero payload bytes on epoch withdrawal at
+response start.

@@ -481,13 +481,7 @@ public static class ManagementHost
                 if (backlog is not null)
                     BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token);
             }
-            if (telemetry is not null)
-            {
-                app.MapGet("/api/v1/tasks/{id:guid}/telemetry", (HttpRequest request, Guid id) =>
-                    telemetry.Read(request.Headers.Authorization, id));
-                app.MapGet("/api/v1/telemetry/operations", (HttpRequest request) =>
-                    telemetry.Operations(request.Headers.Authorization));
-            }
+            telemetry?.Map(app, api);
             if (recoveredMembership is not null)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
