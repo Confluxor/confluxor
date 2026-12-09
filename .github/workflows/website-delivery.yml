@@ -1,0 +1,103 @@
+name: Reviewed website delivery
+on:
+  workflow_call:
+    inputs:
+      operation:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+      qualification_run:
+        type: string
+      approval:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: >-
+      github.repository == 'mmeshref/orchestrix' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.actor && github.run_attempt == '1' &&
+      ((inputs.operation == 'verify' && vars.WEBSITE_PUBLICATION_ENABLED == 'false') ||
+       (inputs.operation != 'verify' && vars.WEBSITE_PUBLICATION_ENABLED == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      ACTION: ${{ inputs.operation }}
+      REVISION: ${{ inputs.revision }}
+      DIGEST: ${{ inputs.digest }}
+      APPROVAL: ${{ inputs.approval }}
+      QUALIFY_RUN: ${{ inputs.qualification_run }}
+      CONTENT_BUCKET: ${{ vars.WEBSITE_CONTENT_BUCKET }}
+      ARCHIVE_BUCKET: ${{ vars.WEBSITE_ARCHIVE_BUCKET }}
+      DISTRIBUTION_ID: ${{ vars.WEBSITE_DISTRIBUTION_ID }}
+    steps:
+      - name: Bind manual authority to operation, hostname, revision and exact bytes
+        run: |
+          case "$ACTION" in stage|activate|publish|rollback|recover|verify) ;; *) exit 2 ;; esac
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$APPROVAL" = "approve $ACTION confluxor.io $REVISION $DIGEST" ]]
+      - name: Read only IAM-pinned controller code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 90374e2d9bc2ad4294b3a57a0789c888aa276281
+          persist-credentials: false
+          sparse-checkout: |
+            web/deployment
+            web/hosting
+      - name: Check qualification provenance
+        if: inputs.operation == 'publish' || inputs.operation == 'stage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_ID: ${{ github.actor_id }}
+          QUALIFICATION_WORKFLOW_BLOB: d38633d94798ec67f20dd2905ea5dac81eefa701
+        run: |
+          [[ "$QUALIFY_RUN" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFY_RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$REVISION" --arg repo "$GITHUB_REPOSITORY" --arg owner "$OWNER_ID" '
+            .event == "workflow_dispatch" and .conclusion == "success" and .run_attempt == 1 and
+            .actor.id == ($owner|tonumber) and .triggering_actor.id == ($owner|tonumber) and
+            .path == ".github/workflows/website-qualify.yml" and .head_repository.full_name == $repo and
+            .head_branch == "main" and .head_sha == $sha' "$RUNNER_TEMP/run.json" >/dev/null
+          workflow_blob=$(gh api -X GET "repos/$GITHUB_REPOSITORY/contents/.github/workflows/website-qualify.yml" \
+            -f ref="$REVISION" --jq .sha)
+          [[ "$workflow_blob" == "$QUALIFICATION_WORKFLOW_BLOB" ]]
+      - name: Fetch immutable qualified envelope
+        if: inputs.operation == 'publish' || inputs.operation == 'stage'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.qualification_run }}
+          name: website-${{ inputs.revision }}
+          path: ${{ runner.temp }}/review
+      - name: Check the exact owner-reviewed artifact before requesting AWS credentials
+        if: inputs.operation == 'publish' || inputs.operation == 'stage'
+        run: |
+          cd "$RUNNER_TEMP/review"
+          printf '%s  site.zip\n' "$DIGEST" | sha256sum --check --strict
+      - name: Obtain temporary content-only credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: ${{ vars.WEBSITE_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.WEBSITE_AWS_REGION }}
+          role-session-name: website-content-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Confirm the pinned main workflow can assume the website role
+        if: inputs.operation == 'verify'
+        run: aws sts get-caller-identity --no-cli-pager >/dev/null
+      - name: Apply, invalidate, verify and record (automatically restore on failure)
+        if: inputs.operation != 'verify'
+        run: |
+          args=("$ACTION" "$REVISION" "$DIGEST")
+          if [[ "$ACTION" = publish || "$ACTION" = stage ]]; then args+=(--artifact "$RUNNER_TEMP/review/site.zip"); fi
+          python3 -B web/deployment/publish.py "${args[@]}"
