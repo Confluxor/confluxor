@@ -2512,6 +2512,46 @@
       }
     },
     {
+      "id": "engineer.personal-provider-evidence",
+      "interface": "user",
+      "route": "/console/user/{workspace}/runs/{task}/{run}",
+      "requiredPermission": "Current workspace:read, active membership, exact assigned run and personal disclosure authority",
+      "identityScope": "Current interactive principal and the selected engineering run",
+      "interaction": "View retained attributable dispatch labels, qualified model and confirmed provider outcome",
+      "endpoint": "GET /api/v1/workspaces/{workspace}/self/provider-evidence?task={task}&run={run}",
+      "request": "Exact workspace, task and run",
+      "response": "Scoped retained evidence and watermark",
+      "expectedVisible": "Compare portal and CLI evidence with the selected run and durable dispatch owner/provider; show unknowns explicitly",
+      "durableState": "Read-only comparison to retained dispatch authority",
+      "financialConsequences": "Read only",
+      "governanceEvidence": "Current personal run and recipient evidence",
+      "acceptance": {
+        "positive": "Compare portal and CLI evidence with the selected run and durable dispatch owner/provider; show unknowns explicitly",
+        "negative": "Reject other recipients and clear superseded or invalid evidence",
+        "failureRecovery": "Retain only the latest authorized response after failure or withdrawal"
+      },
+      "automatedTest": "Direct and browser cases with a real Worker/CLI/disposable PostgreSQL integrated journey",
+      "testClassification": "component, synthetic-browser, real-Worker in native qualification",
+      "status": "bound",
+      "environmentA": "component-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/personal-provider-evidence.unit.tsx :: reads the assigned run and removes previously visible evidence on withdrawal"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "firefox :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "webkit :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
+          "mobile :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run"
+        ],
+        "baseline": [
+          "test_individual_workflow"
+        ]
+      }
+    },
+    {
       "id": "workspace.name-managed",
       "interface": "workspace-admin",
       "route": "/console/admin/{workspace}/overview",
@@ -2548,6 +2588,46 @@
         ],
         "baseline": [
           "test_team_expansion"
+        ]
+      }
+    },
+    {
+      "id": "workspace.provider-eligibility",
+      "interface": "admin",
+      "route": "/console/admin/{workspace}/overview",
+      "requiredPermission": "Current active workspace administrator, workspace:admin, workspace:read and platform:workspace-providers:manage with exact workspace grant",
+      "identityScope": "Current workspace administrator and exact workspace UUID",
+      "interaction": "View eligible providers, select the workspace allowlist and explicitly confirm restrictions",
+      "endpoint": "GET and POST /api/v1/configuration/workspaces/{workspace}/providers/eligibility",
+      "request": "Installation digest, workspace revision, unique operation and explicit eligible provider IDs",
+      "response": "Effective provider list, workspace revision and exact change receipt",
+      "expectedVisible": "Observe the effective intersection, match CLI inheritance, confirm exact revision and verify durable operation, actor and allowlist",
+      "durableState": "Append-only workspace provider restriction and governance evidence",
+      "financialConsequences": "Restricts provider admission; existing funding controls continue to apply",
+      "governanceEvidence": "Exact delegated grant, actor, installation and workspace effect",
+      "acceptance": {
+        "positive": "Observe the effective intersection, match CLI inheritance, confirm exact revision and verify durable operation, actor and allowlist",
+        "negative": "Withhold edits without current workspace-bound authority, reject conflicts, retain operation identity only for exact retries",
+        "failureRecovery": "Retain only the latest authorized response after failure or withdrawal"
+      },
+      "automatedTest": "Direct and browser cases with a real Worker/CLI/disposable PostgreSQL integrated journey",
+      "testClassification": "component, synthetic-browser, real-Worker in native qualification",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/workspace-providers.unit.tsx :: preserves inheriting rights, explicitly confirms an empty allowlist and reconciles a lost reply with the original operation"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
+          "firefox :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
+          "webkit :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
+          "mobile :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
         ]
       }
     },

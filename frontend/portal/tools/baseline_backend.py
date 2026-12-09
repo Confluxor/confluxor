@@ -143,6 +143,21 @@ class BaselineBrowser(BaselineFixture):
             self.assertEqual(history,self.cli("run","history",self.task,run,"--after-version","0","--limit","50"))
             durable=self.sql("orchestrix_test",f"SELECT event_id::text||':'||job_version::text FROM orchestration.clarification_events WHERE job_id='{run}' ORDER BY job_version LIMIT 50").stdout.splitlines()
             self.assertEqual(durable,[f"{row['id']}:{row['version']}" for row in history])
+            provider=report["providerEvidence"]
+            self.assertEqual(provider["rows"],self.cli("observe","run-provider-evidence",self.task,run)["rows"])
+            provider_path=f"{base}/self/provider-evidence?task={self.task}&run={run}"
+            self.assertEqual(404,self.api("GET",provider_path,subject="outsider")[0])
+            self.assertEqual(404,self.api("GET",provider_path.replace(run,str(uuid.uuid4())))[0])
+            for item in provider["rows"]:
+                job=str(uuid.UUID(item["job"]))
+                dispatch=str(uuid.UUID(item["dispatch"]))
+                owner=self.sql("orchestrix_test",f"""SELECT governance->>'actor' FROM observability.operational_events
+                    WHERE workspace_id='{self.workspace}' AND task_id='{self.task}' AND run_id='{run}' AND job_id='{job}'
+                    AND dispatch_id='{dispatch}' AND kind='dispatch-input' ORDER BY sequence DESC LIMIT 1""")
+                self.assertEqual(self.owner,owner.stdout.strip())
+                if item["provider"] is not None:
+                    configured=self.sql("orchestrix_test",f"SELECT provider_id FROM orchestration.executions WHERE execution_id='{dispatch}'")
+                    self.assertEqual(configured.stdout.strip(),item["provider"])
             governed = report["governance"]
             cli = self.cli("observe", "run-governance", self.task, run, "--limit", "25")
             self.assertEqual(governed["rows"], cli["rows"])
@@ -236,7 +251,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read platform:workspace-providers:manage"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
@@ -247,7 +262,7 @@ class BaselineBrowser(BaselineFixture):
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
                     {"principal": self.outsider, "operation": operation} for operation in operations
-                ]}).encode())
+                ]+([{"principal":self.owner,"workspace":self.workspace,"operation":"installation.workspace-providers.manage"}] if operations else [])}).encode())
         revision = hashlib.sha256(active.read_bytes()).hexdigest()
         worker = self.root / "worker/Orchestrix.Worker.dll"
         activation = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "activate",
@@ -282,6 +297,12 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
         self.assertEqual(report["modelMetadata"],self.directory_material["cliModels"])
         self.assertIn(self.directory_material["cliRuntime"],report["runtimeSamples"])
+        restriction=report["workspaceRestriction"]
+        operation=str(uuid.UUID(restriction["operation"]))
+        persisted=self.sql("orchestrix_test",f"""SELECT actor_id::text||':'||revision::text||':'||cardinality(allowed_providers)::text
+            FROM orchestration.workspace_provider_policy_events WHERE workspace_id='{self.workspace}' AND operation_id='{operation}'""")
+        self.assertEqual(f"{self.owner}:1:0",persisted.stdout.strip())
+        self.assertEqual(404,self.api("GET",f"/api/v1/configuration/workspaces/{self.workspace}/providers/eligibility")[0])
         self.assertEqual(403,self.api("GET","/api/v1/platform/runtime",subject="outsider")[0])
         self.assertEqual(403,self.api("POST","/api/v1/platform/providers/offline-rehearsal/models",subject="outsider")[0])
         # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
@@ -559,6 +580,7 @@ class BaselineBrowser(BaselineFixture):
                     text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,rules_cli.returncode,"Headless foundational rules read failed")
                 self.directory_material["cliRules"]=json.loads(rules_cli.stdout)["data"]
+                self.directory_material["cliWorkspacePolicy"]=self.cli("workspace","providers")
                 # Wait for a real sample with the operator-selected five-second interval.
                 runtime_path="/api/v1/platform/runtime"
                 deadline=time.monotonic()+20

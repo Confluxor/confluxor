@@ -62,6 +62,7 @@ async function workflow() {
   let digest;
   let governance;
   let history;
+  let providerEvidence;
   const modes = journey === 'publication' ? [['Build','reproduction']] :
     [['Analyze','regression'], ['Assist','diagnosis'], ['Build','reproduction']];
   for (const [mode, answer] of modes) {
@@ -96,6 +97,16 @@ async function workflow() {
       history=await checkpoints.json();
       assert.ok(history.some(row=>row.kind==='Answered') && history.some(row=>row.kind==='Dispatched'));
       await expect(page.getByRole('region',{name:'Run history'}).locator('details')).toHaveCount(history.length);
+      const providerReply=await assertStatus(page,'GET',root+'/self/provider-evidence',200,()=>button(page,'Provider evidence').click());
+      providerEvidence=await providerReply.json();
+      assert.equal(providerEvidence.run,run);
+      assert.ok(providerEvidence.rows.length>0 && providerEvidence.rows.length<=65);
+      const table=page.getByRole('table',{name:'Personal provider evidence'});
+      for(const row of providerEvidence.rows){
+        const visible=table.getByRole('row').filter({hasText:row.dispatch});
+        await expect(visible).toContainText(row.job);
+        for(const value of [row.provider,row.model,row.modelRevision,row.providerOutcome])await expect(visible).toContainText(value??'Unknown');
+      }
       const reply = await assertStatus(page,'GET',root+'/self/governance',200,() => button(page,'Governance evidence').click());
       governance = await reply.json();
       assert.equal(governance.workspace,workspace);
@@ -169,7 +180,7 @@ async function workflow() {
     }
   }
   assert.deepEqual(errors, []);
-  return { runs, digest, governance, history, runtimeDurations };
+  return { runs, digest, governance, history, providerEvidence, runtimeDurations };
 }
 
 async function team() {
@@ -311,6 +322,18 @@ async function directoryOnboarding() {
   assert.ok(ownerEntries.some(row => row.id === workspace && row.relation === 'active'));
   await button(owner.page, workspace).click();
   await heading(owner.page, 'Workspace overview').waitFor();
+  const delegated='/api/v1/configuration/workspaces/'+workspace+'/providers/eligibility';
+  const initial=await (await assertStatus(owner.page,'GET',delegated,200,()=>button(owner.page,'View provider policy').click())).json();
+  assert.deepEqual(initial,directoryMaterial.cliWorkspacePolicy);
+  assert.equal(initial.revision,0);assert.equal(initial.allowedProviderRefs,null);
+  assert.ok(initial.eligibleProviderRefs.includes('offline-rehearsal'));
+  const restrictionPanel=owner.page.getByRole('region',{name:'Delegated provider eligibility'});
+  for(const provider of initial.eligibleProviderRefs)await restrictionPanel.getByLabel(provider,{exact:true}).uncheck();
+  const changed=await assertStatus(owner.page,'POST',delegated,200,()=>confirm(owner.page,'Save provider restriction'));
+  const workspaceRestriction=await changed.json();
+  assert.deepEqual(workspaceRestriction.allowedProviderRefs,[]);assert.equal(workspaceRestriction.revision,1);
+  assert.equal(workspaceRestriction.operation,changed.request().postDataJSON().operation);
+  await expect(restrictionPanel).toContainText('Effective providers: No providers. Policy revision 1.');
   await link(owner.page, 'Members & access').click();
   const outsiderSession = await signIn('outsider', 'user');
   const visitor = outsiderSession.page;
@@ -499,7 +522,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
+  return { ownerEntries, workspaceRestriction, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {

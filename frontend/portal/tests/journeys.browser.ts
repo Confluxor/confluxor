@@ -663,6 +663,11 @@ test('@critical @responsive personal governance shows only the selected assigned
   await expect(decisions).toContainText('DispatchAuthority');
   await expect(decisions).toContainText('Unconfirmed');
   await expect(page.getByRole('button',{name:'Next decisions'})).toBeDisabled();
+  await page.getByRole('button',{name:'Provider evidence',exact:true}).click();
+  const providers=page.getByRole('table',{name:'Personal provider evidence'});
+  await expect(providers).toContainText('fixture-worker');
+  await expect(providers).toContainText('Succeeded');
+  await expect(providers.getByRole('cell',{name:'Unknown',exact:true})).toHaveCount(2);
   await a11y(page);
 });
 
@@ -726,4 +731,18 @@ test('@critical @responsive installation runtime history preserves measurement s
   await panel.getByLabel('Runtime measure').selectOption('queued');
   await expect(panel.getByRole('table',{name:'Queued jobs (jobs)'})).toContainText('0');
   await a11y(page);
+});
+
+
+test('@critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh',async({page,request})=>{
+  await fixture(request,{delegateProviders:true});await signIn(page,admin+'overview',request,'admin');
+  const panel=page.getByRole('region',{name:'Delegated provider eligibility'});
+  await panel.getByRole('button',{name:'View provider policy'}).click();
+  await expect(panel).toContainText('inherits the eligible installation providers');
+  await panel.getByLabel('synthetic-registration').uncheck();await confirm(page,'Save provider restriction');
+  await expect(panel).toContainText('Effective providers: No providers. Policy revision 1.');
+  await panel.getByRole('button',{name:'Refresh provider policy'}).click();
+  await expect(panel.getByLabel('synthetic-registration')).not.toBeChecked();await a11y(page);
+  await fixture(request,{delegateProviders:false});await panel.getByRole('button',{name:'Refresh provider policy'}).click();
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
 });
