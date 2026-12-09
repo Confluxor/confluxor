@@ -127,8 +127,9 @@ try
     foreach (var lineage in new[] { PostgreSqlMigrationLineage.Legacy, PostgreSqlMigrationLineage.PortableV1 })
     {
         var catalog = MigrationCatalog.LoadEmbedded(lineage);
-        Check(catalog.Migrations[^1].Id == (lineage == PostgreSqlMigrationLineage.Legacy ? 22 : 1022) &&
-            catalog.Migrations[^1].Sql.Contains("GRANT SELECT, INSERT"), "additive append-only migration " + lineage);
+        var migration = catalog.Migrations.Single(m => m.Id == (lineage == PostgreSqlMigrationLineage.Legacy ? 22 : 1022));
+        Check(migration.Checksum == "dedc079b7c6978ad863aaf8e35cb831d4d28edadf90c7b9c5698ae3035aa8799" &&
+            migration.Sql.Contains("GRANT SELECT, INSERT"), "additive append-only migration " + lineage);
     }
     await app.StopAsync();
     Console.WriteLine($"Managed stop-policy checks: {count} passed, 0 failed, 0 skipped.");
