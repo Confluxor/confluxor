@@ -27,6 +27,12 @@ public abstract record WorkspaceProjection
     public sealed record History(Guid Workspace, int EventCount) : WorkspaceProjection;
     public sealed record Members(Guid Workspace, Guid After, int Limit, ImmutableArray<WorkspaceMembership> Rows) : WorkspaceProjection;
     public sealed record ProviderPolicy(Guid Workspace, long Revision, Guid? Operation) : WorkspaceProjection;
+    public sealed record ProviderDelegationAdmin(Guid Workspace, Guid Principal, WorkspaceProviderDelegation? Grant, bool Receipt)
+        : WorkspaceProjection;
+    public sealed record DelegatedProviderRead(WorkspaceProviderDelegation Grant, long PolicyRevision) : WorkspaceProjection
+    {
+        public override DateTimeOffset? ExpiresAt => Grant.ExpiresAt;
+    }
     public sealed record TeamCreation(Guid Deployment, TeamWorkspaceReceipt Receipt) : WorkspaceProjection;
     public sealed record NameChange(WorkspaceNameReceipt Receipt, string Policy) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;

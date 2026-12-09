@@ -64,6 +64,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var root = $"api/v1/workspaces/{workspace:D}";
             string path;
             Guid? teamWorkspaceOperation = null;
+            WorkspaceDelegationCommand.Receipt? expectedDelegation = null;
             var method = HttpMethod.Get;
             byte[]? body = null;
             var poll = 1;
@@ -233,6 +234,18 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = root+"/self/governance?task="+gt.ToString("D")+"&run="+gr.ToString("D");
                     if (paging.Count>0) { path+="&"+string.Join("&",paging);paging.Clear(); }
                     break;
+                case ["workspace", "delegated-providers"]:
+                    path = root + "/delegations/provider-eligibility";
+                    break;
+                case ["workspace", "provider-delegation", var target] when Id(target, out var delegatedPrincipal):
+                    path = root + $"/delegations/{delegatedPrincipal:D}";
+                    break;
+                case ["workspace", "change-provider-delegation", var delegatedOp, var recipient, var previous, var grantRevision,
+                      var disposition, .. var expiry]:
+                    path = root + "/delegations/changes";
+                    body = WorkspaceDelegationCommand.Encode(workspace, delegatedOp, recipient, previous, grantRevision, disposition, expiry, out expectedDelegation);
+                    method = HttpMethod.Post;
+                    break;
                 case ["workspace", "providers"]:
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
                     break;
@@ -364,6 +377,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             }
             if (teamWorkspaceOperation is { } creation && response.Code is 200 or 201 &&
                 !MatchesTeamWorkspaceReceipt(response.Data, creation))
+                return Emit("invalid-response", 502, null, json);
+            if (expectedDelegation is not null && response.Code is 200 or 201 &&
+                !WorkspaceDelegationCommand.MatchesReceipt(response.Data, expectedDelegation))
                 return Emit("invalid-response", 502, null, json);
             return Emit(response.Status, response.Code, response.Data, json);
         }

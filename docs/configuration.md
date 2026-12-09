@@ -369,6 +369,13 @@ for a linked human. The issuer also supplies `platform:workspaces:create`.
 Apply migration 30 or 1030 for the selected database lineage before enabling
 the route. [Team workspace configuration](frontend/v06.1/team-workspace-creation.md)
 
+Team provider-read delegation requires the provider eligibility catalog and
+migrations 31 or 1031. The issuing Administrator needs
+`workspace:delegations:manage` in addition to the current exact-workspace
+installation provider management grant and scopes. Grant recipients use
+`workspace:providers:read` and `workspace:read` for the narrower policy view.
+[Delegation configuration](frontend/v06.1/workspace-provider-delegations.md)
+
 ## Workspace identity draft
 
 Set `ORCHESTRIX_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and

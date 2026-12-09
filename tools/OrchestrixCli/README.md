@@ -128,6 +128,12 @@ selecting a workspace. Read the revision for `installation.workspaces.create`
 from `platform capabilities`. Retry an uncertain result with the identical
 command. [Team creation contract](../../docs/frontend/v06.1/team-workspace-creation.md)
 
+An authorized team Administrator uses `workspace provider-delegation PRINCIPAL`
+to read the current member and installation grant revisions.
+`workspace change-provider-delegation OPERATION PRINCIPAL EXPECTED_REVISION GRANT_SHA256 active|withdrawn [EXPIRES_UTC]`
+applies one exact revision. The recipient runs `workspace delegated-providers`
+in the same workspace. [Provider-read delegation](../../docs/frontend/v06.1/workspace-provider-delegations.md)
+
 An installation financial administrator can use `platform finance` to read global funding accounts. For an account with managed USD ceilings enabled, use `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING`. Use the account UUID and version from the funding page, a fresh operation UUID and an exact decimal amount. After a lost response, retry the same operation and values. The scheduler enforces committed exposure and the operator-declared ceiling.
 
 In a selected workspace, an administrator can register a USD funding allowance with

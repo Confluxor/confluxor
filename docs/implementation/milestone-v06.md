@@ -19,6 +19,11 @@ matching console and CLI entry points. Additive database migrations bind
 the creator's exact command to canonical membership and name changes, and
 the protected response path rechecks current authority. [Verification](../verification/v06-team-workspace-creation.md)
 
+The recipient-scoped workspace lifecycle now implements provider
+eligibility reads with independent installation authority, exact CAS,
+retained audit and CLI and Admin support. Its handoff applies both current
+memberships and the existing scheduler lock. [Qualification scope](../verification/v06-workspace-provider-delegations.md)
+
 The overnight V06 candidate adds effect-time request identity checks for
 cancellation, reporting and incident writes, and serializes the isolated
 guardrail diagnostic against restoration. It adds optional NTFS CMS
