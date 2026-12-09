@@ -1,5 +1,7 @@
 {
   "unit": {
+    "tests/engineering-routing.unit.tsx :: rejects malformed or duplicate approved variants and withholds private input": 1,
+    "tests/engineering-routing.unit.tsx :: binds portal routing activation to the exact declaration and preserves the running view until restart": 1,
     "tests/provider-registration.unit.tsx :: keeps provider registration authority separate from existing provider configuration": 1,
     "tests/provider-registration.unit.tsx :: decodes only approved provider transitions and refuses substituted receipts": 1,
     "tests/provider-registration.unit.tsx :: declares and activates the same qualified provider with explicit restart semantics": 1,

@@ -7,3 +7,5 @@ export const teamWorkspaceGrant = 'installation.workspaces.create';
 export const incidentGrant = 'installation.incidents.read';
 export const providerRegistrationRead = 'installation.providers.registration.read';
 export const providerRegistrationManage = 'installation.providers.registration.manage';
+export const routingRead = 'installation.routing.read';
+export const routingManage = 'installation.routing.manage';

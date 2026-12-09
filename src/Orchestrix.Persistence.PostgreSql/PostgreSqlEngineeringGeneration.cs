@@ -4,7 +4,7 @@ using Orchestrix.Core.Workflows;
 
 namespace Orchestrix.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegistrationChangeStore, IEngineeringRoutingChangeStore
 {
     private const string GenerationColumns = "version,operation_id,actor_id,action,source_version,inventory_revision,generation_id,generation_revision";
 
@@ -48,21 +48,37 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
         string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
         ProviderRegistrationEvidence evidence, Func<bool> current, CancellationToken token)
     {
-        if (!EngineeringGenerationInventory.Digest(evidence.RequestDigest) ||
-            command.Action == InstallationControlAction.Stage && evidence.DeclarationDigest != null ||
-            command.Action == InstallationControlAction.Activate && !EngineeringGenerationInventory.Digest(evidence.DeclarationDigest) ||
+        return ChangeGovernedGenerationAsync(deployment, actor, grantRevision, inventory, command,
+            new(GovernanceRule.ProviderRegistrationAuthority, evidence.RequestDigest, evidence.DeclarationDigest), current, token);
+    }
+
+    public Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringRoutingAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        EngineeringRoutingConsent consent, Func<bool> current, CancellationToken token) =>
+        ChangeGovernedGenerationAsync(deployment, actor, grantRevision, inventory, command,
+            new(GovernanceRule.EngineeringRoutingAuthority, consent.RequestDigest, consent.DeclarationDigest), current, token);
+
+    private sealed record GenerationConsent(GovernanceRule Rule, string RequestDigest, string? DeclarationDigest);
+
+    private Task<(int Status, EngineeringGenerationEvent? Event)> ChangeGovernedGenerationAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        GenerationConsent consent, Func<bool> current, CancellationToken token)
+    {
+        if (!EngineeringGenerationInventory.Digest(consent.RequestDigest) ||
+            command.Action == InstallationControlAction.Stage && consent.DeclarationDigest != null ||
+            command.Action == InstallationControlAction.Activate && !EngineeringGenerationInventory.Digest(consent.DeclarationDigest) ||
             command.Action is not (InstallationControlAction.Stage or InstallationControlAction.Activate))
-            throw new ArgumentException("Exact registration evidence is required.", nameof(evidence));
-        return ChangeGenerationAsync(deployment, actor, grantRevision, inventory, command, evidence, current, token);
+            throw new ArgumentException("Exact configuration consent is required.", nameof(consent));
+        return ChangeGenerationAsync(deployment, actor, grantRevision, inventory, command, consent, current, token);
     }
 
     private async Task<(int Status, EngineeringGenerationEvent? Event)> ChangeGenerationAsync(Guid deployment, Guid actor,
         string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
-        ProviderRegistrationEvidence? registration, Func<bool> current, CancellationToken token)
+        GenerationConsent? consent, Func<bool> current, CancellationToken token)
     {
         if (deployment == Guid.Empty || actor == Guid.Empty || grantRevision.Length != 64 || !grantRevision.All(char.IsAsciiHexDigit))
             throw new ArgumentException("A deployment, actor and current grant digest are required.");
-        var rule = registration == null ? GovernanceRule.DeploymentControls : GovernanceRule.ProviderRegistrationAuthority;
+        var rule = consent?.Rule ?? GovernanceRule.DeploymentControls;
         try
         {
             return await UseAsync(async (connection, committing, ct) =>
@@ -81,25 +97,28 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
                 }
                 var prior = await Lookup("operation_id=$2", Uuid(command.Operation));
                 var source = command.SourceVersion == 0 ? null : await Lookup("version=$2", Big(command.SourceVersion));
-                async Task<bool> IsRegistrationDecisionAsync(EngineeringGenerationEvent record, string? digest = null) =>
+                async Task<bool> IsGovernedDecisionAsync(EngineeringGenerationEvent record, string? digest = null) =>
                     await db.ScalarAsync("""
                         SELECT EXISTS(SELECT FROM observability.operational_events WHERE workspace_id=$1 AND kind='security-decision'
                           AND governance->>'deployment'=$2 AND governance->>'actor'=$3 AND governance->>'request'=$4
                           AND ($5::text IS NULL OR governance->>'artifactDigest'=$5)
-                          AND governance->>'outcome'=$6 AND governance->>'rule'=$7)
+                          AND governance->>'outcome'=$6 AND governance->>'rule'=ANY($7))
                         """, ct, Uuid(Guid.Empty), Text(deployment.ToString("D")), Text(record.Actor.ToString("D")),
                         Text(record.Operation.ToString("D")), Text(digest),
                         Text(((int)GovernanceOutcome.Changed).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                        Text(((int)GovernanceRule.ProviderRegistrationAuthority).ToString(System.Globalization.CultureInfo.InvariantCulture))) is true;
+                        Param(NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, consent == null
+                            ? new[] { RuleNumber(GovernanceRule.ProviderRegistrationAuthority), RuleNumber(GovernanceRule.EngineeringRoutingAuthority) }
+                            : [RuleNumber(consent.Rule)])) is true;
+                static string RuleNumber(GovernanceRule value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 // The broader engineering grants can declare their own generation selection.
-                // They cannot consume another operation's narrower provider registration consent.
-                var matches = registration == null
-                    ? (prior == null || !await IsRegistrationDecisionAsync(prior)) &&
+                // They cannot consume separately governed routing or registration consent.
+                var matches = consent == null
+                    ? (prior == null || !await IsGovernedDecisionAsync(prior)) &&
                         (command.Action != InstallationControlAction.Activate || source == null ||
-                            !await IsRegistrationDecisionAsync(source))
-                    : prior != null ? await IsRegistrationDecisionAsync(prior, registration.RequestDigest)
-                        : registration.DeclarationDigest == null ||
-                            source != null && await IsRegistrationDecisionAsync(source, registration.DeclarationDigest);
+                            !await IsGovernedDecisionAsync(source))
+                    : prior != null ? await IsGovernedDecisionAsync(prior, consent.RequestDigest)
+                        : consent.DeclarationDigest == null ||
+                            source != null && await IsGovernedDecisionAsync(source, consent.DeclarationDigest);
                 var result = matches ? inventory.Decide(state, prior, source, actor, command) : (Status: 409, Event: (EngineeringGenerationEvent?)null);
 
                 if (result is { Status: 201, Event: { } accepted })
@@ -123,7 +142,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IProviderRegist
                 await AppendOperationalEventsAsync(db, [SecurityEvent(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied,
                     null,null,null,null,null,new DateTimeOffset(clock)) with {
                     Governance = new(rule,outcome,command.Operation,actor,
-                        registration?.RequestDigest ?? result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
+                        consent?.RequestDigest ?? result.Event?.Generation.Revision ?? inventory.Revision,grantRevision,Deployment:deployment) }], ct);
                 if (result is { Status: 201, Event: { } selection } && !inventory.SelectionCurrent(selection.Generation))
                     throw new GenerationSelectionWithdrawn();
                 if (!current()) throw new GenerationAuthorityWithdrawn();

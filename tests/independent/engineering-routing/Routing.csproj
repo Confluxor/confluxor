@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Orchestrix.Workflows.Tests/QualifiedGatewayChecks.cs" Link="QualifiedGatewayChecks.cs" />
+    <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
+    <ProjectReference Include="../../../tools/OrchestrixCli/OrchestrixCli.csproj" />
+  </ItemGroup>
+</Project>

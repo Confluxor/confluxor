@@ -1527,6 +1527,41 @@
       }
     },
     {
+      "id": "platform.engineering-routing",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.routing.read and platform:routing:read; dedicated routing management authority for changes",
+      "identityScope": "Current linked human and installation grant activation",
+      "interaction": "Read installed routing and declare or activate a bounded approved variant",
+      "endpoint": "GET /api/v1/configuration/installation/routing/engineering; POST /api/v1/configuration/installation/routing/engineering/{declare,activate}",
+      "request": "Exact inventory, expected version and selected base, approved target and operation UUID; declaration receipt at activation",
+      "response": "Running role/model bindings and ranking policy, scoped fallback and funding, approved variants and exact immutable receipt",
+      "expectedVisible": "Running and selected variants, their agent role bindings and restart requirement",
+      "durableState": "Current installation activation through canonical generation ledger and distinct routing consent",
+      "financialConsequences": "None during management",
+      "governanceEvidence": "Recipient/credential/provider and funding invariants, exact signed variant and current authority",
+      "acceptance": {
+        "positive": "Selected preferences and named roles apply in stock resolver after restart.",
+        "negative": "Reject provider-only authority, changes to independent recipient/fallback/funding authority, stale selection and substituted consent.",
+        "failureRecovery": "Retry the exact receipt or reverse the routing choice with a fresh authorized declaration."
+      },
+      "automatedTest": "engineering-routing.unit.tsx and independent engineering-routing Worker, CLI and stock resolver fixture",
+      "testClassification": "Component and focused Worker HTTP, CLI and signed catalog resolver",
+      "status": "implemented",
+      "environmentA": "component-passed",
+      "environmentB": "focused-http-cli-resolver-passed-native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/engineering-routing.unit.tsx :: rejects malformed or duplicate approved variants and withholds private input",
+          "tests/engineering-routing.unit.tsx :: binds portal routing activation to the exact declaration and preserves the running view until restart"
+        ]
+      },
+      "focusedEvidence": [
+        "tests/independent/engineering-routing/Routing.csproj"
+      ]
+    },
+    {
       "id": "platform.provider-registration",
       "interface": "admin",
       "route": "/console/admin",

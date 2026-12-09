@@ -1594,6 +1594,66 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "3a3585f9bf83-1",
+      "component": "RoutingActions",
+      "source": "pages/engineering-routing.tsx",
+      "line": 65,
+      "element": "select",
+      "labelHint": "<select value={target} onChange={event => setTarget(event.target.value)} disabled={effect.busy}>",
+      "capabilityIds": [
+        "platform.engineering-routing"
+      ],
+      "authoredScenarios": [
+        "engineering-routing.unit.tsx and independent engineering-routing Worker, CLI and stock resolver fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ef6783476237-1",
+      "component": "RoutingActions",
+      "source": "pages/engineering-routing.tsx",
+      "line": 71,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Declare routing variant\" action={() => submit('declare', choice)} disabled={effect.busy}>",
+      "capabilityIds": [
+        "platform.engineering-routing"
+      ],
+      "authoredScenarios": [
+        "engineering-routing.unit.tsx and independent engineering-routing Worker, CLI and stock resolver fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "d5666d16db45-1",
+      "component": "RoutingActions",
+      "source": "pages/engineering-routing.tsx",
+      "line": 74,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Activate routing variant\" action={() => submit('activate', choice)} disabled={effect.busy}>",
+      "capabilityIds": [
+        "platform.engineering-routing"
+      ],
+      "authoredScenarios": [
+        "engineering-routing.unit.tsx and independent engineering-routing Worker, CLI and stock resolver fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "133d4e04aca6-1",
+      "component": "EngineeringRouting",
+      "source": "pages/engineering-routing.tsx",
+      "line": 86,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.engineering-routing"
+      ],
+      "authoredScenarios": [
+        "engineering-routing.unit.tsx and independent engineering-routing Worker, CLI and stock resolver fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "76eeddd3cd02-1",
       "component": "StageGraph",
       "source": "pages/execution.tsx",

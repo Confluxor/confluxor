@@ -1,10 +1,10 @@
 import { deferredPanel } from './deferred-panel';
-import { Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } from '../api';
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
-import { engineeringChanges, engineeringRead, incidentGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
+import { engineeringChanges, engineeringRead, incidentGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, queueGrant, trustGrant, teamWorkspaceGrant } from './installation-grants';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import {InstallationInfrastructure,infrastructureGrant} from './installation-infrastructure';
 import {RuntimeHistory,runtimeGrant} from './runtime-history';
@@ -17,6 +17,7 @@ export { deploymentSettings } from './configuration-plan';
 
 const EngineeringGenerations = deferredPanel(panels => panels.EngineeringGenerations);
 const ProviderConfiguration = deferredPanel(panels => panels.ProviderConfiguration);
+const EngineeringRouting = lazy(() => import('./engineering-routing').then(module => ({default: module.EngineeringRouting})));
 const ProviderRegistration = deferredPanel(panels => panels.ProviderRegistration);
 
 const FoundationalRules = deferredPanel(panels => panels.FoundationalRules);
@@ -40,7 +41,7 @@ const observabilityGrant = 'installation.observability.read';
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
   infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate,
-  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, planGrant,
+  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -65,6 +66,7 @@ function grantState(value: unknown, principal: string) {
   if (!grants.has(financeGrant)) grants.delete(financeManage);
   if (!grants.has(providerRegistrationRead) || revisions.get(providerRegistrationRead) !== revisions.get(providerRegistrationManage))
     grants.delete(providerRegistrationManage);
+  if (!grants.has(routingRead) || revisions.get(routingRead) !== revisions.get(routingManage)) grants.delete(routingManage);
   if(!grants.has(providerGrant) || revisions.get(providerGrant)!==revisions.get(credentialRead))grants.delete(credentialRead);
   if(!grants.has(credentialRead) || revisions.get(credentialRead)!==revisions.get(credentialValidate))grants.delete(credentialValidate);
   if(!grants.has(providerGrant))grants.delete(discoveryGrant);
@@ -210,6 +212,8 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
+    {access.grants.has(routingRead) && <Suspense fallback={<Feedback pending/>}><EngineeringRouting
+      manage={access.grants.has(routingManage)} actor={access.session.principal!}/></Suspense>}
     {access.grants.has(providerRegistrationRead) && <Suspense fallback={<Feedback pending/>}><ProviderRegistration
       manage={access.grants.has(providerRegistrationManage)} actor={access.session.principal!}/></Suspense>}
     {access.grants.has(providerConfigurationGrant) && <Suspense fallback={<Feedback pending/>}><ProviderConfiguration grants={access.grants} actor={access.session.principal!}/></Suspense>}

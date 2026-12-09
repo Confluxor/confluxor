@@ -24,6 +24,15 @@ public interface IProviderRegistrationChangeStore : IEngineeringGenerationStore
         ProviderRegistrationEvidence evidence, Func<bool> current, CancellationToken token);
 }
 
+public sealed record EngineeringRoutingConsent(string RequestDigest, string? DeclarationDigest);
+
+public interface IEngineeringRoutingChangeStore : IEngineeringGenerationStore
+{
+    Task<(int Status, EngineeringGenerationEvent? Event)> ChangeEngineeringRoutingAsync(Guid deployment, Guid actor,
+        string grantRevision, EngineeringGenerationInventory inventory, EngineeringGenerationCommand command,
+        EngineeringRoutingConsent consent, Func<bool> current, CancellationToken token);
+}
+
 public sealed class EngineeringGenerationInventory
 {
     private readonly IReadOnlyDictionary<Guid, EngineeringGeneration> generations;
