@@ -13,7 +13,7 @@ flowchart LR
   A --> H[Bounded Kestrel handoff of sealed bytes]
 ```
 
-Source synchronization still uses the existing connector decision and import transaction. The connector admission records a durable decision, but the existing outbound adapter call starts after the scheduler lock is released. This leaves a separate effect-time source authority gap between intent and actual outbound invocation; tightening the response does not close it. Its success response reports the completed operation under fresh source-administrator disclosure authority. Source mappings and task assignments verify current bearer, linked target identities and the process epoch before committing. Clarification changes keep their existing effect transaction and now also recheck the process credential epoch. Hosted management requires the durable contract. Direct fixture/in-memory API use preserves its wire shape and checks the current projection twice without a PostgreSQL writer fence.
+Source synchronization uses the existing connector decision and import transaction. [The source invocation follow-up](v06-work-source-invocation.md) covers each compatible transport start and strict bridge availability. Its success response reports the completed operation under fresh source-administrator disclosure authority. Source mappings and task assignments verify current bearer, linked target identities and the process epoch before committing. Clarification changes keep their existing effect transaction and now also recheck the process credential epoch. Hosted management requires the durable contract. Direct fixture/in-memory API use preserves its wire shape and checks the current projection twice without a PostgreSQL writer fence.
 
 ## Verification
 

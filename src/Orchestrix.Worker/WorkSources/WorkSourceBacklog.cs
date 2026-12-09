@@ -18,6 +18,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     TimeProvider clock)
 {
     internal Func<bool>? CredentialEpoch { get; init; }
+    internal bool RequireInvocationAuthority { get; init; }
     private readonly Dictionary<WorkSourceKey, WorkSourceAdapter> sources =
         adapters.ToDictionary(adapter => adapter.Registration.Key);
     private readonly ConcurrentDictionary<WorkSourceKey, byte> inFlight = new();
@@ -32,7 +33,8 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     public Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, CancellationToken token, bool reconcile = false) =>
         SyncAsync(key, actor, () => true, token, reconcile);
 
-    internal bool HasDurableDecisions => storage is IWorkSourceDecisionStore;
+    internal bool HasDurableDecisions => storage is IWorkSourceDecisionStore &&
+        (!RequireInvocationAuthority || storage is IWorkSourceInvocationStorage);
 
     public async Task<WorkSourceSyncResult> SyncAsync(WorkSourceKey key, Guid actor, Func<bool> hasCurrentIdentity,
         CancellationToken token, bool reconcile = false, Func<bool>? mayStart = null)
@@ -43,6 +45,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
         try
         {
             var durable = storage as IWorkSourceDecisionStore;
+            var handoff = storage as IWorkSourceInvocationStorage;
+            if (RequireInvocationAuthority && (durable == null || handoff == null ||
+                adapter.Source is not (JiraIssueSource or GitHubIssueSource or SyntheticIssueSource)))
+                return new(SchedulingStatus.Denied);
+
             async Task<WorkSourceCheckpoint?> ReadCheckpoint() => durable != null
                 ? await durable.ReadWorkSourceCheckpointAsync(key, actor, adapter.Registration.Binding, token)
                 : SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock).ReadWorkSource(key, actor);
@@ -81,7 +88,24 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
                 return new(SchedulingStatus.Denied);
             }
             WorkSourcePage page;
-            try { page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token); }
+            try
+            {
+                if (handoff == null)
+                    page = await adapter.Source.ReadPageAsync(checkpoint.Cursor, since, token);
+                else
+                {
+                    var invocation = new WorkSourceInvocation(handoff, decision, checkpoint, Authorized);
+                    page = adapter.Source is HttpIssueSource source
+                        ? await source.ReadPageAsync(checkpoint.Cursor, since, invocation, token)
+                        : await invocation.StartAsync(ct => adapter.Source.ReadPageAsync(checkpoint.Cursor, since, ct), token);
+                }
+            }
+            catch (WorkSourceInvocationDenied)
+            {
+                using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await RecordAsync(GovernanceOutcome.Denied, SchedulingStatus.Denied, recording.Token);
+                return new(SchedulingStatus.Denied);
+            }
             catch (Exception)
             {
                 using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -125,11 +149,18 @@ internal static class WorkSourceConfiguration
 {
     internal static HttpClient CreateClient() => Environment.GetEnvironmentVariable("ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY") switch
     {
-        null or "compatible" => new(CreateClassicalHandler()),
-        "hybrid-required" => new(HybridCurlTransport.RequireConfigured().Handler(uri =>
-            uri.IsDefaultPort && uri.IdnHost is "api.github.com" or "api.atlassian.com", maximumResponse: 8 * 1024 * 1024)),
+        null or "compatible" => new WorkSourceTransport.CompatibleClient(CreateClassicalHandler()),
+        "hybrid-required" => CreateGuardedHybridClient(),
         _ => throw new InvalidOperationException("Unsupported work source HTTPS policy.")
     };
+
+    private static HttpClient CreateGuardedHybridClient()
+    {
+        // Preserve the deployment's pinned-library admission. The existing transfer ABI
+        // queues native work and offers no acknowledgement before the HTTP request is sent.
+        _ = HybridCurlTransport.RequireConfigured();
+        return new(new WorkSourceTransport.UnsupportedHybridInvocation());
+    }
 
     private static SocketsHttpHandler CreateClassicalHandler() => new()
     {
@@ -137,7 +168,11 @@ internal static class WorkSourceConfiguration
         UseCookies = false,
         UseProxy = false,
         AutomaticDecompression = DecompressionMethods.None,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        PooledConnectionLifetime = TimeSpan.Zero,
+        ActivityHeadersPropagator = null,
+        SslOptions = new() { AllowTlsResume = false },
+        ConnectCallback = WorkSourceTransport.ConnectAsync,
+        PlaintextStreamFilter = WorkSourceTransport.AuthorizePlaintextAsync
     };
 
     internal static IEnumerable<WorkSourceAdapter> Load(string json, HttpClient http, Func<string, string?> credential,

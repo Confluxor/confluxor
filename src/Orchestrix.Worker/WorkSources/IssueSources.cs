@@ -30,11 +30,17 @@ public sealed class SyntheticIssueSource(params WorkSourcePage[] pages) : IWorkI
 public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue credential, TimeProvider clock)
     : IWorkIssueSource
 {
-    public async Task<WorkSourcePage> ReadPageAsync(string? cursor, DateTimeOffset? since, CancellationToken token)
+    public Task<WorkSourcePage> ReadPageAsync(string? cursor, DateTimeOffset? since, CancellationToken token) =>
+        ReadPageCoreAsync(() => ReadAsync(cursor, since, token), token);
+
+    internal Task<WorkSourcePage> ReadPageAsync(string? cursor, DateTimeOffset? since, WorkSourceInvocation invocation, CancellationToken token) =>
+        ReadPageCoreAsync(() => ReadAuthorizedAsync(cursor, since, invocation, token), token);
+
+    private static async Task<WorkSourcePage> ReadPageCoreAsync(Func<Task<WorkSourcePage>> read, CancellationToken token)
     {
         try
         {
-            return await ReadAsync(cursor, since, token);
+            return await read();
         }
         catch (SourceUnavailable failure)
         {
@@ -51,17 +57,41 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
 
     protected abstract Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token);
 
-    protected async Task<(JsonElement Body, bool Next)> GetAsync(string url, bool continuing,
-        CancellationToken token, string? version = null)
+    private protected virtual Task<WorkSourcePage> ReadAuthorizedAsync(string? cursor, DateTimeOffset? since,
+        WorkSourceInvocation invocation, CancellationToken token) => throw new WorkSourceInvocationDenied();
+
+    protected Task<(JsonElement Body, bool Next)> GetAsync(string url, bool continuing,
+        CancellationToken token, string? version = null) => GetAsync(url, continuing, token, version, null);
+
+    private protected async Task<(JsonElement Body, bool Next)> GetAsync(string url, bool continuing,
+        CancellationToken token, string? version, WorkSourceInvocation? invocation)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url)
+        {
+            Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+        request.Headers.ConnectionClose = true;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var ownsPhysicalWrite = http is WorkSourceTransport.CompatibleClient;
+        var transport = new WorkSourceTransport(ownsPhysicalWrite ? invocation : null, deadline.Token);
+        request.Options.Set(WorkSourceTransport.Connection, transport);
         request.Headers.Authorization = credential;
         request.Headers.UserAgent.ParseAdd("Orchestrix-WorkSources");
         request.Headers.Accept.ParseAdd(version is null ? "application/json" : "application/vnd.github+json");
         if (version is not null) request.Headers.Add("X-GitHub-Api-Version", version);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        Task<HttpResponseMessage> Send(CancellationToken authorized) =>
+            http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, authorized);
+        using var response = await SendRequestAsync();
+        async Task<HttpResponseMessage> SendRequestAsync()
+        {
+            if (!ownsPhysicalWrite)
+                return await (invocation == null ? Send(deadline.Token) : invocation.StartAsync(Send, deadline.Token));
+            if (invocation == null) throw new WorkSourceInvocationDenied();
+            invocation.PrepareRequest();
+            try { return await Send(deadline.Token); }
+            catch when (transport.Denial is { } denial) { throw denial; }
+        }
         if (!response.IsSuccessStatusCode)
         {
             var now = clock.GetUtcNow();
@@ -139,7 +169,13 @@ public sealed class JiraIssueSource(HttpClient http, AuthenticationHeaderValue c
         char.IsAsciiLetterOrDigit(site[0]) && char.IsAsciiLetterOrDigit(site[^1])
             ? site : throw new FormatException("Invalid Jira site label.");
 
-    protected override async Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token)
+    protected override Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token) =>
+        ReadAsync(cursor, since, null, token);
+
+    private protected override Task<WorkSourcePage> ReadAuthorizedAsync(string? cursor, DateTimeOffset? since,
+        WorkSourceInvocation invocation, CancellationToken token) => ReadAsync(cursor, since, invocation, token);
+
+    private async Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, WorkSourceInvocation? invocation, CancellationToken token)
     {
         // Enhanced JQL search is a read-only request. Status and description are source evidence.
         var updated = since is { } watermark
@@ -148,7 +184,7 @@ public sealed class JiraIssueSource(HttpClient http, AuthenticationHeaderValue c
         var url = $"https://api.atlassian.com/ex/jira/{cloud:D}/rest/api/3/search/jql?jql={query}" +
             "&maxResults=50&fields=project,summary,description,status,assignee,created,updated";
         if (cursor is not null) url += "&nextPageToken=" + Uri.EscapeDataString(cursor);
-        var (body, _) = await GetAsync(url, cursor is not null, token);
+        var (body, _) = await GetAsync(url, cursor is not null, token, null, invocation);
         var next = body.TryGetProperty("nextPageToken", out var nextToken) && nextToken.ValueKind != JsonValueKind.Null
             ? Required(nextToken) : null;
         if (body.TryGetProperty("isLast", out var last) && last.GetBoolean() != (next is null))
@@ -188,17 +224,23 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
     private readonly string path = $"{Segment(owner)}/{Segment(repository)}";
     private readonly string repositoryIdentity = PositiveId(repositoryId);
 
-    protected override async Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token)
+    protected override Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, CancellationToken token) =>
+        ReadAsync(cursor, since, null, token);
+
+    private protected override Task<WorkSourcePage> ReadAuthorizedAsync(string? cursor, DateTimeOffset? since,
+        WorkSourceInvocation invocation, CancellationToken token) => ReadAsync(cursor, since, invocation, token);
+
+    private async Task<WorkSourcePage> ReadAsync(string? cursor, DateTimeOffset? since, WorkSourceInvocation? invocation, CancellationToken token)
     {
         var page = cursor is null ? 1 : int.Parse(cursor, NumberStyles.None, CultureInfo.InvariantCulture);
         var endpoint = "https://api.github.com/repos/" + path;
-        var (repositoryInfo, _) = await GetAsync(endpoint, false, token, ApiVersion);
+        var (repositoryInfo, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
         if (NumericId(repositoryInfo.GetProperty("id")) != repositoryIdentity)
             throw new FormatException("Unexpected GitHub repository.");
         var updated = since is { } watermark
             ? "&since=" + Uri.EscapeDataString(watermark.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)) : "";
         var (body, more) = await GetAsync(endpoint + "/issues?state=all&sort=created&direction=asc&per_page=50" + updated + "&page=" +
-            page.ToString(CultureInfo.InvariantCulture), cursor is not null, token, ApiVersion);
+            page.ToString(CultureInfo.InvariantCulture), cursor is not null, token, ApiVersion, invocation);
         var issues = ImmutableArray.CreateBuilder<SourceIssue>();
         foreach (var issue in body.EnumerateArray())
         {
@@ -212,7 +254,7 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
                 Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
                     .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray())));
         }
-        var (confirmed, _) = await GetAsync(endpoint, false, token, ApiVersion);
+        var (confirmed, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
         if (NumericId(confirmed.GetProperty("id")) != repositoryIdentity)
             throw new FormatException("GitHub repository changed during import.");
         return new(issues.ToImmutable(), more ? checked(page + 1).ToString(CultureInfo.InvariantCulture) : null);
