@@ -5,6 +5,7 @@ import { Facts, Feedback, Panel, Table } from '../ui';
 
 import { EngineeringGenerations, engineeringChanges, engineeringRead } from './engineering-generations';
 import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
+import { ProviderModels } from './provider-models';
 import { InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
@@ -15,25 +16,33 @@ const financeManage = 'installation.finance.manage';
 const financeGrant = 'installation.finance.read';
 const planGrant = 'installation.configuration.plan';
 const configurationGrant = 'installation.configuration.read';
+const discoveryGrant='installation.providers.discover';
 const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
-export function installationGrants(value: unknown, principal: string) {
+function grantState(value: unknown, principal: string) {
   const session = record(value);
   if (!sameId(session.principal, principal) || session.identityKind !== 'user' || session.authorizationVersion !== 1 || session.workspace !== null)
     throw invalid();
   const grants = new Set<string>();
+  const revisions=new Map<string,string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
+    if (revisions.has(grant.operation)) throw invalid();
+    revisions.set(grant.operation,grant.revision);
+    if (grant.operation === discoveryGrant || grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
   }
   if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
   if (!grants.has(financeGrant)) grants.delete(financeManage);
-  return grants;
+  if(!grants.has(providerGrant))grants.delete(discoveryGrant);
+  return {grants,revisions};
+}
+export function installationGrants(value:unknown,principal:string) {
+  return grantState(value,principal).grants;
 }
 
 type Session = { secret:string; principal:string | null; canReadIdentity:boolean; life:AbortController };
@@ -57,14 +66,14 @@ export function useInstallation(session: Session | null) {
       check = new AbortController();
       const signal = AbortSignal.any([session.life.signal, check.signal]);
       const read = scopedRequest(session.secret, signal, () => undefined);
-      void read('/api/v1/session/capabilities', value => installationGrants(value,principal)).then(grants => {
+      void read('/api/v1/session/capabilities', value => grantState(value,principal)).then(({grants,revisions}) => {
         if (signal.aborted || !grants.size) return;
         boundary = createScope(session.secret, '', clear, signal);
         const installScope = boundary.scope;
         installScope.verify = async () => {
           try {
-            const fresh = await installScope.request('/api/v1/session/capabilities', value => installationGrants(value,principal));
-            if (fresh.size === grants.size && [...grants].every(grant => fresh.has(grant))) return;
+            const fresh = await installScope.request('/api/v1/session/capabilities', value => grantState(value,principal));
+            if (fresh.grants.size === grants.size && [...grants].every(grant => fresh.grants.has(grant) && fresh.revisions.get(grant)===revisions.get(grant))) return;
           } catch {
             // An unavailable authority check invalidates the grant for this session.
           }
@@ -114,17 +123,21 @@ export function registeredProviders(value: unknown) {
       !['Unknown','Subscription','PrepaidMonetaryCredit','MeteredMonetary','Local'].includes(String(funding)) || typeof funding !== 'string' ||
       !['Unspecified','InsideDeployment','OutsideDeployment'].includes(String(location)) || typeof location !== 'string') throw invalid();
     seen.add(id);
-    return {id, enabled, configuredModel, modelDiscovery, funding, location};
+    if(provider.discoveryEnabled!==undefined && typeof provider.discoveryEnabled!=='boolean') throw invalid();
+    return {id, enabled, configuredModel, modelDiscovery, funding, location,
+      ...(provider.discoveryEnabled===undefined ? {} : {discoveryEnabled:provider.discoveryEnabled})};
   });
 }
 
-function Providers() {
+function Providers({discover}:{discover:boolean}) {
   const view = useRead('/api/v1/platform/providers', registeredProviders);
   if (withdrawn(view.error)) return null;
   return <Panel title="Registered providers"><Feedback error={view.error} pending={view.isPending}/>
     {!view.error && view.data && <Table caption="Registered providers" data={view.data} columns={[
       {key:'id',title:'Provider'}, {key:'enabled',title:'Enabled at startup'}, {key:'configuredModel'}, {key:'modelDiscovery'}, {key:'funding'}, {key:'location'},
     ]}/>}
+    {!view.error && discover && view.data?.filter(provider=>provider.discoveryEnabled).map(provider=>
+      <ProviderModels key={provider.id} provider={provider.id}/>)}
   </Panel>;
 }
 
@@ -156,7 +169,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <InstallationGovernance/>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
-    {access.grants.has(providerGrant) && <Providers/>}
+    {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
     {access.grants.has(configurationGrant) && <Configuration grants={access.grants} actor={access.session.principal!}/>}
   </DataScope>;
 }

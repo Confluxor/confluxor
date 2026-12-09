@@ -308,9 +308,18 @@ async function directoryOnboarding() {
   const {providers} = await providersResponse.json();
   assert.ok(providers.length > 0);
   for (const provider of providers) {
-    assert.deepEqual(Object.keys(provider).sort(), ['configuredModel','enabled','funding','id','location','modelDiscovery']);
+    assert.deepEqual(Object.keys(provider).sort(), ['configuredModel','discoveryEnabled','enabled','funding','id','location','modelDiscovery']);
     await expect(visitor.getByRole('table',{name:'Registered providers'})).toContainText(provider.id);
   }
+  const metadataPath='/api/v1/platform/providers/offline-rehearsal/models';
+  const modelMetadata=await (await assertStatus(visitor,'POST',metadataPath,200,
+    ()=>button(visitor,'Discover models for offline-rehearsal').click())).json();
+  assert.equal(modelMetadata.provider,'offline-rehearsal');
+  assert.equal(modelMetadata.hasMore,false);
+  assert.equal(modelMetadata.models.length,1);
+  assert.equal(modelMetadata.models[0].model,'deterministic-rehearsal-v1');
+  assert.deepEqual(Object.keys(modelMetadata.models[0]).sort(),['id','model']);
+  await expect(visitor.getByRole('table',{name:'Discovered models for offline-rehearsal'})).toContainText('deterministic-rehearsal-v1');
   assert.deepEqual(Object.keys(config).sort(), ['admissionEnabled','disabledProviders','dispatchEnabled','owner','publicationEnabled','restartRequired','revision']);
   assert.equal(config.owner,'deployment');
   assert.equal(config.restartRequired,true);
@@ -326,7 +335,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.discover','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -393,7 +402,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts, auditRequests, ceilingOperation:receipt.operation };
+  return { ownerEntries, globalAccounts, auditRequests, modelMetadata, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {

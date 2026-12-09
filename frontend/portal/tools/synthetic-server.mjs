@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, manageNames:false, workspaceName:null, labelRevision:0, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, discoverModels:false, manageNames:false, workspaceName:null, labelRevision:0, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged','manageNames']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged','manageNames','discoverModels']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -189,7 +189,7 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.discoverModels ? ['installation.providers.discover'] : []),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
@@ -253,8 +253,12 @@ async function serve(request, response) {
       quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null,declaredCeiling:'987654321098765432.125',version:0,managed:false},
       ...(state.financeManaged?[{id:W,resource:'PrepaidDebit',currency:'USD',quotaWindow:null,ceiling:state.usdCeiling,declaredCeiling:'100',
         consumed:'10',reserved:'0',startsAt:null,endsAt:null,version:state.financialVersion,managed:true}]:[])].sort((a,b)=>a.id.localeCompare(b.id)),nextAfter:null,observedAtUtc:stamp});
+    if(pathname==='/api/v1/platform/providers/synthetic-registration/models' && method==='POST' && state.discoverModels){
+      if((await read(request)).length) return fail(response,400);
+      return json(response,{provider:'synthetic-registration',models:[{id:'fixture/model',model:'fixture-v1'}],hasMore:false});
+    }
     if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
-      configuredModel:null, modelDiscovery:'Unsupported', funding:'Local', location:'InsideDeployment'}]});
+      configuredModel:null, discoveryEnabled:state.discoverModels, modelDiscovery:state.discoverModels?'Supported':'Unsupported', funding:'Local', location:'InsideDeployment'}]});
     if (pathname === '/api/v1/platform/configuration') return json(response,current);
     if (pathname === '/api/v1/platform/observability') return json(response,{observedAtUtc:stamp,ready:true,
       measurement:{observedAt:stamp,residentBytes:2048,processCpuCores:null,readyWorkers:2,busyWorkers:0,databaseHealth:'Healthy'}});
