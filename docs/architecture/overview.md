@@ -28,6 +28,8 @@ An enrolled POSIX TLS listener holds an exclusive process lease through Kestrel 
 
 An enrolled POSIX identity transition holds the operator epoch while the stock verifier checks the former and selected credentials, mixed evidence and current withdrawals. The active marker retains the observed revocation floor. A same-profile withdrawal observes the target and unaffected control and retains the selected floor after preimage restoration. [Managed OIDC boundary](../deployment/management-oidc-cutover.md)
 
+An opt-in POSIX provider withdrawal uses the exclusive credential lease to fence local invocation before retiring the selected version. The new epoch retains that UUID while the independent upstream denial evidence gates activation. [Provider withdrawal](../verification/v06-provider-credential-withdrawal.md)
+
 The management cancellation, incident and reporting write paths pass
 the current HTTP identity into their trusted effect boundary. Native
 Windows single-archive recipient rotation reuses the existing private NTFS

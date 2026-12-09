@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The optional POSIX provider withdrawal has synthetic stock gateway and upstream denial evidence. External service administration and composed ingress rollover still require target qualification. [Provider withdrawal](docs/verification/v06-provider-credential-withdrawal.md)
+
 The private integration candidate includes purpose-scoped model discovery, workspace naming, assigned-run governance, and the Worker and CLI contract for delegated workspace provider eligibility, including serialized adapter handoff. Merge review still depends on exact protected authority, native verification, target-platform qualification, controlled performance and final website selection. [Integrated management](docs/frontend/v06.1/integrated-management.md)
 
 

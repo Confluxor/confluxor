@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Retire one exact POSIX provider credential version through the credential epoch and require separately observed upstream denial before activation. [Verification](docs/verification/v06-provider-credential-withdrawal.md)
+
 - Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
 - Recheck current workspace membership and credit mutation authority immediately before PostgreSQL commits the change and audit. [Evidence](docs/verification/v06-workspace-mutation-commit.md)
 

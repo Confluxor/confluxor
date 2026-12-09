@@ -54,3 +54,10 @@ A same-profile withdrawal binds one linked non-owner principal and an
 exact additive floor without changing any backend artifact. Its confirmed
 receipt gates both forward publication and preimage restoration. Both keep
 the new withdrawal floor. [Same-profile procedure](../deployment/management-oidc-cutover.md#withdraw-a-principal-without-changing-the-profile)
+
+An opt-in POSIX provider withdrawal retains the old envelope bytes, records
+local retirement under the fenced credential coordinator, and carries the
+retired UUID in every subsequent active epoch. Terminal activation separately
+requires the operator's pinned observation of upstream denial. The coordinator
+cannot authorize restoration of that old version through this cutover.
+[Provider withdrawal procedure](../deployment/v06-approved-mechanisms.md#retire-one-posix-provider-version)
