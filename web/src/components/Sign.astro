@@ -1,0 +1,27 @@
+---
+const { id } = Astro.props;
+const paths: Record<string, string> = {
+  coordinate:
+    "M12 7v5m0 0-7 5m7-5 7 5 M15 4a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-7 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm14 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+  control: "M12 2 3 6v6c0 5 3.4 8.3 9 10 5.6-1.7 9-5 9-10V6l-9-4Z",
+  verify: "m12 2 10 5-10 5L2 7l10-5Zm-10 10 10 5 10-5M2 17l10 5 10-5",
+  evidence:
+    "M8 6V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-2M4 7h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
+  arrow: "M3 12h17m-6-6 6 6-6 6",
+  external: "M6 18 18 6M8 6h10v10",
+};
+---
+
+<svg
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d={paths[id]} />
+</svg>

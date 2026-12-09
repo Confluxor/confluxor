@@ -1,0 +1,35 @@
+---
+import Guide from "../layouts/Guide.astro";
+import { milestones } from "../content/product";
+import { href, publication } from "../config/publication.mjs";
+---
+
+<Guide path="roadmap/">
+  <p class="callout">
+    {publication.indexable
+      ? "This sequence describes the V1 release programme."
+      : "The sequence describes the work leading to V1. Publication follows qualification and explicit approval."}
+  </p>
+  <section class="prose-block">
+    <h2>V1 release sequence</h2>
+    <ol class="roadmap">
+      {milestones.map(([version, name, description]) => (
+        <li>
+          <span class="mono">{version}</span>
+          <div>
+            <h3>{name}</h3>
+            <p>{description}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  </section>
+  <section class="prose-block">
+    <h2>Beyond the initial release</h2>
+    <p>
+      Additional provider protocols, runtime integrations and deployment
+      profiles are possible as their technical contracts and evidence mature.
+    </p>
+    <a href={href("releases/")}>Check release availability</a>
+  </section>
+</Guide>

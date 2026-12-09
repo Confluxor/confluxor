@@ -1,0 +1,42 @@
+---
+import Guide from "../layouts/Guide.astro";
+import { articles } from "../content/guides";
+import { href, publication } from "../config/publication.mjs";
+export function getStaticPaths() {
+  return Object.entries(articles).map(([page, sections]) => ({
+    params: { page },
+    props: { sections },
+  }));
+}
+const { page } = Astro.params;
+const { sections } = Astro.props;
+---
+
+<Guide path={page + "/"}>
+  {sections.map((section) => (
+    <section class="prose-block">
+      <h2>{section.title}</h2>
+      {section.paragraphs.map((paragraph) => (
+        <p>{paragraph}</p>
+      ))}
+      {"links" in section && (
+        <ul class="plain-links">
+          {section.links.map(([label, path]) => (
+            <li>
+              <a href={href(path)}>{label}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  ))}
+  {page === "contributing" && (
+    <p>
+      <a href={publication.repository} rel="external">
+        {publication.indexable
+          ? "Source repository on GitHub"
+          : "Private repository on GitHub · access required"}
+      </a>
+    </p>
+  )}
+</Guide>

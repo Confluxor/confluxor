@@ -1,0 +1,27 @@
+---
+import Guide from "../layouts/Guide.astro";
+import PortalPreview from "../components/PortalPreview.astro";
+import { href } from "../config/publication.mjs";
+import { portalExperience } from "../content/portal";
+---
+
+<Guide path="portal/">
+  <p class="callout">
+    <strong>{portalExperience.status}.</strong> {portalExperience.summary}
+  </p>
+  <PortalPreview path="portal/" />
+  {portalExperience.modes.map((mode) => (
+    <section class="prose-block">
+      <h2>{mode.title}</h2>
+      <p>{mode.mapped}</p>
+      <p>{mode.pending}</p>
+    </section>
+  ))}
+  <section class="prose-block">
+    <h2>Identity and headless operation</h2>
+    {portalExperience.identity.map((statement) => (
+      <p>{statement}</p>
+    ))}
+    <a href={href("architecture/#deployments")}>Compare deployment patterns</a>
+  </section>
+</Guide>

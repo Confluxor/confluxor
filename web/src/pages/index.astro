@@ -1,0 +1,173 @@
+---
+import Site from "../layouts/Site.astro";
+import Code from "../components/Code.astro";
+import Diagram from "../components/Diagram.astro";
+import PortalPreview from "../components/PortalPreview.astro";
+import Sign from "../components/Sign.astro";
+import { href, publication } from "../config/publication.mjs";
+import { features, deployments, workflow } from "../content/product";
+import { commands } from "../content/commands";
+const highlights = [
+  [
+    "coordinate",
+    "Coordinate",
+    "Bring models, agents and engineering work into one governed workflow.",
+  ],
+  [
+    "control",
+    "Control",
+    "Apply explicit authority, policy and bounded spending.",
+  ],
+  [
+    "verify",
+    "Verify",
+    "Run independent checks and review the exact candidate.",
+  ],
+  ["evidence", "Record", "Keep attributable evidence from request to outcome."],
+];
+---
+
+<Site path="">
+  <div class="wrap">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>
+          Orchestrate AI. <span>Keep engineering in control.</span>
+        </h1>
+        <p>
+          Coordinate models, agents and engineering work with explicit
+          authority, bounded spending and independent verification.
+        </p>
+        <div class="actions">
+          <a class="button primary" href={href("getting-started/")}>
+            Getting started <Sign id="arrow" />
+          </a>
+          <a class="button" href={href("architecture/")}>
+            View architecture
+          </a>
+          <a class="text-action" href={publication.repository} rel="external">
+            {publication.indexable ? "View source" : "View private source"}{" "}
+            <Sign id="external" />
+          </a>
+        </div>
+      </div>
+      <Diagram
+        id="system"
+        alt="A work item, policy and provider route feed Orchestrix Core. Verification and human review feed attributable evidence."
+        width={700}
+        height={290}
+        eager
+      />
+    </section>
+    <div class="highlights">
+      {highlights.map(([icon, title, copy]) => (
+        <div>
+          <Sign id={icon} />
+          <div>
+            <p class="mono">{title}</p>
+            <p>{copy}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>Engineering controls, built in</h2>
+        <p>
+          Choose how work runs. Keep authority, verification, costs and evidence
+          connected to the work item.
+        </p>
+      </header>
+      <div class="capabilities">
+        {features.map((feature) => (
+          <a href={href(`features/#${feature.id}`)}>
+            <span>
+              <strong>{feature.title}</strong>
+              <span>{feature.summary}</span>
+            </span>
+            <Sign id="arrow" />
+          </a>
+        ))}
+      </div>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>From work item to evidence</h2>
+        <p>
+          A representative Build workflow. Dependencies, checks and approvals
+          vary by work mode and workspace policy.
+        </p>
+      </header>
+      <Diagram
+        id="workflow"
+        alt="Work passes through authorisation, reservation and execution before verification, review and evidence. Clarification can pause a dependent step."
+      />
+      <ol class="steps">
+        {workflow.map(([title, text]) => (
+          <li>
+            <strong>{title}</strong>
+            <span>{text}</span>
+          </li>
+        ))}
+      </ol>
+      <a class="text-action" href={href("architecture/#workflow")}>
+        Explore the workflow <Sign id="arrow" />
+      </a>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>Run it in your environment</h2>
+        <p>
+          Start with a local CLI workflow. Add the optional portal, more users
+          or hosted infrastructure as your requirements change.
+        </p>
+      </header>
+      <div class="deployment-grid">
+        {deployments.map((mode) => (
+          <div>
+            <h3>{mode.title}</h3>
+            <p>{mode.text}</p>
+            <a href={href(`architecture/#${mode.id}`)}>View topology</a>
+          </div>
+        ))}
+      </div>
+    </section>
+    <section class="home-section">
+      <header class="section-intro">
+        <h2>One optional portal, two modes</h2>
+        <p>
+          In the V1 design, Admin configures and operates the installation. User
+          supports personal engineering work, review and investigation. Both use
+          the same management and authorisation boundary.
+        </p>
+      </header>
+      <PortalPreview path="" />
+      <a class="text-action" href={href("portal/")}>
+        Explore the intended portal <Sign id="arrow" />
+      </a>
+    </section>
+    <section class="home-section home-end">
+      <div>
+        <h2>Get started from source</h2>
+        <p>
+          Engineers with checkout access can validate a configuration without
+          acquiring provider or database resources.{" "}
+          {publication.indexable
+            ? "Use the installation guide for approved release channels."
+            : "Public packaging is planned for V07."}
+        </p>
+        <Code {...commands.probe} />
+        <a href={href("installation/")}>Read the installation guide</a>
+      </div>
+      <div>
+        <h2>Open-source intent</h2>
+        <p>
+          Orchestrix uses the Apache License, Version 2.0.{" "}
+          {publication.description} The contribution policy asks for reviewable
+          changes, synthetic fixtures and preserved attribution.
+        </p>
+        <a href={href("contributing/")}>Read the contribution guide</a>
+      </div>
+    </section>
+  </div>
+</Site>

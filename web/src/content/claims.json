@@ -1,0 +1,174 @@
+{
+  "architecture": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/architecture/overview.md",
+      "snapshot:docs/adr/0016-opinionated-defaults-and-architectural-independence.md"
+    ],
+    "scope": "Provider-independent .NET Core and reference PostgreSQL architecture."
+  },
+  "identity": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0026-workspace-membership-authority.md",
+      "snapshot:docs/configuration.md"
+    ],
+    "scope": "Canonical workspace actor and current membership, separate from provider credentials."
+  },
+  "portal": {
+    "status": "target",
+    "sources": [
+      "owner:website-brief-section-6",
+      "snapshot:docs/adr/0032-optional-workspace-clients.md"
+    ],
+    "scope": "Owner supersedes the historical dual-portal descriptions. One optional portal, Admin/User modes, Cognito reference only, compatible alternatives conditional."
+  },
+  "platform": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/architecture/platform-portability.md",
+      "snapshot:docs/project-context.md"
+    ],
+    "scope": "Scoped native platform and container evidence. No universal support or production readiness."
+  },
+  "providers": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/architecture/providers.md",
+      "snapshot:docs/verification/v03-provider-contracts.md"
+    ],
+    "scope": "Prefer current route matrix over historical adapter status. Contracts and fixtures are not live qualification."
+  },
+  "routing": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0037-qualified-route-selection.md",
+      "snapshot:docs/verification/v03-provider-contracts.md"
+    ],
+    "scope": "Eligibility, scoped route evidence, bounded selection and deliberate fallback."
+  },
+  "accounting": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0021-atomic-accounting-and-durable-scheduling.md",
+      "snapshot:docs/adr/0028-requester-allowance-accounting.md",
+      "snapshot:docs/adr/0036-engineering-recipients-and-funding.md"
+    ],
+    "scope": "Reservations, settlement, funding semantics and limits within evidenced scope."
+  },
+  "workflow": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0029-engineering-workflow-execution.md",
+      "snapshot:docs/adr/0038-bounded-engineering-stage-graph.md"
+    ],
+    "scope": "Analyze, Assist and Build with bounded stage dependencies."
+  },
+  "clarification": {
+    "status": "implemented",
+    "sources": ["snapshot:docs/adr/0025-governed-step-clarification.md"],
+    "scope": "Durable governed questions and explicit human answers."
+  },
+  "checks": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0035-governed-engineering-stages.md",
+      "snapshot:docs/adr/0042-revision-bound-native-verification.md"
+    ],
+    "scope": "Protected required checks and independent candidate review."
+  },
+  "publication": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/architecture/overview.md#t05-publication-boundary",
+      "snapshot:docs/adr/0041-receipt-bound-reconciliation.md"
+    ],
+    "scope": "Exact manifest review gates scoped draft publication. V06 continuation requires native acceptance."
+  },
+  "recovery": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/adr/0041-receipt-bound-reconciliation.md",
+      "snapshot:docs/implementation/milestone-v06.md"
+    ],
+    "scope": "Evidence-bound provider, settlement and publication recovery. Native qualification outstanding."
+  },
+  "security": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/adr/0043-durable-security-decision-retention.md",
+      "snapshot:docs/implementation/milestone-v06.md"
+    ],
+    "scope": "Workspace and credential boundaries, durable security and controlled exceptions. Final assurance outstanding."
+  },
+  "crypto": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md",
+      "snapshot:docs/architecture/cryptographic-inventory.md"
+    ],
+    "scope": "Versioned policies and agility are architectural properties. No blanket cryptographic or post-quantum assurance."
+  },
+  "observability": {
+    "status": "verification",
+    "sources": [
+      "snapshot:docs/adr/0039-integrated-operational-observability.md",
+      "snapshot:docs/configuration.md#v04-management-observability"
+    ],
+    "scope": "Durable projections and opt-in exports. Full performance qualification remains distinct."
+  },
+  "drift": {
+    "status": "verification",
+    "sources": ["snapshot:docs/verification/v04-quality-and-drift.md"],
+    "scope": "Matched cohort comparisons and policy breaches with synthetic verification, not causal inference or live drift evidence."
+  },
+  "outcomes": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/adr/0034-rebuildable-outcome-reporting.md",
+      "snapshot:docs/team-platform/spec.md"
+    ],
+    "scope": "Reviewed outcomes, adoption, disclosure and correction under optional reporting."
+  },
+  "source": {
+    "status": "implemented",
+    "sources": [
+      "snapshot:docs/installation.md",
+      "base:scripts/check-portable.py",
+      "base:scripts/doctor.sh",
+      "base:src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+    ],
+    "scope": "Documented checkout developer commands. No product run performed for this website."
+  },
+  "cli": {
+    "status": "implemented",
+    "sources": [
+      "base:tools/OrchestrixCli/README.md",
+      "base:tools/OrchestrixCli/Program.cs",
+      "snapshot:docs/verification/t06-clients.md"
+    ],
+    "scope": "Verified source syntax and scoped checkout-local CLI evidence. Public distribution and live sign-in require later evidence."
+  },
+  "distribution": {
+    "status": "target",
+    "sources": ["snapshot:docs/installation.md", "snapshot:ROADMAP.md"],
+    "scope": "V07 channels, V08 qualification, V09 review, V10 freeze and V11 assurance. No promised date or public artifacts."
+  },
+  "license": {
+    "status": "implemented",
+    "sources": [
+      "base:LICENSE",
+      "base:NOTICE",
+      "base:CONTRIBUTING.md",
+      "snapshot:README.md#licence"
+    ],
+    "scope": "Apache-2.0 intent and contribution policy. Access remains private."
+  },
+  "portal-acceptance": {
+    "status": "verification",
+    "sources": [
+      "owner:v06.1-unified-portal-and-acceptance-remediation-phase-report"
+    ],
+    "scope": "Frontend implementation and mapped API journeys. Native and integrated acceptance, identity provider qualification and installation-wide management authority remain open."
+  }
+}

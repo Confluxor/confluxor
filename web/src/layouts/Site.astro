@@ -1,0 +1,165 @@
+---
+import { canonical, href, publication } from "../config/publication.mjs";
+import { getRoute, navigation } from "../content/routes.mjs";
+import "../styles/site.css";
+const { path, title, description, article = false } = Astro.props;
+const current =
+  path === "404"
+    ? {
+        title: "Page not found",
+        description: "Find your way back to the Orchestrix website.",
+      }
+    : getRoute(path);
+const pageTitle = title ?? current.title;
+const summary = description ?? current.description;
+const indexable = publication.indexable && path !== "404";
+const url = indexable ? canonical(path) : undefined;
+const siteTitle = `${pageTitle} | Orchestrix`;
+const sourceText = publication.indexable
+  ? "View source on GitHub"
+  : "View private source";
+const schema =
+  url && path === ""
+    ? JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        name: "Orchestrix",
+        applicationCategory: "DeveloperApplication",
+        url,
+        description: summary,
+        softwareVersion: publication.version,
+        license: "https://www.apache.org/licenses/LICENSE-2.0",
+      }).replaceAll("<", "\\u003c")
+    : undefined;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{siteTitle}</title>
+    <meta name="description" content={summary} />
+    <meta
+      name="robots"
+      content={
+        indexable ? "index,follow" : "noindex,nofollow,nosnippet,noarchive"
+      }
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href={href("mark.svg")} type="image/svg+xml" />
+    {url && (
+      <>
+        <link rel="canonical" href={url} />
+        <meta property="og:url" content={url} />
+        <meta property="og:site_name" content="Orchestrix" />
+        <meta property="og:type" content={article ? "article" : "website"} />
+        <meta property="og:title" content={siteTitle} />
+        <meta property="og:description" content={summary} />
+        <meta property="og:image" content={canonical("images/share.png")} />
+        <meta
+          property="og:image:alt"
+          content="Orchestrix logo and product name"
+        />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={siteTitle} />
+        <meta name="twitter:description" content={summary} />
+        <meta name="twitter:image" content={canonical("images/share.png")} />
+        <meta
+          name="twitter:image:alt"
+          content="Orchestrix logo and product name"
+        />
+      </>
+    )}
+    {schema && (
+      <script is:inline type="application/ld+json" set:html={schema} />
+    )}
+    <script is:inline src={href("site.js")} defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a href={href()} class="brand" aria-label="Orchestrix home">
+          <img src={href("mark.svg")} width="32" height="32" alt="" />{" "}
+          Orchestrix
+        </a>
+        <nav class="primary-nav" aria-label="Primary">
+          {navigation.map((item) => (
+            <a
+              href={href(item)}
+              aria-current={path === item ? "page" : undefined}
+            >
+              {item === "docs/" ? "Docs" : getRoute(item).title}
+            </a>
+          ))}
+        </nav>
+        <div class="header-tools">
+          <label class="theme" hidden>
+            <span class="sr-only">Color theme</span>
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" />
+            </svg>
+            <select data-theme-picker>
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <details class="mobile-nav">
+            <summary>Menu</summary>
+            <nav aria-label="Mobile primary">
+              {navigation.map((item) => (
+                <a
+                  href={href(item)}
+                  aria-current={path === item ? "page" : undefined}
+                >
+                  {item === "docs/" ? "Docs" : getRoute(item).title}
+                </a>
+              ))}
+            </nav>
+          </details>
+        </div>
+      </div>
+    </header>
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
+        <div>
+          <a href={href()} class="brand">
+            <img src={href("mark.svg")} width="25" height="25" alt="" />{" "}
+            Orchestrix
+          </a>
+          <p>{publication.description}</p>
+          <span class="status">
+            <span aria-hidden="true"></span>
+            {publication.label}
+            {publication.version && ` · ${publication.version}`}
+          </span>
+        </div>
+        <nav aria-label="Project">
+          <a href={href("roadmap/")}>Roadmap</a>
+          <a href={href("contributing/")}>Contributing</a>
+          <a href={href("security/")}>Security and governance</a>
+          <a href={href("observability/")}>Observability</a>
+          <a href={publication.repository} rel="external">
+            {sourceText}
+          </a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

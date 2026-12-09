@@ -1,0 +1,55 @@
+---
+import Site from "./Site.astro";
+import groups from "../content/docs-allowlist.json";
+import { getRoute } from "../content/routes.mjs";
+import { href, publication } from "../config/publication.mjs";
+const { path } = Astro.props;
+const { title, description } = getRoute(path);
+---
+
+<Site path={path} article>
+  <div class="wrap guide">
+    <details class="guide-nav" open>
+      <summary>Documentation navigation</summary>
+      <nav aria-label="Documentation">
+        <a
+          class="guide-index"
+          href={href("docs/")}
+          aria-current={path === "docs/" ? "page" : undefined}
+        >
+          Documentation
+        </a>
+        <p class="doc-version">{publication.docsVersion}</p>
+        {groups.map((group) => (
+          <div class="guide-group">
+            <p>{group.label}</p>
+            <ul>
+              {group.routes.map((item) => (
+                <li>
+                  <a
+                    href={href(item)}
+                    aria-current={path === item ? "page" : undefined}
+                  >
+                    {getRoute(item).title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+    </details>
+    <article class="guide-main">
+      {path !== "docs/" && (
+        <a class="backlink" href={href("docs/")}>
+          Documentation <span aria-hidden="true">/</span>
+        </a>
+      )}
+      <header class="page-intro">
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </header>
+      <slot />
+    </article>
+  </div>
+</Site>
