@@ -61,7 +61,8 @@ public sealed partial class OutcomeReportingService
     public async Task<ReportingResponse?> ReadAsync(Guid workspace, Guid actor, string scope, Guid? subject,
         DateOnly week, CancellationToken token, Func<bool>? currentIdentity = null)
     {
-        var result = await ReadReportAsync(workspace, actor, scope, subject, week, token);
+        var result = currentIdentity?.Invoke() == false ? null :
+            await ReadReportAsync(workspace, actor, scope, subject, week, token, currentIdentity);
         var policy = Policy(workspace);
         if (policy is null) return null;
         var tasks = result?.Report?.Tasks.Select(task => task.Task).ToArray() ?? [];
@@ -76,7 +77,7 @@ public sealed partial class OutcomeReportingService
     }
 
     private async Task<ReportingResponse?> ReadReportAsync(Guid workspace, Guid actor, string scope, Guid? subject,
-        DateOnly week, CancellationToken token)
+        DateOnly week, CancellationToken token, Func<bool>? currentIdentity)
     {
         var p = Policy(workspace);
         if (p is null || week.DayOfWeek != DayOfWeek.Monday) return null;
@@ -105,7 +106,9 @@ public sealed partial class OutcomeReportingService
             {
                 var audit = new ReportingEntry(workspace,Guid.NewGuid(),ReportingEntryKind.AccessAudit,Guid.NewGuid(),1,now,
                     JsonSerializer.Serialize(new ReportingAccess(actor,subject!.Value,from), ReportingJson.Default.ReportingAccess));
-                if (await store.AppendReportingAsync(audit,0,t => Allowed(t,p,actor,scope,subject),token) == ReportingWriteStatus.Denied) return null;
+                var status = await store.AppendReportingAsync(audit, 0,
+                    t => currentIdentity?.Invoke() != false && Allowed(t, p, actor, scope, subject), token);
+                if (status is not (ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied)) return null;
             }
             if(await Redacted(workspace,report.Tasks.Select(t=>t.Task),token)) return Suppressed();
             var final = await Current(token);
@@ -136,7 +139,8 @@ public sealed partial class OutcomeReportingService
         var released = new ReportingRelease(p.Policy.Version,fingerprint,people,report);
         var entry = new ReportingEntry(workspace,Guid.NewGuid(),ReportingEntryKind.Release,id,(prior?.Revision ?? 0)+1,now,
             JsonSerializer.Serialize(released,ReportingJson.Default.ReportingRelease));
-        var result = await store.AppendReportingAsync(entry,entry.Revision-1,t => Allowed(t,p,actor,scope,null),token);
+        var result = await store.AppendReportingAsync(entry, entry.Revision - 1,
+            t => currentIdentity?.Invoke() != false && Allowed(t, p, actor, scope, null), token);
         if (result == ReportingWriteStatus.Denied) return null;
         if (result == ReportingWriteStatus.Conflict) return Suppressed(); // Concurrent release: do not emit an uncommitted snapshot.
         if(await Redacted(workspace,signals.Select(s=>s.Task),token)) return Suppressed();
@@ -185,7 +189,8 @@ public sealed partial class OutcomeReportingService
     public async Task<ReportingTaskResponse?> TaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token,
         Func<bool>? currentIdentity = null)
     {
-        var result = await ReadTaskAsync(workspace, actor, task, token);
+        var result = currentIdentity?.Invoke() == false ? null :
+            await ReadTaskAsync(workspace, actor, task, token, currentIdentity);
         var policy = Policy(workspace);
         if (policy is null || !await RecordDisclosureAsync(policy, actor, "task", null, null, task, null, result is not null,
             async () => TaskReader(await Current(token), policy, actor, task) && !await Redacted(workspace, [task], token),
@@ -193,7 +198,8 @@ public sealed partial class OutcomeReportingService
         return result;
     }
 
-    private async Task<ReportingTaskResponse?> ReadTaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token)
+    private async Task<ReportingTaskResponse?> ReadTaskAsync(Guid workspace, Guid actor, Guid task, CancellationToken token,
+        Func<bool>? currentIdentity)
     {
         var p=Policy(workspace); if(p is null) return null;
         var tx=await Current(token); if(!TaskReader(tx,p,actor,task)) return null;
@@ -215,7 +221,9 @@ public sealed partial class OutcomeReportingService
         {
             var audit=new ReportingEntry(workspace,Guid.NewGuid(),ReportingEntryKind.AccessAudit,Guid.NewGuid(),1,clock.GetUtcNow(),
                 JsonSerializer.Serialize(new ReportingAccess(actor,first.Inputs.Authority.Requester,clock.GetUtcNow(),task),ReportingJson.Default.ReportingAccess));
-            if(await store.AppendReportingAsync(audit,0,t=>TaskReader(t,p,actor,task),token)==ReportingWriteStatus.Denied) return null;
+            var status = await store.AppendReportingAsync(audit, 0,
+                t => currentIdentity?.Invoke() != false && TaskReader(t, p, actor, task), token);
+            if (status is not (ReportingWriteStatus.Applied or ReportingWriteStatus.AlreadyApplied)) return null;
         }
         if(await Redacted(workspace,[task],token) || !TaskReader(await Current(token),p,actor,task)) return null;
         return new(rows.Select(e=>e.Revision).DefaultIfEmpty().Max(),rows.Select(Evidence).Select(e=>new ReportingOutcome(e.Signal.EventId,e.Run,e.TaskRevision,
