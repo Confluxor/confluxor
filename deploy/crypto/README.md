@@ -74,3 +74,17 @@ callback to that subprocess's caller. Strict Git HTTPS continues to refuse.
 The separate libcurl/OpenSSL bridge qualifies its own HTTPS requests.
 Linux, Windows, packaged executables, provenance and supported-platform
 native qualification remain tracked independently.
+
+### Installed Envoy ingress qualification
+
+The upstream v1.39.6 tag points to `aacd0340210b536e99ec44ebe59ab9d16b259552`. The release ships standard Linux aarch64 and x86_64 executables. The standalone signer fingerprint is `0AFCE836BA4D1D35763C8523D8CDC3750181F31F`. Obtain the executable from the upstream release and authenticate its digest using the signed manifest and the key at this exact tag. The qualification runner pins the two standard executable digests. [Release assets](https://github.com/envoyproxy/envoy/releases/tag/v1.39.6) · [Release public key](https://raw.githubusercontent.com/envoyproxy/envoy/aacd0340210b536e99ec44ebe59ab9d16b259552/releases.asc)
+
+On a disposable supported Linux host with the approved executable, .NET 10 and a hybrid-capable OpenSSL client, run:
+
+```sh
+python3 -IB tests/independent/crypto/installed-envoy/verify.py --envoy "$ENVOY_1396"
+```
+
+The exercise creates ephemeral local PKI and uses only loopback. It renders the production Envoy template with disposable paths, validates the config and verifies its actual TLS hop into the Worker's Kestrel ingress. It checks the negotiated group, external peer, hop client pin, private nonce replay and refusal of forged request evidence. The JSON result identifies passed checks and explicit failures. Exit 78 indicates a blocked prerequisite. `--preflight` checks availability; `--receiver-only` qualifies the private receiver independently. Neither partial mode establishes installed Envoy acceptance.
+
+The upstream release inventory contains no Darwin binary. The matching macOS development run verified the signed release checksum list, both Linux artifact digests and four preflight/client cases. Standalone Envoy execution requires a supported Linux environment. On the sandboxed macOS development host, Kestrel's synthetic private identity also requires unavailable temporary Keychain access.
