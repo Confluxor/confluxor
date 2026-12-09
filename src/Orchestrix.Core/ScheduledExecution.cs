@@ -180,7 +180,9 @@ public sealed class ScheduledExecution(
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit,
                         ObserveLateResponse = committedBinding is null ? null : ObserveLateResponseAsync },
                     inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
-                    controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true)).ConfigureAwait(false);
+                    controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true),
+                    inputs?.MembershipRevision is null ? null : new(scheduling, job.Lease!, dispatchId,
+                        () => MayInvoke(starting: true))).ConfigureAwait(false);
 
             }
             finally
@@ -249,7 +251,7 @@ public sealed class ScheduledExecution(
             {
                 while (true)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(1), finished).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(1), clock, finished).ConfigureAwait(false);
                     if (!await CheckCurrentDispatchAsync(finished, starting: false).ConfigureAwait(false)) break;
                 }
             }

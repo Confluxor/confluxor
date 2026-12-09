@@ -13,7 +13,35 @@ Keep scheduling transitions in provider-independent Core. An
 publishes queue, reservation, account and settlement changes. PostgreSQL implements
 that contract alongside the existing orchestration repository. One singleton row
 lock serializes transitions across processes; reads use a consistent snapshot.
-Provider acquisition, resolution and execution happen outside the transaction.
+Resolution and provider responses remain outside scheduler write transactions.
+
+### Delegated provider handoff
+
+A workspace-delegated dispatch acquires a separate, short scheduler authority
+lease at the start of provider acquisition, runtime discovery and invocation.
+The lease reads the exact acknowledged dispatch and current source, membership,
+workspace allowlist, governance inputs and financial evidence under the same
+lock used by authority mutations. PostgreSQL evaluates expiry with its own
+clock. Current installation controls and identity are checked at the callback.
+Adapter continuations that start a new credential request or outbound
+inference operation obtain a fresh lease at that boundary.
+
+The callback must return its pending operation without waiting for provider
+completion. A launch deadline cancels a stalled callback, and database limits
+bound lock, statement and idle time. A cooperative adapter checks cancellation
+before its local effect. A committed withdrawal prevents later launches. A
+launch already handed to the transport may still be accepted by the upstream
+system during withdrawal. The in-flight watcher requests cancellation, and
+the acknowledged dispatch and existing reconciliation path retain uncertain
+exposure. Read-only charge receipt retrieval keeps its existing authority.
+
+The new Core contract carries no database, provider, platform or credential
+dependency. Alternate stores must explicitly implement the handoff contract and serialize
+the callback with authority mutations. Stores that implement only pure state
+transitions refuse delegated launches. Custom adapters with asynchronous
+preparation use the handoff helper before later effects and require separate
+qualification of their boundary. The subscription-first reference profile
+and its direct coordinator entry point require no workspace policy.
 
 An immutable capacity definition identifies a scope, resource and optional explicit
 UTC window. Global, provider, project, project-qualified task, daily and monthly

@@ -2,6 +2,7 @@
 
 ## Private V06 and V06.1 integration
 
+- Order delegated provider credential acquisition, adapter launch and staged gateway sends against committed workspace and membership withdrawals. Keep uncertain consumption under existing reconciliation.
 - Add versioned workspace provider allowlists through scoped Worker and CLI operations. Recheck the current allowlist before admission, fallback, dispatch and provider invocation.
 - Add installation-controlled metadata discovery, versioned workspace display names and bounded personal run governance across the Worker, CLI and portal.
 - Hold enrolled PostgreSQL credential custody across active runtime checkouts and retire old pools on withdrawal. Keep the database login and trust-reload checks independent.

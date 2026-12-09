@@ -18,7 +18,7 @@ come from the definition.
 governed job becomes visible. `ScheduledExecution` resolves the immutable
 checkpoint then checks dispatch and retry against the current scheduler
 transaction before writing a B dispatch intent. The ordinary dispatch method
-rejects governed jobs. Coordinator and managed-tool entry points evaluate a
+rejects governed jobs. Delegated provider calls also take a bounded storage lease at acquisition, invocation and staged transport handoffs after dispatch intent. The lease checks current prerequisites and authorization against the durable state and releases before waiting on a provider. Coordinator and managed-tool entry points evaluate a
 supplied step contract before touching their providers or tools. Existing
 reference calls retain their previous entry points and policy checks. Supplying
 a trusted contract to native and managed effect callers is a composition

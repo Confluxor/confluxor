@@ -41,16 +41,20 @@ flowchart LR
   Operation --> Policy
   Install --> Scheduler[Existing qualification, routing and reservation]
   Policy --> Scheduler
-  Scheduler --> Dispatch[Dispatch transaction and pre-invocation fence]
+  Scheduler --> Intent[Durable dispatch intent]
+  Intent --> Dispatch[Bounded scheduler lease at provider handoff]
   Policy --> Dispatch
+  Dispatch --> Adapter[Begin credential or transport operation]
+  Adapter --> Pending[Release lease before waiting for provider]
 ```
 
-Migration 29 or portable migration 1029 adds an append-only policy history. PostgreSQL serializes membership changes, provider restriction updates, admission and dispatch using the existing scheduler lock. The pre-invocation authority read observes the current committed restriction, including after a dispatcher has received an acknowledgment. The bounded management response rechecks the administrator and the exact persisted revision or receipt at handoff. The policy wire surface exposes provider identifiers and revisions.
+Migration 29 or portable migration 1029 adds an append-only policy history. PostgreSQL serializes membership changes, provider restriction updates, admission and dispatch using the existing scheduler lock. After durable dispatch intent is acknowledged, a short transaction takes the scheduler authority lock and checks the exact lease, current workspace policy, membership, source, required inputs and reservation against the database clock. A committed restriction or withdrawal therefore precedes and denies later credential, adapter or transport handoffs. Separate gateway and native adapter stages each obtain current authority before starting a new credential or inference operation. In-flight work is cancelled when the watcher observes withdrawal. Unknown usage remains reserved for qualified reconciliation. The bounded management response rechecks the administrator and the exact persisted revision or receipt at handoff. The policy wire surface exposes provider identifiers and revisions.
 
 Model-revision restrictions, delegated governance rules and management of routing limits or workspace ceilings remain separate contracts. Portal integration and native PostgreSQL/Worker qualification remain open in this work item. The provider policy introduces no provider adapter or platform dependency and leaves the default subscription-first workflow intact for workspaces without a policy.
 
 ## Focused verification
 
+- `dotnet run --project tests/independent/provider-dispatch-handoff` covers serialized synthetic acquisition, invocation, transport handoff and in-flight withdrawal.
 - `TMPDIR=/private/tmp dotnet run --project tests/independent/workspace-provider-policy` runs the in-memory scheduler and synthetic Kestrel/CLI checks on macOS. A canonical private temp path satisfies the existing descriptor-based grant custody check.
 - `node tests/independent/workspace-provider-policy/migrations.mjs /absolute/path/to/pglite/dist/index.js` exercises both complete migration lineages, current projection, append-only privileges, portable schema verification and physical snapshot restore in PostgreSQL 17 WASM.
 - The same .NET fixture supports `native portable PORT` or `native legacy PORT` with a synthetic loopback test-database password on stdin. It checks native CAS contention, replay, membership withdrawal, late actor withdrawal and reopened data. These paths await native qualification.

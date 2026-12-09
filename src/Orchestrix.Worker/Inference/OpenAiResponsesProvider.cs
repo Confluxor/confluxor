@@ -52,7 +52,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var auth = ReadCredential(duration);
+            var auth = await request.StartProviderOperationAsync(_ => Task.FromResult(ReadCredential(duration)), deadline.Token);
             if (auth == null) return Result(ExecutionStatus.AuthenticationUnavailable);
             var input = new[] { new { role = "user", content = request.Prompt } };
             bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
@@ -68,7 +68,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             message.Content.Headers.ContentType = new("application/json");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
-            using var response = await client.SendAsync(message, deadline.Token);
+            using var response = await request.StartProviderOperationAsync(ct => client.SendAsync(message, ct), deadline.Token);
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 var status = NativeInferenceRoute.Map(response.StatusCode);

@@ -3,11 +3,13 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Orchestrix.Core;
 
 namespace Orchestrix.Worker.Inference;
 
 internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimeProvider clock,
-    Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport) : HttpMessageHandler
+    Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport,
+    ExecutionRequest? dispatch = null) : HttpMessageHandler
 {
     internal sealed record Credential(string AccessKeyId, string SecretAccessKey, string? SessionToken,
         DateTimeOffset? Expiration)
@@ -24,7 +26,8 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         Credential? identity;
         try
         {
-            identity = route.Authentication == "ec2-imdsv2" ? await InstanceIdentity(token) : MountedIdentity();
+            identity = route.Authentication == "ec2-imdsv2" ? await InstanceIdentity(token) :
+                await StartAsync(_ => Task.FromResult(MountedIdentity()), token);
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or JsonException or KeyNotFoundException
             or InvalidOperationException or FormatException)
@@ -41,8 +44,11 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         signed.Content.Headers.ContentType = new("application/json");
         Sign(signed, content, route.Region!, identity, clock.GetUtcNow());
         using var client = new HttpClient(transport(route.Endpoint)) { MaxResponseContentBufferSize = 262144, Timeout = Timeout.InfiniteTimeSpan };
-        return await client.SendAsync(signed, token);
+        return await StartAsync(ct => client.SendAsync(signed, ct), token);
     }
+
+    private Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        dispatch is null ? begin(token) : dispatch.StartProviderOperationAsync(begin, token);
 
     private Credential? MountedIdentity()
     {
@@ -58,7 +64,7 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         using var put = new HttpRequestMessage(HttpMethod.Put, tokenUri);
         put.Headers.Add("X-aws-ec2-metadata-token-ttl-seconds", "60");
         using var first = new HttpClient(transport(tokenUri)) { MaxResponseContentBufferSize = 8192, Timeout = TimeSpan.FromSeconds(2) };
-        using var challenge = await first.SendAsync(put, token);
+        using var challenge = await StartAsync(ct => first.SendAsync(put, ct), token);
         if (challenge.StatusCode != HttpStatusCode.OK) return null;
         var nonce = await challenge.Content.ReadAsStringAsync(token);
         if (!Safe(nonce, 8192)) return null;
@@ -66,7 +72,7 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         using var get = new HttpRequestMessage(HttpMethod.Get, uri);
         get.Headers.Add("X-aws-ec2-metadata-token", nonce);
         using var second = new HttpClient(transport(uri)) { MaxResponseContentBufferSize = 16384, Timeout = TimeSpan.FromSeconds(2) };
-        using var response = await second.SendAsync(get, token);
+        using var response = await StartAsync(ct => second.SendAsync(get, ct), token);
         if (response.StatusCode != HttpStatusCode.OK) return null;
         using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token),
             new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });

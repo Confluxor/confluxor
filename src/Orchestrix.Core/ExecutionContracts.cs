@@ -55,6 +55,13 @@ public sealed record ExecutionRequest(
     public Context.ExecutionContextReceipt? ContextReceipt { get; init; }
     public ExecutionMode Mode { get; init; } = ExecutionMode.AgentExecution;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal Scheduling.ProviderHandoff? ProviderHandoff { get; init; }
+
+    /// <summary>Starts a credential or transport operation under the scheduled authority, when present.</summary>
+    public Task<T> StartProviderOperationAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token) : begin(token);
+
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>
     public static ExecutionRequest ForPureInference(string prompt, string model, TimeSpan? timeout = null) =>
         new(prompt, model, null, null, null, timeout) { Mode = ExecutionMode.PureInference };

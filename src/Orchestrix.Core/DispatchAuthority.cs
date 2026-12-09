@@ -11,6 +11,58 @@ public interface IDispatchAuthorityReader
         CancellationToken token);
 }
 
+/// <summary>
+/// Orders the start of a provider operation against durable scheduler and authority mutations.
+/// Execute the launch callback at most once, under current, locked authority. Return its pending operation
+/// after releasing the lease. Return null for a refusal, without invoking the callback. Never replay it.
+/// </summary>
+public interface IDispatchHandoffStorage
+{
+    Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token);
+}
+
+internal sealed class ProviderHandoffDeniedException : Exception;
+
+internal sealed class ProviderHandoff(DurableScheduling scheduler, LeaseIdentity lease, Guid dispatch, Func<bool> current)
+{
+    internal async Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var pending = await scheduler.BeginDispatchHandoffAsync(lease, dispatch, Begin, token).ConfigureAwait(false);
+        return await (pending ?? throw new ProviderHandoffDeniedException()).ConfigureAwait(false);
+
+        Task<T> Begin(CancellationToken launchToken)
+        {
+            var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task<T> started;
+            try
+            {
+                // The short launch deadline cancels a callback stalled in its synchronous prefix.
+                // Once the adapter returns its pending operation, only the operation deadline applies.
+                using var cutoff = launchToken.UnsafeRegister(
+                    static state => _ = ((CancellationTokenSource)state!).CancelAsync(), operation);
+                launchToken.ThrowIfCancellationRequested();
+                if (!current()) throw new ProviderHandoffDeniedException();
+                operation.Token.ThrowIfCancellationRequested();
+                started = begin(operation.Token);
+            }
+            catch
+            {
+                operation.Dispose();
+                throw;
+            }
+            return AwaitOperationAsync(started, operation);
+        }
+
+        static async Task<T> AwaitOperationAsync(Task<T> pending, CancellationTokenSource operation)
+        {
+            using (operation)
+                return await pending.ConfigureAwait(false);
+        }
+    }
+}
+
 public sealed record DispatchAuthorityEvidence(ScheduledJob Job, ClarificationEvent Registered, ClarificationEvent Latest,
     ScheduledJob? Parent, ClarificationEvent? ParentCheckpoint, ImmutableArray<WorkspaceMembership> Members,
     WorkSourceState? TaskSource, bool WorkspaceUsesCredit, MemberCreditEvent? Enrollment, CapacityDefinition? Allowance, ResourceReservation? AllowanceHold)
@@ -59,6 +111,12 @@ public sealed partial class DurableScheduling
         };
     }
 
+    internal Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        storage is IDispatchHandoffStorage scoped
+            ? scoped.BeginDispatchHandoffAsync(lease, dispatch, begin, token)
+            : Task.FromResult<Task<T>?>(null);
+
     public async Task<bool> MayInvokeTeamDispatchAsync(LeaseIdentity lease, Guid dispatch, TimeProvider clock,
         CancellationToken token = default)
     {
@@ -79,6 +137,17 @@ public sealed partial class DurableScheduling
 
 public sealed partial class SchedulingTransaction
 {
+    /// <summary>Checks the exact delegated dispatch against this transaction's authoritative snapshot and clock.</summary>
+    public bool MayBeginProviderHandoff(LeaseIdentity lease, Guid dispatch) =>
+        jobs.TryGetValue(lease.JobId, out var job) && job is { Governed: true } && job.Lease == lease &&
+        clarifications.LastOrDefault(c => c.JobId == lease.JobId) is { Kind: ClarificationEventKind.Dispatched } checkpoint &&
+        checkpoint.Inputs.MembershipRevision is not null && checkpoint.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered &&
+        MayInvokeDispatched(lease.JobId, dispatch);
+
+    public static bool MayBeginProviderHandoff(DispatchAuthorityEvidence evidence, LeaseIdentity lease, Guid dispatch,
+        DateTimeOffset now) => MayInvokeTeamDispatch(evidence, lease, dispatch, now) &&
+        evidence.Latest.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
+
     internal static bool MayInvokeTeamDispatch(DispatchAuthorityEvidence evidence, LeaseIdentity lease, Guid dispatch, DateTimeOffset now)
     {
         var job = evidence.Job;
