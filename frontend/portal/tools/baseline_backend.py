@@ -458,6 +458,13 @@ class BaselineBrowser(BaselineFixture):
                 engineering.update(ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID=deployment,
                                    ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE=str(label_policy),
                                    ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256=hashlib.sha256(label_policy.read_bytes()).hexdigest())
+                activation = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),
+                    "workspace-names","activate",str(label_policy),deployment,"uninitialized",
+                    engineering["ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256"]],
+                    cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"},
+                    capture_output=True,text=True,timeout=20)
+                self.assertEqual(0,activation.returncode,"Could not activate fixture workspace naming policy")
+                self.assertEqual(str(uuid.UUID(activation.stdout.strip())),activation.stdout.strip())
             self.start_worker(engineering_env=engineering)
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
