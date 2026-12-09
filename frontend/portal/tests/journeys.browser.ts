@@ -577,6 +577,11 @@ test('@critical @responsive installation read authority opens independent of wor
   await expect(registered).toContainText('synthetic-registration');
   const configuration = page.getByRole('region',{name:'Installation startup configuration'});
   await expect(configuration).toContainText('fixture-offline');
+  const preview = page.getByRole('form',{name:'Preview startup configuration'});
+  await preview.getByLabel('Dispatch').check();
+  await preview.getByRole('button',{name:'Preview changes'}).click();
+  await expect(preview).toContainText('Changes requiring restart');
+  await expect(preview).toContainText('d'.repeat(64));
   await expect(page.getByRole('region',{name:'Installation health'})).toContainText('Healthy');
   await expect(page.getByRole('region',{name:'Your workspaces'}).getByRole('button',{name:W,exact:true})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'Members & access'})).toHaveCount(0);
