@@ -37,8 +37,13 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
     internal async Task<bool> VerifyMigrationSchemaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         bool metadataExists, long lastMigration, CancellationToken token)
     {
-        using var personal = new NpgsqlCommand("SELECT to_regclass('orchestration.personal_workspace') IS NOT NULL", connection, transaction);
-        if (await personal.ExecuteScalarAsync(token) is not bool present || present != (lastMigration >= 1020)) return false;
+        using var stage = new NpgsqlCommand("""
+            SELECT (to_regclass('orchestration.personal_workspace') IS NOT NULL) = $1
+               AND (to_regclass('orchestration.membership_directory_by_principal') IS NOT NULL) = $2
+            """, connection, transaction);
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1020 });
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1021 });
+        if (await stage.ExecuteScalarAsync(token) is not true) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,

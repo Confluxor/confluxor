@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
 using Orchestrix.Persistence.PostgreSql;
 
 namespace Orchestrix.Worker.Management;
@@ -21,7 +22,7 @@ internal static class PersonalWorkspaceApi
         });
         routes.MapGet("/status", async (HttpContext context) =>
         {
-            if (Owner(context) is not { } actor) return Results.NotFound();
+            if (Owner(context) is not { } actor) return await Refuse(context, null);
             if (context.Request.Query.Count != 0 || context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
             var result = await store.ReadPersonalWorkspaceAsync(actor.PrincipalId, () => Owner(context) == actor, context.RequestAborted);
             return result != null && Owner(context) == actor ? Results.Json(new BootstrapStatus(result.State, result.Revision, actor.PrincipalId,
@@ -29,7 +30,7 @@ internal static class PersonalWorkspaceApi
         });
         routes.MapPost("/personal-workspace", async (HttpContext context) =>
         {
-            if (Owner(context) is not { } actor) return Results.NotFound();
+            if (Owner(context) is not { } actor) return await Refuse(context, null);
             if (context.Request.Query.Count != 0 || !context.Request.HasJsonContentType() ||
                 context.Request.ContentLength is null or <= 0 or > 4096 || context.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = 4096;
@@ -37,7 +38,7 @@ internal static class PersonalWorkspaceApi
             try { input = await JsonSerializer.DeserializeAsync(context.Request.Body, BootstrapJson.Default.BootstrapInput, context.RequestAborted); }
             catch (JsonException) { return Results.BadRequest(); }
             if (input is null) return Results.BadRequest();
-            if (input.ExpectedOwner is { } expected && expected != actor.PrincipalId) return Results.NotFound();
+            if (input.ExpectedOwner is { } expected && expected != actor.PrincipalId) return await Refuse(context, actor);
             var command = new PersonalWorkspaceCommand(input.Operation, input.ExpectedRevision, input.DisplayName);
             if (!command.Valid) return Results.BadRequest();
             var decision = await store.ClaimPersonalWorkspaceAsync(actor.PrincipalId, command, () => Owner(context) == actor, context.RequestAborted);
@@ -46,6 +47,17 @@ internal static class PersonalWorkspaceApi
             return decision.Claim is { } claim && decision.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied
                 ? Results.Json(new BootstrapReply("claimed", claim.Workspace, claim.Owner, 1, claim.Receipt), BootstrapJson.Default.BootstrapReply) : Results.NotFound();
         });
+        async Task<IResult> Refuse(HttpContext context, ApiActor? owner)
+        {
+            if (store is not IGovernanceDecisionJournal journal) return Results.StatusCode(503);
+            var actor = owner ?? identity.AuthenticateForAudit(context.Request.Headers.Authorization, transport(context));
+            await journal.RecordGovernanceDecisionAsync(new(GovernanceRule.WorkspaceAuthorization, GovernanceOutcome.Denied,
+                Guid.NewGuid(), actor?.PrincipalId), actor == null ? SecurityDecision.AuthenticationDenied : SecurityDecision.AuthorizationDenied,
+                app.Lifetime.ApplicationStopping);
+            ManagementGovernanceHttp.AlreadyRecorded(context);
+            return Results.NotFound();
+        }
+
         ApiActor? Owner(HttpContext context) => identity.ReauthenticatedOwner(context.Request.Headers.Authorization, transport(context), "installation:bootstrap");
     }
 }

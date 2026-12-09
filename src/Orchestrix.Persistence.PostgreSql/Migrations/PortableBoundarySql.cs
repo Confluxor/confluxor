@@ -290,6 +290,13 @@ internal static class PortableBoundarySql
                  AND t.tgnargs=0 AND t.tgqual IS NULL
            ) ELSE to_regclass('observability.governance_archive') IS NULL
                  AND to_regprocedure('observability.archive_governance_event()') IS NULL END
+           AND (to_regclass('orchestration.membership_directory_by_principal') IS NULL OR EXISTS (
+               SELECT FROM pg_index dx JOIN pg_class ix ON ix.oid=dx.indexrelid
+               WHERE dx.indexrelid=to_regclass('orchestration.membership_directory_by_principal')
+                 AND dx.indrelid=to_regclass('orchestration.workspace_membership_events')
+                 AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
+                 AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
+           ))
            AND (to_regclass('orchestration.personal_workspace') IS NULL OR (
                (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum)
                 FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.personal_workspace') AND a.attnum>0

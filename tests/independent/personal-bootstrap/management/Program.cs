@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using System.Text;
 using Orchestrix.Cli;
+using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Worker.Management;
 
@@ -72,6 +73,7 @@ try
         Token(client: "ordinary-client", authenticationTime: now), Token(context: "ordinary", authenticationTime: now),
         Token(scope: "governance:exception", authenticationTime: now) })
         Check("unauthorized owner evidence conceals status", (await Request("GET",invalid)).Code == 404);
+    Check("initial refusals are journaled before response",store.Denials==9);
     JsonElement initial = (await Request("GET",good)).Data!.Value;
     Check("unclaimed state belongs to exact owner", initial.GetProperty("state").GetString() == "unclaimed" &&
         initial.GetProperty("revision").GetInt32() == 0 && initial.GetProperty("owner").GetGuid() == owner && initial.EnumerateObject().Count() == 3);
@@ -110,6 +112,36 @@ try
     var hidden=(await Request("GET",good)).Data!.Value;
     Check("withdrawn membership conceals receipt", hidden.GetProperty("state").GetString()=="existing" && hidden.EnumerateObject().Count()==3);
     Check("withdrawn membership cannot reuse receipt", (await Request("POST",good,Command(claimed.Operation))).Code==409);
+    var directoryStore = new DirectoryStore(owner, claimed.Workspace);
+    WorkspaceApi.Map(app,directoryStore,identity,_=>CryptoEvidence.VerifiedClassical);
+    var directoryRoutes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints).OfType<RouteEndpoint>();
+    var ordinary = Token(client:"ordinary-client",audience:"ordinary",scope:"workspace:read");
+    async Task<(int Code,JsonElement? Doc)> Directory(string template, string token, Guid? workspace=null)
+    {
+        var ep = directoryRoutes.Single(e=>e.RoutePattern.RawText==template);
+        var ctx = new DefaultHttpContext{RequestServices=app.Services};
+        if (workspace!=null) ctx.Request.RouteValues["workspace"]=workspace.ToString();
+        ctx.Request.Headers.Authorization=token;
+        using var stream=new MemoryStream(); ctx.Response.Body=stream;
+        await ep.RequestDelegate!(ctx);
+        if (stream.Length==0) return(ctx.Response.StatusCode,null);
+        using var document=JsonDocument.Parse(stream.ToArray());
+        return(ctx.Response.StatusCode,document.RootElement.Clone());
+    }
+    const string directoryRoute="/api/v1/session/workspaces", settingsRoute="/api/v1/workspaces/{workspace:guid}/settings";
+    var directory = (await Directory(directoryRoute,ordinary)).Doc!.Value;
+    Check("directory exposes active personal default and display name",directory.GetProperty("defaultPersonalWorkspace").GetGuid()==claimed.Workspace &&
+        directory.GetProperty("entries")[0].GetProperty("displayName").GetString()=="Personal workspace");
+    var settings=(await Directory(settingsRoute,ordinary,claimed.Workspace)).Doc!.Value;
+    Check("settings reports actual display name, ownership and version",settings.GetProperty("displayName").GetString()=="Personal workspace" &&
+        settings.GetProperty("revision").GetInt32()==1 && settings.GetProperty("ownership").GetString()=="bootstrap");
+    Check("wrong resource token cannot disclose directory", (await Directory(directoryRoute,good)).Code==401);
+    Check("no settings disclosure for other workspace", (await Directory(settingsRoute,ordinary,Guid.NewGuid())).Code==404);
+    directoryStore.Status=SchedulingStatus.Conflict;
+    Check("directory withdrawal during lookup refuses stale page",(await Directory(directoryRoute,ordinary)).Code==409);
+    directoryStore.Status=SchedulingStatus.Denied;
+    Check("denied directory conceals default pointer and content",(await Directory(directoryRoute,ordinary)).Code==401);
+    Check("denied settings conceal private name",(await Directory(settingsRoute,ordinary,claimed.Workspace)).Code==404);
     Revoke([owner]);
     Check("issuer withdrawal conceals installation", (await Request("GET",good)).Code==404);
 }
@@ -126,8 +158,15 @@ sealed class RouteHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> rou
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => route(request);
 }
 
-sealed class Store : IPersonalWorkspaceStore
+sealed class Store : IPersonalWorkspaceStore,IGovernanceDecisionJournal
 {
+    public int Denials {get;private set;}
+    public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision,SecurityDecision classification,CancellationToken ct)
+    {
+        if (decision.Outcome!=GovernanceOutcome.Denied || decision.Request==Guid.Empty) throw new Exception("Invalid refusal evidence.");
+        Denials++;
+        return Task.CompletedTask;
+    }
     private readonly object gate = new();
     public PersonalWorkspaceClaim? Prior {get;private set;}
     public bool Existing {get;set;}
@@ -147,4 +186,22 @@ sealed class Store : IPersonalWorkspaceStore
             return Task.FromResult(decision);
         }
     }
+}
+
+
+sealed class DirectoryStore(Guid owner,Guid workspace) : IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage
+{
+    public SchedulingStatus Status {get;set;}=SchedulingStatus.Applied;
+    public Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> current, CancellationToken ct)
+    {
+        if(actor!=owner || !current() || maximumRows!=51) throw new Exception("Incorrect page binding.");
+        var member=new WorkspaceMembership(workspace,actor,1,WorkspaceRole.Administrator,MembershipStatus.Active);
+        return Task.FromResult(new WorkspaceDirectoryDisclosure(Status,[new(member,"Personal workspace")],workspace,DateTimeOffset.UtcNow));
+    }
+    public Task<WorkspaceSettingsView?> DiscloseSettingsAsync(Guid actor,Guid id,Func<bool> current,CancellationToken ct) =>
+        Task.FromResult<WorkspaceSettingsView?>(actor==owner && current() && id==workspace && Status==SchedulingStatus.Applied
+            ? new(workspace,1,"bootstrap","Personal workspace") : null);
+    public Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> transition,CancellationToken token=default) =>
+        throw new Exception("Unbounded scheduling access.");
+    public Task<SchedulingSnapshot> ReadAsync(CancellationToken token=default) => throw new Exception("Unbounded scheduling snapshot.");
 }
