@@ -20,9 +20,9 @@ host with exit 0. The credential coordinator passed 10 checks with exit 0.
 The focused checks cover pending drain, competing endpoint occupancy,
 interruption before probe acknowledgement and marker publication, exact
 retry, invalid receipt denial, overlapping trust rejection, fresh activation,
-and durable rollback supersession. On a qualified
-native host, pass `--full-worker` and the Release Worker DLL to run these
-checks with the stock Worker HTTPS endpoints as well. The macOS managed
+and durable rollback supersession. On a qualified native host, run
+`python3 -I -B tests/independent/recovery/management-tls-cutover/run.py --full-worker`
+to build the current checkout and exercise the stock Worker HTTPS endpoints. The macOS managed
 sandbox rejected .NET temporary Keychain creation while attaching the PEM
 private key. Installed Worker HTTPS cutover remains unverified on that host.
 
