@@ -309,7 +309,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual([f"1|{self.outsider}|{self.directory_material['fundingOperation']}|90",
                           f"2|{self.outsider}|{report['ceilingOperation']}|80.123456"],finance_events)
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
-        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
             self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
@@ -532,7 +532,7 @@ class BaselineBrowser(BaselineFixture):
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
             if journey == "directory":
-                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance", "/api/v1/platform/governance/rules"):
                     status, projection = self.api("GET", path, subject="outsider")
                     self.assertEqual(200, status)
                     serialized = json.dumps(projection)
@@ -545,6 +545,11 @@ class BaselineBrowser(BaselineFixture):
                     cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,model_cli.returncode,"Explicit synthetic model catalog CLI read failed")
                 self.directory_material["cliModels"]=json.loads(model_cli.stdout)["data"]
+                rules_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                    "--origin",application_origin,"--token-stdin","--json","platform","governance-rules"],input=self.jwt("outsider")+"\n",
+                    text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
+                self.assertEqual(0,rules_cli.returncode,"Headless foundational rules read failed")
+                self.directory_material["cliRules"]=json.loads(rules_cli.stdout)["data"]
                 # Wait for a real sample with the operator-selected five-second interval.
                 runtime_path="/api/v1/platform/runtime"
                 deadline=time.monotonic()+20

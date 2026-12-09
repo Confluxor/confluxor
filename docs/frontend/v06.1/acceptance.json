@@ -12,7 +12,7 @@
     {
       "id": "auth.pkce",
       "interface": "shared",
-      "route": "/console/{user,admin}/…",
+      "route": "/console/{user,admin}/\u2026",
       "requiredPermission": "Registered public OAuth client",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Sign in and cancel",
@@ -46,7 +46,7 @@
     {
       "id": "auth.session",
       "interface": "shared",
-      "route": "/console/…",
+      "route": "/console/\u2026",
       "requiredPermission": "Verified OIDC session and current workspace membership",
       "identityScope": "One canonical principal across both modes",
       "interaction": "Sign out, expire, revoke or switch Admin and User mode",
@@ -77,7 +77,7 @@
     {
       "id": "workspace.select",
       "interface": "shared",
-      "route": "/console/{user,admin}/{workspace}/…",
+      "route": "/console/{user,admin}/{workspace}/\u2026",
       "requiredPermission": "workspace:read",
       "identityScope": "Verified current session for the selected application",
       "interaction": "Select from the current session directory, enter a workspace ID or follow a workspace link",
@@ -111,7 +111,7 @@
     {
       "id": "workspace.accept",
       "interface": "user",
-      "route": "/console/{user,admin}/{workspace}/…",
+      "route": "/console/{user,admin}/{workspace}/\u2026",
       "requiredPermission": "workspace:join",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Accept current invitation",
@@ -2252,7 +2252,7 @@
       "requiredPermission": "installation.governance.read and platform:governance:read",
       "identityScope": "Current canonical user with exact installation-scoped grant",
       "interaction": "Read recent installation decisions",
-      "endpoint": "GET /api/v1/platform/governance",
+      "endpoint": "GET /api/v1/platform/governance and /api/v1/platform/governance/rules",
       "request": "Current authorized session",
       "response": "At most 100 installation request IDs, decisions, UTC observations and nullable evidence digests",
       "expectedVisible": "Retained installation evidence, explicit empty or truncated results",
@@ -2260,7 +2260,7 @@
       "financialConsequences": "None",
       "governanceEvidence": "Existing API scope and outcome evidence",
       "acceptance": {
-        "positive": "Displays the redacted effective revision and restart requirement",
+        "positive": "Verify retained scoped decisions and the eight current foundational consequences against headless policy reads.",
         "negative": "No workspace discovery or disclosure authority implied by installation grants",
         "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
       },
@@ -2272,7 +2272,8 @@
       "environmentC": "pending-final-candidate",
       "caseRefs": {
         "unit": [
-          "tests/installation-governance.unit.tsx :: renders bounded retention and clears earlier content when a refresh is empty or unavailable"
+          "tests/installation-governance.unit.tsx :: renders bounded retention and clears earlier content when a refresh is empty or unavailable",
+          "tests/installation-governance.unit.tsx :: renders all eight current consequences and clears foundational rules on denied refresh"
         ],
         "baseline": [
           "test_integrated_directory_onboarding_and_withdrawal"

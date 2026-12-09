@@ -247,6 +247,8 @@ async function serve(request, response) {
         revision:changedFields.length ? 'd'.repeat(64) : current.revision},changedFields,requiresRestart:changedFields.length > 0});
     }
     if (method !== 'GET') return fail(response,404);
+    if (pathname === '/api/v1/platform/governance/rules') return json(response,{policyVersion:1,
+      rules:'tenant-isolation credential-isolation financial-integrity containment test-integrity publication-authorization audit-integrity privileged-exception-integrity'.split(' ').map(rule=>({rule,version:1,exceptionEligible:false,consequence:'Synthetic protection for '+rule}))});
     if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
       observedAtUtc:stamp,policyDigest:'b'.repeat(64),artifactDigest:null}],hasMore:false,source:'retained-operational-events'});
     if (pathname === '/api/v1/platform/finance') return json(response,{accounts:[{id:CONNECTION,resource:'MonetarySpend',currency:'EUR',

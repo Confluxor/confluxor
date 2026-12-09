@@ -9,7 +9,7 @@ import {RuntimeHistory,runtimeGrant} from './runtime-history';
 import {billingGrant} from './billing-reconciliation';
 import {CredentialReferences,credentialRead,credentialValidate} from './credential-references';
 import { ProviderModels } from './provider-models';
-import { InstallationGovernance } from './installation-governance';
+import { FoundationalRules, InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
@@ -175,7 +175,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(runtimeGrant) && <RuntimeHistory/>}
     {access.grants.has(observabilityGrant) && <Health/>}
-    {access.grants.has(auditGrant) && <InstallationGovernance/>}
+    {access.grants.has(auditGrant) && <><InstallationGovernance/><FoundationalRules/></>}
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}

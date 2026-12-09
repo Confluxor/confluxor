@@ -1767,10 +1767,25 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "fb6b94e10178-1",
+      "component": "FoundationalRules",
+      "source": "pages/installation-governance.tsx",
+      "line": 41,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
+      "capabilityIds": [
+        "platform.installation-governance"
+      ],
+      "authoredScenarios": [
+        "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "d00dbd9c2da1-1",
       "component": "InstallationGovernance",
       "source": "pages/installation-governance.tsx",
-      "line": 26,
+      "line": 52,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
       "capabilityIds": [
