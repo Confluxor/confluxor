@@ -1,5 +1,7 @@
 # V06 development report
 
+The private integration adds signed owner bootstrap, current-recipient checks for workspace membership pages and history, operator-enrolled engineering generations, scheduler-enforced managed funding ceilings and retained process-epoch selections for TLS, OIDC and database trust. Historical stock exceptions and custody dispositions keep their original scope. Native COMMIT-acknowledgement, original restore and installed workflow execution, platform recovery and controlled performance still require qualification. [Integrated management](../frontend/v06.1/integrated-management.md) · [Transport and credentials](../deployment/v06-approved-mechanisms.md)
+
 The current follow-up repairs the diagnosed reflection-disabled Git scratch failure, implements a private NTFS archive set and adds continuation, incident and credential admission controls. The four partial dispositions and native evidence gaps remain explicit. [Implementation evidence and remaining work](../verification/v06-native-closure-progress.md)
 
 The overnight V06 candidate adds effect-time request identity checks for

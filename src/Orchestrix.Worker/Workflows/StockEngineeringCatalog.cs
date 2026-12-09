@@ -114,6 +114,19 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             return reasons.ToImmutable();
         }
     }
+    // All settings except the operator-approved provider and routing composition stay identical.
+    internal string ManagedScope => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+        settings with { Profile = "", Gateways = null, NativeRoutes = null, ParallelAuthorPaths = null }, StockEngineeringJson.Default.StockEngineeringSettings)));
+
+    internal Management.EngineeringGenerations.View GenerationView(EngineeringGeneration item, ProviderRegistry registry) =>
+        new(item.Id, item.Revision, settings.Profile, settings.Gateways?.Routing?.Priority.ToString() ?? "deployment-default",
+            (settings.WindowsExecutableBuild == null ? "declarative" : "windows-isolated") +
+                (settings.ParallelAuthorPaths == null ? "" : "-parallel-author"),
+            (settings.Gateways?.Runs ?? []).Select(r => r.Role).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            registry.ListRegistered().OrderBy(r => r.Capabilities.ProviderId, StringComparer.Ordinal).Select(r =>
+                new Management.EngineeringGenerations.ProviderView(r.Capabilities.ProviderId, ConfiguredModel(r.Capabilities.ProviderId),
+                    r.Enabled, r.Capabilities.Funding.ToString(), r.Capabilities.InferenceLocation.ToString())).ToArray());
+
     public IGeneratedBuildVerifier? Verifier { get; }
     internal IEngineeringExecutableCheck? ExecutableCheck { get; }
     public StockDraftTarget? DraftTarget => settings.DraftTarget is { } t ? t with { Reviewers = [.. t.Reviewers] } : null;
@@ -150,21 +163,23 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     }
 
     public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
-        Orchestrix.Core.Persistence.IOrchestrationPersistence? executionHistory = null, Func<bool>? credentialEpoch = null)
+        Orchestrix.Core.Persistence.IOrchestrationPersistence? executionHistory = null, Func<bool>? credentialEpoch = null, string? expectedRevision = null)
     {
         if (!Path.IsPathFullyQualified(path) || !OperatingSystem.IsWindows() && (!TrustedParents(path) ||
             !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null }))
             throw new InvalidDataException("Invalid engineering catalog path.");
         byte[] bytes;
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || expectedRevision != null)
         {
-            using var stream = Management.WindowsManagementStorage.OpenPrivateFile(path);
+            using var stream = OperatingSystem.IsWindows() ? Management.WindowsManagementStorage.OpenPrivateFile(path) : Management.PosixPrivateStorage.OpenDeploymentFile(path);
             if (stream.Length is <= 0 or > 65536) throw new InvalidDataException("Invalid engineering catalog size.");
             bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
             if (stream.ReadByte() != -1) throw new InvalidDataException("Engineering catalog changed during read.");
         }
         else bytes = File.ReadAllBytes(path);
+        if (expectedRevision != null && Convert.ToHexStringLower(SHA256.HashData(bytes)) != expectedRevision)
+            throw new InvalidDataException("Engineering catalog differs from the approved generation.");
         var settings = JsonSerializer.Deserialize(bytes, StockEngineeringJson.Default.StockEngineeringSettings)
             ?? throw new InvalidDataException("Missing engineering catalog.");
         if (settings.Version is not (1 or 2) || settings.Profile is not (RehearsalProvider or SubscriptionProfile or AppleFoundationModelsProvider.ProviderId or QualifiedProfile) ||
@@ -265,10 +280,14 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         return true;
     }
 
-    public void Register(ProviderRegistry registry)
+    public void Register(ProviderRegistry registry) => Register(registry, null);
+
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
     {
+        if (custody != null && (gateways == null || settings.NativeRoutes is { Length: > 0 }))
+            throw new InvalidDataException("A provider epoch requires qualified gateway custody for all configured inference routes.");
         foreach (var route in settings.NativeRoutes ?? []) route.Register(registry);
-        if (gateways is not null) gateways.Register(registry);
+        if (gateways is not null) gateways.Register(registry, custody);
         else if (IsOfflineRehearsal) OfflineEngineeringProvider.Register(registry);
         else if (ProviderId == AppleFoundationModelsProvider.ProviderId) AppleFoundationModelsProvider.RegisterDisabled(registry);
         else CodexProvider.Register(registry, enabled: false);

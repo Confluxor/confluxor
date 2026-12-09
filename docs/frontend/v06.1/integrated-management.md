@@ -33,11 +33,18 @@ The local operator must have access to the protected service directory. A succes
 | `platform providers` | `GET /api/v1/platform/providers` | `platform:providers:read` and `installation.providers.read`. Reads registered capabilities and a known configured model without acquiring a provider or contacting a service. |
 | `platform governance` | `GET /api/v1/platform/governance` | `platform:governance:read` and `installation.governance.read`. Reads the most recent 100 retained operational decisions for this deployment. Actor identities, tenant events and exception contents are excluded from this projection. |
 | `platform finance` | `GET /api/v1/platform/finance` | `platform:finance:read` and `installation.finance.read`. Lists global accounting ceilings, recorded consumption and reservations as exact decimal strings. Each account retains its resource and unit. |
+| `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING` | `POST /api/v1/platform/finance/ceiling` | Requires the current finance read and manage token scopes and both installation grants. Changes only opted-in global USD monetary or prepaid accounts, within the declared maximum and above committed exposure. |
 | `workspace list` | `GET /api/v1/session/workspaces` | The current human principal's active and invited workspace memberships. Use an exclusive UUID cursor and a page size from 1 through 100. |
 
 Platform commands can run before workspace selection. The projections contain no tenant execution identifiers, prompts, credentials or per-member financial details. The Worker requires the journal before returning a granted response, seals the serialized payload, checks current grants and identity immediately before writing it, and records the server-side write. An interrupted write may have reached the client. The server does not have proof of client consumption.
 
 The optional `ORCHESTRIX_MANAGEMENT_CONSOLE_OWNER_REGISTRATION` file describes a separately enrolled public client. Its issuer, client and resource must match the authenticated owner configuration. Its sole scope is `installation:bootstrap` and its callback must equal the ordinary console callback. The Worker supplies the configured authentication context on `/console/owner-registration`. Infrastructure owns all public registration and grant files.
+
+## Configuration and personal onboarding
+
+The owner uses the separate bootstrap registration for the initial personal workspace. Workspace membership and installation grants are checked independently. The original headless and static-console paths use the same server state and receipts. [Owner enrollment and recovery](personal-bootstrap.md)
+
+The CLI and console can inspect enrolled stock engineering configurations, stage a generation against its exact inventory digest, activate a reviewed stage or roll back to a retained activation. The service loads that selection on restart. Activation of a bounded stop policy follows the same version and ownership contract. Operational evidence distinguishes the configured selection from the running generation. The operator retains control of the available versioned declarations and credentials. [Stop and restart controls](stop-policy-plan.md)
 
 ## Qualification
 

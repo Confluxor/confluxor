@@ -10,6 +10,9 @@ if (args.Length > 0 && args[0] == "owner-revocations")
 if (args.Length > 0 && args[0] == "installation-grants")
     return InstallationGrantActivation.Run(args[1..]);
 
+if (args.Length > 0 && args[0] == "provider-credential-version")
+    return Orchestrix.Worker.Inference.ProviderCredentialVersion.Run(args[1..]);
+
 if (args is ["ready"])
     return await ManagementReadinessProbe.RunAsync();
 

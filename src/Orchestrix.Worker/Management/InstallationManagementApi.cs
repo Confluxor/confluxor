@@ -19,9 +19,11 @@ internal sealed partial class InstallationManagementApi
     internal const string Providers = "installation.providers.read";
     private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
+        [EngineeringRead] = "platform:engineering:read", [EngineeringStage] = "platform:engineering:stage",
+        [EngineeringActivate] = "platform:engineering:activate", [EngineeringRollback] = "platform:engineering:rollback",
         [Stage] = "platform:configuration:stage", [Activate] = "platform:configuration:activate", [Rollback] = "platform:configuration:rollback",
         [Audit] = "platform:governance:read",
-        [Finance] = "platform:finance:read",
+        [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
         [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read"
     };
@@ -44,6 +46,8 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(PlanRequest))]
     [JsonSerializable(typeof(PlanResponse))]
     [JsonSerializable(typeof(RecentDecisions))]
+    [JsonSerializable(typeof(CeilingRequest))]
+    [JsonSerializable(typeof(CeilingReceipt))]
     [JsonSerializable(typeof(FundingPage))]
     [JsonSerializable(typeof(ProviderList))]
     [JsonSerializable(typeof(Manifest))]
@@ -76,9 +80,21 @@ internal sealed partial class InstallationManagementApi
 
     internal static void Map(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
-        ProviderRegistry? providers, Func<string, string?> model)
+        ProviderRegistry? providers, Func<string, string?> model) =>
+        MapWithGenerations(app, identity, journal, config, telemetry, ready, transport, providers, model, null);
+
+    internal static void MapWithGenerations(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
+        var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
+        {
+            null or "deployment" => false, "managed" => true,
+            _ => throw new InvalidOperationException("Invalid financial ceiling ownership.")
+        };
+        if (fundingManaged && (path == null || journal is not IGlobalFundingCeilings))
+            throw new InvalidOperationException("Managed financial ceilings require installation grants and durable accounting.");
         if (path != null)
         {
             if (config.Deployment == null || journal == null || !identity.SupportsWorkspaceClients ||
@@ -90,7 +106,7 @@ internal sealed partial class InstallationManagementApi
 
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false)
         {
-            if (lifecycle && ChangeOperation(operation) && context.Request.ContentLength is > 0 &&
+            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation == ManageFunding) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
                 context.Response.OnStarting(() =>
                 {
@@ -126,13 +142,17 @@ internal sealed partial class InstallationManagementApi
                     current = InstallationGrantActivation.Read(path, deployment);
                 bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
                     Authorize(Scopes[Configuration]) == actor;
+                bool CanReadFunding() => current.Grants.Contains(new(actor.PrincipalId,Finance)) && Authorize(Scopes[Finance]) == actor;
+                bool CanReadEngineering() => current.Grants.Contains(new(actor.PrincipalId, EngineeringRead)) &&
+                    Authorize(Scopes[EngineeringRead]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
-                    (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs());
+                    (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
+                    (op != ManageFunding || CanReadFunding());
                 var permits = operation == null || Permits(operation);
                 var target = operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
-                var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
+                var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
                     current.Revision, Deployment: deployment);
@@ -168,17 +188,22 @@ internal sealed partial class InstallationManagementApi
                 }
                 var status = 200;
                 byte[]? lifecyclePayload = null;
-                if (lifecycle)
+                if (lifecycle || operation == ManageFunding)
                 {
                     bool Current()
                     {
                         var receipt = InstallationGrantActivation.Read(path, deployment);
                         return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
-                            Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs());
+                            Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
+                            (!EngineeringMutation(operation) || CanReadEngineering()) && (operation != ManageFunding || CanReadFunding());
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    (status,lifecyclePayload) = await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
+                    (status,lifecyclePayload) = operation == ManageFunding ? await FundingChange(context,fundingManaged,journal as IGlobalFundingCeilings,
+                        deployment,actor.PrincipalId,activeGrant,Current,() => InstallationGrantActivation.Hold(path,writer:false)) : operation == EngineeringRead || EngineeringMutation(operation)
+                        ? await GenerationLifecycle(context,operation!,deployment,actor.PrincipalId,activeGrant,generations,
+                            journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
+                        : await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
                         journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
                     if (lifecyclePayload == null)
                     {
@@ -190,7 +215,7 @@ internal sealed partial class InstallationManagementApi
                 var payload = lifecyclePayload ?? (operation switch
                 {
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
-                    Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, context.RequestAborted), Wire.Default.FundingPage),
+                    Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
                     Observe => JsonSerializer.SerializeToUtf8Bytes(new Telemetry(DateTimeOffset.UtcNow, await ready(context.RequestAborted), telemetry?.Read() is {} sample
                         ? new(sample.ObservedAt, sample.ResidentBytes, sample.ProcessCpuCores, sample.ReadyWorkers, sample.BusyWorkers, sample.DatabaseHealth)
                         : null), Wire.Default.Telemetry),
@@ -202,27 +227,27 @@ internal sealed partial class InstallationManagementApi
                     Configuration => JsonSerializer.SerializeToUtf8Bytes(new StopPolicy("deployment", config.PolicyDigest(), config.AdmissionEnabled,
                         config.DispatchEnabled, config.PublicationEnabled, config.DisabledProviders, true), Wire.Default.StopPolicy),
                     _ => JsonSerializer.SerializeToUtf8Bytes(new Capabilities(actor.PrincipalId, "user", 1, Scopes.Keys.Where(op =>
-                        Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
+                        (op != ManageFunding || fundingManaged) && Permits(op) && Authorize(Scopes[op]) == actor).Select(op => new Grant(op, "installation", current.Revision)).ToArray(), null),
                         Wire.Default.Capabilities)
                 });
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
                 using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    if (Authorize(scope) != actor || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
-                        InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
+                    bool CurrentRecipient() => Authorize(scope) == actor &&
+                        (operation != ManageFunding || CanReadFunding()) &&
+                        (!EngineeringMutation(operation) || CanReadEngineering()) &&
+                        (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
+                        InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
+                    if (!CurrentRecipient())
                     {
                         await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
                         ManagementGovernanceHttp.AlreadyRecorded(context);
                         return Results.StatusCode(403);
                     }
                     context.Response.StatusCode = status;
-                    context.Response.ContentType = "application/json; charset=utf-8";
-                    context.Response.ContentLength = payload.Length;
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    await context.Response.Body.WriteAsync(payload, deadline.Token);
-                    await context.Response.Body.FlushAsync(deadline.Token);
+                    await BoundedResponseHandoff.WriteAsync(context,payload,CurrentRecipient,
+                        maximumDuration:TimeSpan.FromSeconds(5));
                 }
                 // This records a server-side write. Remote consumption cannot be inferred from HTTP.
                 await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
@@ -234,10 +259,15 @@ internal sealed partial class InstallationManagementApi
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));
+        app.MapGet("/api/v1/platform/engineering/generations", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRead,true)));
+        app.MapPost("/api/v1/platform/engineering/stage", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringStage,true)));
+        app.MapPost("/api/v1/platform/engineering/activate", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringActivate,true)));
+        app.MapPost("/api/v1/platform/engineering/rollback", (Func<HttpContext, Task<IResult>>)(c => Handle(c,EngineeringRollback,true)));
         app.MapGet("/api/v1/session/capabilities", (Func<HttpContext, Task<IResult>>)(c => Handle(c, null)));
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
+        app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));
         app.MapGet("/api/v1/platform/finance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance)));
         app.MapPost("/api/v1/platform/configuration/plan", (Func<HttpContext, Task<IResult>>)(c => Handle(c, PlanConfiguration)));
         app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));

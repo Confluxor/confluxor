@@ -600,3 +600,49 @@ test('@critical @responsive installation read authority opens independent of wor
   await expect(page.getByRole('region',{name:'Installation health'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Open workspace'})).toBeVisible();
 });
+
+test('@critical @responsive managed settings require distinct stage, activation and rollback decisions', async ({page,request}) => {
+  await fixture(request,{installationGrant:true,managedLifecycle:true});
+  await signIn(page,'/console/admin',request,'admin');
+  await page.getByRole('button',{name:'View configuration lifecycle'}).click();
+  await page.getByLabel('Allow admission').uncheck();
+  await confirm(page,'Stage settings');
+  await expect(page.getByRole('button',{name:'Activate staged settings'})).toBeVisible();
+  await expect(page.getByText('Selected settings await a Worker restart.')).toHaveCount(0);
+  await confirm(page,'Activate staged settings');
+  await expect(page.getByText('Selected settings await a Worker restart.')).toBeVisible();
+  await page.getByLabel('Prior activation version').fill('0');
+  await confirm(page,'Select rollback version');
+  await expect(page.getByText('rollback',{exact:true})).toBeVisible();
+  await a11y(page);
+  await fixture(request,{installationGrant:false});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('heading',{name:'Configuration lifecycle'})).toHaveCount(0);
+});
+
+test('@critical @responsive engineering selections retain their deployment revision until activation and restart',async({page,request})=>{
+  await fixture(request,{installationGrant:true,engineeringGenerations:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const panel=page.getByRole('region',{name:'Engineering generations'});
+  await panel.getByLabel('Approved engineering generation').selectOption({index:2});
+  await expect(panel.getByRole('table',{name:'Generation providers'})).toContainText('fixture-local');
+  await confirm(page,'Stage engineering generation');await confirm(page,'Activate engineering generation');
+  await expect(panel).toContainText('Selected engineering generation awaits Worker restart.');
+  await panel.getByLabel('Engineering rollback version').selectOption('0');await confirm(page,'Roll back engineering generation');
+  await expect(panel.getByText('rollback',{exact:true})).toBeVisible();await a11y(page);
+});
+
+test('@critical @responsive global USD ceilings respect account bounds and a separately confirmed operation',async({page,request})=>{
+  await fixture(request,{installationGrant:true,financeManaged:true});
+  await signIn(page,'/console/admin',request,'admin');
+  const panel=page.getByRole('region',{name:'Global financial accounts'});
+  await panel.getByLabel('New USD ceiling').fill('101');
+  await expect(panel.getByRole('button',{name:'Change financial ceiling'})).toBeDisabled();
+  await panel.getByLabel('New USD ceiling').fill('80.123456');await confirm(page,'Change financial ceiling');
+  await expect(panel.getByRole('table').getByText('80.123456')).toBeVisible();
+  await expect(panel.getByRole('table').getByText('100',{exact:true})).toBeVisible();
+  await a11y(page);
+  await fixture(request,{installationGrant:false});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(panel).toHaveCount(0);
+});

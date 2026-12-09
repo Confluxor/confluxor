@@ -41,7 +41,29 @@ internal sealed class CredentialEpochFence
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
     }
 
+    internal IDisposable HoldProviderInvocation()
+    {
+        if (OperatingSystem.IsWindows() || Path.GetFileName(path) != "credential-epoch.json" || !Selects("provider"))
+            throw new InvalidOperationException("A provider invocation requires the supported credential epoch coordinator.");
+        using var parent = PosixPrivateStorage.OpenDirectory(Path.GetDirectoryName(path)!);
+        var gate = PosixPrivateStorage.OpenReceipt(parent, "rotation.lock") ?? throw new IOException("Missing credential rotation lease.");
+        try
+        {
+            if (!PosixPrivateStorage.TryLock(gate, shared:true) || !Current())
+                throw new InvalidOperationException("Provider cutover or withdrawal is active.");
+            return gate;
+        }
+        catch { gate.Dispose(); throw; }
+    }
+
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
+
+    internal string ArtifactPin(string backend)
+    {
+        if (!Current() || !artifacts.TryGetValue(backend, out var pin))
+            throw new InvalidOperationException("The selected credential epoch is unavailable.");
+        return Convert.ToHexStringLower(pin);
+    }
 
     internal void RequireArtifact(string backend, ReadOnlySpan<byte> bytes)
     {
@@ -55,7 +77,8 @@ internal sealed class CredentialEpochFence
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
             throw new InvalidOperationException("An exact regular backend artifact is required.");
-        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : File.OpenRead(path);
+        using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) :
+            backend == "oidc" ? PosixPrivateStorage.OpenDeploymentFile(path) : File.OpenRead(path);
         if (input.Length < 1 || input.Length > limit)
             throw new InvalidOperationException("The backend artifact length is invalid.");
         var bytes = new byte[input.Length];

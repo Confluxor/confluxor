@@ -9,6 +9,9 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','summary']);
 const bindings = {
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
+  FundingCeiling:['platform.finance-ceiling'],
+  EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
+  ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   InstallationGovernance:['platform.installation-governance'], InstallationFinance:['platform.installation-finance'], ConfigurationPlan:['platform.configuration-plan'], PersonalSetup:['workspace.personal-setup'], WorkspaceSettings:['workspace.settings-read'], WorkspaceDirectory:['workspace.select'], MembershipGate:['workspace.accept','workspace.select','auth.session','auth.mode-switch'],
   PageBoundary:['auth.session'], Identifier:['navigation.shared'], Table:['navigation.shared'], Confirm:['navigation.shared'],
   Series:['platform.runtime','engineer.cost','workspace.quality','report.weekly'],
@@ -69,5 +72,8 @@ if (process.argv.includes('--check')) {
     console.error('Control inventory differs or has unmapped templates.');
     process.exitCode = 1;
   }
+} else if (controls.some(control => !control.capabilityIds.length || !control.authoredScenarios.length)) {
+  console.error('Every generated control requires a capability and an authored scenario.');
+  process.exitCode = 1;
 } else writeFileSync(target,canonical);
 console.log('Indexed frontend control templates: '+controls.length);

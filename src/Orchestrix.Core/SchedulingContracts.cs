@@ -47,7 +47,14 @@ public sealed record CapacityDefinition(Guid Id, CapacityScope Scope, string? Sc
         decimal initialConsumed = 0) => new(id, CapacityScope.Project, WorkspaceFundingScope(workspace),
             resource, limit, initialConsumed);
 }
-public sealed record CapacityAccount(CapacityDefinition Definition, decimal Consumed, decimal Reserved);
+public sealed record CapacityAccount(CapacityDefinition Definition, decimal Consumed, decimal Reserved)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ManagedCeiling { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal EffectiveLimit => ManagedCeiling is {} ceiling ? Math.Min(Definition.Limit,ceiling) : Definition.Limit;
+}
 
 /// <summary>
 /// A durable work reference, never a prompt, credential, access grant or provider payload.

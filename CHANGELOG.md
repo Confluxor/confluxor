@@ -2,6 +2,9 @@
 
 ## Private V06 and V06.1 integration
 
+- Select retained OIDC profiles, database trust roots, listener credentials and ingress peer/root bindings from the approved process epoch.
+- Apply versioned stop-control and enrolled engineering configurations through the Worker, CLI and console; enforce managed global USD ceilings in the scheduler while preserving declared capacity.
+- Provision a personal workspace with independent owner reauthentication and a durable owner revocation fence. Recheck membership directory and complete history disclosures at transport handoff.
 - Serve the optional unified console from the Worker and expose scoped installation reads and workspace discovery through the CLI.
 - Journal delegated source and administrative reconciliation decisions and recheck operational disclosure.
 - Preserve server audit settings during fenced PostgreSQL login transitions.

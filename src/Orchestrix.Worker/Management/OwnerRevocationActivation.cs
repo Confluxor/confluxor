@@ -73,6 +73,12 @@ internal static class OwnerRevocationActivation
         return id;
     }
 
+    private static ManagementIdentity LoadOperatorProfile(string profile,string? recovery)
+    {
+        using var input=OperatingSystem.IsWindows()?WindowsManagementStorage.OpenPrivateFile(profile):PosixPrivateStorage.OpenDeploymentFile(profile);
+        return ManagementIdentity.Load(input,recovery);
+    }
+
     internal static async Task<int> Run(string[] args)
     {
         try
@@ -81,20 +87,14 @@ internal static class OwnerRevocationActivation
             var profile=args[1];
             if(!Path.IsPathFullyQualified(profile) || profile!=Path.GetFullPath(profile)) throw new InvalidDataException();
             using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var configured=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
-            if(configured!=profile) throw new InvalidDataException("Use the configured management identity profile.");
             var epochPath=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_FILE");
             var pin=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_SHA256");
             if((epochPath==null)!=(pin==null)) throw new InvalidDataException();
             var epoch=epochPath==null?null:new CredentialEpochFence(epochPath,pin!);
+            if(EpochArtifactMount.Identity(epoch)!=profile) throw new InvalidDataException("Use the configured management identity profile.");
             var recovery=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
-            using var input=OperatingSystem.IsWindows()?WindowsManagementStorage.OpenPrivateFile(profile):PosixPrivateStorage.OpenDeploymentFile(profile);
-            if(input.Length is < 1 or > 262144) throw new InvalidDataException();
-            var bytes=new byte[(int)input.Length];
-            input.ReadExactly(bytes);
-            if(input.ReadByte()!=-1) throw new InvalidDataException();
-            if(epoch?.Selects("oidc")==true) epoch.RequireArtifact("oidc",bytes);
-            var identity=ManagementIdentity.Load(new MemoryStream(bytes),recovery);
+            var identity=epoch?.Selects("oidc")==true ? ManagementIdentity.LoadEpoch(profile,epoch,recovery) :
+                LoadOperatorProfile(profile,recovery);
             var databaseProfile=Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
             if(databaseProfile is not ("portable" or "portable-test-loopback")) throw new InvalidDataException("A configured management database is required.");
             await using var db=ManagementHost.CreateClarificationDatabase(databaseProfile=="portable-test-loopback",false,epoch);

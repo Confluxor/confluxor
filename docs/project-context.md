@@ -1,5 +1,7 @@
 # Orchestrix project context
 
+The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings and personal provisioning. The authenticated console and headless CLI share Worker operations. The owner reported 119 native website cases passing at `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Branding, final website selection and visual baseline approval remain owner decisions. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)
+
 Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. V07–V11 and public release retain their existing gates. [Integrated management](frontend/v06.1/integrated-management.md)
 
 V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)

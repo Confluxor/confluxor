@@ -3,17 +3,21 @@ import { ApiError, digest, record, rows, sameId, scopedRequest, uuid, version } 
 import { createScope, DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
 
+import { EngineeringGenerations, engineeringChanges, engineeringRead } from './engineering-generations';
+import { ConfigurationLifecycle, lifecycleActions } from './configuration-lifecycle';
 import { InstallationGovernance } from './installation-governance';
 import { InstallationFinance } from './installation-finance';
 import { ConfigurationPlan, deploymentSettings } from './configuration-plan';
 export { deploymentSettings } from './configuration-plan';
 
 const auditGrant = 'installation.governance.read';
+const financeManage = 'installation.finance.manage';
 const financeGrant = 'installation.finance.read';
 const planGrant = 'installation.configuration.plan';
 const configurationGrant = 'installation.configuration.read';
 const providerGrant = 'installation.providers.read';
 const observabilityGrant = 'installation.observability.read';
+const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
@@ -24,9 +28,11 @@ export function installationGrants(value: unknown, principal: string) {
   const grants = new Set<string>();
   for (const grant of rows(session.installationGrants)) {
     if (grant.scope !== 'installation' || !(digest(grant.revision) && grant.revision === grant.revision.toLowerCase()) || typeof grant.operation !== 'string') throw invalid();
-    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === auditGrant) grants.add(grant.operation);
+    if (grant.operation === configurationGrant || grant.operation === observabilityGrant || grant.operation === providerGrant || grant.operation === planGrant || grant.operation === financeGrant || grant.operation === financeManage || grant.operation === auditGrant || lifecycleGrants.includes(grant.operation) || engineeringRead === grant.operation || engineeringChanges.includes(grant.operation)) grants.add(grant.operation);
   }
-  if (!grants.has(configurationGrant)) grants.delete(planGrant);
+  if (!grants.has(configurationGrant)) for (const operation of [planGrant,...lifecycleGrants]) grants.delete(operation);
+  if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
+  if (!grants.has(financeGrant)) grants.delete(financeManage);
   return grants;
 }
 
@@ -54,6 +60,17 @@ export function useInstallation(session: Session | null) {
       void read('/api/v1/session/capabilities', value => installationGrants(value,principal)).then(grants => {
         if (signal.aborted || !grants.size) return;
         boundary = createScope(session.secret, '', clear, signal);
+        const installScope = boundary.scope;
+        installScope.verify = async () => {
+          try {
+            const fresh = await installScope.request('/api/v1/session/capabilities', value => installationGrants(value,principal));
+            if (fresh.size === grants.size && [...grants].every(grant => fresh.has(grant))) return;
+          } catch {
+            // An unavailable authority check invalidates the grant for this session.
+          }
+          if (!installScope.signal.aborted) clear();
+          throw new ApiError(403);
+        };
         setCurrent({session, grants, boundary});
       }).catch(() => { /* Optional installation access stays closed after a failed check. */ });
     };
@@ -120,7 +137,7 @@ function Health() {
       {view.data.measurement ? <Facts data={view.data.measurement}/> : <p>No retained worker measurement.</p>}</>}
   </Panel>;
 }
-function Configuration({ canPlan }: { canPlan:boolean }) {
+function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) {
   const view = useRead('/api/v1/platform/configuration', deploymentSettings);
   if (withdrawn(view.error)) return null;
   return <Panel title="Installation startup configuration"><Feedback error={view.error} pending={view.isPending}/>
@@ -128,16 +145,18 @@ function Configuration({ canPlan }: { canPlan:boolean }) {
       <Facts data={view.data} fields={['owner','revision','admissionEnabled','dispatchEnabled','publicationEnabled','restartRequired']}/>
       <h3>Disabled providers</h3>{view.data.disabledProviders.length ?
         <ul>{view.data.disabledProviders.map(provider => <li key={provider}>{provider}</li>)}</ul> : <p>No disabled providers.</p>}
-      {canPlan && <ConfigurationPlan key={view.data.revision} current={view.data}/>}
+      {grants.has(planGrant) && <ConfigurationPlan key={view.data.revision} current={view.data}/>}
+      <ConfigurationLifecycle running={view.data} grants={grants} actor={actor}/>
     </>}
   </Panel>;
 }
 export function InstallationAdministration({ access }: { access:Installation }) {
   return <DataScope key={access.boundary.scope.generation} scope={access.boundary.scope}>
+    {access.grants.has(engineeringRead) && <EngineeringGenerations grants={access.grants} actor={access.session.principal!}/>}
     {access.grants.has(observabilityGrant) && <Health/>}
     {access.grants.has(auditGrant) && <InstallationGovernance/>}
-    {access.grants.has(financeGrant) && <InstallationFinance/>}
+    {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(providerGrant) && <Providers/>}
-    {access.grants.has(configurationGrant) && <Configuration canPlan={access.grants.has(planGrant)}/>}
+    {access.grants.has(configurationGrant) && <Configuration grants={access.grants} actor={access.session.principal!}/>}
   </DataScope>;
 }

@@ -2261,6 +2261,145 @@
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
       }
+    },
+    {
+      "id": "platform.managed-configuration-lifecycle",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "Current installation.configuration.read and corresponding OAuth scope. Each persisted change requires its own installation and OAuth grants.",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Inspect managed startup history and the loaded Worker version, stage a restricted policy, select a staged activation or roll back.",
+      "endpoint": "GET /api/v1/platform/configuration/lifecycle; POST /api/v1/platform/configuration/{stage,activate,rollback}",
+      "request": "Version 1, unique operation UUID, expected deployment revision and event version, exact source version and optional staged settings.",
+      "response": "Durable event, selected and loaded versions, running and baseline revisions.",
+      "expectedVisible": "Ownership, recorded actor and operation, loaded Worker selection, and scoped confirmation controls.",
+      "durableState": "One actor-attributed event per successful operation. The selected policy takes effect during supported Worker startup.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Versioned stop-policy history and separate operation-specific grant and disclosure decisions.",
+      "acceptance": {
+        "positive": "Worker, CLI and production assets agree before and after restart and rollback.",
+        "negative": "Unprivileged subjects, stale versions and unmanaged deployment edits cannot change selections.",
+        "failureRecovery": "Exact retries preserve operation identity and a single durable event."
+      },
+      "automatedTest": "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback",
+      "testClassification": "component, cross-browser and Worker/CLI/PostgreSQL",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/configuration-lifecycle.unit.tsx :: persists only the confirmed stage with exact expected deployment, values and operation",
+          "tests/configuration-lifecycle.unit.tsx :: replays identical ambiguous operations and uses a new identity after an explicit edit",
+          "tests/configuration-lifecycle.unit.tsx :: activates the verified staged version and reconciles a pending and loaded worker selection",
+          "tests/configuration-lifecycle.unit.tsx :: selects an explicit previous version and guards invalid selections",
+          "tests/configuration-lifecycle.unit.tsx :: fails closed on read failure, grant withdrawal and unmanaged ownership",
+          "tests/configuration-lifecycle.unit.tsx :: cancels an in-flight write after scope withdrawal",
+          "tests/installation.unit.tsx :: rechecks a mutating grant before posting when the session declaration is replaced",
+          "tests/installation.unit.tsx :: rechecks a mutating grant before posting when the session declaration is unavailable",
+          "tests/installation.unit.tsx :: rechecks a mutating grant before posting when the session declaration is withdrawn"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
+          "firefox :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
+          "webkit :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
+          "mobile :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions"
+        ],
+        "baseline": [
+          "test_integrated_managed_policy_restart_and_rollback"
+        ]
+      }
+    },
+    {
+      "id": "platform.engineering-generations",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.engineering.read and separate action-specific installation grant and OAuth scope",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Inspect checksum-bound approved engineering generations, their roles, provider and model metadata, routing and execution. Stage exact generations, activate and roll back.",
+      "endpoint": "GET /api/v1/platform/engineering/generations; POST /api/v1/platform/engineering/{stage,activate,rollback}",
+      "request": "Expected installation inventory SHA-256 and version, operation, approved generation or prior version.",
+      "response": "Current and default generation, selection and running version, provider metadata and attributable durable receipts.",
+      "expectedVisible": "Approved operator generation and revision, roles, execution and routing, loading status and explicit selection.",
+      "durableState": "A uniquely attributed event selects an approved stock catalog at startup. The deployment sets the permitted inventory.",
+      "financialConsequences": "None",
+      "governanceEvidence": "Versioned stop-policy history and separate operation-specific grant and disclosure decisions.",
+      "acceptance": {
+        "positive": "Worker, CLI and production assets agree before and after restart and rollback.",
+        "negative": "Unprivileged subjects, stale versions and unmanaged deployment edits cannot change selections.",
+        "failureRecovery": "Exact retries preserve operation identity and a single durable event."
+      },
+      "automatedTest": "engineering-generations.unit.tsx and test_integrated_engineering_generation_restart_and_rollback",
+      "testClassification": "component, cross-browser and Worker/CLI/PostgreSQL",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/engineering-generations.unit.tsx :: stages an approved catalog, activates it, and rolls back with exact versioned identities",
+          "tests/engineering-generations.unit.tsx :: retries uncertain stages under the same operation and hides malformed success",
+          "tests/engineering-generations.unit.tsx :: presents an externally controlled deployment with no mutation controls",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 401",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 403",
+          "tests/engineering-generations.unit.tsx :: conceals the panel when the Worker withdraws the engineering read with 404",
+          "tests/engineering-generations.unit.tsx :: provides inspection when the present installation grant is read only"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "firefox :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "webkit :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
+          "mobile :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart"
+        ],
+        "baseline": [
+          "test_integrated_engineering_generation_restart_and_rollback"
+        ]
+      }
+    },
+    {
+      "id": "platform.finance-ceiling",
+      "interface": "admin",
+      "route": "/console/admin",
+      "requiredPermission": "installation.finance.read/manage and corresponding platform:finance:read/manage scopes; approved global USD account and deployment opt-in",
+      "identityScope": "Current canonical user with exact installation-scoped grant",
+      "interaction": "Confirm a versioned effective ceiling for one global account within its declared capacity and previously established exposure.",
+      "endpoint": "GET /api/v1/platform/finance; POST /api/v1/platform/finance/ceiling",
+      "request": "Exact operation, account, expected revision and decimal ceiling. No credentials or funding-provider requests.",
+      "response": "Operation and account IDs, actual new balance policy version and exact decimal ceiling.",
+      "expectedVisible": "Declared and effective ceilings, currency, consumed and reserved amounts and eligible controls.",
+      "durableState": "One attributed financial ceiling event for an accepted operation. The declared account capacity and existing spending are preserved.",
+      "financialConsequences": "Changes future available capacity within an existing USD account. No spend is created by the adjustment.",
+      "governanceEvidence": "Exact request, actor, deployment, financial account and version attributed in durable events.",
+      "acceptance": {
+        "positive": "Displays the redacted effective revision and restart requirement",
+        "negative": "No workspace discovery or disclosure authority implied by installation grants",
+        "failureRecovery": "Discard pending projection when access changes and revalidate current grant"
+      },
+      "automatedTest": "funding-ceiling.unit.tsx and test_integrated_directory_onboarding_and_withdrawal",
+      "testClassification": "component and synthetic-browser",
+      "status": "bound",
+      "environmentA": "components-passed-browser-authored-unrun",
+      "environmentB": "integrated-contract-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/funding-ceiling.unit.tsx :: submits an exact confirmed USD ceiling and refreshes the same durable account",
+          "tests/funding-ceiling.unit.tsx :: replays the exact financial operation after unavailable status and ignores a stale reject",
+          "tests/funding-ceiling.unit.tsx :: conceals adjustment when the account or grant is deployment-owned 0",
+          "tests/funding-ceiling.unit.tsx :: conceals adjustment when the account or grant is deployment-owned 1",
+          "tests/funding-ceiling.unit.tsx :: keeps lifecycle authorization scoped to a current matching financial read grant",
+          "tests/funding-ceiling.unit.tsx :: preserves amounts beyond JavaScript safe integer precision and less than one micro-unit margins"
+        ],
+        "browser": [
+          "chromium :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "firefox :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "webkit :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
+          "mobile :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
+        ]
+      }
     }
   ],
   "previousCandidate": {
@@ -2373,6 +2512,26 @@
       "blockedPredicates": [
         "Dedicated operator activation and current deployment, account, audit, and membership projections",
         "Final independently reviewed exact candidate"
+      ]
+    },
+    {
+      "id": "managed-startup-restart-rollback",
+      "lane": "integrated-browser",
+      "entry": "BaselinePolicyLifecycle.test_integrated_managed_policy_restart_and_rollback",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Published integrated Worker and CLI against one disposable PostgreSQL database across actual restarts",
+        "Final independently reviewed exact candidate"
+      ]
+    },
+    {
+      "id": "engineering-generation-restart-rollback",
+      "lane": "integrated-browser",
+      "entry": "BaselineEngineeringGenerations.test_integrated_engineering_generation_restart_and_rollback",
+      "status": "authored-unrun",
+      "blockedPredicates": [
+        "Real stock catalogs plus published Worker and CLI and one isolated PostgreSQL database across restarts",
+        "Final integrated qualification"
       ]
     }
   ],

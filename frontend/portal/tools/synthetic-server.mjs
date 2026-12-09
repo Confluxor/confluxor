@@ -47,7 +47,7 @@ const stages = [
 ];
 
 function reset() {
-  return { login, installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
+  return { login, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
     calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
@@ -113,7 +113,7 @@ async function serve(request, response) {
       state.assignment = { owner:ADMIN, delegate:null };
     }
     if (changes.demoteAdmin) state.members[ADMIN] = { role:0, status:1, revision:state.members[ADMIN].revision + 1 };
-    for (const key of ['login','revoked','expires','mode','installationGrant']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
+    for (const key of ['login','revoked','expires','mode','installationGrant','managedLifecycle','engineeringGenerations','financeManaged']) if (Object.hasOwn(changes,key)) state[key] = changes[key];
     return json(response, { ok:true });
   }
   if (pathname === '/__fixture/state') {
@@ -188,12 +188,55 @@ async function serve(request, response) {
   const install = principal === ADMIN && state.installationGrant;
   if (pathname === '/api/v1/session/capabilities' && method === 'GET')
     return json(response,{principal,identityKind:'user',authorizationVersion:1,workspace:null,
-      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read'].map(operation =>
+      installationGrants:install ? ['installation.configuration.read','installation.configuration.plan','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read',...(state.managedLifecycle ? ['stage','activate','rollback'].map(a => 'installation.configuration.'+a) : []),...(state.financeManaged ? ['installation.finance.manage'] : []),...(state.engineeringGenerations ? ['read','stage','activate','rollback'].map(a => 'installation.engineering.'+a) : [])].map(operation =>
         ({operation,scope:'installation',revision:'b'.repeat(64)})) : []});
   if (pathname.startsWith('/api/v1/platform/')) {
     if (!install) return fail(response,403);
     const current = {owner:'deployment',revision:'c'.repeat(64),admissionEnabled:true,dispatchEnabled:false,
       publicationEnabled:false,disabledProviders:['fixture-offline'],restartRequired:true};
+    if (pathname.startsWith('/api/v1/platform/engineering/')) {
+      if (!state.engineeringGenerations) return fail(response,403);
+      const action=pathname.split('/').at(-1), events=state.engineeringEvents;
+      const inventory='e'.repeat(64), selections=[W,B].map((generation,i)=>({generation,revision:(i?'b':'a').repeat(64),
+        profile:i?'subscription-first':'offline-rehearsal',routing:'deployment-default',execution:'declarative',roles:['author'],
+        providers:[{id:'fixture-local',model:null,enabled:!i,funding:'Local',location:'InsideDeployment'}]}));
+      const selected=events.findLast(e=>e.action!=='stage')??null;
+      if(action==='generations' && method==='GET')return json(response,{owner:'managed',inventory,version:events.length,loadedVersion:0,
+        selected,latest:events.at(-1)??null,defaultGeneration:W,runningGeneration:W,rollbackVersions:selected?[0]:[],generations:selections});
+      if(!['stage','activate','rollback'].includes(action) || method!=='POST')return fail(response,404);
+      const input=JSON.parse(await read(request));
+      if(input.expectedVersion!==events.length || input.expectedInventory!==inventory)return fail(response,409);
+      const generation=action==='stage'?input.generation:action==='activate'?events[input.sourceVersion-1]?.generation:W;
+      const choice=selections.find(g=>g.generation===generation);
+      if(!choice)return fail(response,422);
+      const event={action,operation:input.operation,actor:principal,version:events.length+1,sourceVersion:input.sourceVersion,inventory,generation,revision:choice.revision};
+      events.push(event);return json(response,event,201);
+    }
+    const events = state.policyEvents, latest = events.at(-1) ?? null;
+    const selected = events.findLast(event => event.action !== 'stage') ?? null;
+    if (pathname === '/api/v1/platform/configuration/lifecycle' && method === 'GET')
+      return json(response,{owner:state.managedLifecycle ? 'managed' : 'deployment',version:events.length,baseRevision:current.revision,
+        runningRevision:current.revision,loadedVersion:0,latest,selected,rollbackVersions:selected ? [0] : []});
+    const lifecycleAction = pathname.replace('/api/v1/platform/configuration/','');
+    if (['stage','activate','rollback'].includes(lifecycleAction) && method === 'POST') {
+      if (!state.managedLifecycle) return fail(response,403);
+      const input = JSON.parse(await read(request));
+      if (input.expectedVersion !== events.length || input.expectedBase !== current.revision) return fail(response,409);
+      const value = lifecycleAction === 'stage' ? {...input.proposed,revision:'d'.repeat(64)} :
+        lifecycleAction === 'activate' ? events[input.sourceVersion-1]?.value : current;
+      if (!value) return fail(response,409);
+      const event = {version:events.length+1,operation:input.operation,actor:principal,action:lifecycleAction,sourceVersion:input.sourceVersion,baseRevision:current.revision,value};
+      events.push(event);
+      return json(response,event,201);
+    }
+    if(pathname==='/api/v1/platform/finance/ceiling' && method==='POST') {
+      if(!state.financeManaged)return fail(response,403);
+      const req=JSON.parse(await read(request));
+      if(req.account!==W || req.expectedVersion!==state.financialVersion)return fail(response,409);
+      if(!/^\d{1,3}(?:\.\d{1,6})?$/.test(req.ceiling) || Number(req.ceiling)>100 || Number(req.ceiling)<10)return fail(response,422);
+      state.usdCeiling=req.ceiling;state.financialVersion++;
+      return json(response,{account:W,operation:req.operation,version:state.financialVersion,ceiling:req.ceiling},201);
+    }
     if (pathname === '/api/v1/platform/configuration/plan' && method === 'POST') {
       const input = JSON.parse(await read(request));
       if (input.expectedRevision !== current.revision) return fail(response,409);
@@ -206,7 +249,9 @@ async function serve(request, response) {
     if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
       observedAtUtc:stamp,policyDigest:'b'.repeat(64),artifactDigest:null}],hasMore:false,source:'retained-operational-events'});
     if (pathname === '/api/v1/platform/finance') return json(response,{accounts:[{id:CONNECTION,resource:'MonetarySpend',currency:'EUR',
-      quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null}],nextAfter:null,observedAtUtc:stamp});
+      quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null,declaredCeiling:'987654321098765432.125',version:0,managed:false},
+      ...(state.financeManaged?[{id:W,resource:'PrepaidDebit',currency:'USD',quotaWindow:null,ceiling:state.usdCeiling,declaredCeiling:'100',
+        consumed:'10',reserved:'0',startsAt:null,endsAt:null,version:state.financialVersion,managed:true}]:[])].sort((a,b)=>a.id.localeCompare(b.id)),nextAfter:null,observedAtUtc:stamp});
     if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
       configuredModel:null, modelDiscovery:'Unsupported', funding:'Local', location:'InsideDeployment'}]});
     if (pathname === '/api/v1/platform/configuration') return json(response,current);

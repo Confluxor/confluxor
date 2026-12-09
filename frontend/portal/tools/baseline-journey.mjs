@@ -9,7 +9,7 @@ if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
   process.exit(2);
 }
 
-const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial, generationMaterial } = JSON.parse(readFileSync(0, 'utf8'));
 const root = '/api/v1/workspaces/' + workspace;
 let step = 'Chromium launch';
 let browser;
@@ -264,7 +264,7 @@ async function directoryOnboarding() {
     auditRequests.push(row.request);
   }
   await expect(visitor.getByRole('table',{name:'Retained installation decisions'})).toContainText(auditRequests[0]);
-  const {accounts:globalAccounts,nextAfter} = await financeResponse.json();
+  let {accounts:globalAccounts,nextAfter} = await financeResponse.json();
   assert.equal(nextAfter,null);
   assert.deepEqual(globalAccounts.map(row => row.id),directoryMaterial.fundingIds);
   for (const account of globalAccounts) {
@@ -274,6 +274,17 @@ async function directoryOnboarding() {
     await expect(displayed).toContainText(account.consumed);
     await expect(displayed).toContainText(account.reserved);
   }
+  const usd = globalAccounts.find(account=>account.id===directoryMaterial.managedUsd);
+  assert.deepEqual([usd.managed,usd.ceiling,usd.declaredCeiling,usd.version],[true,'90','100',1]);
+  const change = visitor.getByRole('group',{name:'Adjust USD ceiling for '+usd.id});
+  await change.getByLabel('New USD ceiling').fill('80.123456');
+  const receipt = await (await assertStatus(visitor,'POST','/api/v1/platform/finance/ceiling',201,
+    ()=>confirm(visitor,'Change financial ceiling'))).json();
+  assert.deepEqual([receipt.version,receipt.account,receipt.ceiling],[2,usd.id,'80.123456']);
+  const updated = await (await assertStatus(visitor,'GET','/api/v1/platform/finance',200,
+    ()=>button(visitor,'Refresh financial accounts').click())).json();
+  globalAccounts=updated.accounts;
+  assert.equal(globalAccounts.find(a=>a.id===usd.id).version,2);
   const {providers} = await providersResponse.json();
   assert.ok(providers.length > 0);
   for (const provider of providers) {
@@ -295,7 +306,7 @@ async function directoryOnboarding() {
   const active = await (await assertStatus(visitor,'GET',capabilities,200,recheck)).json();
   assert.equal(active.principal, outsider);
   assert.equal(active.workspace,null);
-  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
+  assert.deepEqual(active.installationGrants.map(grant => grant.operation).sort(),['installation.configuration.plan','installation.configuration.read','installation.finance.manage','installation.finance.read','installation.governance.read','installation.observability.read','installation.providers.read']);
   assert.ok(active.installationGrants.every(grant => grant.scope === 'installation' && grant.revision === directoryMaterial.revision));
 
   step = 'read-only startup controls preview and independent reread of unchanged applied policy';
@@ -362,7 +373,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, globalAccounts, auditRequests };
+  return { ownerEntries, globalAccounts, auditRequests, ceilingOperation:receipt.operation };
 }
 
 async function personalBootstrap() {
@@ -400,6 +411,52 @@ async function personalBootstrap() {
   return { workspace:claim.workspace, receipt:claim.receipt };
 }
 
+async function managedLifecycle() {
+  step = 'inspect the running managed policy';
+  const {page, errors} = await signIn('owner','admin');
+  const state = await (await assertStatus(page,'GET','/api/v1/platform/configuration/lifecycle',200,
+    () => button(page,'View configuration lifecycle').click())).json();
+  assert.equal(state.owner,'managed');
+  if (journey === 'managed-loaded') {
+    await expect(page.getByText('Selected settings loaded by this Worker.')).toBeVisible();
+    assert.deepEqual(errors,[]);
+    return state;
+  }
+  await page.getByLabel('Allow admission').uncheck();
+  const event = await (await assertStatus(page,'POST','/api/v1/platform/configuration/stage',201,
+    () => confirm(page,'Stage settings'))).json();
+  await button(page,'Activate staged settings').waitFor();
+  assert.deepEqual(errors,[]);
+  return event;
+}
+
+async function engineeringGeneration() {
+  step = 'sign in and inspect the actual registered engineering generation';
+  const {page,errors} = await signIn('owner','admin');
+  const panel = page.getByRole('region',{name:'Engineering generations'});
+  await panel.getByLabel('Approved engineering generation').waitFor();
+  const snapshot = await (await assertStatus(page,'GET','/api/v1/platform/engineering/generations',200,
+    () => button(panel,'Refresh engineering generations').click())).json();
+  assert.equal(snapshot.inventory,generationMaterial.inventory);
+  assert.deepEqual(snapshot.generations.map(item=>item.generation).sort(),[generationMaterial.primary,generationMaterial.alternate].sort());
+  for (const selection of snapshot.generations) {
+    const permitted=['generation','revision','profile','routing','execution','roles','providers'].sort();
+    assert.deepEqual(Object.keys(selection).sort(),permitted);
+    for (const row of selection.providers)
+      assert.deepEqual(Object.keys(row).sort(),['id','model','enabled','funding','location'].sort());
+  }
+  if (journey !== 'engineering-stage') {
+    await expect(panel.getByText('Selected engineering generation is loaded.')).toBeVisible();
+    assert.deepEqual(errors,[]);return snapshot;
+  }
+  await panel.getByLabel('Approved engineering generation').selectOption(generationMaterial.alternate);
+  await expect(panel.getByRole('table',{name:'Generation providers'})).toBeVisible();
+  const staged = await (await assertStatus(page,'POST','/api/v1/platform/engineering/stage',201,
+    ()=>confirm(page,'Stage engineering generation'))).json();
+  await button(panel,'Activate engineering generation').waitFor();
+  assert.deepEqual(errors,[]);return staged;
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const { page, errors } = await signIn('owner', 'admin', 'recovery');
@@ -427,7 +484,7 @@ process.once('SIGTERM', stop);
 
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
-  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap };
+  const journeys = { workflow, team, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

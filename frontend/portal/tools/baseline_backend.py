@@ -160,13 +160,13 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:governance:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:finance:read platform:finance:manage platform:governance:read"
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -184,18 +184,21 @@ class BaselineBrowser(BaselineFixture):
                                   env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
         self.assertEqual((0, receipt_id), (readback.returncode, readback.stdout.decode("ascii").strip()))
         self.directory_environment = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
+                                      "ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS":"managed",
                                       "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.directory_material = {"active": str(active), "withdrawn": str(withdrawn), "revision": revision,
                                    "nextRevision": hashlib.sha256(withdrawn.read_bytes()).hexdigest(),
                                    "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id}
         # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
-        spend, quota, scoped = (str(uuid.uuid4()) for _ in range(3))
+        spend, quota, scoped, usd = (str(uuid.uuid4()) for _ in range(4))
         self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
             (account_id,scope,scope_id,resource_kind,currency,quota_window,capacity,initial_consumed,consumed,reserved) VALUES
             ('{spend}',0,NULL,0,'EUR',NULL,987654321098765432.1234,2.001,2.001,0),
             ('{quota}',0,NULL,3,NULL,'fixture-window',90,1.25,1.25,0),
+            ('{usd}',0,NULL,1,'USD',NULL,100,10,10,0),
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
-        self.directory_material["fundingIds"] = sorted([spend, quota])
+        self.directory_material["fundingIds"] = sorted([spend, quota, usd])
+        self.directory_material["managedUsd"] = usd
         report = self.browser_journey("directory", "cognito")
         # Compare browser-disclosed request IDs to independent durable deployment-scoped evidence,
         # and require a tenant-attributed request outside the disclosed set.
@@ -215,11 +218,16 @@ class BaselineBrowser(BaselineFixture):
             FROM accounting.capacity_accounts WHERE scope=0 AND scope_id IS NULL AND task_project_id IS NULL
             AND resource_kind IN (0,1,2,3) ORDER BY account_id""").stdout.splitlines()
         independent = [line.split("|") for line in durable]
-        self.assertEqual([spend,quota] if spend < quota else [quota,spend],[row[0] for row in independent])
+        self.assertEqual(sorted([spend,quota,usd]),[row[0] for row in independent])
         resource_names = ["MonetarySpend","PrepaidDebit","UsageCredits","SubscriptionPercent"]
         self.assertEqual([dict(id=key,resource=resource_names[int(kind)],currency=currency or None,quotaWindow=window or None,
-                               ceiling=ceiling,consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
+                               ceiling=("80.123456" if key==usd else ceiling),declaredCeiling=ceiling,version=(2 if key==usd else 0),managed=(key==usd),
+                               consumed=consumed,reserved=reserved,startsAt=None,endsAt=None)
                           for key,kind,currency,window,ceiling,consumed,reserved in independent], report["globalAccounts"])
+        finance_events=self.sql("orchestrix_test",f"""SELECT version,actor_id,operation_id,ceiling::text FROM accounting.global_funding_ceilings
+            WHERE account_id='{usd}' AND deployment_id='{deployment}' ORDER BY version""").stdout.splitlines()
+        self.assertEqual([f"1|{self.outsider}|{self.directory_material['fundingOperation']}|90",
+                          f"2|{self.outsider}|{report['ceilingOperation']}|80.123456"],finance_events)
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
         for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers", "/api/v1/platform/finance", "/api/v1/platform/governance"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
@@ -388,7 +396,8 @@ class BaselineBrowser(BaselineFixture):
             telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=1, historySamples=30,
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
                                                   deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "directory" else str(uuid.uuid4())), export=None,
+                                                              if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey.startswith("engineering-") else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
@@ -409,6 +418,8 @@ class BaselineBrowser(BaselineFixture):
                     ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
                 engineering.update(self.directory_environment)
+            if journey.startswith("engineering-"):
+                engineering.update(self.generation_environment)
             if recovery is not None:
                 engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
             self.start_worker(engineering_env=engineering)
@@ -443,6 +454,20 @@ class BaselineBrowser(BaselineFixture):
                     self.assertEqual(row["id"],after)
                     self.assertLess(len(found),len(self.directory_material["fundingIds"]))
                 self.assertEqual(self.directory_material["fundingIds"],found)
+                usd=self.directory_material["managedUsd"]
+                op=str(uuid.uuid4())
+                self.directory_material["fundingOperation"]=op
+                cli_args=[self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                          "--origin",f"https://127.0.0.1:{self.web_port}","--token-stdin","--json","platform","ceiling",op,usd,"0","90"]
+                for _ in range(2):
+                    result=subprocess.run(cli_args,input=self.jwt("outsider")+"\n",text=True,capture_output=True,timeout=15,cwd=self.root,
+                                          env={"HOME":str(self.root),"PATH":os.defpath})
+                    self.assertEqual(0,result.returncode,"Authorized synthetic financial adjustment failed")
+                    self.assertEqual(dict(operation=op,account=usd,version=1,ceiling="90"),json.loads(result.stdout)["data"])
+                for requested,expected,code in [("80",0,409),("101",1,422),("9",1,422)]:
+                    invalid=dict(version=1,account=usd,operation=str(uuid.uuid4()),expectedVersion=expected,ceiling=requested)
+                    self.assertEqual(code,self.api("POST","/api/v1/platform/finance/ceiling",invalid,subject="outsider")[0])
+                self.assertIn(self.api("POST","/api/v1/platform/finance/ceiling",invalid,subject="owner")[0],(403,404))
                 # A grant file alone does not grant a token additional scopes.
                 token = self.signed("outsider", overrides={"scope": "identity:read platform:observe"})
                 with closing(installed.http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)) as upstream:
@@ -455,6 +480,8 @@ class BaselineBrowser(BaselineFixture):
                     reply = upstream.getresponse()
                     self.assertEqual(401, reply.status)
                     reply.read()
+            if journey.startswith("engineering-"):
+                engineering.update(self.generation_environment)
             if recovery is not None:
                 run = recovery["job"]
                 path = f"{base}/backlog/{self.task}/runs/{run}"
@@ -478,6 +505,7 @@ class BaselineBrowser(BaselineFixture):
                 data = dict(origin=application_origin, workspace=self.workspace, task=self.task, outsider=self.outsider,
                             journey=journey, recovery=recovery,
                             directoryMaterial=self.directory_material if journey == "directory" else None,
+                            generationMaterial=self.generation_material if journey.startswith("engineering-") else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
                                         input=json.dumps(data), text=True, capture_output=True, timeout=220)
@@ -504,6 +532,13 @@ class BaselineBootstrap(BaselineFixture):
 
     def test_integrated_personal_workspace_bootstrap(self):
         self.personal_fixture.exercise(self, installed, BrowserStartupUnavailable)
+
+
+class BaselinePolicyLifecycle(BaselineBootstrap):
+    log_directory = "v06-1/managed-lifecycle"
+
+    def test_integrated_managed_policy_restart_and_rollback(self):
+        self.personal_fixture.exercise(self, installed, BrowserStartupUnavailable, managed=True)
 
 
 class BaselinePublication(BaselineBrowser):
@@ -628,6 +663,14 @@ class BaselineReceipt(BaselineBrowser):
         self.assertIn("dispatches=1", self.state(job))
 
 
+class BaselineEngineeringGenerations(BaselineBrowser):
+    log_directory = "v06-1/engineering-generations"
+
+    def test_integrated_engineering_generation_restart_and_rollback(self):
+        from engineering_generation_acceptance import exercise
+        exercise(self)
+
+
 class BaselineHeadless(BaselineFixture):
     def test_headless_with_cli(self):
         self.start_worker()
@@ -645,9 +688,9 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering"} for name in lane):
+        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering or headless")
+    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
@@ -658,12 +701,16 @@ if __name__ == "__main__":
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
     if INTEGRATION and ("browser" in lane or "bootstrap" in lane):
         cases.append(BaselineBootstrap("test_integrated_personal_workspace_bootstrap"))
+    if INTEGRATION and ("browser" in lane or "managed" in lane):
+        cases.append(BaselinePolicyLifecycle("test_integrated_managed_policy_restart_and_rollback"))
+    if INTEGRATION and ("browser" in lane or "engineering" in lane):
+        cases.append(BaselineEngineeringGenerations("test_integrated_engineering_generation_restart_and_rollback"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
     result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))

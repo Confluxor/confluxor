@@ -51,7 +51,7 @@ public static class ManagementHost
             if (windowsService && backend != "windows-file")
                 throw new InvalidOperationException("The Windows service requires a private management grant file.");
             var access = await Task.Run(() => LoadManagementAccess(backend)).WaitAsync(TimeSpan.FromSeconds(5));
-            var identityPath = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_IDENTITY_FILE");
+            var identityPath = EpochArtifactMount.Identity(epoch);
             var recoveryRevocations = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
             if (recoveryRevocations is not null && (identity is not null || identityPath is null))
                 throw new InvalidOperationException("Recovery requires a configured identity and authoritative revocation snapshot.");
@@ -59,8 +59,7 @@ public static class ManagementHost
             {
                 if (identity is not null || identityPath is null)
                     throw new InvalidOperationException("The selected OIDC epoch requires its exact configured identity artifact.");
-                using var approved = epoch.OpenApprovedPublicArtifact("oidc", identityPath, 256 * 1024);
-                identity = ManagementIdentity.Load(approved, recoveryRevocations);
+                identity = ManagementIdentity.LoadEpoch(identityPath, epoch, recoveryRevocations);
             }
             else identity ??= identityPath is null ? null : ManagementIdentity.Load(identityPath, recoveryRevocations);
             var databaseProfile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB");
@@ -126,11 +125,24 @@ public static class ManagementHost
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            var generationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_GENERATIONS_FILE");
+            var generationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_ENGINEERING_GENERATIONS_SHA256");
+            if ((generationFile is null) != (generationPin is null) || generationFile != null &&
+                (engineeringFile == null || operationConfiguration.Deployment == null || scheduling is not IEngineeringGenerationStore))
+                throw new InvalidOperationException("Engineering generation selection requires deployment-owned inventory, pin and durable storage.");
+            EngineeringGenerations? generations = null;
             var publicationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_FILE");
             var publicationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
                 (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
                 throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
+            var providerManifest = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
+            var providerCustody = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
+            if ((providerManifest != null || providerCustody != null || epoch?.Selects("provider") == true) &&
+                (providerManifest == null || providerCustody == null || epoch?.Selects("provider") != true || engineeringFile == null))
+                throw new InvalidOperationException("Provider credential versions require a selected provider epoch, private custody and engineering catalog.");
+            var providerCredentials = providerManifest is null ? null :
+                new Orchestrix.Worker.Inference.ProviderEpochCredentials(epoch!,providerManifest,providerCustody!);
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
@@ -138,14 +150,22 @@ public static class ManagementHost
                 throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
             if (engineeringFile is not null)
             {
-                catalog = StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                if (generationFile != null)
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    generations = await EngineeringGenerations.Load(generationFile,generationPin!,operationConfiguration.Deployment!.Value,engineeringFile,
+                        scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
+                        Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
+                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null);
+                }
+                catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: epoch is null ? null : epoch.Current);
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
-                catalog.Register(engineeringProviders!);
+                catalog.Register(engineeringProviders!,providerCredentials);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
@@ -199,7 +219,7 @@ public static class ManagementHost
                 _ => throw new InvalidOperationException("Invalid management TLS policy.")
             };
             var engineeringFault = 0;
-            using var certificate = LoadListenerCertificate();
+            using var certificate = LoadEpochListener(epoch);
             if (epoch?.Selects("management-tls") == true)
                 epoch.RequireArtifact("management-tls", certificate.RawData);
             var stateDirectory = AbsolutePath("STATE_DIR");
@@ -216,9 +236,9 @@ public static class ManagementHost
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
             if (ingressEpoch != null && ingressPort == 0)
                 throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
-            using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
-                AbsolutePath("INGRESS_ROOT_PEM"),
-                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "", ingressEpoch);
+            if (ingressPort == 0 && Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS") != null)
+                throw new InvalidOperationException("An ingress version mount requires the forwarding listener.");
+            using var ingress = ingressPort == 0 ? null : EpochArtifactMount.OpenIngress(ingressPort,stateDirectory,ingressEpoch);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,
@@ -247,6 +267,8 @@ public static class ManagementHost
             if (epoch is not null)
                 builder.Services.AddHostedService(services => new CredentialEpochMonitor(epoch,
                     services.GetRequiredService<IHostApplicationLifetime>(), database is null ? null : database.WithdrawPool));
+            if (scheduling is PostgreSqlOrchestrationPersistence fundedStorage)
+                builder.Services.AddHostedService(_ => new FundingWaiterMaintenance(fundedStorage));
             if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
             else if (scheduling is IOperationalEventDeliveryStore maintenance)
                 builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
@@ -412,8 +434,8 @@ public static class ManagementHost
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
-                InstallationManagementApi.Map(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id));
+                InstallationManagementApi.MapWithGenerations(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)
@@ -560,6 +582,35 @@ public static class ManagementHost
         }
     }
 
+    internal static X509Certificate2 LoadEpochListener(CredentialEpochFence? epoch)
+    {
+        var versions = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_TLS_VERSIONS");
+        var storePin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256");
+        if (storePin == "credential-epoch")
+        {
+            if (!OperatingSystem.IsWindows() || versions != null || epoch == null ||
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CERT_PEM") != null ||
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_KEY_PEM") != null)
+                throw new InvalidOperationException("The epoch-selected certificate store requires a Windows listener.");
+            return WindowsManagementStorage.LoadCertificate(epoch.ArtifactPin("management-tls"));
+        }
+        if (versions == null) return LoadListenerCertificate();
+        if (OperatingSystem.IsWindows() || storePin != null ||
+            Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CERT_PEM") != null ||
+            Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_KEY_PEM") != null)
+            throw new InvalidOperationException("Select a single listener credential source.");
+        var directory = EpochArtifactMount.DirectoryFor(epoch, "management-tls", versions);
+        using var certificate = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(directory, "listener.pem"));
+        if (certificate.Length is < 1 or > 262144) throw new InvalidDataException("Invalid listener certificate.");
+        var pem = new byte[(int)certificate.Length];
+        certificate.ReadExactly(pem);
+        if (certificate.ReadByte() != -1) throw new InvalidDataException("Listener certificate changed.");
+        var publicPem = new System.Text.UTF8Encoding(false,true).GetString(pem);
+        using var leaf = X509Certificate2.CreateFromPem(publicPem);
+        epoch!.RequireArtifact("management-tls",leaf.RawData);
+        return LoadListenerKeyPair(publicPem, Path.Combine(directory, "listener.key"));
+    }
+
     private static X509Certificate2 LoadListenerCertificate()
     {
         var storePin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256");
@@ -571,13 +622,18 @@ public static class ManagementHost
             return WindowsManagementStorage.LoadCertificate(storePin);
         }
         if (storePin is not null) throw new InvalidOperationException("Windows certificate store unavailable.");
+        return LoadListenerKeyPair(File.ReadAllText(AbsolutePath("CERT_PEM")), AbsolutePath("KEY_PEM"));
+    }
+
+    private static X509Certificate2 LoadListenerKeyPair(string publicPem, string keyPath)
+    {
         var keyBytes = new byte[65537];
         var keyChars = new char[65536];
         try
         {
-            var length = PostgreSqlMountedCredential.ReadListenerKey(AbsolutePath("KEY_PEM"), keyBytes);
+            var length = PostgreSqlMountedCredential.ReadListenerKey(keyPath, keyBytes);
             var chars = new System.Text.UTF8Encoding(false, true).GetChars(keyBytes.AsSpan(0, length), keyChars);
-            return X509Certificate2.CreateFromPem(File.ReadAllText(AbsolutePath("CERT_PEM")), keyChars.AsSpan(0, chars));
+            return X509Certificate2.CreateFromPem(publicPem, keyChars.AsSpan(0, chars));
         }
         finally
         {
@@ -649,7 +705,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Select one management database credential source.");
             password = PostgreSqlMountedCredential.Read(secretDirectory, rehearsal ? "test-runtime" : "production-runtime");
         }
-        var rootFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_DB_CA_FILE");
+        var rootFile = EpochArtifactMount.DatabaseTrust(epoch);
         var options = new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {

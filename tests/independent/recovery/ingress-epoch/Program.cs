@@ -36,6 +36,50 @@ try
         Check(Admits(rollback, old.Leaf));
         Check(!Admits(rollback, next.Leaf));
     }
+    if (args is ["--versions"])
+    {
+        const string rootOption = "ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS";
+        const string peerOption = "ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256";
+        Environment.SetEnvironmentVariable(rootOption,state.FullName);
+        try
+        {
+            void Stage(Pair pair,CredentialEpochFence epoch)
+            {
+                var directory=Directory.CreateDirectory(Path.Combine(state.FullName,epoch.ArtifactPin("ingress-trust")));
+                File.WriteAllText(Path.Combine(directory.FullName,"root.pem"),pair.Root.ExportCertificatePem());
+                File.WriteAllText(Path.Combine(directory.FullName,"trust.txt"),Descriptor(pair));
+            }
+            var first=Set(4,old);
+            Stage(old,first);
+            using(var running=EpochArtifactMount.OpenIngress(8444,state.FullName,first))
+            {
+                Check(Admits(running,old.Leaf) && !Admits(running,next.Leaf));
+                Set(5,next);
+                Check(!Admits(running,old.Leaf));
+            }
+            var second=Existing();
+            Stage(next,second);
+            using(var mounted=EpochArtifactMount.OpenIngress(8444,state.FullName,second))
+                Check(Admits(mounted,next.Leaf) && !Admits(mounted,old.Leaf));
+            var directory=Path.Combine(state.FullName,second.ArtifactPin("ingress-trust"));
+            File.WriteAllText(Path.Combine(directory,"root.pem"),old.Root.ExportCertificatePem());
+            Check(Refuses(()=>EpochArtifactMount.OpenIngress(8444,state.FullName,second)));
+            Stage(next,second);
+            File.WriteAllText(Path.Combine(directory,"trust.txt"),Descriptor(old));
+            Check(Refuses(()=>EpochArtifactMount.OpenIngress(8444,state.FullName,second)));
+            var restored=Set(6,old);
+            Environment.SetEnvironmentVariable(peerOption,new string('a',64));
+            Check(Refuses(()=>EpochArtifactMount.OpenIngress(8444,state.FullName,restored)));
+            Environment.SetEnvironmentVariable(peerOption,null);
+            using var rollback=EpochArtifactMount.OpenIngress(8444,state.FullName,restored);
+            Check(Admits(rollback,old.Leaf) && !Admits(rollback,next.Leaf));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(rootOption,null);
+            Environment.SetEnvironmentVariable(peerOption,null);
+        }
+    }
     Console.WriteLine($"Ingress epoch checks: {count} passed, 0 failed, 0 skipped.");
 }
 finally { state.Delete(true); }
@@ -65,12 +109,14 @@ static bool Admits(HybridIngress ingress, X509Certificate2 client)
 CredentialEpochFence Existing() => new(marker,Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(marker))));
 CredentialEpochFence Set(int generation, Pair pair)
 {
-    var lines = $"orchestrix-ingress-trust-v1\n{pair.Root.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()}\n" +
-        pair.Leaf.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()+"\n";
+    var lines = Descriptor(pair);
     File.WriteAllBytes(marker,JsonSerializer.SerializeToUtf8Bytes(new { version=1,generation,phase="active",artifacts=
         new Dictionary<string,string> { ["ingress-trust"]=Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(lines))) } }));
     return Existing();
 }
+
+static string Descriptor(Pair pair) => $"orchestrix-ingress-trust-v1\n{pair.Root.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()}\n" +
+        pair.Leaf.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()+"\n";
 
 sealed class Pair : IDisposable
 {

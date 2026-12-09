@@ -199,7 +199,9 @@ public sealed class QualifiedGateway
         }
     }
 
-    public void Register(ProviderRegistry registry)
+    public void Register(ProviderRegistry registry) => Register(registry, null);
+
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
     {
         if (!Current) throw Invalid();
         var yes = CapabilitySupport.Supported;
@@ -222,7 +224,7 @@ public sealed class QualifiedGateway
         {
             ct.ThrowIfCancellationRequested();
             if (!Current) throw Invalid();
-            return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities));
+            return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities) { EpochCredentials = custody });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null);
     }
 
