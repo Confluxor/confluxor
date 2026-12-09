@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { deploymentSettings, InstallationAdministration, installationGrants, observedHealth, useInstallation } from '../src/pages/installation';
+import { deploymentSettings, InstallationAdministration, registeredProviders, installationGrants, observedHealth, useInstallation } from '../src/pages/installation';
 import { pendingResponse } from './pending-response';
 
 const actor = '10000000-0000-0000-0000-000000000001';
@@ -110,4 +110,29 @@ it('handles missing samples and rejects inaccessible projections without grantin
   await waitFor(() => expect(calls.filter(path => path.endsWith('/observability'))).toHaveLength(2));
   await waitFor(() => expect(screen.queryByRole('region',{name:'Installation health'})).toBeNull());
   expect(calls.some(path => path.endsWith('/configuration'))).toBe(false);
+});
+
+const provider = {id:'isolated-local',enabled:true,configuredModel:null,modelDiscovery:'Unknown',funding:'Local',location:'InsideDeployment'};
+it.each([ {id:42}, {id:' '}, {enabled:1}, {configuredModel:2}, {configuredModel:''}, {modelDiscovery:'Unrecognized'}, {modelDiscovery:['Supported']}, {funding:'Other'}, {funding:['Local']}, {location:'Other'}, {location:['Unspecified']} ])('rejects malformed provider declarations %#', bad => {
+  expect(() => registeredProviders({providers:[{...provider,...bad}]})).toThrow();
+});
+it('rejects duplicate provider identities and accepts a configured model', () => {
+  expect(() => registeredProviders({providers:[provider,provider]})).toThrow();
+  expect(registeredProviders({providers:[{...provider,configuredModel:'configured',endpoint:'private'}]})).toEqual([{...provider,configuredModel:'configured'}]);
+});
+it('projects only granted registration fields and clears them on provider-specific withdrawal', async () => {
+  const calls: string[] = [];
+  let status = 200;
+  vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+    const path = new URL(String(input)).pathname; calls.push(path);
+    if (path.endsWith('/capabilities')) return response(capabilities('installation.providers.read'));
+    return response({providers:[{...provider,credentialReference:'synthetic private field'}]},status);
+  });
+  render(<Page session={login()}/>);
+  await screen.findByText(provider.id);
+  expect(screen.queryByText('synthetic private field')).toBeNull();
+  status = 403; fireEvent(window,new Event('focus'));
+  await waitFor(() => expect(calls.filter(path => path.endsWith('/providers'))).toHaveLength(2));
+  await waitFor(() => expect(screen.queryByRole('region',{name:'Registered providers'})).toBeNull());
+  expect(new Set(calls)).toEqual(new Set(['/api/v1/session/capabilities','/api/v1/platform/providers']));
 });

@@ -573,7 +573,9 @@ test('@critical an unsubmitted Admin funding change is discarded when switching 
 test('@critical @responsive installation read authority opens independent of workspace and disappears on withdrawal', async ({page,request}) => {
   await fixture(request,{installationGrant:true,revoked:true});
   await signIn(page,'/console/admin',request,'admin');
-  const configuration = page.getByRole('region',{name:'Effective installation configuration'});
+  const registered = page.getByRole('table',{name:'Registered providers'});
+  await expect(registered).toContainText('synthetic-registration');
+  const configuration = page.getByRole('region',{name:'Installation startup configuration'});
   await expect(configuration).toContainText('fixture-offline');
   await expect(page.getByRole('region',{name:'Installation health'})).toContainText('Healthy');
   await expect(page.getByRole('region',{name:'Your workspaces'}).getByRole('button',{name:W,exact:true})).toHaveCount(0);
@@ -582,6 +584,7 @@ test('@critical @responsive installation read authority opens independent of wor
   await fixture(request,{installationGrant:false});
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(configuration).toHaveCount(0);
+  await expect(registered).toHaveCount(0);
   await expect(page.getByRole('region',{name:'Installation health'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Open workspace'})).toBeVisible();
 });

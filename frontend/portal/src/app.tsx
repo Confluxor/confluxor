@@ -6,6 +6,7 @@ import { href, modes, navigation, route, type Mode, type Route } from './routes'
 import { Feedback, Heading, Panel } from './ui';
 import { Icon } from './icons';
 import { InstallationAdministration, useInstallation } from './pages/installation';
+import { PersonalSetup } from './pages/personal-setup';
 import { WorkspaceDirectory } from './pages/workspace-directory';
 import { PageBoundary } from './page-boundary';
 
@@ -140,6 +141,7 @@ function Portal({ current }: { current: Route }) {
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
     </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       {current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
+      {user.canReadIdentity && user.principal && <PersonalSetup key={user.principal} principal={user.principal} lifetime={user.life.signal} open={workspace => navigate(href(current.mode, workspace))}/>}
       <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/>
       <Panel title="Open workspace"><form className="stack narrow" onSubmit={event => { event.preventDefault(); if (uuid(target.trim())) navigate(href(current.mode, id(target.trim()))); }}>
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>

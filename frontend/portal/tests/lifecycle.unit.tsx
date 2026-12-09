@@ -483,7 +483,7 @@ it('enters installation administration with one canonical user session and no wo
   fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
   fireEvent.click(await screen.findByRole('link',{name:'Installation administration'}));
   await screen.findByText('No retained worker measurement.');
-  expect(screen.queryByRole('region',{name:'Effective installation configuration'})).toBeNull();
+  expect(screen.queryByRole('region',{name:'Installation startup configuration'})).toBeNull();
   expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
   expect(reads.some(path => path.includes('/workspaces/'))).toBe(false);
   authorized = false;

@@ -156,11 +156,11 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("1", credits)
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
-        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read"
+        self.portal_scopes = PID_SCOPE + " platform:observe platform:configuration:read platform:providers:read"
         deployment = str(uuid.uuid4())
         active = self.root / "directory-grants.json"
         withdrawn = self.root / "withdrawn-directory-grants.json"
-        for path, operations in ((active, ["installation.configuration.read", "installation.observability.read"]), (withdrawn, [])):
+        for path, operations in ((active, ["installation.configuration.read", "installation.observability.read", "installation.providers.read"]), (withdrawn, [])):
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -172,7 +172,7 @@ class BaselineBrowser(BaselineFixture):
                                    "revision": hashlib.sha256(active.read_bytes()).hexdigest()}
         report = self.browser_journey("directory", "cognito")
         self.assertEqual([], self.api("GET", "/api/v1/session/capabilities", subject="outsider")[1]["installationGrants"])
-        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability"):
+        for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers"):
             self.assertEqual(403, self.api("GET", path, subject="outsider")[0])
             self.assertEqual(403, self.api("GET", path, subject="owner")[0])
         directory = "/api/v1/session/workspaces?limit=50"
@@ -350,7 +350,7 @@ class BaselineBrowser(BaselineFixture):
             base = f"/api/v1/workspaces/{self.workspace}"
             self.provision_sole_owner(base)
             if journey == "directory":
-                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability"):
+                for path in ("/api/v1/platform/configuration", "/api/v1/platform/observability", "/api/v1/platform/providers"):
                     status, projection = self.api("GET", path, subject="outsider")
                     self.assertEqual(200, status)
                     serialized = json.dumps(projection)
@@ -404,6 +404,20 @@ class BaselineBrowser(BaselineFixture):
             finally:
                 bridge.shutdown()
                 thread.join(timeout=10)
+
+
+class BaselineBootstrap(BaselineFixture):
+    log_directory = "v06-1/personal-bootstrap"
+
+    @classmethod
+    def prepare_databases(cls):
+        module = importlib.util.spec_from_file_location("personal_workspace_acceptance", PORTAL / "tools/personal_workspace_acceptance.py")
+        cls.personal_fixture = importlib.util.module_from_spec(module)
+        module.loader.exec_module(cls.personal_fixture)
+        cls.personal_fixture.prepare(cls)
+
+    def test_integrated_personal_workspace_bootstrap(self):
+        self.personal_fixture.exercise(self, installed, BrowserStartupUnavailable)
 
 
 class BaselinePublication(BaselineBrowser):
