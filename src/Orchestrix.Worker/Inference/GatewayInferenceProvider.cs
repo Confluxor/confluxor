@@ -108,7 +108,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         {
             budget.Token.ThrowIfCancellationRequested();
             using var epochLease = EpochCredentials?.HoldInvocation();
-            var raw = EpochCredentials is {} custody ? custody.Read(gateway.Route.ProviderId,gateway.Route.Model,gateway.CredentialVariable) : credential();
+            string? raw;
+            try { raw = EpochCredentials is {} custody ? custody.Read(gateway.Route.ProviderId,gateway.Route.Model,gateway.CredentialVariable) : credential(); }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or DecoderFallbackException)
+            { return Failure(ExecutionStatus.AuthenticationUnavailable); }
             if (raw is not { Length: > 0 and <= 8192 }
                 || JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is not { } auth
                 || auth.Endpoint != gateway.Endpoint.AbsoluteUri || auth.CertificateSha256 != gateway.Evidence.CertificateSha256

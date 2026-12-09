@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Orchestrix.Worker.Management;
@@ -9,7 +7,7 @@ namespace Orchestrix.Worker.Inference;
 // The public epoch pins only routing and opaque custody versions. Secret bytes stay in the custody directory.
 internal sealed partial class ProviderEpochCredentials
 {
-    internal sealed record Entry(string Provider, string Model, string Binding, Guid CredentialVersion);
+    internal sealed record Entry(string Provider, string Model, string Binding, Guid CredentialVersion, string Commitment);
     internal sealed record Manifest(int Version, Entry[] Routes);
     [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties=false)]
@@ -35,7 +33,7 @@ internal sealed partial class ProviderEpochCredentials
                 string.IsNullOrEmpty(x.Model) || x.Model.Length > 256 || string.IsNullOrEmpty(x.Binding) ||
                 !x.Binding.StartsWith("ORCHESTRIX_GATEWAY_TOKEN_",StringComparison.Ordinal) ||
                 x.Binding["ORCHESTRIX_GATEWAY_TOKEN_".Length..] is not {Length:64} hex || !hex.All(char.IsAsciiHexDigitUpper) ||
-                x.CredentialVersion == Guid.Empty) ||
+                x.CredentialVersion == Guid.Empty || x.Commitment is not {Length:64} || !x.Commitment.All(char.IsAsciiHexDigitLower)) ||
             manifest.Routes.DistinctBy(x => x.Provider).Count() != manifest.Routes.Length ||
             manifest.Routes.DistinctBy(x => x.CredentialVersion).Count() != manifest.Routes.Length)
             throw new InvalidDataException("Invalid public provider credential version inventory.");
@@ -56,18 +54,7 @@ internal sealed partial class ProviderEpochCredentials
     {
         if (OperatingSystem.IsWindows() || !epoch.Current() || !entries.TryGetValue(provider,out var entry) ||
             entry.Model != model || entry.Binding != binding) throw new InvalidOperationException("Provider credential authority was withdrawn.");
-        using var parent = PosixPrivateStorage.OpenDirectory(directory);
-        var descriptor = PosixPrivateStorage.OpenReceipt(parent,entry.CredentialVersion.ToString("N")+".json") ??
-            throw new IOException("The approved private provider credential version is unavailable.");
-        using var stream = new FileStream(descriptor,FileAccess.Read);
-        if (stream.Length is < 1 or > 8192) throw new InvalidDataException("Invalid private provider envelope.");
-        var data = new byte[(int)stream.Length];
-        try
-        {
-            stream.ReadExactly(data);
-            if (stream.ReadByte() != -1 || !epoch.Current()) throw new InvalidDataException("Provider credential envelope changed.");
-            return new UTF8Encoding(false,true).GetString(data);
-        }
-        finally { CryptographicOperations.ZeroMemory(data); }
+        var value = ProviderCredentialVersion.Open(directory,entry.CredentialVersion,entry.Commitment);
+        return epoch.Current() ? value : throw new InvalidOperationException("Provider epoch was fenced.");
     }
 }

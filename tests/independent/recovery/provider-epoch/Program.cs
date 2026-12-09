@@ -17,6 +17,7 @@ const string model = "fixture-model";
 const string endpoint = "https://127.0.0.1:28443/v1/dispatch";
 var certificate = new string('B',64);
 var count = 0;
+var commitments = new Dictionary<Guid,string>();
 try
 {
     File.WriteAllText(lockPath,""); File.SetUnixFileMode(lockPath,mode);
@@ -62,18 +63,24 @@ try
     var rollback = Select(3,old);
     Check(!Accepts(() => fresh.Read(providerId,model,gateway.CredentialVariable)));
     Check(await Call(rollback) == ExecutionStatus.RateLimited && boundary.Observed[^1] == "synthetic-old");
+    Check(!Accepts(() => Envelope(old,"synthetic-substitution")));
+    var original = File.ReadAllBytes(oldPath);
+    File.WriteAllBytes(oldPath,File.ReadAllBytes(Path.Combine(root.FullName,replacement.ToString("N")+".cred")));
+    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 3);
+    File.WriteAllBytes(oldPath,original);
+    Check(await Call(rollback) == ExecutionStatus.RateLimited && boundary.Observed.Count == 4);
     File.SetUnixFileMode(oldPath,mode | UnixFileMode.GroupRead);
-    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 3);
+    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 4);
     File.Delete(oldPath);
-    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 3);
-    File.CreateSymbolicLink(oldPath,Path.Combine(root.FullName,replacement.ToString("N")+".json"));
-    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 3);
+    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 4);
+    File.CreateSymbolicLink(oldPath,Path.Combine(root.FullName,replacement.ToString("N")+".cred"));
+    Check(await Call(rollback) != ExecutionStatus.RateLimited && boundary.Observed.Count == 4);
     Console.WriteLine($"Provider custody checks: {count} passed, 0 failed, 0 skipped.");
 
     ProviderEpochCredentials Select(int generation,Guid id)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new {version=1,routes=new[]{new {provider=providerId,model,
-            binding=gateway.CredentialVariable,credentialVersion=id}}});
+            binding=gateway.CredentialVariable,credentialVersion=id,commitment=commitments[id]}}});
         File.WriteAllBytes(manifest,bytes);
         var active = JsonSerializer.SerializeToUtf8Bytes(new {version=1,generation,phase="active",
             artifacts=new {provider=Convert.ToHexStringLower(SHA256.HashData(bytes))}});
@@ -102,9 +109,9 @@ QualifiedGateway CreateGateway()
 }
 string Envelope(Guid id,string token)
 {
-    var path=Path.Combine(root.FullName,id.ToString("N")+".json");
-    File.WriteAllText(path,JsonSerializer.Serialize(new {provider=providerId,endpoint,certificateSha256=certificate,token}));
-    File.SetUnixFileMode(path,mode);
+    var path=Path.Combine(root.FullName,id.ToString("N")+".cred");
+    using var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new {provider=providerId,endpoint,certificateSha256=certificate,token}));
+    commitments[id] = ProviderCredentialVersion.Stage(root.FullName,id,input);
     return path;
 }
 static bool Accepts(Action action)
