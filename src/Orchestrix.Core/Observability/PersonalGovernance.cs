@@ -9,7 +9,7 @@ public interface IPersonalGovernanceReader : IGovernanceDecisionJournal
         Guid after, int limit, CancellationToken token);
     Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<Func<bool>, CancellationToken,Task> write, CancellationToken token) =>
-        DeliverOperationalResponseAsync(disclosure, payload, currentIdentity, ct => write(currentIdentity, ct), token);
+        throw new IOException("The adapter cannot establish current task authority during disclosure.");
 
     Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
         Func<bool> currentIdentity, Func<CancellationToken,Task> write, CancellationToken token);

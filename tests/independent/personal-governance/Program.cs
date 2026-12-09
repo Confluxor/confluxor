@@ -91,6 +91,10 @@ sealed class Reader : IPersonalGovernanceReader
             new(new(task,run,"assigned-revision"),[new(Request,GovernanceRule.DispatchAuthority,GovernanceOutcome.Unconfirmed,
             DateTimeOffset.UnixEpoch)],DateTimeOffset.UnixEpoch,null):null);
     }
+    public Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
+        Func<bool> current, Func<Func<bool>, CancellationToken, Task> write, CancellationToken token) =>
+        DeliverOperationalResponseAsync(disclosure, payload, current, ct => write(() => current() && CurrentGrant, ct), token);
+
     public async Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure disclosure,ReadOnlyMemory<byte> payload,
         Func<bool> current,Func<CancellationToken,Task> write,CancellationToken token)
     {

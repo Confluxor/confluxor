@@ -71,6 +71,7 @@ using var accepted = new MemoryStream();
 complete.Response.Body=accepted;
 await BoundedResponseHandoff.WriteAsync(complete,bytes,()=>true);
 Check(accepted.ToArray().SequenceEqual(bytes),"authorized recipient receives every expected byte");
+await new LegacyAdapter().ExerciseAsync(Check);
 Console.WriteLine($"Operational freshness checks: {cases} passed, 0 failed, 0 skipped.");
 
 sealed class ManualClock : TimeProvider

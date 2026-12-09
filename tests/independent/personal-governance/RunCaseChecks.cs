@@ -98,6 +98,10 @@ internal static class RunCaseChecks
                 throw new Exception("Unverified resource attributed to denial.");
             return Task.CompletedTask;
         }
+        public Task<bool> DeliverWithCurrentAuthorityAsync(OperationalDisclosure disclosure, ReadOnlyMemory<byte> payload,
+            Func<bool> current, Func<Func<bool>, CancellationToken, Task> write, CancellationToken token) =>
+            DeliverOperationalResponseAsync(disclosure, payload, current, ct => write(() => current() && CurrentMember && Rows.SequenceEqual(disclosure.ExpectedRunCases!), ct), token);
+
         public async Task<bool> DeliverOperationalResponseAsync(OperationalDisclosure disclosure,ReadOnlyMemory<byte> payload,Func<bool> current,
             Func<CancellationToken,Task> write,CancellationToken token)
         {
