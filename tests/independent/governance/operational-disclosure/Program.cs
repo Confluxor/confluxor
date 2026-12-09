@@ -34,6 +34,50 @@ foreach (var view in new[] { "runs", "execution", "self-financial" })
 var grant = new OperationalDisclosure(workspace, actor, "run", "?after=0", [new(Guid.NewGuid(), Guid.NewGuid(), "v1")]);
 Check(grant.Valid && grant.ResourceDigest() != (grant with { Runs = [grant.Runs[0] with { Revision = "v2" }] }).ResourceDigest(), "Exact returned revision sealed");
 Check(!(grant with { View = "financial" }).Valid, "Aggregate cannot acquire authority through a personal run target");
+var phaseLog = new List<GovernanceOutcome>();
+var flush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var underGrant = false;
+var deny = false;
+var handoffs = 0;
+var completed = 0;
+async Task<bool> Mediate(GovernanceOutcome stage, Func<Task>? handoff)
+{
+    phaseLog.Add(stage);
+    if (stage == GovernanceOutcome.Allowed && deny) return false;
+    underGrant = true;
+    try { if (handoff != null) await handoff(); } finally { underGrant = false; }
+    return true;
+}
+Task Write()
+{
+    if (!underGrant || !phaseLog.SequenceEqual([GovernanceOutcome.Unconfirmed,GovernanceOutcome.Allowed]))
+        throw new InvalidOperationException("Missing current grant or committed intent.");
+    handoffs++; began.TrySetResult(); return flush.Task;
+}
+Task Complete() { completed++; return Task.CompletedTask; }
+var send = OperationalResponseDelivery.RunAsync(Mediate,Write,Complete);
+await began.Task.WaitAsync(TimeSpan.FromSeconds(3));
+Check(!send.IsCompleted && underGrant && completed==0,"Pending local handoff keeps the grant and retains uncertainty");
+flush.SetResult();
+Check(await send && completed==1,"Local write completion recorded only after successful flush");
+phaseLog.Clear(); deny=true;
+Check(!await OperationalResponseDelivery.RunAsync(Mediate,Write,Complete) && handoffs==1 && completed==1,
+    "Withdrawal after intent suppresses the write and completion");
+phaseLog.Clear(); deny=false;
+try
+{
+    await OperationalResponseDelivery.RunAsync(Mediate,()=>Task.FromException(new IOException("fixture transport interrupted")),Complete);
+    throw new InvalidOperationException("Transport failure was accepted.");
+}
+catch(IOException) { Check(completed==1,"Uncertain partial transport cannot become successful disclosure"); }
+phaseLog.Clear();
+try
+{
+    await OperationalResponseDelivery.RunAsync((stage,action)=>Task.FromException<bool>(new IOException("journal unavailable")),Write,Complete);
+    throw new InvalidOperationException("Unavailable intent was accepted.");
+}
+catch(IOException) { Check(handoffs==1 && completed==1,"Unavailable journal prevents every handoff"); }
 Console.WriteLine($"Passed {checks} operational disclosure checks.");
 void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); checks++; }
 async Task<(int Status, long Length)> Get(string view)

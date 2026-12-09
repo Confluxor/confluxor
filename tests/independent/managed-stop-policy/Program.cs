@@ -33,12 +33,15 @@ var revision = baseline.PolicyDigest();
 using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
 try
 {
+    var activeReceipt = InstallationGrantActivation.First;
     void Grant(bool allow)
     {
         var operations = allow ? new[] { "read", "stage", "activate", "rollback" } : ["read"];
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, deployment, grants = operations.Select(s => new { principal = actor, operation = "installation.configuration." + s }) });
         File.WriteAllBytes(grants + ".next", bytes);
         File.Move(grants + ".next", grants, true);
+        activeReceipt = InstallationGrantActivation.Activate(grants, deployment, activeReceipt,
+            Convert.ToHexStringLower(SHA256.HashData(bytes))).ToString("D");
     }
     Grant(true);
     Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);

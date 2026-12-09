@@ -7,6 +7,12 @@ using Orchestrix.Core.Observability;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Worker.Management;
 
+if (args is ["--native-handoff"])
+{
+    await BoundedHandoffChecks.Run();
+    return;
+}
+
 const string issuer = "https://issuer.invalid", resource = "bootstrap-resource", acr = "fixture-user-presence";
 using var key = RSA.Create(2048);
 var owner = Guid.NewGuid();
@@ -77,6 +83,10 @@ try
     JsonElement initial = (await Request("GET",good)).Data!.Value;
     Check("unclaimed state belongs to exact owner", initial.GetProperty("state").GetString() == "unclaimed" &&
         initial.GetProperty("revision").GetInt32() == 0 && initial.GetProperty("owner").GetGuid() == owner && initial.EnumerateObject().Count() == 3);
+    Check("bootstrap status delivery seals exact returned bytes",store.LastSeal==Hash(initial.GetRawText()) && store.LastProjection is WorkspaceProjection.BootstrapStatus);
+    store.Withdraw=true;
+    Check("final owner withdrawal conceals prepared status",(await Request("GET",good)).Code==404);
+    store.Withdraw=false;
     var operation = Guid.NewGuid();
     string Command(Guid operationId, Guid? expectedOwner = null, string name = "Private workspace", int version = 0)
         => JsonSerializer.Serialize(new { operation=operationId, expectedRevision=version, expectedOwner=expectedOwner??owner, displayName=name });
@@ -94,6 +104,7 @@ try
     var first = pair.Single(x=>x.Code==200).Data!.Value;
     var claimed = store.Prior!;
     var replay = (await Request("POST",good,Command(claimed.Operation))).Data!.Value;
+    Check("claim delivery seals exact returned bytes",store.LastSeal==Hash(replay.GetRawText()) && store.LastProjection is WorkspaceProjection.BootstrapClaim);
     Check("same request has exact stable workspace and receipt", first.GetRawText()==replay.GetRawText());
     Check("same operation cannot change name", (await Request("POST",good,Command(claimed.Operation,name:"other"))).Code==409);
     Check("owner status bound to original receipt", (await Request("GET",good)).Data!.Value.GetProperty("readinessReceipt").GetGuid()==claimed.Receipt);
@@ -132,7 +143,12 @@ try
     var directory = (await Directory(directoryRoute,ordinary)).Doc!.Value;
     Check("directory exposes active personal default and display name",directory.GetProperty("defaultPersonalWorkspace").GetGuid()==claimed.Workspace &&
         directory.GetProperty("entries")[0].GetProperty("displayName").GetString()=="Personal workspace");
+    Check("directory delivery seals exact returned bytes",directoryStore.LastSeal==Hash(directory.GetRawText()) && directoryStore.LastProjection is WorkspaceProjection.Directory);
     var settings=(await Directory(settingsRoute,ordinary,claimed.Workspace)).Doc!.Value;
+    Check("settings delivery seals exact returned bytes",directoryStore.LastSeal==Hash(settings.GetRawText()) && directoryStore.LastProjection is WorkspaceProjection.Settings);
+    directoryStore.Withdraw=true;
+    Check("authority withdrawn at settings handoff suppresses all bytes",(await Directory(settingsRoute,ordinary,claimed.Workspace)) is {Code:404, Doc:null});
+    directoryStore.Withdraw=false;
     Check("settings reports actual display name, ownership and version",settings.GetProperty("displayName").GetString()=="Personal workspace" &&
         settings.GetProperty("revision").GetInt32()==1 && settings.GetProperty("ownership").GetString()=="bootstrap");
     Check("wrong resource token cannot disclose directory", (await Directory(directoryRoute,good)).Code==401);
@@ -147,6 +163,8 @@ try
 }
 finally { folder.Delete(true); }
 
+static string Hash(string raw) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+
 static void Check(string description,bool value)
 {
     if (!value) throw new Exception(description);
@@ -158,7 +176,7 @@ sealed class RouteHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> rou
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => route(request);
 }
 
-sealed class Store : IPersonalWorkspaceStore,IGovernanceDecisionJournal
+sealed class Store : ReceiptSink,IPersonalWorkspaceStore,IGovernanceDecisionJournal
 {
     public int Denials {get;private set;}
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision,SecurityDecision classification,CancellationToken ct)
@@ -189,7 +207,7 @@ sealed class Store : IPersonalWorkspaceStore,IGovernanceDecisionJournal
 }
 
 
-sealed class DirectoryStore(Guid owner,Guid workspace) : IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage
+sealed class DirectoryStore(Guid owner,Guid workspace) : ReceiptSink,IWorkspaceDirectoryDisclosure,IAtomicSchedulingStorage
 {
     public SchedulingStatus Status {get;set;}=SchedulingStatus.Applied;
     public Task<WorkspaceDirectoryDisclosure> DiscloseDirectoryAsync(Guid actor, Guid after, int maximumRows, Func<bool> current, CancellationToken ct)
@@ -204,4 +222,20 @@ sealed class DirectoryStore(Guid owner,Guid workspace) : IWorkspaceDirectoryDisc
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction,T> transition,CancellationToken token=default) =>
         throw new Exception("Unbounded scheduling access.");
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token=default) => throw new Exception("Unbounded scheduling snapshot.");
+}
+
+abstract class ReceiptSink : IWorkspaceResponseDelivery
+{
+    public volatile bool Withdraw;
+    public string? LastSeal {get;private set;}
+    public WorkspaceProjection? LastProjection {get;private set;}
+    public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> bytes,
+        Func<bool> current, Func<Task> write, CancellationToken token)
+    {
+        if (actor==Guid.Empty || !current() || Withdraw) return SchedulingStatus.Denied;
+        LastProjection=projection;
+        LastSeal=Convert.ToHexStringLower(SHA256.HashData(bytes.Span));
+        await write();
+        return SchedulingStatus.Applied;
+    }
 }

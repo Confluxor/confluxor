@@ -29,7 +29,7 @@ internal sealed partial class InstallationManagementApi
     internal sealed record ProviderList(Provider[] Providers);
     internal sealed record Entry(Guid Principal, string Operation);
     internal sealed record Manifest(int Version, Guid Deployment, Entry[] Grants);
-    internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants);
+    internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants, Guid Activation = default);
     internal sealed record Decision(Guid Request, string Rule, string Outcome, DateTimeOffset ObservedAtUtc, string? PolicyDigest, string? ArtifactDigest);
     internal sealed record RecentDecisions(Decision[] Decisions, bool HasMore, string Source);
     internal sealed record Grant(string Operation, string Scope, string Revision);
@@ -63,7 +63,7 @@ internal sealed partial class InstallationManagementApi
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
     }
 
-    private static Current Read(string path, Guid deployment)
+    internal static Current ReadDeclaration(string path, Guid deployment)
     {
         if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("An absolute installation grant path is required.");
         using var input = OperatingSystem.IsWindows() ? WindowsManagementStorage.OpenPrivateFile(path) : PosixPrivateStorage.OpenDeploymentFile(path);
@@ -84,7 +84,8 @@ internal sealed partial class InstallationManagementApi
             if (config.Deployment == null || journal == null || !identity.SupportsWorkspaceClients ||
                 telemetry != null && telemetry.Deployment != config.Deployment)
                 throw new InvalidOperationException("Installation grants require a deployment identity, client-bound tokens and governance evidence.");
-            Read(path, config.Deployment.Value);
+            using var gate = InstallationGrantActivation.Hold(path, writer:false);
+            InstallationGrantActivation.Read(path, config.Deployment.Value);
         }
 
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false)
@@ -120,7 +121,9 @@ internal sealed partial class InstallationManagementApi
 
             async Task<IResult> Disclose()
             {
-                var current = Read(path, deployment);
+                Current current;
+                using (InstallationGrantActivation.Hold(path, writer:false))
+                    current = InstallationGrantActivation.Read(path, deployment);
                 bool CanReadPlanInputs() => current.Grants.Contains(new(actor.PrincipalId, Configuration)) &&
                     Authorize(Scopes[Configuration]) == actor;
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
@@ -167,10 +170,16 @@ internal sealed partial class InstallationManagementApi
                 byte[]? lifecyclePayload = null;
                 if (lifecycle)
                 {
-                    bool Current() => Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs()) &&
-                        Read(path, deployment).Revision == current.Revision;
-                    (status,lifecyclePayload) = await Lifecycle(context,operation,actor.PrincipalId,current.Revision,config,
-                        journal as IInstallationStopPolicyStore,Current);
+                    bool Current()
+                    {
+                        var receipt = InstallationGrantActivation.Read(path, deployment);
+                        return receipt.Activation == current.Activation && receipt.Revision == current.Revision &&
+                            Authorize(scope) == actor && (!ChangeOperation(operation) || CanReadPlanInputs());
+                    }
+                    var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                        $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
+                    (status,lifecyclePayload) = await Lifecycle(context,operation,actor.PrincipalId,activeGrant,config,
+                        journal as IInstallationStopPolicyStore,Current,() => InstallationGrantActivation.Hold(path,writer:false));
                     if (lifecyclePayload == null)
                     {
                         await Record(decision with { Outcome = status == 409 ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied },false);
@@ -198,18 +207,23 @@ internal sealed partial class InstallationManagementApi
                 });
                 var disclosure = decision with { ArtifactDigest = Convert.ToHexStringLower(SHA256.HashData(payload)) };
                 await Record(disclosure with { Outcome = GovernanceOutcome.Unconfirmed }, true);
-                if (Authorize(scope) != actor || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
-                    Read(path, deployment).Revision != current.Revision)
+                using (InstallationGrantActivation.Hold(path, writer:false))
                 {
-                    await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
-                    ManagementGovernanceHttp.AlreadyRecorded(context);
-                    return Results.StatusCode(403);
+                    if (Authorize(scope) != actor || (operation == PlanConfiguration || ChangeOperation(operation)) && !CanReadPlanInputs() ||
+                        InstallationGrantActivation.Read(path, deployment).Activation != current.Activation)
+                    {
+                        await Record(disclosure with { Outcome = GovernanceOutcome.Denied }, false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
+                    context.Response.StatusCode = status;
+                    context.Response.ContentType = "application/json; charset=utf-8";
+                    context.Response.ContentLength = payload.Length;
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                    await context.Response.Body.WriteAsync(payload, deadline.Token);
+                    await context.Response.Body.FlushAsync(deadline.Token);
                 }
-                context.Response.StatusCode = status;
-                context.Response.ContentType = "application/json; charset=utf-8";
-                context.Response.ContentLength = payload.Length;
-                await context.Response.Body.WriteAsync(payload, context.RequestAborted);
-                await context.Response.Body.FlushAsync(context.RequestAborted);
                 // This records a server-side write. Remote consumption cannot be inferred from HTTP.
                 await Record(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
                 return Results.Empty;

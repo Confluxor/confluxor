@@ -109,9 +109,9 @@ internal static class PosixPrivateStorage
         if (!TryLock(handle)) throw new IOException("The private POSIX resource is active.");
     }
 
-    internal static bool TryLock(SafeFileHandle handle)
+    internal static bool TryLock(SafeFileHandle handle, bool shared = false)
     {
-        if (Flock(Fd(handle), 2 | 4) == 0) return true; // LOCK_EX | LOCK_NB
+        if (Flock(Fd(handle), (shared ? 1 : 2) | 4) == 0) return true; // LOCK_SH/LOCK_EX | LOCK_NB
         if (Marshal.GetLastPInvokeError() == (Mac ? 35 : 11)) return false; // EWOULDBLOCK
         throw Refused();
     }

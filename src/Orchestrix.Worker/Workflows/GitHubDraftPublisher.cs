@@ -12,6 +12,8 @@ namespace Orchestrix.Worker.Workflows;
 public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func<CancellationToken, Task<string?>> Credential)
 {
     // A deployment must control who can mutate the approved branch and draft namespace.
+    internal Func<bool>? Current { get; init; }
+    internal Func<CancellationToken, Task<string?>>? HttpsBranchCredential { get; init; }
     public bool BranchContinuationApproved { get; init; }
 }
 
@@ -85,7 +87,7 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
         try
         {
             token.ThrowIfCancellationRequested();
-            if (!await stillApproved(token)) return new(DraftPublishState.Conflict);
+            if (!await stillApproved(token) || configured.Current?.Invoke() == false) return new(DraftPublishState.Conflict);
             var credential = await configured.Credential(token);
             if (string.IsNullOrWhiteSpace(credential)) return new(DraftPublishState.Unavailable);
             if (!await stillApproved(token) || !await CurrentTarget()) return new(DraftPublishState.Conflict);
@@ -112,7 +114,15 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
             {
                 if (hasClaim) return new(DraftPublishState.Retry);
                 if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
-                await branches.CreateAsync(target, intent, branch, credential, token);
+                var branchCredential = target.Transport == GitBranchTransport.Ssh ? string.Empty :
+                    configured.HttpsBranchCredential is { } select ? await select(token) : credential;
+                if (target.Transport != GitBranchTransport.Ssh && string.IsNullOrWhiteSpace(branchCredential) ||
+                    configured.Current?.Invoke() == false || !await stillApproved(token)) return new(DraftPublishState.Retry);
+                if (branches is GitCreateDraftBranch gitBranch)
+                    await gitBranch.CreateAuthorizedAsync(target, intent, branch, branchCredential!,
+                        async ct => await stillApproved(ct) && (configured.Current?.Invoke() ?? true), token);
+                else
+                    await branches.CreateAsync(target, intent, branch, branchCredential!, token);
                 if (advance is not null && !await advance(DraftContinuationStage.BranchAcknowledged, token))
                     return new(DraftPublishState.Retry);
                 remote = await Ref(branch);
@@ -199,6 +209,8 @@ public sealed class GitHubDraftPublisher : IContinuableDraftPublisher, IDraftPub
 
             async Task<HttpResponseMessage> Send(HttpMethod method, string path, GitHubDraftRequest? body = null)
             {
+                if (configured.Current?.Invoke() == false || !await stillApproved(token))
+                    throw new IOException("Publication authority changed before the repository operation.");
                 using var request = new HttpRequestMessage(method, path);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
                 if (body is not null) request.Content = JsonContent.Create(body, GitHubDraftJsonContext.Default.GitHubDraftRequest);

@@ -111,6 +111,24 @@ internal sealed class IsolatedGitRepository : IDisposable
             !ExistsOrLinked(Path.Combine(info, "alternates")) && !ExistsOrLinked(Path.Combine(info, "http-alternates"));
     }
 
+    internal static IDisposable? IncludeReviewedObjects(ProcessStartInfo start, string? directory, CancellationToken token)
+    {
+        if (directory is null) return null;
+        if (!DirectObjectStore(directory)) throw new IOException("Reviewed Git object storage is unavailable.");
+        var held = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) :
+            (IDisposable)PosixPrivateStorage.OpenDirectory(directory);
+        try
+        {
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.VerifyPrivateTree(directory, token);
+            start.Environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] += Path.PathSeparator + QuotedObjectPath(directory);
+            return held;
+        }
+        catch { held.Dispose(); throw; }
+    }
+
+    private static string QuotedObjectPath(string path) =>
+        "\"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
     internal ProcessStartInfo Start(params string[] arguments)
     {
         if (!DirectObjectStore(Path.Combine(source, "objects")))
@@ -134,7 +152,7 @@ internal sealed class IsolatedGitRepository : IDisposable
         }
         // Git's quoted-path list syntax handles path separators and quotes without splitting grants.
         var objects = Path.Combine(source, "objects");
-        start.Environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = "\"" + objects.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        start.Environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = QuotedObjectPath(objects);
         foreach (var arg in new[] { "--no-replace-objects", "--git-dir", directory }.Concat(arguments))
             start.ArgumentList.Add(arg);
         return start;
@@ -165,12 +183,14 @@ internal sealed class IsolatedGitRepository : IDisposable
         return await RunStartAsync(start, input, token);
     }
 
-    internal async Task<string?> RunStartAsync(ProcessStartInfo start, ReadOnlyMemory<byte> input, CancellationToken token)
+    internal async Task<string?> RunStartAsync(ProcessStartInfo start, ReadOnlyMemory<byte> input, CancellationToken token,
+        Func<CancellationToken, Task<bool>>? authorizeLaunch = null)
     {
         token.ThrowIfCancellationRequested();
         var invocation = scope.RecordLaunch(start);
         if (OperatingSystem.IsWindows())
         {
+            if (authorizeLaunch != null && !await authorizeLaunch(token)) return null;
             using var process = WindowsTrustedProcess.Start(start, scope.JobName(invocation));
             try
             {
@@ -183,7 +203,9 @@ internal sealed class IsolatedGitRepository : IDisposable
                 await process.Completion.WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
-        using var unix = Process.Start(scope.Supervise(start, invocation)) ?? throw new IOException("Could not open supervised Git.");
+        var supervised = scope.Supervise(start, invocation);
+        if (authorizeLaunch != null && !await authorizeLaunch(token)) return null;
+        using var unix = Process.Start(supervised) ?? throw new IOException("Could not open supervised Git.");
         var result = await ReadAsync(unix.StandardInput.BaseStream, unix.StandardOutput.BaseStream,
             unix.StandardError.BaseStream);
         if (result is null) return null;

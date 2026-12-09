@@ -4,6 +4,9 @@ using Orchestrix.Worker.Management;
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-refresh")
     return await Orchestrix.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
+if (args.Length > 0 && args[0] == "installation-grants")
+    return InstallationGrantActivation.Run(args[1..]);
+
 if (args is ["ready"])
     return await ManagementReadinessProbe.RunAsync();
 

@@ -25,6 +25,11 @@ internal sealed partial class InstallationManagementApi
         if (!request.HasJsonContentType() || request.ContentLength is not (> 0 and <= 16384) ||
             request.Headers.ContainsKey("Content-Encoding") || request.Headers.ContainsKey("Transfer-Encoding"))
             return (400, null);
+        if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {} size)
+        {
+            if (size.IsReadOnly) return (400, null);
+            size.MaxRequestBodySize = request.ContentLength.Value;
+        }
         var bytes = new byte[(int)request.ContentLength];
         try
         {

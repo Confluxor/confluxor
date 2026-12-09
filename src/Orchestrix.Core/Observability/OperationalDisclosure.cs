@@ -32,3 +32,23 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
         return Convert.ToHexStringLower(SHA256.HashData(input.GetBuffer().AsSpan(0, checked((int)input.Length))));
     }
 }
+
+/// <summary>Commit the exact intent before admission. The bounded local write and flush
+/// finish under the resource grant. A failed or incomplete handoff leaves the intent uncertain.</summary>
+public static class OperationalResponseDelivery
+{
+    public static async Task<bool> RunAsync(Func<GovernanceOutcome, Func<Task>?, Task<bool>> mediate,
+        Func<Task> write, Func<Task> recordCompletion)
+    {
+        if (!await mediate(GovernanceOutcome.Unconfirmed, null)) return false;
+        var delivered = false;
+        if (!await mediate(GovernanceOutcome.Allowed, async () =>
+        {
+            await write();
+            delivered = true;
+        })) return false;
+        if (!delivered) throw new InvalidOperationException("Missing response delivery handoff.");
+        await recordCompletion();
+        return true;
+    }
+}

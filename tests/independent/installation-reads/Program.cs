@@ -16,6 +16,19 @@ var root = Directory.CreateTempSubdirectory("installation-reads-");
 var grantPath = Path.Combine(root.FullName, "grants.json");
 var journal = new Journal();
 var count = 0;
+var activeRevision = "";
+var activeReceipt = "uninitialized";
+var lastOperatorOutput = "";
+int Operator(string expected, string approved)
+{
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute=false, RedirectStandardOutput=true, RedirectStandardError=true };
+    foreach (var arg in new[] { typeof(ManagementHost).Assembly.Location, "installation-grants", "activate", grantPath,
+        deployment.ToString("D"), expected, approved }) start.ArgumentList.Add(arg);
+    using var child = System.Diagnostics.Process.Start(start) ?? throw new IOException("Missing operator.");
+    if (!child.WaitForExit(10000)) throw new TimeoutException("Operator deadline.");
+    lastOperatorOutput = child.StandardOutput.ReadToEnd().Trim();
+    return child.ExitCode;
+}
 try
 {
     var revision = WriteGrants();
@@ -43,13 +56,13 @@ try
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
         .ToDictionary(route => route.RoutePattern.RawText!);
 
-    async Task<string> Read(string path, string? token, int expected, string? query = null)
+    async Task<string> Read(string path, string? token, int expected, string? query = null, MemoryStream? destination = null)
     {
         var c = new DefaultHttpContext { RequestServices = app.Services };
         if (token != null) c.Request.Headers.Authorization = "Bearer " + token;
         c.Request.Method = "GET";
         if (query != null) c.Request.QueryString = new QueryString(query);
-        using var body = new MemoryStream();
+        using var body = destination ?? new MemoryStream();
         c.Response.Body = body;
         await routes["/api/v1/" + path].RequestDelegate!(c);
         if (c.Response.StatusCode != expected) throw new InvalidOperationException($"{path} expected {expected}, got {c.Response.StatusCode}");
@@ -109,6 +122,42 @@ try
         evidence.EnumerateObject().Count() != 6 || audit.RootElement.GetProperty("source").GetString() != "retained-operational-events" ||
         journal.DeploymentRead != deployment) throw new InvalidDataException("Unscoped or misrepresented audit evidence.");
     WriteGrants();
+    var firstReceipt = activeReceipt;
+    WriteGrants(false);
+    var nextReceipt = activeReceipt;
+    WriteGrants();
+    if (firstReceipt == activeReceipt || Operator(firstReceipt, activeRevision) == 0 ||
+        Operator(nextReceipt, activeRevision) != 0 || lastOperatorOutput != activeReceipt)
+        throw new InvalidDataException("Reactivated contents accepted stale authority or lost replay identity.");
+    count += 3;
+    var handoff = new HeldStream();
+    var writing = Read("platform/observability", "admin", 200, destination:handoff);
+    await handoff.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    try
+    {
+        if (Operator(activeReceipt, activeRevision) == 0 || journal.Decisions[^1].Outcome != GovernanceOutcome.Unconfirmed)
+            throw new InvalidDataException("A concurrent operator acknowledged activation during actual response delivery.");
+        count++;
+    }
+    finally { handoff.Release.SetResult(); }
+    await writing;
+    if (journal.Decisions[^1].Outcome != GovernanceOutcome.Resolved) throw new InvalidDataException("Server delivery lacked outcome.");
+    count++;
+    var leaseType = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.InstallationGrantActivation", true)!;
+    var hold = leaseType.GetMethod("Hold", BindingFlags.Static | BindingFlags.NonPublic)!;
+    using ((IDisposable)hold.Invoke(null, [grantPath, false])!)
+    {
+        if (Operator(activeReceipt, activeRevision) == 0) throw new InvalidDataException("Another process acknowledged an activation during a delivery lease.");
+        using var second = (IDisposable)hold.Invoke(null, [grantPath, false])!;
+        count += 2;
+    }
+    if (Operator("uninitialized", activeRevision) == 0 || Operator(activeReceipt, new string('0',64)) == 0 ||
+        Operator(activeReceipt, activeRevision) != 0) throw new InvalidDataException("Activation CAS failed.");
+    count += 3;
+    var original = File.ReadAllBytes(grantPath);
+    File.WriteAllText(grantPath, JsonSerializer.Serialize(new { version=1, deployment, grants=Array.Empty<object>() }));
+    await Read("platform/observability", "admin", 503);
+    File.WriteAllBytes(grantPath, original);
     journal.Unavailable = true;
     await Read("platform/observability", "admin", 503);
     journal.Unavailable = false;
@@ -128,7 +177,10 @@ string WriteGrants(bool enabled = true, string operation = "installation.observa
     var temp = grantPath + ".new";
     File.WriteAllBytes(temp, bytes);
     File.Move(temp, grantPath, true);
-    return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    var next = Convert.ToHexStringLower(SHA256.HashData(bytes));
+    if (Operator(activeReceipt, next) != 0 || !Guid.TryParseExact(lastOperatorOutput, "D", out _)) throw new InvalidDataException("Trusted operator activation failed.");
+    activeReceipt = lastOperatorOutput;
+    return activeRevision = next;
 }
 sealed class Links(Guid admin, Guid other) : IApiIdentityLinks
 {
@@ -181,5 +233,18 @@ sealed class Journal : IGovernanceDecisionJournal, IGlobalFundingReader, IInstal
         Interrupt = null;
         callback?.Invoke();
         return Task.CompletedTask;
+    }
+}
+
+
+sealed class HeldStream : MemoryStream
+{
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        Started.SetResult();
+        await Release.Task.WaitAsync(token);
+        await base.WriteAsync(buffer, token);
     }
 }

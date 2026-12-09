@@ -12,6 +12,7 @@ var root = Directory.CreateTempSubdirectory("stop-plan-");
 var file = Path.Combine(root.FullName, "grants.json");
 var journal = new Journal();
 var count = 0;
+var activeRevision = InstallationGrantActivation.First;
 void Grant(bool allow = true, bool read = true)
 {
     var entries = (allow ? new[] { op } : []).Concat(read ? ["installation.configuration.read"] : [])
@@ -19,6 +20,8 @@ void Grant(bool allow = true, bool read = true)
     var temp = file + ".next";
     File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(new { version = 1, deployment, grants = entries }));
     File.Move(temp, file, true);
+    var next = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+    activeRevision = InstallationGrantActivation.Activate(file, deployment, activeRevision, next).ToString("D");
 }
 try
 {
@@ -33,7 +36,11 @@ try
         CryptoRequirement.Classical), TimeProvider.System), [new FixtureIssuer()], "management");
     var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel();
+    builder.WebHost.UseKestrel(options =>
+    {
+        options.Listen(System.Net.IPAddress.Loopback, 0);
+        options.Limits.MaxRequestBodySize = 0;
+    });
     await using var app = builder.Build();
     InstallationManagementApi.Map(app, identity, journal, config, null, _ => Task.FromResult(true),
         _ => CryptoEvidence.VerifiedClassical, null, _ => null);
@@ -75,6 +82,24 @@ try
         journal.Decisions[^1].Outcome != GovernanceOutcome.Resolved ||
         journal.Decisions[^1].ArtifactDigest != Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(changed.RootElement.GetRawText()))))
         throw new InvalidDataException("Plan bytes lack correlated actor, delivery and outcome evidence.");
+    await app.StartAsync();
+    try
+    {
+        var addresses = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features
+            .Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses;
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy=false, AllowAutoRedirect=false })
+        { BaseAddress = new Uri(addresses.Single()), Timeout = TimeSpan.FromSeconds(5) };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "admin");
+        using var actual = await client.PostAsync("/api/v1/platform/configuration/plan", new StringContent(request, Encoding.UTF8, "application/json"));
+        if (actual.StatusCode != System.Net.HttpStatusCode.OK ||
+            await actual.Content.ReadAsStringAsync() != changed.RootElement.GetRawText())
+            throw new InvalidDataException($"Stock Kestrel request-body contract returned {actual.StatusCode}.");
+        using var oversized = await client.PostAsync("/api/v1/platform/configuration/plan", new StringContent(new string(' ',16385), Encoding.UTF8, "application/json"));
+        if (oversized.StatusCode != System.Net.HttpStatusCode.BadRequest || (await oversized.Content.ReadAsByteArrayAsync()).Length != 0)
+            throw new InvalidDataException("Oversized request reached the configuration planner.");
+        count += 2;
+    }
+    finally { await app.StopAsync(); }
     var noOp = request.Replace("false", "true").Replace("\"new\"", "\"beta\"");
     using var none = JsonDocument.Parse(await Call(noOp, 200));
     if (none.RootElement.GetProperty("requiresRestart").GetBoolean() ||

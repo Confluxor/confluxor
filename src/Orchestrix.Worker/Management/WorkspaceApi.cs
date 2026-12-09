@@ -39,7 +39,8 @@ internal static class WorkspaceApi
             if (Actor(context, "workspace:read") != actor) return Results.Unauthorized();
             var entries = rows.Take(pageSize).Select(row => new DirectoryWorkspace(row.Membership.Workspace,
                 row.Membership.Status == MembershipStatus.Active ? "active" : "invited", row.Membership.Revision, row.DisplayName)).ToArray();
-            return Results.Json(new WorkspaceDirectoryPage(entries,
+            return await WorkspaceResponse.Write(context, storage, actor.PrincipalId, new WorkspaceProjection.Directory(after ?? Guid.Empty, pageSize + 1, page),
+                () => Actor(context, "workspace:read") == actor, new WorkspaceDirectoryPage(entries,
                 rows.Length > pageSize ? entries[^1].Id : null, page.AsOfUtc, page.PersonalDefault), LegacyCreditJson.Default.WorkspaceDirectoryPage);
         });
 
@@ -55,7 +56,8 @@ internal static class WorkspaceApi
                 () => Actor(context, "workspace:read") == actor, context.RequestAborted);
             ManagementGovernanceHttp.AlreadyRecorded(context);
             if (view == null || Actor(context, "workspace:read") != actor) return Results.NotFound();
-            return Results.Json(new WorkspaceSettings(view.Workspace, view.Revision, view.Ownership, view.DisplayName), LegacyCreditJson.Default.WorkspaceSettings);
+            return await WorkspaceResponse.Write(context, storage, actor.PrincipalId, new WorkspaceProjection.Settings(view),
+                () => Actor(context, "workspace:read") == actor, new WorkspaceSettings(view.Workspace, view.Revision, view.Ownership, view.DisplayName), LegacyCreditJson.Default.WorkspaceSettings);
         });
 
         app.MapGet(route + "/membership", async (HttpContext context, Guid workspace) =>

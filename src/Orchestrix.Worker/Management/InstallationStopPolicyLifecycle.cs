@@ -33,7 +33,7 @@ internal sealed partial class InstallationManagementApi
                 value.Value.DisabledProviders, value.Value.Revision));
 
     private static async Task<(int Status, byte[]? Payload)> Lifecycle(HttpContext context, string? operation, Guid actor,
-        string revision, ManagementOperationalConfiguration running, IInstallationStopPolicyStore? store, Func<bool> current)
+        string revision, ManagementOperationalConfiguration running, IInstallationStopPolicyStore? store, Func<bool> current, Func<IDisposable> holdGrant)
     {
         var token = context.RequestAborted;
         if (operation == Configuration)
@@ -71,6 +71,8 @@ internal sealed partial class InstallationManagementApi
             _ => throw new InvalidOperationException("Unknown stop operation.")
         };
         var proposal = body.Proposed is { } p ? new InstallationStopPolicy(p.AdmissionEnabled, p.DispatchEnabled, p.PublicationEnabled, p.DisabledProviders) : null;
+        using var lease = holdGrant();
+        if (!current()) return (403, null);
         var result = await store.ChangeStopPolicyAsync(running.Deployment!.Value, actor, revision, baseline,
             new(body.Operation, body.ExpectedVersion, body.ExpectedBase, action, body.SourceVersion, proposal), current, token);
         return (result.Status, result.Event == null ? null : JsonSerializer.SerializeToUtf8Bytes(ToWire(result.Event)!, LifecycleJson.Default.LifecycleEvent));

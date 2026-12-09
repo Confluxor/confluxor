@@ -12,6 +12,8 @@
     <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementAccess.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/PersonalWorkspaceApi.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/BoundedResponseHandoff.cs" />
+    <Compile Include="../../../../src/Orchestrix.Worker/Management/WorkspaceResponse.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/WorkspaceApi.cs" />
     <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementGovernanceHttp.cs" />
     <ProjectReference Include="../../../../tools/OrchestrixCli/OrchestrixCli.csproj" />

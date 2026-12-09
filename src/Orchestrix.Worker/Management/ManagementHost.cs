@@ -124,6 +124,11 @@ public static class ManagementHost
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            var publicationFile = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_FILE");
+            var publicationPin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
+            if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
+                (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
+                throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
@@ -143,7 +148,8 @@ public static class ManagementHost
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
-                var publisher = rehearsalPublisher?.Invoke();
+                var publisher = publicationFile is null ? rehearsalPublisher?.Invoke() :
+                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current);
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
@@ -205,9 +211,12 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
+            if (ingressEpoch != null && ingressPort == 0)
+                throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
             using var ingress = ingressPort == 0 ? null : new HybridIngress(ingressPort, stateDirectory,
                 AbsolutePath("INGRESS_ROOT_PEM"),
-                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "");
+                Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256") ?? "", ingressEpoch);
             var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
             {
                 Deployment = operationConfiguration.Deployment,

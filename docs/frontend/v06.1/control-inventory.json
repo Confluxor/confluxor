@@ -1766,7 +1766,7 @@
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "Static proposal and headless health/ready",
+        "installation read authority opens independent of workspace",
         "headless machine credential scopes; retained instance observations component test"
       ],
       "verification": "retained component pending canonical installation authority"
@@ -1783,7 +1783,7 @@
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "Static proposal and headless health/ready",
+        "installation read authority opens independent of workspace",
         "headless machine credential scopes; retained instance observations component test"
       ],
       "verification": "retained component pending canonical installation authority"
@@ -1800,7 +1800,7 @@
         "platform.runtime"
       ],
       "authoredScenarios": [
-        "Static proposal and headless health/ready",
+        "installation read authority opens independent of workspace",
         "headless machine credential scopes; retained instance observations component test"
       ],
       "verification": "retained component pending canonical installation authority"

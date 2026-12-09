@@ -16,6 +16,7 @@ CHECKS = {
     "postgres-login": {"oldLoginDenied", "formerPhysicalSessionsAbsent", "newLoginVerified", "newCheckoutVerified"},
     "postgres-trust": {"oldRootDenied", "formerPhysicalSessionsAbsent", "newVerifyFullVerified"},
     "management-tls": {"oldListenerStopped", "oldPeerDenied", "newChainHostnameAndEndpointVerified"},
+    "ingress-trust": {"formerHopDrained", "oldRootAndPeerDenied", "newRootAndPeerVerified", "requestEvidenceVerified"},
     "oidc": {"oldIssuerOrKeyDenied", "withdrawnIdentityDenied", "mixedEvidenceDenied", "newIdentityVerified"},
     "provider": {"oldActivationFenced", "oldRuntimeDrained", "newScopedCredentialVerified"},
 }
