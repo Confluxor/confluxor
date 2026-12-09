@@ -80,7 +80,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     return Emit("invalid-pagination", 400, null, json);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "providers" or "finance" or "governance" or "governance-rules"])
+            if (workspace == Guid.Empty && args is not ["platform", "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or "ceiling" or "billing-reconcile" or "models" or "provider-config" or "credential" or "credentials" or "validate-credential", ..] and not ["bootstrap", "status" or "personal-workspace", ..] and not ["workspace", "list"] and not ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "providers" or "finance" or "governance" or "governance-rules"])
                 return Emit("workspace-required", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
@@ -114,6 +114,20 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post;
                     path = "api/v1/platform/configuration/plan";
                     break;
+                case ["platform", "provider-config"]:
+                    path = "api/v1/platform/provider-configuration"; break;
+                case ["platform", "provider-config", "plan", var version, var inventory, var generation]:
+                    body = StopPolicyPlan.ProviderConfiguration(null, version, inventory, generation, null);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/provider-configuration/plan"; break;
+                case ["platform", "provider-config", "stage", var op, var version, var inventory, var generation, var proof]:
+                    body = StopPolicyPlan.ProviderConfiguration(op, version, inventory, generation, proof);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/provider-configuration/stage"; break;
+                case ["platform", "provider-config", "activate" or "rollback", var op, var version, var inventory, var source]:
+                    body = StopPolicyPlan.EngineeringGeneration(args[2], op, version, inventory, source);
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/provider-configuration/" + args[2]; break;
                 case ["platform", "engineering", "generations"]:
                     path = "api/v1/platform/engineering/generations"; break;
                 case ["platform", "engineering", "stage" or "activate" or "rollback", var op, var expectedVersion, var inventory, var target]:

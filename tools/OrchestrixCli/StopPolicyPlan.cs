@@ -70,6 +70,29 @@ internal static class StopPolicyPlan
         });
     }
 
+    internal static byte[] ProviderConfiguration(string? operation, string expected, string inventory, string target, string? plan)
+    {
+        CheckRevision(inventory);
+        if (!long.TryParse(expected, NumberStyles.None, CultureInfo.InvariantCulture, out var version) ||
+            !Guid.TryParseExact(target, "D", out var generation) || generation == Guid.Empty)
+            throw new ArgumentException("An approved generation UUID and nonnegative inventory version are required.");
+        var id = Guid.Empty;
+        if (operation != null && (!Guid.TryParseExact(operation, "D", out id) || id == Guid.Empty || plan == null))
+            throw new ArgumentException("An operation UUID and exact plan digest are required.");
+        if (plan != null) CheckRevision(plan);
+        return Encode(writer =>
+        {
+            writer.WriteNumber("expectedVersion", version);
+            writer.WriteString("expectedInventory", inventory);
+            writer.WriteString("generation", generation);
+            if (operation != null)
+            {
+                writer.WriteString("operation", id);
+                writer.WriteString("planDigest", plan);
+            }
+        });
+    }
+
     private static byte[] Encode(Action<Utf8JsonWriter> fields)
     {
         using var stream = new MemoryStream();

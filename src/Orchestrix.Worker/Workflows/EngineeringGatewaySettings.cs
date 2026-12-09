@@ -113,11 +113,14 @@ internal sealed class EngineeringGatewayRoutes
 
     internal EngineeringConcurrency Capacity(string provider) => limits[provider];
     private readonly Dictionary<string, QualifiedGateway> services;
+    private readonly Dictionary<string, string> evidenceFiles = new(StringComparer.Ordinal);
+    private readonly string trustKey;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
         Func<bool>? credentialEpoch = null)
     {
         if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: > 0 and <= 128 })
             throw new InvalidDataException("Bounded gateway qualifications and run grants are required.");
+        this.trustKey = trustKey;
         preferences = settings.Routing?.ToPreferences();
         if (preferences is { } p && (string.IsNullOrWhiteSpace(p.Version) || !Enum.IsDefined(p.Priority) ||
             p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
@@ -133,6 +136,7 @@ internal sealed class EngineeringGatewayRoutes
             var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch);
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
+            evidenceFiles.Add(service.Route.ProviderId, path);
             service.Register(declarations);
             var configured = settings.Capacity?.GetValueOrDefault(service.Route.ProviderId) ??
                 new EngineeringConcurrency(service.Route.Model, service.Evidence.MaximumConcurrent);
@@ -187,6 +191,21 @@ internal sealed class EngineeringGatewayRoutes
             .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
 
     internal QualifiedGateway? FindService(string provider) => services.GetValueOrDefault(provider);
+
+    internal bool RegistrationCurrent(string provider, DateTimeOffset now)
+    {
+        if (!services.TryGetValue(provider, out var service) || !service.Current || now >= service.StatusExpiresAt ||
+            !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
+        try
+        {
+            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock);
+            return evidence.Current && evidence.EvidenceDigest == service.EvidenceDigest;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
 
     internal bool RanksAlternatives => preferences is not null;
     internal bool HasStageGrants(Guid run) => grants.TryGetValue(run, out var choices) && choices.Any(c => c.Grant.Role != null);

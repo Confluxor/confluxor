@@ -18,6 +18,7 @@ public interface IEngineeringGenerationStore
 public sealed class EngineeringGenerationInventory
 {
     private readonly IReadOnlyDictionary<Guid, EngineeringGeneration> generations;
+    private readonly Func<EngineeringGeneration, bool>? selectionCheck;
     public string Revision { get; }
     public EngineeringGeneration Default { get; }
     public string? PreviousRevision { get; }
@@ -33,6 +34,14 @@ public sealed class EngineeringGenerationInventory
             throw new InvalidDataException("Invalid engineering generation inventory.");
         Default = selected;
     }
+
+    private EngineeringGenerationInventory(EngineeringGenerationInventory enrolled, Func<EngineeringGeneration, bool> selectionCheck)
+        => (generations, Revision, PreviousRevision, Default, this.selectionCheck) =
+            (enrolled.generations, enrolled.Revision, enrolled.PreviousRevision, enrolled.Default, selectionCheck);
+
+    public EngineeringGenerationInventory WithSelectionCheck(Func<EngineeringGeneration, bool> check) => new(this, check);
+
+    public bool SelectionCurrent(EngineeringGeneration value) => Approved(value) && (selectionCheck?.Invoke(value) ?? true);
 
     public static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
     public bool CanFollow(string? latest) => latest == null || latest == Revision || latest == PreviousRevision;
@@ -65,6 +74,7 @@ public sealed class EngineeringGenerationInventory
             _ => null
         };
         if (next == null || !Approved(next)) return (cmd.Action == InstallationControlAction.Stage ? 422 : 409, null);
+        if (!SelectionCurrent(next)) return (422, null);
         return (201, new(state.Version + 1, cmd.Operation, actor, cmd.Action, cmd.SourceVersion, Revision, next));
     }
 }

@@ -61,6 +61,8 @@ The V06.1 trust panel and CLI read the effective Worker policy, the evidence for
 
 The V06.1 Admin diagnostic queue reads bounded local totals through the Worker and CLI. Current installation authority and the durable handoff gate the aggregate. Focused verification is distinct from installed Worker and browser qualification. [Queue documentation and evidence](frontend/v06.1/installation-queue.md)
 
+V06.1 provider administration can inspect and select independently enrolled model configurations through a shared Admin and CLI lifecycle. Focused validation covers stock registry recomposition. Native installed qualification and arbitrary provider enrollment remain separately gated. [Provider and model configuration](frontend/v06.1/provider-configuration.md)
+
 Assigned-run provider evidence links a retained attributed dispatch event to its immutable checkpoint and exact persisted execution. The portal and CLI share the Worker disclosure boundary. Focused HTTP/CLI, SQL and UI fixture checks are separate from native PostgreSQL and integrated browser qualification. [Scope and evidence](frontend/v06.1/personal-provider-evidence.md)
 
 ## Current roadmap authority

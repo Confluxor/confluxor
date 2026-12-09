@@ -22,12 +22,15 @@ internal sealed partial class EngineeringGenerations
     private readonly string manifestPath;
     internal EngineeringGenerationInventory Approved { get; }
     internal View[] Views { get; }
+    internal IReadOnlyDictionary<Guid, StockEngineeringCatalog> Catalogs { get; }
     internal StockEngineeringCatalog Running { get; }
     internal Guid RunningGeneration { get; }
     internal long LoadedVersion { get; }
 
-    private EngineeringGenerations(string path, EngineeringGenerationInventory approved, View[] views, StockEngineeringCatalog running, Guid id, long version)
-        => (manifestPath, Approved, Views, Running, RunningGeneration, LoadedVersion) = (path, approved, views, running, id, version);
+    private EngineeringGenerations(string path, EngineeringGenerationInventory approved, View[] views,
+        IReadOnlyDictionary<Guid, StockEngineeringCatalog> catalogs, Guid id, long version)
+        => (manifestPath, Approved, Views, Catalogs, Running, RunningGeneration, LoadedVersion) =
+            (path, approved, views, catalogs, catalogs[id], id, version);
 
     internal static bool FileMatches(string path, string revision, int limit)
     {
@@ -67,7 +70,7 @@ internal sealed partial class EngineeringGenerations
         if (defaultFile != FileFor(manifest.Default)) throw new InvalidDataException("The default catalog must match the approved deployment catalog.");
         var views = new List<View>();
         string? scope = null;
-        StockEngineeringCatalog? selected = null;
+        var catalogs = new Dictionary<Guid, StockEngineeringCatalog>();
         foreach (var item in manifest.Generations)
         {
             var catalog = StockEngineeringCatalog.Load(FileFor(item.Id), storage, TimeProvider.System, gatewayTrustKey,
@@ -80,8 +83,8 @@ internal sealed partial class EngineeringGenerations
             await using var registry = new ProviderRegistry();
             catalog.Register(registry, credentials);
             views.Add(catalog.GenerationView(item, registry));
-            if (item == selection) selected = catalog;
+            catalogs.Add(item.Id, catalog);
         }
-        return new(path, approved, views.ToArray(), selected!, selection.Id, state.Selected?.Version ?? 0);
+        return new(path, approved, views.ToArray(), catalogs, selection.Id, state.Selected?.Version ?? 0);
     }
 }

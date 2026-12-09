@@ -70,6 +70,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
+    internal bool QualifiedRegistrationCurrent(string provider) =>
+        IsOfflineRehearsal && provider == ProviderId || gateways?.RegistrationCurrent(provider, clock.GetUtcNow()) == true;
+
+    internal string[] ConfiguredRoles(string provider) => (settings.Gateways?.Runs ?? [])
+        .Where(grant => grant.Provider == provider).Select(grant => grant.Role ?? "Default")
+        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    internal bool ConfiguredFallback => settings.Gateways?.Runs.Any(grant => grant.FallbackFrom != null) == true;
+
     internal string? ConfiguredModel(string provider)
     {
         var configured = (settings.NativeRoutes ?? []).FirstOrDefault(route => route.Id == provider)?.Model ??

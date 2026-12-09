@@ -14,6 +14,8 @@ Use `orchestrix platform queue` before workspace selection to inspect the local 
 
 Use `orchestrix platform trust` before workspace selection to inspect the installed identity policy, current request transport evidence and optional retained 401/403 counts. [Trust access and response](../../docs/frontend/v06.1/installation-trust.md)
 
+Use `orchestrix platform provider-config` and its `plan`, `stage`, `activate` and `rollback` subcommands for operator-enrolled provider and model configurations. [Provider configuration contract](../../docs/frontend/v06.1/provider-configuration.md)
+
 The macOS tool package includes the .NET 10 outbound TLS startup setting. Keep the published runtime configuration beside the executable when using an unpacked build. [Transport prerequisites](../../docs/adr/0044-macos-client-transport-initialization.md)
 
 Use a private deployment's pinned **public** registration JSON containing `origin`,
