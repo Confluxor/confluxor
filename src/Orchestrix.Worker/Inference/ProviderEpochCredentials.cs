@@ -40,6 +40,12 @@ internal sealed partial class ProviderEpochCredentials
         entries = manifest.Routes.ToDictionary(x => x.Provider,StringComparer.Ordinal);
     }
 
+    internal IReadOnlyList<(string Provider, string Model, Guid Version)> SelectedVersions() =>
+        entries.Values.Select(entry => (entry.Provider, entry.Model, entry.CredentialVersion)).ToArray();
+
+    internal bool Current => epoch.Current();
+    internal string EpochReceipt => epoch.ApprovalReceipt;
+
     internal IDisposable HoldInvocation() => epoch.HoldProviderInvocation();
 
     internal void RequireCoverage(IEnumerable<QualifiedGateway> gateways)
@@ -48,6 +54,16 @@ internal sealed partial class ProviderEpochCredentials
         if (routes.Length != entries.Count || routes.Any(gateway => !entries.TryGetValue(gateway.Route.ProviderId,out var selection) ||
             selection.Model != gateway.Route.Model || selection.Binding != gateway.CredentialVariable))
             throw new InvalidDataException("Every qualified provider requires its own exact credential binding.");
+    }
+
+    // Local credential operator only. Installation HTTP/CLI never call this method.
+    internal void VerifySelected(string provider, Guid expected)
+    {
+        using var lease=HoldInvocation();
+        if (!entries.TryGetValue(provider,out var entry) || entry.CredentialVersion!=expected)
+            throw new InvalidDataException("Provider custody selection differs from the expected version.");
+        ProviderCredentialVersion.Verify(directory,expected,entry.Commitment);
+        if(!Current) throw new InvalidOperationException("Provider credential approval was withdrawn.");
     }
 
     internal string Read(string provider, string model, string binding)

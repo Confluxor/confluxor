@@ -27,7 +27,8 @@ internal sealed partial class InstallationManagementApi
         [Finance] = "platform:finance:read", [ManageFunding] = "platform:finance:manage",
         [PlanConfiguration] = "platform:configuration:plan",
         [Observe] = "platform:observe", [Configuration] = "platform:configuration:read", [Providers] = "platform:providers:read",
-        [DiscoverModels] = "platform:providers:discover"
+        [DiscoverModels] = "platform:providers:discover",
+        [ReadCredentials] = "platform:credentials:read", [ValidateCredentials] = "platform:credentials:validate"
     };
     internal sealed record Provider(string Id, bool Enabled, string? ConfiguredModel, string ModelDiscovery, string Funding, string Location, bool DiscoveryEnabled);
     internal sealed record DiscoveredModels(string Provider, PublicModelIdentifier[] Models, bool HasMore);
@@ -89,7 +90,12 @@ internal sealed partial class InstallationManagementApi
 
     internal static void MapWithGenerations(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
         ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken, Task<bool>> ready, Func<HttpContext, CryptoEvidence> transport,
-        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations)
+        ProviderRegistry? providers, Func<string, string?> model, EngineeringGenerations? generations) =>
+        MapWithCredentialReferences(app,identity,journal,config,telemetry,ready,transport,providers,model,generations,null);
+
+    internal static void MapWithCredentialReferences(WebApplication app, ManagementIdentity identity, IGovernanceDecisionJournal? journal,
+        ManagementOperationalConfiguration config, RuntimeTelemetry? telemetry, Func<CancellationToken,Task<bool>> ready, Func<HttpContext,CryptoEvidence> transport,
+        ProviderRegistry? providers, Func<string,string?> model, EngineeringGenerations? generations, InstalledCredentialReferences? credentials)
     {
         var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE");
         var fundingManaged = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS") switch
@@ -114,7 +120,8 @@ internal sealed partial class InstallationManagementApi
 
         async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null)
         {
-            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation == ManageFunding) && context.Request.ContentLength is > 0 &&
+            var namesCredential = operation is ReadCredentials or ValidateCredentials;
+            if ((lifecycle && (ChangeOperation(operation) || EngineeringMutation(operation)) || operation is ManageFunding or ValidateCredentials) && context.Request.ContentLength is > 0 &&
                 context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
                 context.Response.OnStarting(() =>
                 {
@@ -130,6 +137,9 @@ internal sealed partial class InstallationManagementApi
             if (actor == null) return Results.Unauthorized();
             if (operation == DiscoverModels && (!ModelDiscoveryEnrollment.ProviderId(provider) ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
+                return Results.BadRequest();
+            if (namesCredential && provider != null && !InstalledCredentialReferences.IsDigest(provider) ||
+                operation == ReadCredentials && context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
                 return Results.BadRequest();
             var after = Guid.Empty;
             var limit = 50;
@@ -157,17 +167,20 @@ internal sealed partial class InstallationManagementApi
                 bool CanReadEngineering() => current.Grants.Contains(new(actor.PrincipalId, EngineeringRead)) &&
                     Authorize(Scopes[EngineeringRead]) == actor;
                 bool CanReadProviders() => current.Grants.Contains(new(actor.PrincipalId, Providers)) && Authorize(Scopes[Providers]) == actor;
+                bool CanReadCredentials() => current.Grants.Contains(new(actor.PrincipalId,ReadCredentials)) &&
+                    Authorize(Scopes[ReadCredentials]) == actor && CanReadProviders();
                 bool Permits(string op) => current.Grants.Contains(new(actor.PrincipalId, op)) &&
                     (op != PlanConfiguration && !ChangeOperation(op) || CanReadPlanInputs()) && (!EngineeringMutation(op) || CanReadEngineering()) &&
-                    (op != ManageFunding || CanReadFunding()) && (op != DiscoverModels || CanReadProviders());
+                    (op != ManageFunding || CanReadFunding()) && (op != DiscoverModels || CanReadProviders()) &&
+                    (op is not (ReadCredentials or ValidateCredentials) || credentials != null && CanReadCredentials());
                 var permits = operation == null || Permits(operation);
-                var target = operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var target = namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (lifecycle && operation == Configuration) resource = Convert.ToHexStringLower(SHA256.HashData("installation.configuration.lifecycle"u8));
                 var rule = operation switch { Observe => GovernanceRule.OperationalMonitoring, Finance or ManageFunding => GovernanceRule.FinancialAuthority, _ => GovernanceRule.DeploymentControls };
                 var decision = new GovernanceAttribution(rule,
                     permits ? GovernanceOutcome.Allowed : GovernanceOutcome.Denied, Guid.NewGuid(), actor.PrincipalId, resource,
-                    current.Revision, Deployment: deployment);
+                    current.Revision, Deployment: deployment, Adapter: namesCredential ? GovernanceAdapter.Credentials : null);
                 Task Record(GovernanceAttribution entry, bool allowed) => journal.RecordGovernanceDecisionAsync(entry,
                     allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, context.RequestAborted);
                 await Record(decision, permits);
@@ -200,6 +213,57 @@ internal sealed partial class InstallationManagementApi
                 }
                 var status = 200;
                 byte[]? lifecyclePayload = null;
+                // The same shared provider epoch remains held through final grant and identity checks and body handoff.
+                // Parsing a validation request cannot reserve that credential authority while a client is still sending bytes.
+                CredentialCheck? check = null;
+                if (operation == ValidateCredentials)
+                {
+                    check = await ReadCredentialCheck(context);
+                    if (check == null)
+                    {
+                        await Record(decision with {Outcome=GovernanceOutcome.Denied},false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.BadRequest();
+                    }
+                    decision = decision with { Request = check.Operation };
+                }
+                using var credentialEpoch = namesCredential ? credentials!.TryHold() : null;
+                if (namesCredential)
+                {
+                    if (credentialEpoch == null)
+                    {
+                        await Record(decision with { Outcome=GovernanceOutcome.Unavailable },false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(503);
+                    }
+                    using var readLease = InstallationGrantActivation.Hold(path, writer:false);
+                    if (!CanReadCredentials() || Authorize(scope) != actor || !credentials!.Current ||
+                        InstallationGrantActivation.Read(path,deployment).Activation != current.Activation)
+                    {
+                        await Record(decision with {Outcome=GovernanceOutcome.Denied},false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
+                    if (provider == null)
+                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(credentials.List(),CredentialWire.Default.Page);
+                    else if (credentials.Find(provider) is not {} selected)
+                    {
+                        await Record(decision with {Outcome=GovernanceOutcome.Denied},false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.NotFound();
+                    }
+                    else if (check == null)
+                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(selected,CredentialWire.Default.View);
+                    else if (selected.Version != check.ExpectedVersion || selected.Receipt != check.ExpectedReceipt)
+                    {
+                        await Record(decision with {Outcome=GovernanceOutcome.Conflict},false);
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.Conflict();
+                    }
+                    else
+                        lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(new CredentialResult(check.Operation,selected.Reference,
+                            selected.Version,selected.Receipt,"selection-validated"),CredentialWire.Default.CredentialResult);
+                }
                 if (operation == DiscoverModels)
                 {
                     bool Recipient() => CanReadProviders() && Authorize(scope) == actor &&
@@ -285,6 +349,7 @@ internal sealed partial class InstallationManagementApi
                     bool CurrentRecipient() => Authorize(scope) == actor &&
                         (operation != ManageFunding || CanReadFunding()) &&
                         (operation != DiscoverModels || CanReadProviders()) &&
+                        (!namesCredential || CanReadCredentials() && credentials!.Current) &&
                         (!EngineeringMutation(operation) || CanReadEngineering()) &&
                         (operation != PlanConfiguration && !ChangeOperation(operation) || CanReadPlanInputs()) &&
                         InstallationGrantActivation.Read(path, deployment).Activation == current.Activation;
@@ -316,6 +381,10 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/platform/observability", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Observe)));
         app.MapPost("/api/v1/platform/providers/{provider}/models", (Func<HttpContext, Task<IResult>>)
             (context => Handle(context, DiscoverModels, provider: context.Request.RouteValues["provider"] as string)));
+        const string referenceRoute = "/api/v1/platform/credential-references";
+        app.MapGet(referenceRoute,(Func<HttpContext,Task<IResult>>)(c=>Handle(c,ReadCredentials)));
+        app.MapGet(referenceRoute+"/{reference}",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ReadCredentials,provider:reference)));
+        app.MapPost(referenceRoute+"/{reference}/operations",(Func<HttpContext,string,Task<IResult>>)((c,reference)=>Handle(c,ValidateCredentials,provider:reference)));
         app.MapGet("/api/v1/platform/providers", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Providers)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
         app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));

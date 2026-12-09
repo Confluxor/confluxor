@@ -64,6 +64,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         _ => CodexProvider.Descriptor.ProviderId
     };
 
+    internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
+
     internal string? ConfiguredModel(string provider)
     {
         var configured = (settings.NativeRoutes ?? []).FirstOrDefault(route => route.Id == provider)?.Model ??

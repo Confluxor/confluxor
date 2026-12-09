@@ -438,8 +438,11 @@ public static class ManagementHost
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
-                InstallationManagementApi.MapWithGenerations(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
-                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations);
+                var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
+                    Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null
+                    ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
+                InstallationManagementApi.MapWithCredentialReferences(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

@@ -63,6 +63,8 @@ internal sealed class CredentialEpochFence
         catch { gate.Dispose(); throw; }
     }
 
+    internal string ApprovalReceipt => Convert.ToHexStringLower(exactDigest);
+
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
 
     internal string ArtifactPin(string backend)

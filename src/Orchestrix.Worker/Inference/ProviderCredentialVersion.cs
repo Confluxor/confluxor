@@ -64,13 +64,28 @@ internal static class ProviderCredentialVersion
 
     private static byte[] Tag(byte[] bytes) => HMACSHA256.HashData(bytes.AsSpan(0,KeyBytes),bytes.AsSpan(KeyBytes));
 
+    private static void VerifyTag(byte[] bytes,string commitment)
+    {
+        if (!CryptographicOperations.FixedTimeEquals(Tag(bytes),Convert.FromHexString(commitment)))
+            throw new InvalidDataException("Provider custody version differs from its approved commitment.");
+    }
+
+    internal static void Verify(string directory, Guid version, string commitment)
+    {
+        var bytes = Load(directory,version);
+        try
+        {
+            VerifyTag(bytes,commitment);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
     internal static string Open(string directory, Guid version, string commitment)
     {
         var bytes = Load(directory,version);
         try
         {
-            if (!CryptographicOperations.FixedTimeEquals(Tag(bytes),Convert.FromHexString(commitment)))
-                throw new InvalidDataException("Provider custody version differs from its approved commitment.");
+            VerifyTag(bytes,commitment);
             return new UTF8Encoding(false,true).GetString(bytes,KeyBytes,bytes.Length-KeyBytes);
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
@@ -80,6 +95,14 @@ internal static class ProviderCredentialVersion
     {
         try
         {
+            if (args is ["verify-active",var root,var marker,var pin,var manifest,var provider,var selected] &&
+                Guid.TryParseExact(selected,"D",out var expected) && expected!=Guid.Empty)
+            {
+                var epoch=new Orchestrix.Worker.Management.CredentialEpochFence(marker,pin);
+                new ProviderEpochCredentials(epoch,manifest,root).VerifySelected(provider,expected);
+                Console.WriteLine("provider-custody-version-verified");
+                return 0;
+            }
             if (args is not [var action,var directory,var id] || !Guid.TryParseExact(id,"D",out var version) || version == Guid.Empty)
                 throw new InvalidDataException();
             if (action == "stage" && Console.IsInputRedirected)
