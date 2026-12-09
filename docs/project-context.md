@@ -55,6 +55,8 @@ After cce9b1b the owner authorized the exact fixture changes and one isolated po
 
 Development began from private main c4088d8. Scoped Linux fixtures verified governance retention, restored workflow state with replacement credentials, installed cross-client approval and bounded member listing. Keep all intermediate receipts tied to their tested revision. The [development report](implementation/milestone-v06.md) records the active branch, every requirement, protected-test decisions, missing platform evidence and cumulative qualification. The earlier R-OBS-026 and exact-candidate gates remain open.
 
+Assigned-run provider evidence links a retained attributed dispatch event to its immutable checkpoint and exact persisted execution. The portal and CLI share the Worker disclosure boundary. Focused HTTP/CLI, SQL and UI fixture checks are separate from native PostgreSQL and integrated browser qualification. [Scope and evidence](frontend/v06.1/personal-provider-evidence.md)
+
 ## Current roadmap authority
 
 The 227-row V05 planning baseline is reconciled to 248 unique requirements. All original IDs remain. V06–V10 implementation, independent qualification, private integration and release authority are separate decisions. Review covered ADRs 0016, 0020 and 0040–0042, the architecture overview, release gates, operating rules, historical milestone evidence and distribution guidance. This planning change introduces no provider or platform dependency and preserves the configurable subscription-first reference workflow. [Milestone scopes and acceptance criteria](audit/v1-qualification-contracts.md) · [Performance evidence](verification/overnight-performance.md)

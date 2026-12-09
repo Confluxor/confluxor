@@ -51,7 +51,7 @@ The owner uses the separate bootstrap registration for the initial personal work
 
 The CLI and console can inspect enrolled stock engineering configurations, stage a generation against its exact inventory digest, activate a reviewed stage or roll back to a retained activation. The service loads that selection on restart. Activation of a bounded stop policy follows the same version and ownership contract. Operational evidence distinguishes the configured selection from the running generation. The operator retains control of the available versioned declarations and credentials. [Stop and restart controls](stop-policy-plan.md)
 
-Workspace administrators can rename an explicitly enrolled workspace using its current revision and the naming policy digest. Both the settings view and the directory use the committed label. Personal governance queries return only current assigned-run evidence from the operational window, with separately held archives under their existing custody. [Workspace display names](workspace-names.md) · [Personal run governance](personal-run-governance.md) · [Provider discovery](provider-model-discovery.md)
+Workspace administrators can rename an explicitly enrolled workspace using its current revision and the naming policy digest. Both the settings view and the directory use the committed label. Personal governance queries return only current assigned-run evidence from the operational window, with separately held archives under their existing custody. [Workspace display names](workspace-names.md) · [Personal run governance](personal-run-governance.md) · [Assigned-run provider evidence](personal-provider-evidence.md) · [Provider discovery](provider-model-discovery.md)
 
 ## Qualification
 

@@ -7,6 +7,7 @@ import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } f
 import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
 import { PersonalCases } from './personal-cases';
 import { PersonalGovernance } from './personal-governance';
+import { PersonalProviderEvidence } from './personal-provider-evidence';
 import { Investigation, StageGraph } from './execution';
 import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
@@ -145,9 +146,10 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
         </div>
         <Feedback error={mutation.error} pending={mutation.busy}/>{mutation.result && <Facts data={mutation.result}/>}
       </Panel>
-      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['unresolved','Unresolved dispatches']].map(([key, title]) =>
+      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
       {tab === 'unresolved' && <PersonalCases task={task} run={run}/>}
+      {tab === 'provider-evidence' && <PersonalProviderEvidence task={task} run={run}/>}
       {tab === 'governance' && <PersonalGovernance key={[workspace,task,run].join(':')} task={task} run={run}/>}
       {tab === 'overview' && <Investigation task={task} run={run}/>}
       {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}

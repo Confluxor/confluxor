@@ -4,6 +4,8 @@ A local owner activation and database fence authorize initial personal-workspace
 
 The optional static console and the CLI use the same Worker identity boundary. Installation grants resolve a linked principal and token scope independently of workspace membership. Catalogue discovery also checks an explicit deployment enrollment. Its bounded adapter returns only public model identifiers and does not acquire an execution-capable provider from the registry. PostgreSQL records scoped disclosure decisions. Provider, authentication, funding, execution, hosting, hardware, OS and topology remain separately selected. [Integrated management](../frontend/v06.1/integrated-management.md)
 
+Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
+
 V06 continuation admission and incident administration use the PostgreSQL scheduler authority lock and mandatory governance evidence. A separate read-only checkpoint validates the Build lease and accounting before local verification. Credential epochs bind selected public artifacts to one Worker lifetime. The NTFS archive set keeps inventory and rotation in a private, exclusively held custody directory. [Implementation and gaps](../verification/v06-native-closure-progress.md)
 
 The management cancellation, incident and reporting write paths pass

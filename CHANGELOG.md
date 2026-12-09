@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Add a bounded personal provider evidence view for exact assigned runs across the Worker, CLI and portal. [Assigned-run provider evidence](docs/frontend/v06.1/personal-provider-evidence.md)
+
 - Add installation-controlled metadata discovery, versioned workspace display names and bounded personal run governance across the Worker, CLI and portal.
 - Hold enrolled PostgreSQL credential custody across active runtime checkouts and retire old pools on withdrawal. Keep the database login and trust-reload checks independent.
 - Recheck the actual recipient at bounded HTTP handoff for reconciled receipts and settled Analyze and Assist outputs. Serialize enrolled OTLP authorization headers with credential rotation.

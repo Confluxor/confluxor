@@ -16,6 +16,8 @@ The integrated billing command accepts `version`, `operation`, `workspace`, `job
 
 Use explicit installation grants for a canonical operator on the existing instance operations, task status/submission and task telemetry implementation, or expose purpose-scoped canonical routes over the same services. Those baseline routes currently use the protected machine management boundary. Keep machine credentials confined to service/CLI use. Attribute canonical human and service identities independently.
 
+Assigned-run provider evidence implements the exact interactive `workspace:read` projection at `GET /api/v1/workspaces/{workspace}/self/provider-evidence?task={task}&run={run}`. The route returns an unpaged bounded snapshot and exposes unavailable labels as null. [Wire contract and evidence](personal-provider-evidence.md)
+
 ## Configuration consistency
 
 | Owner | Precedence and lifecycle |

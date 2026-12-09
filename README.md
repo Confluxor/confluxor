@@ -1,6 +1,6 @@
 # Orchestrix
 
-The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
+The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and provider evidence, and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
 
 The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. Four production requirements remain partial and native follow-up is pending. [Current evidence](docs/verification/v06-native-closure-progress.md)
 
