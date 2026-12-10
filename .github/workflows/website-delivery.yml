@@ -21,7 +21,7 @@ permissions:
 jobs:
   publish:
     if: >-
-      github.repository == 'mmeshref/orchestrix' && github.ref == 'refs/heads/main' &&
+      github.repository == 'mmeshref/confluxor' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
       github.triggering_actor == github.actor && github.run_attempt == '1' &&
       ((inputs.operation == 'verify' && vars.WEBSITE_PUBLICATION_ENABLED == 'false') ||
@@ -50,7 +50,7 @@ jobs:
       - name: Read only IAM-pinned controller code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 90374e2d9bc2ad4294b3a57a0789c888aa276281
+          ref: 8e0fa1dd3347b65007327af1505bc9f5e98d9b1a
           persist-credentials: false
           sparse-checkout: |
             web/deployment
@@ -64,10 +64,10 @@ jobs:
         run: |
           [[ "$QUALIFY_RUN" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFY_RUN" > "$RUNNER_TEMP/run.json"
-          jq -e --arg sha "$REVISION" --arg repo "$GITHUB_REPOSITORY" --arg owner "$OWNER_ID" '
+          jq -e --arg sha "$REVISION" --arg repo "$GITHUB_REPOSITORY_ID" --arg owner "$OWNER_ID" '
             .event == "workflow_dispatch" and .conclusion == "success" and .run_attempt == 1 and
             .actor.id == ($owner|tonumber) and .triggering_actor.id == ($owner|tonumber) and
-            .path == ".github/workflows/website-qualify.yml" and .head_repository.full_name == $repo and
+            .path == ".github/workflows/website-qualify.yml" and .head_repository.id == ($repo|tonumber) and
             .head_branch == "main" and .head_sha == $sha' "$RUNNER_TEMP/run.json" >/dev/null
           workflow_blob=$(gh api -X GET "repos/$GITHUB_REPOSITORY/contents/.github/workflows/website-qualify.yml" \
             -f ref="$REVISION" --jq .sha)
@@ -94,7 +94,26 @@ jobs:
           mask-aws-account-id: true
       - name: Confirm the pinned main workflow can assume the website role
         if: inputs.operation == 'verify'
-        run: aws sts get-caller-identity --no-cli-pager >/dev/null
+        run: |
+          aws sts get-caller-identity --no-cli-pager >/dev/null
+          python3 -I -B - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, "web/deployment")
+          from publish import AWS, inspect, require
+
+          api = AWS(os.environ["CONTENT_BUCKET"], os.environ["ARCHIVE_BUCKET"], os.environ["DISTRIBUTION_ID"])
+          journal, _ = api.journal()
+          digest = os.environ["DIGEST"]
+          require(journal.get("current") == digest and "pending" not in journal and "staged" not in journal,
+                  "Verify dispatch must identify the current deployment with an idle journal")
+          inspect(api.load_artifact(digest), digest, os.environ["REVISION"])
+          if journal.get("previous"):
+              previous = journal["previous"]
+              inspect(api.load_artifact(previous), previous)
+          print("Current and any previous deployment archives are readable and intact.")
+          PY
       - name: Apply, invalidate, verify and record (automatically restore on failure)
         if: inputs.operation != 'verify'
         run: |
