@@ -55,6 +55,8 @@ def load_candidate(report):
     artifact = sha(archive.read_bytes())
     inspect(archive.read_bytes(), artifact, revision)
     focused = report / "focused.json"
+    if run("git", "rev-parse", "HEAD:web/src/pages/roadmap.astro").decode().strip() == "4079d0118938e6fd6e1f1719c80d697e3d37fed2":
+        require(focused.is_file(), "The corrected roadmap requires a completed focused receipt")
     if focused.exists():
         receipt = focused.read_bytes()
         validate_focused(json.loads(receipt), revision, tree, artifact)

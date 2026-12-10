@@ -57,6 +57,9 @@ jobs:
           printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip" \
             "$RECEIPT_SHA" "$RUNNER_TEMP/native.json" \
             "$PROPOSAL_SHA" web/tests/visual/refined-hybrid-v1-portal/proposal.json | sha256sum --check --strict
+          if [[ "$(git rev-parse HEAD:web/src/pages/roadmap.astro)" == "4079d0118938e6fd6e1f1719c80d697e3d37fed2" ]]; then
+            jq -e '.profile == "2026-12-confluxor-content"' "$RUNNER_TEMP/native.json" >/dev/null
+          fi
           if jq -e 'has("profile")' "$RUNNER_TEMP/native.json" >/dev/null; then
             test "$(git hash-object web/deployment/focused.py)" = "c4308c56a9ca84c9a27eee1a2746d04f601940b0"
             git diff --quiet 09073e71d6a455c3603b72ef8431cb62dd5d91af HEAD -- web/deployment \
