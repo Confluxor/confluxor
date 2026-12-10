@@ -12,7 +12,8 @@ import time
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
-from artifact import DIGEST, DOMAIN, REVISION, inspect, json_bytes, require, sha
+from artifact import DIGEST, DOMAIN, HASHED_ASSET, REVISION, inspect, json_bytes, require, sha
+from focused import PRIOR_ARTIFACT, PRIOR_REVISION, validate as validate_focused
 from publish import AWS
 from readiness import readiness
 
@@ -53,6 +54,11 @@ def load_candidate(report):
     archive = report / "final-envelope/site.zip"
     artifact = sha(archive.read_bytes())
     inspect(archive.read_bytes(), artifact, revision)
+    focused = report / "focused.json"
+    if focused.exists():
+        receipt = focused.read_bytes()
+        validate_focused(json.loads(receipt), revision, tree, artifact)
+        return revision, artifact, archive, receipt
     proposal_path = WEB / "tests/visual/refined-hybrid-v1-portal/proposal.json"
     proposal = sha(proposal_path.read_bytes())
     require(proposal_path.with_name("owner-approved.sha256").read_text().strip() == proposal,
@@ -73,7 +79,7 @@ def load_candidate(report):
     return revision, artifact, archive, receipt
 
 
-def review(ref, revision, artifact, receipt, *, resume=False):
+def review(ref, revision, artifact, archive, receipt, *, resume=False):
     meta = gh(API)
     owner = gh("user")
     require(meta["private"] and meta["full_name"] == REPOSITORY and owner["id"] == meta["owner"]["id"],
@@ -111,6 +117,22 @@ def review(ref, revision, artifact, receipt, *, resume=False):
                                         ISSUER + ":job_workflow_ref":
                                         f"{REPOSITORY}/.github/workflows/website-delivery.yml@{DELIVERY_SHA}"},
                           "StringLike": {ISSUER + ":sub": expected_subject}}}]}
+    if json.loads(receipt).get("profile"):
+        require(prior["current"] == PRIOR_ARTIFACT or (resume and prior["current"] == artifact),
+                "Focused qualification applies only to the recorded prior deployment")
+        _, previous = inspect(api.load_artifact(PRIOR_ARTIFACT), PRIOR_ARTIFACT, PRIOR_REVISION)
+        _, candidate = inspect(archive.read_bytes(), artifact, revision)
+        changed = {key for key in previous.keys() & candidate.keys() if previous[key] != candidate[key]}
+        expected_pages = {"index.html", "features/index.html", "roadmap/index.html", "docs/index.html"}
+        require(changed == expected_pages and previous.keys() <= candidate.keys(),
+                "Unexpected change to the deployed site files")
+        additions = [HASHED_ASSET.fullmatch(key) for key in candidate.keys() - previous.keys()]
+        require(all(additions) and {match[2] for match in additions} ==
+                {"diagrams/policy-routing.svg", "diagrams/roadmap-v1.png", "diagrams/roadmap-v2.png",
+                 "diagrams/roadmap-v3.png"}, "Unexpected additions to the deployed site")
+        condition = expected_trust["Statement"][0]["Condition"]
+        condition["StringEquals"][ISSUER + ":sub"] = expected_subject[:-40] + revision
+        del condition["StringLike"]
     return {"domain": DOMAIN, "repository": REPOSITORY, "ref": ref, "revision": revision,
             "artifact": artifact, "native_receipt": sha(receipt), "previous": prior["current"],
             "settings": settings, "owner": owner["id"], "account": account,
@@ -162,7 +184,7 @@ def publish(args, revision, artifact, archive, receipt):
     require(DIGEST.fullmatch(args.approve) and sha(args.review.read_bytes()) == args.approve and
             (approved["revision"], approved["artifact"], approved["native_receipt"]) == (revision, artifact, sha(receipt)),
             "Exact publication review and candidate approval are required")
-    current = review(args.ref, revision, artifact, receipt, resume=True)
+    current = review(args.ref, revision, artifact, archive, receipt, resume=True)
     require(current["trust_before"] == approved["trust_after"] and
             all(current[k] == approved[k] for k in ("settings", "owner", "account", "ref", "trust_after")) and
             current["previous"] in (approved["previous"], artifact),
@@ -212,8 +234,9 @@ def main():
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.operation == "review":
             require(not args.review.exists(), "Choose a fresh review file")
-            body = review(args.ref, revision, artifact, receipt)
+            body = review(args.ref, revision, artifact, archive, receipt)
             atomic(args.review, body)
+            atomic(args.review.with_suffix(".trust-before.json"), body["trust_before"])
             atomic(args.review.with_suffix(".trust.json"), body["trust_after"])
             print(f"Review {args.review}\nSHA-256 {sha(args.review.read_bytes())}")
         else:

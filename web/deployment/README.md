@@ -69,6 +69,55 @@ The controller uploads only the approved ZIP and native receipt as private Git b
 
 The worker retains previous content-addressed assets until reviewed cleanup and performs HTTPS verification before committing the new journal. Keep versioned archives and receipt history. The website artifact has no DNS, product release or infrastructure authority.
 
+### Focused routing and roadmap update
+
+This update uses the unchanged website infrastructure and the [previously qualified website](../docs/deployment-receipt-0626f50.md). The focused gate verifies the exact content and test inputs, permits only the documented build-tool advisories for this update, and requires fresh native Chromium results. The publication review compares the candidate with the archived prior ZIP. Only home, features, roadmap and the roadmap summary on the docs page may change, with four new diagram assets.
+
+On the native Apple Silicon Mac, use the clean final revision with its complete Git history, Node and npm from the website prerequisites, and the locked Playwright Chromium installed. Run from the repository root:
+
+```sh
+python3 -B web/deployment/focused.py
+```
+
+Use `focused.py prepare` to run deterministic checks and prepare the exact ZIP without launching a browser. On the same checkout and prepared bytes, `focused.py browser` runs or retries the six real Chromium cases without repeating successful preparation. The browser serves the prepared public build on loopback and checks home, features and roadmap in desktop/light and mobile/dark. All images must decode, pages must fit the viewport, roadmap full-resolution links must serve the expected images, and all six axe scans must report zero violations. Preparation alone cannot seal a candidate. If the revision or build bytes change, prepare again. Private evidence stays in `web/.reports/prelaunch`.
+
+With the website publication toggle closed, run the review command in [Routine content deployment](#routine-content-deployment). Compare the private review digest, exact revision, ZIP, recorded prior release and both trust documents before approval. The review captures the actual current trust and prepares a temporary trust that admits only the reviewed calling revision and immutable reusable workflow. Wait for exact review approval and separate authority to update the website deployment role before applying. With the authorised AWS operator session, compare the live role trust to the captured preimage and use the same reviewed directory:
+
+```sh
+(
+  set -eu
+  role=confluxor-website-deployment-role
+  test "$(shasum -a 256 "$review_dir/update.json" | cut -d ' ' -f 1)" = "$OWNER_APPROVED_REVIEW_SHA256"
+  jq -eS '.trust_before' "$review_dir/update.json" > "$review_dir/before-trust.sorted.json"
+  jq -eS '.trust_after' "$review_dir/update.json" > "$review_dir/temporary-trust.sorted.json"
+  aws iam get-role --role-name "$role" --query Role.AssumeRolePolicyDocument --output json > "$review_dir/live-trust.json"
+  jq -S . "$review_dir/live-trust.json" > "$review_dir/live-trust.sorted.json"
+  cmp "$review_dir/live-trust.sorted.json" "$review_dir/before-trust.sorted.json"
+  aws iam update-assume-role-policy --role-name "$role" --policy-document "file://$review_dir/temporary-trust.sorted.json"
+)
+```
+
+Run the reviewed publish command. It rechecks the temporary trust before dispatch and closes the publication toggle on exit. After live verification, compare the role again and restore the captured trust with the same operator session:
+
+```sh
+(
+  set -eu
+  role=confluxor-website-deployment-role
+  test "$(shasum -a 256 "$review_dir/update.json" | cut -d ' ' -f 1)" = "$OWNER_APPROVED_REVIEW_SHA256"
+  jq -eS '.trust_before' "$review_dir/update.json" > "$review_dir/before-trust.sorted.json"
+  jq -eS '.trust_after' "$review_dir/update.json" > "$review_dir/temporary-trust.sorted.json"
+  aws iam get-role --role-name "$role" --query Role.AssumeRolePolicyDocument --output json > "$review_dir/live-trust.json"
+  jq -S . "$review_dir/live-trust.json" > "$review_dir/live-trust.sorted.json"
+  cmp "$review_dir/live-trust.sorted.json" "$review_dir/temporary-trust.sorted.json"
+  aws iam update-assume-role-policy --role-name "$role" --policy-document "file://$review_dir/before-trust.sorted.json"
+  aws iam get-role --role-name "$role" --query Role.AssumeRolePolicyDocument --output json > "$review_dir/live-trust.json"
+  jq -S . "$review_dir/live-trust.json" > "$review_dir/live-trust.sorted.json"
+  cmp "$review_dir/live-trust.sorted.json" "$review_dir/before-trust.sorted.json"
+)
+```
+
+If dispatch or smoke is interrupted, follow the existing journal recovery procedure and reconcile GitHub run status and the publication toggle before restoring trust. Keep the review, ZIP and receipts private.
+
 ## Rollback and incident recovery
 
 - **Content**. With owner authority, read `control/current.json` from the private archive and inspect the manifest of its `previous` digest. Dispatch `rollback` with that digest, its exact source revision and matching approval text. The controller verifies the immutable archive and checks that it is the recorded previous verified version, restores it, invalidates CloudFront, runs the same HTTPS checks and records the resulting digest. Keep archive versions and old hashed assets for at least the lifetime of cached documents. The default retains them until reviewed administrative cleanup.
