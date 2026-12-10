@@ -48,6 +48,8 @@ The probe selects a separate OpenSSL executable and supplies SNI. Lines 80–99 
 
 ## V07 installation, distribution and onboarding
 
+The [V07 implementation and decision register](../implementation/milestone-v07.md) maps this contract to the practical backlog and records the consolidated owner amendment for review.
+
 Extend R-DST-001–007, R-PLT-001–008, R-T06-004 and R-DEP-001–007. On a clean supported target the native graphical installer provisions secure prerequisites, detects unsupported configurations, uses self-contained .NET where appropriate and manages the native background service. A nontechnical user must complete ordinary installation, first task and diagnostics without Git, shell commands, source builds, manual PostgreSQL or .NET administration, Docker expertise or config edits. First run explicitly selects provider, authentication and funding. Unset funding must never authorize paid work.
 
 Verify automatic upgrade, failure recovery, rollback and uninstall with explicit preserve/delete choices on synthetic data. Verify both choices, a failed upgrade before and after state migration, signed artifact identity, integrity, standalone CLI operation without web assets, SBOM, applicable CBOM, notices, resource permissions and version compatibility. Independently assess each target architecture. Signed distribution, publication credentials and third-party/public publication require separate authority.

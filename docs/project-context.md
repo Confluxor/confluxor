@@ -1,6 +1,10 @@
 # Confluxor project context
 
-V06 and V06.1 are accepted. V06.2 implements the Confluxor technical identity and prepares the private GitHub and website OIDC cutover. Existing acceptance receipts belong to their original commits. [Scope](implementation/milestone-v06-2.md) · [Owner procedure](deployment/v06.2-repository-migration.md)
+V06, V06.1 and V06.2 are formally accepted. V07 starts from
+`ee5e1e4ddf667988bf8a91e6e79eabc00adece44` and prepares versioned private
+artifacts, native install paths and bounded governance history export. Exact
+verification and owner decisions are tracked independently of V08 and public
+release. [V07 handoff](implementation/milestone-v07.md)
 
 Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 

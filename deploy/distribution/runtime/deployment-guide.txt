@@ -1,0 +1,70 @@
+Confluxor native runtime deployment
+==================================
+
+Installation is binary-only. This private trial guide assumes an operator
+provisions the state directory, service identity, HTTPS certificate and key,
+management grants and (for workspaces) PostgreSQL and the trusted client issuer.
+Use the existing product configuration, custody and migration procedures in
+docs/deployment/portable-hosting.md, docs/deployment/portable-postgresql.md
+and deploy/pilot/README.md on the matching private source revision.
+
+Management supports CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND=stdin on POSIX
+using a private supervisor-owned file for the two grant frames. Windows SCM
+requires the supported windows-file backend and its private service-owned
+grant file. Keep all secret values out of environment variables, command
+arguments, installer answers and package files. The public service settings
+identify absolute paths to the TLS chain, private key and private state
+directory. Bind to loopback with the normal management HTTPS listener. Keep
+ADMISSION, DISPATCH and PUBLICATION disabled during installation or maintenance.
+
+macOS user service
+
+Render the bundled management.launch-agent.plist.in with the native published
+Worker executable as the sole program before the manage argument, and with
+the release directory as WorkingDirectory. Use the Aqua launchd session. Set
+the private input, state and TLS paths for the intended account. Keep the
+reviewed plist at ~/Library/LaunchAgents/org.confluxor.management.plist or
+pass its absolute path explicitly to macos-service.sh. Use no root account
+for this profile. macos-service.sh start|stop|restart|status|doctor targets
+the current GUI launchd domain only. For status and doctor, set the same
+CONFLUXOR_MANAGEMENT_PORT and CONFLUXOR_MANAGEMENT_MIN_TLS as the service
+and the absolute public CONFLUXOR_MANAGEMENT_PROBE_CA_PEM, unless the local
+system already trusts the chain. No credentials are required for ready.
+
+Windows service
+
+After preparing the documented Windows private files and service identity,
+register the existing ConfluxorManagement SCM service explicitly with the
+absolute path to the self-contained Confluxor.Worker.exe and manage argument.
+Use Windows Services to start, stop, restart and check the registered service.
+Run Confluxor.Worker.exe ready with the public readiness trust settings to
+verify HTTPS readiness. This package installs no service account or service.
+
+Linux service
+
+The bundled management.service.in is a review template for an operator-owned
+systemd service. Use the self-contained Confluxor.Worker and manage argument
+for ExecStart. Keep the existing non-root service identity and isolation
+controls. Use the service manager for start, stop, restart and status, and the
+Worker ready command for HTTPS readiness. The portable archive does not
+require systemd for foreground use. Use the manager matching the deployment.
+
+Maintenance and removal
+
+Retain the previous verified artifact and configuration. Stop admission and
+check in-flight work and reconciliation before restarting or backing up the
+runtime. Replace only the managed binary directory or upgrade the package.
+Use the packaged database/DatabaseOperations under the separately authorised
+migration identity for schema changes. Never run migrations as an installer
+or service start action. If a binary upgrade fails before schema changes, stop
+the runtime and restore the previous compatible binaries. After a schema
+change, establish compatibility before restarting the former binaries.
+When compatibility is uncertain, retain evidence and restore to a new isolated
+database using the documented backup and recovery procedure.
+
+For removal, stop and unregister the reviewed service, then remove only the
+installed binary package. Keep all database, state, backup, credential, and
+operator-managed configuration locations unless the owner has separately
+approved disposal. On macOS a package receipt alone does not remove files.
+Keep an inventory of the installed paths and follow the private release guide
+for the specific package type.

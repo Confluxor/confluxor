@@ -1,6 +1,8 @@
 # Developer installation
 
-V07 targets native graphical onboarding, self-contained distributions where appropriate and an independently installable engineer CLI. Current installation steps follow below. Planned platform/channel claims and nontechnical acceptance are recorded in the [distribution matrix](audit/v1-qualification-contracts.md#v07-installation-distribution-and-onboarding).
+For the standalone CLI, native installers, portable bundles and runtime service
+setup, see the [private distribution guide](deployment/distribution.md). This
+page covers installation from a source checkout.
 
 On macOS, keep the published runtime configuration beside the app binaries when installing or replacing the Worker, engineer CLI or standalone migrator. Launchd uses the same Worker artifact as manual startup. The portable file-based tools select the outbound .NET 10 TLS backend during startup. [Transport prerequisites](adr/0044-macos-client-transport-initialization.md)
 
@@ -125,7 +127,7 @@ Run each command separately and confirm its outcome before the next. Obtain oper
 | 7 | `bash scripts/postgresql/provision-credentials.sh` | Provision distinct local credentials and verify logins. |
 | 8 | `bash scripts/postgresql/verify-security.sh --mode provisioning` | Verify the configured empty databases. Expect 46 passing assertions. |
 
-Migration 1 must already be applied to test before the live milestone harness can run. The current migrator applies its entire pending embedded catalog, so a fresh test database receives **both** migrations in the next step. In an interactive service-owner session, after authorising **test** migration, use the existing native Keychain lookup directly into the migrator's private stdin. The literals identify the repository's test migration credential purpose. Keep the lookup inside the pipe and the shell free of command tracing. The migrator rejects an absent or malformed credential.
+Migration 1 must already be applied to test before the live milestone harness can run. The current migrator applies its entire pending embedded catalog, so a fresh test database receives all pending embedded migrations in the next step. In an interactive service-owner session, after authorising **test** migration, use the existing native Keychain lookup directly into the migrator's private stdin. The literals identify the repository's test migration credential purpose. Keep the lookup inside the pipe and the shell free of command tracing. The migrator rejects an absent or malformed credential.
 
 ```bash
 (
@@ -207,9 +209,9 @@ branch. The exact protected catalog patch is approved and full local regression 
 Six native hosted targets passed; local database evidence is recorded separately.
 [Current B status](verification/milestone-b.md)
 
-## Planned engineer CLI
+## Engineer CLI and operator tools
 
-The standalone engineer CLI and optional portal are T06 deliverables. The existing probe, smoke CLI and database migrator are operator tools. See the [team delivery sequence](../ROADMAP.md#team-platform-delivery).
+The [engineer CLI](deployment/distribution.md#install-a-client) can connect to an existing installation. The portal is optional. The configuration probe, smoke CLI and database migrator are separate operator tools.
 
 ### V02 reference runtime
 

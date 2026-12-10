@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up Confluxor</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.55 system-ui, sans-serif; }
+  body { margin: 3rem auto; max-width: 44rem; padding: 0 1.25rem; }
+  h1,h2 { line-height: 1.2; }
+  details { border-block-start: 1px solid GrayText; padding-block: 1rem; }
+  summary { cursor: pointer; font-weight: bold; }
+  code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>Set up Confluxor</h1>
+<p>Choose where Confluxor will run. The CLI and the runtime use separate installers.</p>
+<details open>
+<summary>Connect to an existing installation</summary>
+<p>Ask your installation administrator for its HTTPS address and the public CLI sign-in registration. Open the portal address in your browser if they have enabled it. Sign in through the installation’s configured identity provider.</p>
+<p>For the CLI, open your terminal and run <code>confluxor login</code> followed by the registration file path. In the signed-in CLI, run <code>workspace list</code>, select your workspace with <code>workspace WORKSPACE_ID</code>, then run <code>task list</code>.</p>
+<p>If sign-in fails, check the address, registration and workspace membership with your administrator. Keep certificate verification enabled and provide tokens only through the supported sign-in or private stdin flow.</p>
+</details>
+<details>
+<summary>Run a local installation</summary>
+<p>Start with an operator-prepared service profile. It selects the management certificate, private credential delivery, and the optional PostgreSQL and identity configuration. Keep those files, service logs and database outside the installation folder. See the bundled <a href="deployment-guide.txt">native deployment steps</a>.</p>
+<p>For a configured service, start Confluxor using macOS launchd, Windows Services or Linux systemd. Open the optional portal at the HTTPS address in your profile, or connect with the CLI. If readiness fails, check the certificate matches the address, the service account can access the required files, and the configured port is available.</p>
+<h2>Provider and funding</h2>
+<p>After sign-in, use the existing installation administration console to see which provider adapters and credential backends are enabled. Follow the selected adapter’s sign-in or credential custody flow. Use the installation’s funding settings to select an eligible mechanism and set any required ceilings and workspace grants. Until a funding mechanism and its required authority exist, keep inference disabled.</p>
+</details>
+<details>
+<summary>Upgrade or remove Confluxor</summary>
+<p>Stop admission and drain work before shutting down an active runtime. Check the candidate’s SHA-256 digest and schema compatibility. Save a verified backup, stop the service, install the new binaries and check readiness before restoring admission. If startup fails, keep the service stopped and follow the <a href="deployment-guide.txt">recovery steps</a>.</p>
+<p>Stop the service before removing the runtime binaries. Removing the CLI or runtime preserves the service profile, database, state and credentials. Request separate approval before deleting any of those resources.</p>
+</details>
+</main>
+</body>
+</html>

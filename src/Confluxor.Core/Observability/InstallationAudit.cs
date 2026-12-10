@@ -8,3 +8,11 @@ public interface IInstallationAuditReader
 {
     Task<IReadOnlyList<InstallationAuditEvent>> ReadInstallationAuditAsync(Guid deployment, int maximumRows, CancellationToken token);
 }
+
+public sealed record InstallationAuditPage(IReadOnlyList<InstallationAuditEvent> Rows, long? NextBefore);
+
+public interface IInstallationAuditTimelineReader : IInstallationAuditReader
+{
+    /// <summary>Reads one page, keyed by a retained row in the same installation scope.</summary>
+    Task<InstallationAuditPage> ReadInstallationTimelineAsync(Guid deployment, long? before, CancellationToken token);
+}

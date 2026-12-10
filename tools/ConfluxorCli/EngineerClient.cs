@@ -46,7 +46,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
     }
 
     private static bool HasPaginationSuffix(ReadOnlySpan<string> args) =>
-        args.Length >= 4 && args[^2] is "--after" or "--limit" or "--after-version";
+        args.Length >= 4 && args[^2] is "--after" or "--limit" or "--after-version" or "--before";
 
     public void SignIn(string token)
     {
@@ -102,9 +102,19 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (TryReadPoll(args, out var count))
             { poll = count; args = args[..^2]; }
             var paging = new List<string>();
+            string? beforeGovernance = null;
             while (HasPaginationSuffix(args))
             {
                 var name = args[^2]; var value = args[^1];
+                if (name == "--before")
+                {
+                    if (beforeGovernance != null || !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture,
+                        out var before) || before <= 0)
+                        return Emit("invalid-pagination", 400, null, json);
+                    beforeGovernance = before.ToString(CultureInfo.InvariantCulture);
+                    args = args[..^2];
+                    continue;
+                }
                 var field = name=="--after-version" ? "afterVersion" : name[2..];
                 if (name=="--after-version" && !long.TryParse(value,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out _) ||
                     name == "--after" && !Id(value, out _) || name == "--limit" &&
@@ -115,6 +125,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             }
             if (workspace == Guid.Empty && !AllowsWorkspaceFreeCommand(args))
                 return Emit("workspace-required", 400, null, json);
+            if (beforeGovernance != null && args is not ["platform", "governance" or "governance-decisions"])
+                return Emit("invalid-pagination", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
                 item.StartsWith("after=",StringComparison.Ordinal) && runEvents)) return Emit("invalid-pagination",400,null,json);
@@ -497,6 +509,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             }
             if (paging.Count > 0) path += "?" + string.Join("&", paging);
             // Poll only read operations; never repeat a mutation after uncertainty.
+            if (beforeGovernance != null) path += "?before=" + beforeGovernance;
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(60));

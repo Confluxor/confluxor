@@ -66,7 +66,8 @@ internal sealed partial class InstallationManagementApi
     internal sealed record Current(string Revision, IReadOnlySet<Entry> Grants, Guid Activation = default);
     internal sealed record Decision(Guid Request, string Rule, string Outcome, DateTimeOffset ObservedAtUtc, string? PolicyDigest, string? ArtifactDigest);
     internal sealed record FoundationalRules(int PolicyVersion, GuardrailInfo[] Rules);
-    internal sealed record RecentDecisions(Decision[] Decisions, bool HasMore, string Source);
+    internal sealed record RecentDecisions(Decision[] Decisions, bool HasMore, string Source,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextBefore = null);
     internal sealed record Grant(string Operation, string Scope, string Revision);
     internal sealed record Capabilities(Guid Principal, string IdentityKind, int AuthorizationVersion, Grant[] InstallationGrants, Guid? Workspace);
     internal sealed record StopPolicy(string Owner, string Revision, bool AdmissionEnabled, bool DispatchEnabled, bool PublicationEnabled,
@@ -253,8 +254,17 @@ internal sealed partial class InstallationManagementApi
             }
             var after = Guid.Empty;
             var limit = 50;
+            long? beforeAudit = null;
+            if (operation == Audit && !foundational && context.Request.Query.Count != 0)
+            {
+                if (context.Request.Query.Count != 1 || !context.Request.Query.TryGetValue("before", out var cursor) ||
+                    cursor.Count != 1 || !long.TryParse(cursor[0], System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var before) || before <= 0)
+                    return Results.BadRequest();
+                beforeAudit = before;
+            }
             if (operation == Finance ? !FundingPageParameters(context.Request.Query, out after, out limit) :
-                !readModelQualification && context.Request.Query.Count != 0)
+                !readModelQualification && beforeAudit is null && context.Request.Query.Count != 0)
                 return Results.BadRequest();
             var deployment = config.Deployment.GetValueOrDefault();
             try
@@ -419,9 +429,19 @@ internal sealed partial class InstallationManagementApi
                 if (operation == Audit && !foundational)
                 {
                     if (journal is not IInstallationAuditReader reader) return Results.StatusCode(503);
-                    var records = await reader.ReadInstallationAuditAsync(deployment, 101, context.RequestAborted);
+                    if (beforeAudit is not null && reader is not IInstallationAuditTimelineReader) return Results.StatusCode(503);
+                    IReadOnlyList<InstallationAuditEvent> records;
+                    string? next = null;
+                    if (reader is IInstallationAuditTimelineReader timeline)
+                    {
+                        var page = await timeline.ReadInstallationTimelineAsync(deployment, beforeAudit, context.RequestAborted);
+                        records = page.Rows;
+                        next = page.NextBefore?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    else
+                        records = await reader.ReadInstallationAuditAsync(deployment, 101, context.RequestAborted);
                     audit = new(records.Take(100).Select(row => new Decision(row.Request, row.Rule.ToString(), row.Outcome.ToString(),
-                        row.ObservedAtUtc, row.PolicyDigest, row.ArtifactDigest)).ToArray(), records.Count > 100, "retained-operational-events");
+                        row.ObservedAtUtc, row.PolicyDigest, row.ArtifactDigest)).ToArray(), records.Count > 100, "retained-operational-events", next);
                 }
                 var status = 200;
                 byte[]? lifecyclePayload = null;

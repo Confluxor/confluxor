@@ -1,5 +1,10 @@
 # Changelog
 
+## V07 private packaging candidate
+
+- Stage self-contained engineer CLI and runtime releases, include native package definitions, and provide installed onboarding and separate service lifecycle guidance.
+- Page the retained installation governance journal and export authorized redacted governance pages from both clients. [V07 scope](docs/implementation/milestone-v07.md)
+
 ## V06.2 technical identity
 
 - Rename current .NET, CLI, portal, environment, deployment and telemetry identities to Confluxor. Retain database migration identities, persisted compatibility and original qualification receipts. [V06.2 scope](docs/implementation/milestone-v06-2.md)

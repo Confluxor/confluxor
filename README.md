@@ -1,6 +1,6 @@
 # Confluxor
 
-[Start Here](#start-here) · V06 and V06.1 are accepted. V06.2 changes the technical product identity to Confluxor. Repository and website OIDC cutover require owner acceptance. [V06.2 scope and compatibility](docs/implementation/milestone-v06-2.md)
+[Start Here](#start-here) · V06, V06.1 and V06.2 are accepted. V07 prepares private versioned CLI, runtime and native installation artifacts. [Distribution and evidence](docs/deployment/distribution.md)
 
 The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and provider evidence, and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
 A separately granted installation incident view reports active incidents and evaluation coverage through the Admin console and CLI. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
@@ -115,6 +115,13 @@ The overnight checkpoint added effect-time identity rechecks, optional Windows C
 - [Licence](#licence)
 
 ## Start Here
+
+For an existing Confluxor installation, use the private self-contained CLI
+package and the administrator's public sign-in registration. For a local
+runtime, install the separate runtime package and open its onboarding guide.
+[Installation and upgrade paths](docs/deployment/distribution.md)
+
+### Develop from source
 
 The management worker accepts source proposals, runs trusted checks and dispatches independent review. Qualified deployments can grant local, entitlement, metered or prepaid inference per engineering stage. The API, portal and CLI expose the stage graph with separate planned and scheduled funding. [V03 implementation and limitations](docs/implementation/milestone-v03.md) The native macOS profile retains its personal subscription-first preference. Real-model acceptance is outstanding. [Engineering configuration](deploy/engineering/README.md) · [V02.8 evidence](docs/implementation/milestone-v02-8.md) · [Verification setup](docs/verification/browser-dependencies.md)
 

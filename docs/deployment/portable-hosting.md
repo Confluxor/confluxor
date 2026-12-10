@@ -2,6 +2,10 @@
 
 ## Native operation
 
+For the self-contained V07 payload and native installer paths, use the
+[private distribution guide](distribution.md). The SDK instructions below
+are for a source checkout.
+
 The .NET solution and the configuration probe use portable runtime APIs.
 Use an SDK and runtime built for the host architecture. Portable probe and policy suites passed on native macOS, Linux and Windows
 ARM64/x64. ARM64 macOS retains the full reference regression. [P acceptance](../verification/milestone-p-closure.md).

@@ -1589,3 +1589,20 @@ flowchart LR
     Observe --> Receipt[Confirmed private observation]
     Receipt --> Epoch
 ```
+
+## V07 installed clients and runtime
+
+```mermaid
+flowchart LR
+  Source[Exact private source commit] --> Build[Per-platform packaging]
+  Build --> CLI[Self-contained engineer CLI]
+  Build --> Worker[Self-contained Worker and migration tools]
+  Build --> Portal[Optional portal assets]
+  Build --> Inventory[Checksums and resolved inventories]
+  Service[Operator-configured supervisor] --> Worker
+  Operator[Operator-owned credentials, configuration and state] --> Service
+  CLI --> API[Management HTTPS API]
+  Portal --> API
+  Worker --> API
+  API --> Journal[Existing authorized governance journal projection]
+```

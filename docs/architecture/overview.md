@@ -505,3 +505,13 @@ writer or credential generation can change. [Deployment topology and boundaries]
 ## Installed model evidence
 
 The optional gateway model-review profile binds launch to an independently approved exact installed model. Its qualification artifact and the model catalogue keep separate revisions and enforcement boundaries. Local gateway credential custody can be independently verified through a dedicated management grant. [Qualification and boundary diagram](../frontend/v06.1/provider-model-qualification.md)
+
+## Private V07 distribution
+
+The self-contained CLI and Worker are published independently per runtime
+identifier. Archive, native installer and package-manager metadata are outer
+delivery concerns. The configuration probe and separate migrator ship with
+the Worker. The optional portal uses the same management API as the CLI.
+A package installer writes the program files. The operator and existing host
+service own configuration, credentials, readiness and runtime state.
+[Artifact and host boundaries](diagrams.md#v07-installed-clients-and-runtime)

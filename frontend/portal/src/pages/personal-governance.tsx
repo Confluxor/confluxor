@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { utcTimestamp, ApiError, query, record, rows, sameId, uuid, workspacePath } from '../api';
+import { downloadGovernancePage } from './governance-download';
 import { useRead, useScope } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 
@@ -37,6 +38,10 @@ export function PersonalGovernance({task,run}:{task:string;run:string}) {
       {page.entries.length ? <Table caption="Personal decisions for this run" data={page.entries}
         columns={[{key:'request',title:'Request ID'},{key:'rule'},{key:'outcome'},{key:'observedAtUtc',title:'Observed at (UTC)'}]}/> :
         <p>No matching decisions remain in the operational window on this page.</p>}
+      <button type="button" disabled={result.isFetching} onClick={() => downloadGovernancePage('run-governance.json', {
+        workspace,task,run,rows:page.entries,coverage:'operational-window-personal-run-decisions',
+        suppression:'unattributed-and-other-recipients-excluded',watermark:page.watermark,nextAfter:page.next,
+      })}>Download decisions JSON</button>
       <button type="button" disabled={!after} onClick={() => setAfter(undefined)}>First decisions</button>
       <button type="button" disabled={!page.next} onClick={() => { if (page.next) setAfter(page.next); }}>Next decisions</button>
     </>}

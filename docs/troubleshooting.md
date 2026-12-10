@@ -656,3 +656,13 @@ and credential epoch. The coordinator can refuse the write while rotation
 owns its lock. If a write may already have reached the service, its recorded
 outcome remains unconfirmed and the connection is closed.
 [Work-source transport](verification/v06-work-source-invocation.md)
+
+## Private artifact installation
+
+Extract the whole matching CLI or runtime bundle. A missing sidecar runtime,
+wrong CPU architecture or wrong inherited PATH can prevent startup. Invoke the
+actual executable by absolute path and compare its version and SHA-256 to the
+private candidate inventory. Leave TLS validation enabled when diagnosing sign-in
+and use the same public trust anchor and port as the configured service for its
+readiness test. If an upgrade fails, keep admission disabled and use the retained
+compatible binary and recovery steps. [Private installation and recovery](deployment/distribution.md)
