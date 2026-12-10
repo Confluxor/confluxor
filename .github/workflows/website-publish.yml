@@ -35,7 +35,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    uses: mmeshref/orchestrix/.github/workflows/website-delivery.yml@de5157e9ebb2c6d99055677a1144139f3efa0fcc
+    uses: mmeshref/orchestrix/.github/workflows/website-delivery.yml@a264c4954e037d6842030a5693e3b1c6ef741489
     with:
       operation: ${{ inputs.operation }}
       revision: ${{ inputs.revision }}
