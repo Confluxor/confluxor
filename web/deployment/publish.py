@@ -221,7 +221,7 @@ def dispatch(api, action, revision, digest, public_check, edge_check, payload=No
 def authorize_dispatch(env, event, action, revision, digest):
     """Guard the live entry point; AWS separately verifies the signed job identity."""
     require(env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("GITHUB_REPOSITORY") == "mmeshref/orchestrix"
+            and env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("GITHUB_REPOSITORY") == "mmeshref/confluxor"
             and env.get("GITHUB_ACTOR") == env.get("GITHUB_TRIGGERING_ACTOR") == "mmeshref"
             and env.get("GITHUB_ACTOR_ID") == env.get("GITHUB_REPOSITORY_OWNER_ID")
             and env.get("GITHUB_ACTOR_ID", "").isdigit(), "Fresh owner dispatch required")

@@ -24,7 +24,7 @@ REQUIRED_ASSETS = {"site.js", "countdown.js", "mark.svg", "images/share.png"}
 HASHED_ASSET = re.compile(r"assets/([0-9a-f]{64})/(.+)")
 CSS = re.compile(r"_astro/[A-Za-z0-9_.-]+\.[A-Za-z0-9_-]+\.css")
 ASSET = re.compile(r"(?:(?:diagrams|images)/[A-Za-z0-9_-]+\.(?:svg|png)|(?:mark(?:-[a-z0-9-]+)?\.svg|(?:site|countdown)(?:[.-][a-zA-Z0-9-]+)*\.(?:mjs|js)))")
-PRIVATE = re.compile(rb"github\.com[/:]mmeshref/orchestrix|api\.github\.com/repos/mmeshref|ghcr\.io/mmeshref|(?:/Users/|/private/tmp/|/home/|/var/folders/)|-----BEGIN [A-Z ]*PRIVATE KEY|(?:AKIA|ASIA)[A-Z0-9]{16}|github_pat_|gh[pousr]_[A-Za-z0-9]{30,}|private-v1-autonomous|docs/(?:audit|verification|development)/|\.tfstate\b|git clone |brew install orchestrix|docker pull |dotnet run --project", re.I)
+PRIVATE = re.compile(rb"github\.com[/:]mmeshref/(?:orchestrix|confluxor)|api\.github\.com/repos/mmeshref|ghcr\.io/mmeshref|(?:/Users/|/private/tmp/|/home/|/var/folders/)|-----BEGIN [A-Z ]*PRIVATE KEY|(?:AKIA|ASIA)[A-Z0-9]{16}|github_pat_|gh[pousr]_[A-Za-z0-9]{30,}|private-v1-autonomous|docs/(?:audit|verification|development)/|\.tfstate\b|git clone |brew install (?:orchestrix|confluxor)|docker pull |dotnet run --project", re.I)
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
          ".xml": "application/xml; charset=utf-8", ".txt": "text/plain; charset=utf-8",
