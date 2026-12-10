@@ -1,5 +1,9 @@
 # V06.1 verification and troubleshooting
 
+## V1 portal browser scope
+
+Mandatory portal verification selects Chromium, desktop WebKit and the mobile WebKit profile. The native prerequisite and optional browser-install flag cover Chromium and WebKit. Firefox remains an optional compatibility project. Earlier receipts retain their original coverage and outcomes. [Binding V1 scope](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope)
+
 ## Original frontend handoff
 
 Use a clean checkout of the delivered frontend commit and a normal native terminal on macOS ARM64 or a supported Linux host. Use .NET 10, Node 24 or 26, Python 3.12 or newer, OpenSSL, Git and PostgreSQL 17 with its private cluster utilities on PATH. Select the PostgreSQL tools already installed on the host. On the reference Mac they can be selected with `PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` if that directory exists.
@@ -21,7 +25,7 @@ On the original frontend handoff the command selects four Worker browser journey
 | Profile | Scope |
 | --- | --- |
 | `fast` | Lint, inventory, production build, unit and component suite, coverage by module, asset budgets |
-| Native browser workloads | Chromium UI, Firefox and WebKit critical assertions, mobile, security, accessibility, visual capture and comparison, timing |
+| Native browser workloads | Chromium UI, WebKit critical assertions, mobile WebKit, security, accessibility, visual capture and comparison, timing |
 | Native Worker workloads | Four Worker browser journeys in the original handoff or ten in integrated acceptance, plus one separate headless journey and static-hosting checks |
 | `full` | Local source checks and browser discovery, with execution recorded as environmentally blocked |
 | `headless` | Independently invoked Worker and CLI with a disposable database, when native PostgreSQL prerequisites are available |
