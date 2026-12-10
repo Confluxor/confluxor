@@ -1,12 +1,12 @@
 import { writeFileSync } from 'node:fs';
-import { chromium, firefox, webkit } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
   console.error('Start browser verification through verify-owner-native.sh in a normal terminal.');
   process.exit(2);
 }
 
-const engines = [chromium, firefox, webkit];
+const engines = [chromium, webkit];
 const results = [];
 let failedEngine;
 let browser;

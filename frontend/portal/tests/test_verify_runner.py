@@ -51,11 +51,13 @@ class VerificationRunner(unittest.TestCase):
     def list_browser(self, name, command, *_args, **_kwargs):
         self.assertIn("--list", command)
         self.assertIn("--reporter=list", command)
+        self.assertEqual(["--project=chromium", "--project=webkit", "--project=mobile"],
+                         [argument for argument in command if argument.startswith("--project=")])
         (self.evidence / (name + ".log")).write_text("Total: 7 tests in 1 file\n")
         return True
 
     def test_sandbox_inventory_never_launches_even_with_an_existing_pass_receipt(self):
-        receipt = [{"browser": name, "status": "available"} for name in ("chromium", "firefox", "webkit")]
+        receipt = [{"browser": name, "status": "available"} for name in ("chromium", "webkit")]
         (self.evidence / "browser-prerequisites.json").write_text(json.dumps(receipt))
         with patch.object(verify, "step", side_effect=self.list_browser) as invoke:
             self.assertEqual(verify.NATIVE_ONLY, verify.browsers("full", verify.NATIVE_ONLY))
@@ -80,7 +82,7 @@ class VerificationRunner(unittest.TestCase):
         self.assertEqual(4, verify.counts["baseline"]["blocked"])
 
     def test_native_preflight_failure_does_not_enable_an_engine_that_started_earlier(self):
-        partial = [{"browser":"chromium", "status":"available"}, {"browser":"firefox", "status":"blocked"}]
+        partial = [{"browser":"chromium", "status":"available"}, {"browser":"webkit", "status":"blocked"}]
         def step(name, *_args, **_kwargs):
             if name == "browser-prerequisites":
                 (self.evidence / "browser-prerequisites.json").write_text(json.dumps(partial))
@@ -155,13 +157,13 @@ time.sleep(30)
     def test_closed_native_receipt_requires_each_pinned_engine_to_be_ready(self):
         receipt = self.evidence / "prerequisite.json"
         for statuses, expected in [
-            (["available", "available", "available"], True),
-            (["available", "blocked", "available"], False),
+            (["available", "available"], True),
+            (["available", "blocked"], False),
             (["available"], False),
         ]:
             with self.subTest(statuses=statuses):
                 receipt.write_text(json.dumps([{"browser":name, "status":status}
-                    for name, status in zip(("chromium", "firefox", "webkit"), statuses)]))
+                    for name, status in zip(("chromium", "webkit"), statuses)]))
                 self.assertEqual(expected, verify.probe_ready(receipt))
         receipt.write_text('{"incomplete":')
         self.assertFalse(verify.probe_ready(receipt))

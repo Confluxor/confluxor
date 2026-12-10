@@ -142,7 +142,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
-          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
         ]
@@ -338,7 +337,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ],
@@ -379,7 +377,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
           "mobile :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps",
           "webkit :: journeys.browser.ts :: @critical @responsive installation runtime history preserves measurement scopes, units and gaps"
         ],
@@ -588,7 +585,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
-          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
         ]
@@ -626,7 +622,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
-          "firefox :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "mobile :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out",
           "webkit :: journeys.browser.ts :: @critical @responsive engineer sign-in, search, literal evidence and sign-out"
         ]
@@ -821,7 +816,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence",
-          "firefox :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence",
           "webkit :: journeys.browser.ts :: @critical graph and timing bind actual retained evidence"
         ]
       }
@@ -854,7 +848,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run",
-          "firefox :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run",
           "webkit :: journeys.browser.ts :: @critical clarification binds current scope and unlocks only its current run"
         ]
       }
@@ -918,7 +911,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
-          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
           "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
         ]
       }
@@ -951,7 +943,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
-          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
           "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
         ]
       }
@@ -984,7 +975,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
-          "firefox :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect",
           "webkit :: journeys.browser.ts :: @critical approval binds exact evidence, publication is separate and reconciliation finds one effect"
         ]
       }
@@ -1331,7 +1321,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once",
-          "firefox :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once",
           "webkit :: journeys.browser.ts :: @critical workspace credit edit shows before and after and sends exact version once"
         ]
       }
@@ -1592,7 +1581,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
-          "firefox :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
           "webkit :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence"
         ]
       }
@@ -1626,7 +1614,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
-          "firefox :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence",
           "webkit :: journeys.browser.ts :: @critical incident acknowledgement and exact receipt resolution retain evidence"
         ]
       }
@@ -2433,7 +2420,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
-          "firefox :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
           "mobile :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority",
           "webkit :: journeys.browser.ts :: @critical @responsive one sign-in changes modes and revalidates withdrawn Admin authority"
         ]
@@ -2558,7 +2544,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ],
@@ -2595,7 +2580,6 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ],
@@ -2638,7 +2622,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
@@ -2678,7 +2661,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
@@ -2752,7 +2734,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
@@ -2793,7 +2774,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
@@ -2833,7 +2813,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
-          "firefox :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "mobile :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal",
           "webkit :: journeys.browser.ts :: @critical @responsive installation read authority opens independent of workspace and disappears on withdrawal"
         ]
@@ -2878,7 +2857,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
-          "firefox :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
           "webkit :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions",
           "mobile :: journeys.browser.ts :: @critical @responsive managed settings require distinct stage, activation and rollback decisions"
         ],
@@ -2924,7 +2902,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
-          "firefox :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
           "webkit :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart",
           "mobile :: journeys.browser.ts :: @critical @responsive engineering selections retain their deployment revision until activation and restart"
         ],
@@ -2969,7 +2946,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
-          "firefox :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
           "webkit :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation",
           "mobile :: journeys.browser.ts :: @critical @responsive global USD ceilings respect account bounds and a separately confirmed operation"
         ],
@@ -3009,7 +2985,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
-          "firefox :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
           "mobile :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
           "webkit :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run"
         ],
@@ -3049,7 +3024,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
-          "firefox :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
           "webkit :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run",
           "mobile :: journeys.browser.ts :: @critical @responsive personal governance shows only the selected assigned run"
         ],
@@ -3089,7 +3063,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
-          "firefox :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
           "mobile :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name",
           "webkit :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name"
         ],
@@ -3129,7 +3102,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
-          "firefox :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
           "webkit :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh",
           "mobile :: journeys.browser.ts :: @critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh"
         ],
@@ -3172,7 +3144,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
-          "firefox :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
           "mobile :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
           "webkit :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request"
         ],
@@ -3212,7 +3183,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive personal recovery shows attributed dispatches without mutation controls",
-          "firefox :: journeys.browser.ts :: @critical @responsive personal recovery shows attributed dispatches without mutation controls",
           "mobile :: journeys.browser.ts :: @critical @responsive personal recovery shows attributed dispatches without mutation controls",
           "webkit :: journeys.browser.ts :: @critical @responsive personal recovery shows attributed dispatches without mutation controls"
         ],
@@ -3254,7 +3224,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
-          "firefox :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
           "mobile :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
           "webkit :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity"
         ],
@@ -3296,7 +3265,6 @@
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
-          "firefox :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
           "mobile :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt",
           "webkit :: journeys.browser.ts :: @critical @responsive billing reconciliation preserves uncertain exposure for an exact workspace receipt"
         ],

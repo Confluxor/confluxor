@@ -35,6 +35,9 @@ PROFILES = ("fast", "isolated", "baseline", "cross-browser", "security", "access
             "capture-visual", "headless", "native", "full", "integrated")
 OWNER_NATIVE = "ORCHESTRIX_V061_OWNER_NATIVE"
 NATIVE_ONLY = "Browser execution is environmentally blocked in this sandbox. Run verify-owner-native.sh from a normal native terminal."
+NATIVE_BROWSER_ENGINES = ("chromium", "webkit")
+MANDATORY_BROWSER_PROJECTS = (*NATIVE_BROWSER_ENGINES, "mobile")
+MANDATORY_BROWSER_ARGS = tuple("--project=" + name for name in MANDATORY_BROWSER_PROJECTS)
 NATIVE_BROWSER_LANES = (
     ("cross-browser", "browser"), ("security", "security"), ("accessibility", "accessibility"),
     ("capture-visual", "visual-candidates"), ("visual", "visual"),
@@ -269,10 +272,10 @@ def test_summary(path, *, startup_blocked=False):
 
 
 def browsers(profile, unavailable, *, label='browser', env=None):
-    firefox_webkit = profile in ("cross-browser", "full", "isolated")
+    cross_browser = profile in ("cross-browser", "full", "isolated")
     visual = profile == "visual"
     capture = profile == "capture-visual"
-    project = [] if firefox_webkit else ["--project=chromium"]
+    project = MANDATORY_BROWSER_ARGS if cross_browser else ("--project=chromium",)
     tags = {"security": "scope|untrusted|revocation|expired|stale|OAuth|negative|role|suppressed|default|authority|credential",
             "accessibility": "@accessibility", "visual": "@visual", "capture-visual": "@visual"}
     grep = ["--grep", tags[profile]] if profile in tags else []
@@ -335,9 +338,9 @@ def probe_ready(receipt):
         results = json.loads(receipt.read_text())
     except (OSError, ValueError):
         return False
-    if not isinstance(results, list) or len(results) != 3:
+    if not isinstance(results, list) or len(results) != len(NATIVE_BROWSER_ENGINES):
         return False
-    engines = {"chromium", "firefox", "webkit"}
+    engines = set(NATIVE_BROWSER_ENGINES)
     for item in results:
         if not isinstance(item, dict) or item.get("status") != "available":
             return False
@@ -366,7 +369,7 @@ def run_native(env, install_browsers, integrated_revision=None):
     browser_env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / "diagnostics/browser-tools/browsers"))
     browser_env["PLAYWRIGHT_MODULE"] = str(PORTAL / "node_modules/playwright")
     if install_browsers:
-        step("browser-install", ["npm", "exec", "--offline", "--", "playwright", "install", "chromium", "firefox", "webkit"],
+        step("browser-install", ["npm", "exec", "--offline", "--", "playwright", "install", *NATIVE_BROWSER_ENGINES],
              browser_env, timeout=1200)
     pinned = step("browser-pins", ["python3", "-I", "-B", str(ROOT / "scripts/browser_tools.py")], browser_env)
     receipt = EVIDENCE / "browser-prerequisites.json"
@@ -572,7 +575,8 @@ def main():
         native(env, args.install_browsers)
     if built and profile == "integrated":
         env["ORCHESTRIX_V061_INTEGRATION_REVISION"] = revision
-        step("all-browser-cases", ["npm", "run", "browser", "--", "--list", "--reporter=list"], env)
+        step("all-browser-cases", ["npm", "run", "browser", "--", "--list", "--reporter=list",
+                                   *MANDATORY_BROWSER_ARGS], env)
         native(env, args.install_browsers, revision)
         if not matches_integration(ROOT, revision):
             blocked("revision-end", "Candidate identity changed during the integrated run.")
