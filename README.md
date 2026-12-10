@@ -1,53 +1,5 @@
 # Confluxor
 
-[Start Here](#start-here) · V06 and V06.1 are accepted. V06.2 changes the technical product identity to Confluxor. Repository and website OIDC cutover require owner acceptance. [V06.2 scope and compatibility](docs/implementation/milestone-v06-2.md)
-
-The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and provider evidence, and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
-A separately granted installation incident view reports active incidents and evaluation coverage through the Admin console and CLI. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
-Installation administrators with a dedicated grant can also read local diagnostic queue totals through the Admin console or `confluxor platform queue`. [Queue contract](docs/frontend/v06.1/installation-queue.md)
-Use the headless CLI before workspace selection for installation cohort quality and drift, approved telemetry profiles and separately granted provider evidence. Exact native acceptance remains open. [Installation evaluation](docs/frontend/v06.1/installation-evaluation.md)
-Installation reads recheck the current transport credential epoch before returning protected data. [Installation authority](docs/frontend/v06.1/integrated-management.md#installation-reads)
-The separately granted Admin trust read reports the installed identity policy, verified request transport and optional retained access counters. [Trust contract](docs/frontend/v06.1/installation-trust.md)
-The Admin console and CLI can declare and activate one approved provider registration at a time for Worker restart. [Provider registrations](docs/frontend/v06.1/provider-registration.md)
-Installation administrators can validate and select approved provider and model configurations for the next Worker start. [Enrolled provider configuration](docs/frontend/v06.1/provider-configuration.md)
-Admin and the CLI expose separately granted local provider custody verification, versioned model discovery and on-demand qualification of exact installed models. [Model qualifications](docs/frontend/v06.1/provider-model-qualification.md)
-Clarification and backlog reads use current workspace authority and source freshness at response handoff. [Verification](docs/verification/v06-clarification-backlog-delivery.md)
-GitHub and Jira sync can use a pinned hybrid HTTPS bridge with current authority through the request write. [Transport settings](docs/deployment/v06-approved-mechanisms.md#https-and-the-management-hop)
-An installation can grant a linked human permission to create a named team workspace from Admin or the headless CLI. [Team workspace authority](docs/frontend/v06.1/team-workspace-creation.md)
-A workspace Administrator with the matching installation grant can delegate a member's read of effective provider eligibility. [Recipient scope](docs/frontend/v06.1/workspace-provider-delegations.md)
-An installation can delegate provider eligibility to workspace administrators. The scheduler orders supported adapter and transport handoffs against current workspace restrictions and membership. Native concurrency qualification remains open. [Workspace provider policy](docs/frontend/v06.1/workspace-provider-policy.md)
-
-Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](docs/verification/v06-residual-closure.md#published-draft-receipt-handoff)
-Stock draft publication checks current authority at repository reads and independently verifies exact Git evidence at publication effects. Both acknowledgement-loss cases passed on the reference Mac at qualification `c42e456cdc77`. [Publication evidence](docs/verification/v06-native-closure-progress.md#stock-publication-remediation)
-
-Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](docs/verification/v06-workspace-mutation-commit.md)
-
-The PostgreSQL workspace response journal now retains the allowed and completed handoff evidence together after the full body is sent. The installed refusal-receipt test passed at `c42e456cdc77`. [Verification](docs/verification/v06-residual-closure.md#completed-workspace-response-evidence)
-
-Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](docs/verification/v06-report-mutation-receipts.md)
-
-The V06 follow-up repairs Git scratch recovery in reflection-disabled hosts and adds NTFS archive sets, exact credential artifact admission and continuation evidence. The supported V1 configurations require final integrated qualification. [Current evidence](docs/verification/v06-native-closure-progress.md)
-
-The V06 candidate adds selectable hybrid HTTPS and ingress, a supervised hybrid SSH profile, scoped governance receipts and archive/credential epochs. Native failures and the four remaining partial requirements are tracked separately. [Candidate evidence](docs/verification/v06-final-candidate.md) · [Deployment options](docs/deployment/v06-approved-mechanisms.md)
-
-An optional POSIX provider cutover retires one local credential version and requires separate upstream denial evidence. [Provider withdrawal](docs/verification/v06-provider-credential-withdrawal.md)
-
-The optional POSIX management TLS cutover verifies listener drain and replacement trust before activation or rollback. Synthetic loopback TLS passed. Installed Worker HTTPS qualification remains open. [Deployment procedure](docs/deployment/management-tls-cutover.md)
-
-Managed POSIX OIDC uses the stock identity verifier to check credential withdrawal and retain approved revocations across activation and rollback. A linked non-owner principal can be withdrawn without changing the approved profile. External issuer and installed HTTPS qualification remain open. [OIDC cutover](docs/deployment/management-oidc-cutover.md)
-
-V06 adds durable trusted Git and artifact recovery, qualified late provider settlement and branch-only publication continuation. The adopted Mac publication cases stopped before readiness on the proxy restarts. Native recovery qualification and V06 private integration remain open. [V06 recovery evidence](docs/verification/v06-execution-recovery-completion.md)
-
-V06 adds cutoff-bound workspace recovery, current-authority rechecks, bounded engineering drain and exact publication reconciliation after uncertain database commits. The reference Mac passed both GUI and explicit user/Background Worker lifecycles. Native commit fault injection and independent qualification remain open. [V06 residual evidence](docs/verification/v06-residual-closure.md)
-
-The reference Mac passed joined pilot restore, reporting server and the original installed reporting parity journey at the adopted V06 Batch 2 revision. The minimal macOS Background probe passed at that checkpoint. Windows can select Hyper-V isolated executable checks and an encrypted cutoff procedure. Native qualification of the complete Windows profiles remains open. [Batch 2 continuation](docs/verification/v06-batch2-continuation.md)
-
-The V06 focused closure adds durable guardrail replay evidence, a bounded installed prepaid diagnostic and private NTFS candidate-file handling. The owner’s reference Mac verified the original restoration and installed prepaid-only journeys at `8dad2175`. Both additive guardrail authority cases subsequently passed on the reference Mac at `35081cf`. The owner adopted the eight-entry registration expansion and obtained scoped passes for 43 suites across two revisions. The product now selects Network.framework for macOS .NET 10 outbound TLS. [Transport configuration and evidence](docs/verification/v06-implementation-closure.md#product-completion-batch-1) Full platform and exact-candidate qualification remain open. [V06 closure ledger](docs/verification/v06-implementation-closure.md)
-
-V06 development adds scoped database reads, authenticated backup recovery and a private TLS workspace ingress verified on both Linux architectures. A synthetic single-account S3 run verified exact-version integrity and encrypted recovery. Private integration remains pending. Definitive Object Lock attribution and independent organizational custody remain public-release blockers. [V06 report and requirement dispositions](docs/implementation/milestone-v06.md) · [Governance journal coverage](docs/audit/v06-governance-event-coverage.md)
-
-V06 adds private NTFS credential delivery for unattended Windows PostgreSQL and early owner revocation for the isolated diagnostic exception. Native Windows database qualification, Intel macOS qualification and exact-candidate regression remain open. [Current V06 gates](docs/audit/v06-requirement-dispositions.md)
-
 V04.1 and V05 are integrated for private development. Mandatory performance qualification and complete exact-revision V05 cumulative qualification remain outstanding before public release. [Private integration decision and release blockers](docs/verification/overnight-performance.md#v05-private-integration-decision)
 
 
@@ -85,10 +37,8 @@ checks, queue benchmarks, recovery and private release gates.
 [Milestone I](docs/implementation/milestone-i.md) drafts opt-in task telemetry
 over G and typed cost, quality and drift projections for supplied evidence.
 [CORE](docs/implementation/milestone-core.md) integrated governed scheduling,
-durable clarification and opt-in direct API identity. The Worker rechecks the
-current recipient before disclosing self identity and requires the existing
-decision journal in governed deployments. [Identity API](docs/implementation/milestone-core.md#direct-management-api)
-The [integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
+durable clarification and opt-in direct API identity. The
+[integrated T01](docs/project-context.md#t02-draft-checkpoint) adds workspace
 membership, client allowlists and revocation checks within its accepted scope.
 [T02](docs/implementation/milestone-t02.md) drafts an optional server-side
 Jira and GitHub backlog. [T03](docs/implementation/milestone-t03.md) integrates
@@ -101,8 +51,6 @@ containment, catalog composition and live paid inference remain gated.
 and disposable PostgreSQL acceptance; hosted draft publication remains unverified.
 [T06 clients](docs/verification/t06-clients.md) have scoped local acceptance: a separately
 installable [engineer CLI](tools/ConfluxorCli/README.md) and optional team portal.
-
-The overnight checkpoint added effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Its recorded tally was five partial requirements. [Overnight verification](docs/verification/v06-overnight.md)
 
 ## Table of Contents
 
@@ -175,8 +123,6 @@ These rules describe the intended system. A capability is ready only when its mi
 <!-- /confluxor-team:operating-rules -->
 
 ## Capabilities
-
-Engineering run graphs preserve resource row order across identical reads. The Worker journals a refused POSIX Git executable under the process adapter before launch. [Verification scope](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)
 
 - Define execution requirements, register providers and evaluate authorisation
   and budget before dispatch.
@@ -264,7 +210,7 @@ is disabled by default and never authorizes execution or spending.
 | Area | Current scope |
 | --- | --- |
 | Providers | Codex discovery and delegated execution. Optional loopback chat is drafted and awaits execution evidence. |
-| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Both Windows architectures have scoped V06 management evidence. [ARM64](docs/verification/v06-windows-arm64.md) · [x64](docs/verification/v06-windows-x64.md). Linux ARM64/x64 containers have separate scoped evidence with x64 under emulation. |
+| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
 | Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
 | Persistence | Existing deployments retain their applied SQL. B adds immutable 3/1003 migrations, verified only in disposable local test databases. P accepted legacy and portable identities, TLS/isolation and migration recovery in its recorded scope. External target-network acceptance is unverified. |
 
@@ -292,10 +238,3 @@ through the [private security process](SECURITY.md#reporting-a-vulnerability).
 
 Apache License, Version 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE),
 [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md).
-
-## Public release
-
-V10 freezes the private release candidate and verifies deterministic release
-governance. V11 is mandatory independent cybersecurity assurance of the complete
-candidate. Public V1 requires successful V11 acceptance and explicit owner
-authorisation for the exact candidate. [V11 specification](docs/implementation/milestone-v11.md)
