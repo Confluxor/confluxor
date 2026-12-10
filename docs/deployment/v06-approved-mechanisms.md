@@ -10,8 +10,8 @@ hardware and topology remain independent. [Current qualification](../verificatio
 
 The deployed native library must be installed by the operator in a canonical,
 independently controlled, immutable location, together with its verified
-dependency closure. Set `ORCHESTRIX_HYBRID_CURL_LIBRARY` to its exact absolute
-path and `ORCHESTRIX_HYBRID_CURL_SHA256` to its approved file digest. Select
+dependency closure. Set `CONFLUXOR_HYBRID_CURL_LIBRARY` to its exact absolute
+path and `CONFLUXOR_HYBRID_CURL_SHA256` to its approved file digest. Select
 `hybrid-required` in a signed qualified gateway envelope. The handler permits one fresh HTTP/1.1
 TLS 1.3 transfer on `X25519MLKEM768`, verifies the peer before application
 bytes, and has independent redirect, proxy, resumption and reuse restrictions.
@@ -19,7 +19,7 @@ A signed gateway's leaf pin applies to its issuer connection. The direct signed
 provider connection has independently verified endpoint hostname and trust.
 Native settings remain outside Core. [ADR 0046](../adr/0046-connection-owned-hybrid-transport.md)
 
-Managed Jira and GitHub sync uses `ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY=compatible`
+Managed Jira and GitHub sync uses `CONFLUXOR_WORK_SOURCE_HTTPS_POLICY=compatible`
 by default. The scheduler holds current source authority across each nonblocking request write. A
 WorkSources deployment selecting `hybrid-required` requires a pinned bridge
 with the version-1 source connection, send, receive and close exports.
@@ -36,15 +36,15 @@ vulnerability decisions, appropriate runtime roots, platform-specific linkage an
 installed testing. [Native distribution inputs](../../deploy/crypto/README.md)
 
 The optional Envoy template targets the versioned 1.39.6 contract. Specify
-`ORCHESTRIX_MANAGEMENT_INGRESS_PORT`, `ORCHESTRIX_MANAGEMENT_INGRESS_ROOT_PEM`
-and `ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256` on the Worker. The private
+`CONFLUXOR_MANAGEMENT_INGRESS_PORT`, `CONFLUXOR_MANAGEMENT_INGRESS_ROOT_PEM`
+and `CONFLUXOR_MANAGEMENT_INGRESS_CLIENT_SHA256` on the Worker. The private
 loopback mTLS hop pins Envoy's dedicated client leaf and its configured issuing
 root. The Worker uses a separate port from its direct listener and requires the
-original configured application Host. `ORCHESTRIX_MANAGEMENT_DIRECT_LISTENER=disabled`
+original configured application Host. `CONFLUXOR_MANAGEMENT_DIRECT_LISTENER=disabled`
 selects ingress-only access. Envoy sets the request evidence on the forwarded
 request and the Worker compares the exact method and raw target, enforces the
 20-second lifetime, and journals each nonce before routing. Clients still
-authenticate to Orchestrix normally. The nonce file belongs to the private
+authenticate to Confluxor normally. The nonce file belongs to the private
 Worker state directory. A saturated journal refuses admission until its active
 nonce window drains. Use one Worker per ingress target. Before multiplexing
 across distinct Workers, qualify shared replay authority. The ingress evidence
@@ -123,8 +123,8 @@ Windows archive-set coordination remains open.
 
 The optional credential epoch binds one Worker lifetime to an exact active
 operator epoch pin. Set
-`ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_FILE` and
-`ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_SHA256` under independently
+`CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_FILE` and
+`CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_SHA256` under independently
 controlled deployment configuration. `deploy/recovery/credential-epoch.py`
 publishes an atomic fence before activation or rollback. A process observing
 the fence stops admission, refuses TLS and new pool checkouts and drains.
@@ -172,13 +172,13 @@ withdraw an old process. [Credential and trust rules](../adr/0047-archive-and-cr
 
 ### Qualified gateway credential versions
 
-On POSIX the Worker selects a provider custody inventory with the existing credential epoch's public `provider` digest. Configure `ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS` with the canonical absolute public inventory path, and `ORCHESTRIX_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY` with a separate, private 0700 directory. The active epoch uses the existing `credential-epoch.json` and `rotation.lock` in its private coordinator directory. The versions inventory contains only public binding data.
+On POSIX the Worker selects a provider custody inventory with the existing credential epoch's public `provider` digest. Configure `CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS` with the canonical absolute public inventory path, and `CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY` with a separate, private 0700 directory. The active epoch uses the existing `credential-epoch.json` and `rotation.lock` in its private coordinator directory. The versions inventory contains only public binding data.
 
 ```json
-{"version":1,"routes":[{"provider":"example","model":"example-model","binding":"ORCHESTRIX_GATEWAY_TOKEN_<64 uppercase hex>","credentialVersion":"33c22246-778f-476a-8264-ee96cf7e2b95","commitment":"<64 lowercase hex>"}]}
+{"version":1,"routes":[{"provider":"example","model":"example-model","binding":"CONFLUXOR_GATEWAY_TOKEN_<64 uppercase hex>","credentialVersion":"33c22246-778f-476a-8264-ee96cf7e2b95","commitment":"<64 lowercase hex>"}]}
 ```
 
-Use the signed gateway route's existing credential binding. The custodian supplies the adapter's JSON credential envelope on private redirected standard input to `dotnet Orchestrix.Worker.dll provider-credential-version stage PRIVATE_DIRECTORY VERSION_UUID`. Staging creates a new service-owned, mode-0600 file exclusively. Only the public HMAC-SHA256 commitment is returned. Record this in the approved inventory. Its fresh, private, random 256-bit key stays in the staged version. The Worker verifies the commitment over the exact credential before use. Replacing either the file or its contents under the same UUID is refused. Use `provider-credential-version inspect PRIVATE_DIRECTORY VERSION_UUID` to recover the commitment after an ambiguous staging result. Assign fresh UUIDs to replacements and retain earlier versions according to custody policy. Every signed route must have one exact matching provider, model and binding. A selected provider epoch refuses unsupported catalog or storage combinations. An invocation with missing, withdrawn or unusable custody does not fall back to an environment token.
+Use the signed gateway route's existing credential binding. The custodian supplies the adapter's JSON credential envelope on private redirected standard input to `dotnet Confluxor.Worker.dll provider-credential-version stage PRIVATE_DIRECTORY VERSION_UUID`. Staging creates a new service-owned, mode-0600 file exclusively. Only the public HMAC-SHA256 commitment is returned. Record this in the approved inventory. Its fresh, private, random 256-bit key stays in the staged version. The Worker verifies the commitment over the exact credential before use. Replacing either the file or its contents under the same UUID is refused. Use `provider-credential-version inspect PRIVATE_DIRECTORY VERSION_UUID` to recover the commitment after an ambiguous staging result. Assign fresh UUIDs to replacements and retain earlier versions according to custody policy. Every signed route must have one exact matching provider, model and binding. A selected provider epoch refuses unsupported catalog or storage combinations. An invocation with missing, withdrawn or unusable custody does not fall back to an environment token.
 
 The Worker holds the coordinator's shared rotation lease through the bounded gateway invocation and any native-instrument settlement. The coordinator can acknowledge a fence after those local readers release it. Before an ordinary activation or rollback, independently confirm old runtime drain, old credential refusal at the external service and new scoped access. Server-side credential administration and Windows custody require separate mechanisms and qualification.
 
@@ -207,11 +207,11 @@ potentially billable verification still require their own operator authority.
 
 ### Selecting retained backend versions across restart and rollback
 
-The installation may keep multiple independently staged public identity profiles and PostgreSQL root bundles. Set `ORCHESTRIX_MANAGEMENT_IDENTITY_VERSIONS` or `ORCHESTRIX_MANAGEMENT_DB_CA_VERSIONS` to the corresponding canonical directory. For each backend the active epoch selects `<directory>/<lowercase artifact SHA-256>/identity.json` or `roots.pem`. Each digest identifies the exact file bytes. Use either the versions directory or its existing single-file option. An effect-time OIDC recheck on an already authenticated connection also verifies that its process epoch still holds. A rollback requires a separately approved new active epoch. A previously fenced Worker continues to refuse access.
+The installation may keep multiple independently staged public identity profiles and PostgreSQL root bundles. Set `CONFLUXOR_MANAGEMENT_IDENTITY_VERSIONS` or `CONFLUXOR_MANAGEMENT_DB_CA_VERSIONS` to the corresponding canonical directory. For each backend the active epoch selects `<directory>/<lowercase artifact SHA-256>/identity.json` or `roots.pem`. Each digest identifies the exact file bytes. Use either the versions directory or its existing single-file option. An effect-time OIDC recheck on an already authenticated connection also verifies that its process epoch still holds. A rollback requires a separately approved new active epoch. A previously fenced Worker continues to refuse access.
 
-On POSIX, `ORCHESTRIX_MANAGEMENT_TLS_VERSIONS` selects a retained directory named by the SHA-256 of the DER leaf. Stage its certificate as `listener.pem` and its matching private key as `listener.key` under the existing private key mount ownership and permissions. The public leaf is checked before loading the key. On Windows, `ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256=credential-epoch` selects the exact active leaf from the existing purpose-specific LocalMachine certificate store. Preserve the controlled prior versions for authorised recovery. Continue to provide the independently approved process epoch digest. Verify the old listener stopped, former sessions drained, prior trust refused, and new hostname and peer accepted before declaring a cutover qualified. Changes to installed PKI and identity-provider accounts require their separate operator authority.
+On POSIX, `CONFLUXOR_MANAGEMENT_TLS_VERSIONS` selects a retained directory named by the SHA-256 of the DER leaf. Stage its certificate as `listener.pem` and its matching private key as `listener.key` under the existing private key mount ownership and permissions. The public leaf is checked before loading the key. On Windows, `CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256=credential-epoch` selects the exact active leaf from the existing purpose-specific LocalMachine certificate store. Preserve the controlled prior versions for authorised recovery. Continue to provide the independently approved process epoch digest. Verify the old listener stopped, former sessions drained, prior trust refused, and new hostname and peer accepted before declaring a cutover qualified. Changes to installed PKI and identity-provider accounts require their separate operator authority.
 
-The ingress forwarder can likewise retain versions under `ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS`. Each digest directory contains its approved `trust.txt` and the matching `root.pem`. The descriptor consists of three LF-terminated ASCII lines containing `orchestrix-ingress-trust-v1`, the lowercase SHA-256 of the root DER and the lowercase SHA-256 of the forwarder's client leaf DER. Configure either this mount or the explicit root and client-pin pair. The live mTLS callback uses the validated root and exact peer. The installed Envoy listener still requires its own drain, restart and client-connection evidence.
+The ingress forwarder can likewise retain versions under `CONFLUXOR_MANAGEMENT_INGRESS_VERSIONS`. Each digest directory contains its approved `trust.txt` and the matching `root.pem`. The descriptor consists of three LF-terminated ASCII lines containing `orchestrix-ingress-trust-v1`, the lowercase SHA-256 of the root DER and the lowercase SHA-256 of the forwarder's client leaf DER. Configure either this mount or the explicit root and client-pin pair. The live mTLS callback uses the validated root and exact peer. The installed Envoy listener still requires its own drain, restart and client-connection evidence.
 
 
 For a direct POSIX listener changing trust roots, an optional managed listener

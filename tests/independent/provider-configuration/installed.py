@@ -36,7 +36,7 @@ class InstalledProviderConfiguration(fixture.InstalledEngineeringWorker):
         root.mkdir(mode=0o700)
         deployment, default, alternate = (str(uuid.uuid4()) for _ in range(3))
         provider, model, revision = "fixture-local", "fixture-model", "fixture-model-v1"
-        worker = str(self.root / "worker/Orchestrix.Worker.dll")
+        worker = str(self.root / "worker/Confluxor.Worker.dll")
         env = {"HOME": str(self.root), "PATH": os.defpath, "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}
         now = datetime.now(timezone.utc)
         def stamp(seconds):
@@ -85,8 +85,8 @@ class InstalledProviderConfiguration(fixture.InstalledEngineeringWorker):
         settings = dict(GOVERNANCE_DEPLOYMENT_ID=deployment, INSTALLATION_GRANTS_FILE=str(grants),
             ENGINEERING_FILE=str(before), ENGINEERING_GENERATIONS_FILE=str(inventory), ENGINEERING_GENERATIONS_SHA256=digest,
             ADMISSION="disabled", DISPATCH="disabled", PUBLICATION="disabled")
-        environment = {"ORCHESTRIX_MANAGEMENT_"+name:value for name,value in settings.items()}
-        environment["ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"] = str(anchor)
+        environment = {"CONFLUXOR_MANAGEMENT_"+name:value for name,value in settings.items()}
+        environment["CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"] = str(anchor)
         self.start_worker(engineering_env=environment)
 
         def registry():
@@ -96,7 +96,7 @@ class InstalledProviderConfiguration(fixture.InstalledEngineeringWorker):
             return {entry["id"]: entry for entry in body["providers"]}
 
         def cli(*args):
-            result = subprocess.run([self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+            result = subprocess.run([self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
                 "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}", "--token-stdin",
                 "--json", "platform", "provider-config", *args], input=self.jwt("owner")+"\n", text=True,
                 capture_output=True, cwd=self.root, env=env, timeout=15)

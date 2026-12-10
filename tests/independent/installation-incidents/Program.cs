@@ -4,13 +4,13 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
+using Confluxor.Worker.Management;
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
 var ct = timeout.Token;
@@ -61,7 +61,7 @@ var journal = new Journal(raw);
 try
 {
     Grant(InstallationManagementApi.IncidentsRead);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", manifest);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", manifest);
     using var telemetry = new RuntimeTelemetry(new(1, 1, 8, 16, 1, 1, deployment, null) { OperationsWorkspace = workspace },
         root.FullName, 0, null, null, () => [], currentExport: () => activeProfile);
     if (raw != null)
@@ -219,7 +219,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(recursive: true);
 }
 Console.WriteLine($"Installation incident checks: {count} passed, 0 failed, 0 skipped.");

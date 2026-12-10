@@ -1,0 +1,197 @@
+using System.Collections.Immutable;
+using Npgsql;
+using NpgsqlTypes;
+using Confluxor.Core.Scheduling;
+
+namespace Confluxor.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMutations, IBuildCheckAuthorityReader
+{
+    public Task<bool> MayRunBuildChecksAsync(ScheduledJob job, CancellationToken token) =>
+        UseAsync(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
+            await CheckSchedulingFormatAsync(db, false, ct);
+            var now = new DateTimeOffset((DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
+                ?? throw new InvalidOperationException("The database clock is unavailable.")));
+            var dependencies = new MutationDependencies(job.Work.Id);
+            var selected = await dependencies.ReadIdsAsync(db, now, ct);
+            var snapshot = await LoadSchedulingAsync(db, ct, selected, dependencies, now);
+            var outside = snapshot.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
+                await ReadOutsideTotalsAsync(db, selected, snapshot.Accounts.Select(a => a.Definition.Id).ToArray(), ct);
+            var current = new SchedulingTransaction(snapshot, now, outside).MayRunBuildChecks(job);
+            await transaction.RollbackAsync(ct);
+            return current;
+        }, token);
+
+    public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
+        // The engineering cancellation visits all child stages and requester authority.
+        mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
+        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
+            MutationDependencies.For(mutation), token, mutation);
+
+    private async Task<SchedulingResult> ApplyWorkspaceFundingAsync(SchedulingMutation.ConfigureWorkspaceFunding funding,
+        CancellationToken token)
+    {
+        try
+        {
+            return await TransactAsync(funding.Apply, null, token, funding, beforeCommit: result =>
+            {
+                if (result.Status != SchedulingStatus.NotFound && !funding.IdentityIsCurrent())
+                    throw new FundingIdentityWithdrawn();
+            });
+        }
+        catch (FundingIdentityWithdrawn)
+        {
+            // The pending allocation and its governance entry rolled back together. Record only the refusal.
+            var denial = new SchedulingResult(SchedulingStatus.NotFound);
+            await AppendGovernanceAsync(AuditSchedulingDecision(funding, denial, SchedulingSnapshot.Empty, default)!, token);
+            return denial;
+        }
+    }
+
+    private sealed class FundingIdentityWithdrawn : Exception;
+
+    public Task<int> RecoverExpiredAsync(CancellationToken token) =>
+        TransactAsync(tx => tx.Recover(), new MutationDependencies(Expired: true, WakeWaiters: true), token);
+
+    private sealed record MutationDependencies(Guid? Target = null, Guid? Lease = null, Guid? Dispatch = null,
+        Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false, string? Digest = null,
+        SchedulingMutation.RegistrationScope? Registration = null)
+    {
+        internal static MutationDependencies For(SchedulingMutation command) => command switch
+        {
+            { Registration: { } registration } => new(Registration: registration),
+            SchedulingMutation.ApproveDraft a => new(a.Manifest.Run, Digest: a.Digest),
+            SchedulingMutation.ClaimDraft c => new(c.Run, Digest: c.Digest),
+            SchedulingMutation.AdvanceDraft a => new(a.Run, Digest: a.Digest),
+            SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
+            SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
+            SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
+            SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true),
+            SchedulingMutation.ResumeGeneratedBuild r => new(r.Job.Work.Id),
+            SchedulingMutation.Prerequisites p => new(p.Job.Work.Id, WakeWaiters: true),
+            SchedulingMutation.Defer d => new(d.Lease.JobId, WakeWaiters: true),
+            SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),
+            SchedulingMutation.Settle s => new(s.Evidence.JobId, Settlement: s.Evidence.Id, WakeWaiters: true),
+            SchedulingMutation.RecordProviderOutcome p => new(p.Observation.Dispatch.Job, Settlement: p.Observation.Receipt, WakeWaiters: true),
+            SchedulingMutation.Reconcile r => new(r.Evidence.JobId, Settlement: r.Evidence.Id, WakeWaiters: true),
+            _ => throw new InvalidOperationException("Unknown scheduling dependencies.")
+        };
+
+        internal async Task<Guid[]> ReadIdsAsync(Session db, DateTimeOffset now, CancellationToken ct)
+        {
+            if (Registration is not null) return await ReadRegistrationIdsAsync(db, Registration, ct);
+            // Each branch matches a domain dependency. Explicit identities retain replay protection
+            // even for terminal work. Rate policy counts all recent starts on the requested provider.
+            using var command = db.Command("""
+                WITH relevant AS (
+                    SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=$1 OR lease_token=$2 OR dispatch_id=$3
+                    UNION SELECT job_id FROM accounting.settlement_events WHERE event_id=$4
+                    UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $5 AND state IN (2,3,4)
+                    UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $6 AND state IN (2,3) AND lease_expires_at <= $8
+                    UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $7 AND state=1 AND reason=$9
+                    UNION SELECT c.job_id FROM orchestration.clarification_events c
+                        JOIN orchestration.scheduled_jobs recent ON recent.job_id=c.job_id
+                        JOIN orchestration.scheduled_jobs target ON target.job_id=$1 AND target.provider_id=recent.provider_id
+                        WHERE $5 AND c.event_kind=7 AND (c.payload->>'RecordedAt')::timestamptz > $8 - interval '1 minute'
+                        AND EXISTS (SELECT FROM orchestration.clarification_events registration
+                            WHERE registration.job_id=$1 AND registration.event_kind=5
+                            AND registration.payload->'Inputs'->'Capacity'->>'StartsPerMinute' IS NOT NULL)
+                )
+                SELECT j.job_id,j.work_reference FROM relevant r JOIN orchestration.scheduled_jobs j USING(job_id)
+                """, Uuid(Target), Uuid(Lease), Uuid(Dispatch), Uuid(Settlement), Bool(Acquire), Bool(Expired), Bool(WakeWaiters), Time(now), Small((short)SchedulingReason.CapacityExhausted));
+            return await ReadJobIdsWithParentsAsync(command, ct);
+        }
+    }
+
+    // Operational events for a changed generated stage carry the durable parent run identity.
+    private static async Task<Guid[]> ReadJobIdsWithParentsAsync(NpgsqlCommand command, CancellationToken token)
+    {
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var ids = new HashSet<Guid>();
+        while (await reader.ReadAsync(token))
+        {
+            ids.Add(reader.GetGuid(0));
+            if (reader.GetString(1).Split(':') is ["v02-stage", var parent, _, _, _] &&
+                Guid.TryParseExact(parent, "N", out var id)) ids.Add(id);
+        }
+        return ids.ToArray();
+    }
+
+    private static async Task<Guid[]> ReadRegistrationIdsAsync(Session db, SchedulingMutation.RegistrationScope scope,
+        CancellationToken token)
+    {
+        var exact = new HashSet<Guid> { scope.Work.Id };
+        Guid? stageParent = null;
+        if (scope.EngineeringTask.HasValue && scope.Work.WorkReference?.Split(':') is ["v02-stage", var text, _, _, _]
+            && Guid.TryParseExact(text, "N", out var parent))
+        {
+            exact.Add(parent);
+            stageParent = parent;
+        }
+        if (scope.FallbackFrom is { } predecessor)
+            exact.Add(predecessor);
+        // Include every earlier claimed role for the same parent, even across checkpoint changes,
+        // and every fallback claim against the predecessor. Core determines their meaning.
+        using var query = db.Command("""
+            WITH registration_jobs AS (
+                SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=ANY($1)
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $2 AND state=1 AND reason=$3
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $4 AND work_reference < $5
+                UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $6 AND work_reference < $7
+                UNION SELECT job_id FROM orchestration.clarification_events WHERE payload#>>'{Inputs,FallbackFrom}'=$8
+            )
+            SELECT j.job_id,j.work_reference FROM registration_jobs r JOIN orchestration.scheduled_jobs j USING(job_id)
+            """, Ids(exact.ToArray()), Bool(scope.MayWakeCapacityWaiters), Small((short)SchedulingReason.CapacityExhausted),
+            Text(StageBoundary(stageParent, ':')), Text(StageBoundary(stageParent, ';')),
+            Text(StageBoundary(scope.FallbackFrom, ':')), Text(StageBoundary(scope.FallbackFrom, ';')),
+            Text(scope.FallbackFrom?.ToString("D")));
+        return await ReadJobIdsWithParentsAsync(query, token);
+
+        // work_reference uses C collation. The successor of the final ASCII colon is a semicolon.
+        static string? StageBoundary(Guid? id, char last) => id.HasValue ? $"v02-stage:{id.Value:N}{last}" : null;
+    }
+
+    // Include every held account, even if it no longer applies to a new admission. For each
+    // in-scope policy series, preserve every current definition or one inactive witness, so
+    // Core can still deny a missing period. Core determines applicable funding and amounts.
+    private const string LifecycleAccountFilter = """
+         WHERE account_id=ANY($1) OR (resource_kind=11 AND split_part(scope_id, ':', 1)=ANY($2))
+            OR account_id IN (
+                WITH applicable AS (
+                    SELECT account_id,scope,scope_id,task_project_id,resource_kind,currency,quota_window,
+                        (starts_at IS NULL OR (starts_at <= $7 AND ends_at > $7)) AS active
+                    FROM accounting.capacity_accounts
+                    WHERE $3::text IS NOT NULL AND resource_kind<>11 AND (
+                        scope IN (0,4,5) OR (scope=1 AND scope_id=$3)
+                        OR (scope=2 AND scope_id IN ($4,$6))
+                        OR (scope=3 AND scope_id=$5 AND task_project_id IS NOT DISTINCT FROM $4))
+                ), representatives AS (
+                    SELECT DISTINCT ON (scope,scope_id,task_project_id,resource_kind,currency,quota_window) account_id
+                    FROM applicable ORDER BY scope,scope_id,task_project_id,resource_kind,currency,quota_window,
+                        active DESC,account_id
+                )
+                SELECT account_id FROM applicable WHERE active
+                UNION SELECT account_id FROM representatives
+            )
+        """;
+
+    private static NpgsqlParameter Ids(Guid[] ids) => Param(NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids);
+
+    private static async Task<ImmutableDictionary<Guid, ReservationTotals>> ReadOutsideTotalsAsync(Session db,
+        Guid[] selected, Guid[] accounts, CancellationToken ct)
+    {
+        using var command = db.Command("""
+            SELECT account_id,sum(held_amount),sum(coalesce(actual_amount,0))
+            FROM accounting.resource_reservations WHERE account_id=ANY($2) AND NOT (job_id=ANY($1)) GROUP BY account_id
+            """, Ids(selected), Ids(accounts));
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var totals = ImmutableDictionary.CreateBuilder<Guid, ReservationTotals>();
+        while (await reader.ReadAsync(ct))
+            totals.Add(reader.GetGuid(0), new(reader.GetDecimal(1), reader.GetDecimal(2)));
+        return totals.ToImmutable();
+    }
+}

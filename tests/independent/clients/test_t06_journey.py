@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[3]
 
 class JourneyChecks(unittest.TestCase):
     def test_shared_api_journey(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-journey-project-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-journey-project-") as temporary:
             folder = Path(temporary).resolve()
             (folder / "Program.cs").write_text(Path(__file__).with_name("T06JourneyChecks.cs").read_text())
-            include = ["tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs",
+            include = ["tests/Confluxor.Workflows.Tests/WorkflowFixtures.cs",
                        "tests/independent/clients/ReceiptRecoveryJourney.cs",
                        "tests/independent/clients/T06WorkspaceProjection.cs"]
-            projects = ["src/Orchestrix.Worker/Orchestrix.Worker.csproj", "tools/OrchestrixCli/OrchestrixCli.csproj"]
+            projects = ["src/Confluxor.Worker/Confluxor.Worker.csproj", "tools/ConfluxorCli/ConfluxorCli.csproj"]
             items = ''.join(f'<Compile Include="{escape(str(ROOT / item))}" />' for item in include)
             items += ''.join(f'<ProjectReference Include="{escape(str(ROOT / item))}" />' for item in projects)
             (folder / "Journey.csproj").write_text(f'''<Project Sdk="Microsoft.NET.Sdk.Web">

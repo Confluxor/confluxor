@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
-var path = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_FILE")!;
-var pin = Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_CREDENTIAL_EPOCH_SHA256")!;
-var port = int.Parse(Environment.GetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_PORT")!);
+var path = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_FILE")!;
+var pin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_SHA256")!;
+var port = int.Parse(Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PORT")!);
 var epoch = new CredentialEpochFence(path, pin);
 using var lease = epoch.HoldManagementListener(port, "1.2", directEnabled: true, ingressPort: 0)
     ?? throw new InvalidOperationException("Missing managed listener lease.");

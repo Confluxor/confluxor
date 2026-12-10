@@ -10,7 +10,7 @@ Windows ARM64/x64; the reference profile passed on both macOS architectures.
 
 ## Precedence and enforcement
 
-The [configuration probe](../tools/OrchestrixHost/OrchestrixHost.cs) loads and
+The [configuration probe](../tools/ConfluxorHost/ConfluxorHost.cs) loads and
 validates settings before registering providers. From lowest to highest, the
 layers are built-in `portable` defaults, the selected profile, one explicitly
 named JSON file, and the documented environment overrides. An unset value
@@ -20,9 +20,9 @@ ambiguous settings and null top-level overrides.
 
 | Environment override | Effect |
 | --- | --- |
-| `ORCHESTRIX_PROFILE` | Selects `portable` or `macosReference` instead of the profile named in the file. |
-| `ORCHESTRIX_DATA_DIRECTORY` | Replaces the configured data directory with an absolute native path. |
-| `ORCHESTRIX_RECOVERY_DIRECTORY` | Replaces the configured recovery root with an absolute native path. |
+| `CONFLUXOR_PROFILE` | Selects `portable` or `macosReference` instead of the profile named in the file. |
+| `CONFLUXOR_DATA_DIRECTORY` | Replaces the configured data directory with an absolute native path. |
+| `CONFLUXOR_RECOVERY_DIRECTORY` | Replaces the configured recovery root with an absolute native path. |
 
 Profiles remain explicit. `portable` starts with zero providers, no
 database, an OS-selected local application data directory and a recovery
@@ -50,7 +50,7 @@ loopback HTTP and remote HTTPS endpoints. Codex uses a local process for
 remote inference. The C candidate adds optional local loopback chat.
 Enabling a registration without a matching adapter fails validation.
 Disabled registrations for future adapters are inert. The probe reports
-static registry counts and exits. The [heartbeat worker settings](../src/Orchestrix.Worker/appsettings.json)
+static registry counts and exits. The [heartbeat worker settings](../src/Confluxor.Worker/appsettings.json)
 configure only host logging.
 
 ## Execution and spending
@@ -65,11 +65,11 @@ The qualified-inference catalog binds an exact run and member to a signed deploy
 | Credit controls | `RequireNoUsageCreditConsumption` requests confirmed prevention. Codex cannot establish it. Account credit use, quota-reset redemption and monetary API credits are distinct. The budget engine rejects redemption even with a grant. |
 | Execution modes | `PureInference` for native tool-free calls and `AgentExecution` for managed agents and delegated runtimes. Codex supports delegated `AgentExecution` only. |
 
-See [execution policy](implementation/07.3-execution-policy.md), [budget policy](implementation/07.4-budget-policy.md) and the [Core contracts](../src/Orchestrix.Core/BudgetContracts.cs).
+See [execution policy](implementation/07.3-execution-policy.md), [budget policy](implementation/07.4-budget-policy.md) and the [Core contracts](../src/Confluxor.Core/BudgetContracts.cs).
 
 ## Codex
 
-[CodexOptions](../src/Orchestrix.Providers.Codex/CodexOptions.cs) defaults to the `codex` executable on PATH. A trusted absolute path may be supplied by the caller. Discovery requests time out after 30 seconds, agent execution after 10 minutes and shutdown after 3 seconds by default. An execution request may set its own execution timeout. The coordinated smoke CLI uses 120 seconds for execution and a 210-second coordination deadline. Callers should use an existing working directory and a supported model and reasoning effort from discovery. The adapter uses the default service tier and requests disabled fast and ultrafast modes. [Provider reference](providers/codex.md)
+[CodexOptions](../src/Confluxor.Providers.Codex/CodexOptions.cs) defaults to the `codex` executable on PATH. A trusted absolute path may be supplied by the caller. Discovery requests time out after 30 seconds, agent execution after 10 minutes and shutdown after 3 seconds by default. An execution request may set its own execution timeout. The coordinated smoke CLI uses 120 seconds for execution and a 210-second coordination deadline. Callers should use an existing working directory and a supported model and reasoning effort from discovery. The adapter uses the default service tier and requests disabled fast and ultrafast modes. [Provider reference](providers/codex.md)
 
 For operator-authorised live discovery, sign in through the Codex CLI using ChatGPT and keep its authentication state outside the checkout.
 
@@ -82,7 +82,7 @@ Auth and quota discovery can expose account data. Keep command output private an
 
 ## PostgreSQL
 
-On supported macOS releases, Orchestrix .NET 10 processes select Network.framework for outbound TLS at startup. Keep each published application's `.runtimeconfig.json` with its binaries. Standard launchd and framework-dependent execution select the same shipped configuration. The portable host and file-based database operations select the backend during shared composition. A direct adapter fixture has its own process configuration. The consolidated verifier applies the documented .NET environment setting to those fixtures. The qualified gateway preserves framed replies across prompt peer shutdown within the configured request deadline. [Runtime scope and version](adr/0044-macos-client-transport-initialization.md)
+On supported macOS releases, Confluxor .NET 10 processes select Network.framework for outbound TLS at startup. Keep each published application's `.runtimeconfig.json` with its binaries. Standard launchd and framework-dependent execution select the same shipped configuration. The portable host and file-based database operations select the backend during shared composition. A direct adapter fixture has its own process configuration. The consolidated verifier applies the documented .NET environment setting to those fixtures. The qualified gateway preserves framed replies across prompt peer shutdown within the configured request deadline. [Runtime scope and version](adr/0044-macos-client-transport-initialization.md)
 
 In a portable database connection, `transportPolicy` accepts `compatible` (the default) or `tls13`. `rootCertificateFile` is an absolute public CA path. Both an explicit root and a stricter TLS policy require `tlsMode: "verifyFull"`. Requests for `hybridRequired` fail closed. Configure the selected test/production runtime or migration purpose independently. [Portable PostgreSQL configuration](deployment/portable-postgresql.md)
 
@@ -94,18 +94,18 @@ and `test` sets, each with `database`, `owner`, `migrator` and `runtime`.
 With no connection purposes, the original configuration can still validate
 an alternative map as planning data.
 [Portable provisioning](deployment/portable-postgresql.md) ·
-[Identifier compatibility](deployment/orchestrix-identifier-transition.md)
+[Identifier compatibility](deployment/confluxor-identifier-transition.md)
 
 Each connection declares one of `productionRuntime`, `productionMigration`,
 `testRuntime` or `testMigration`, a single TCP `host`, a `port` and an
 explicit `tlsMode`. Remote PostgreSQL requires `verifyFull` and SCRAM.
 `disableOnLoopback` is restricted to loopback. Role-specific pool ceilings
-remain in the [connection adapter](../src/Orchestrix.Persistence.PostgreSql/PostgreSqlConnectionOptions.cs).
+remain in the [connection adapter](../src/Confluxor.Persistence.PostgreSql/PostgreSqlConnectionOptions.cs).
 The existing migrator and acceptance commands retain their explicit legacy
 loopback paths.
 
 Select one credential backend per deployment. `environment` requires a unique
-`credentialReference` beginning with `ORCHESTRIX_SECRET_` for each purpose.
+`credentialReference` beginning with `CONFLUXOR_SECRET_` for each purpose.
 Inject values only into the trusted process. The Codex subprocess strips
 this prefix. `legacyKeychain` selects the existing service and account pairs
 by purpose and requires native macOS plus literal loopback. The new .NET
@@ -196,8 +196,8 @@ Cryptographic minimum policy and capability discovery follow ADR 0020.
 
 | Environment key | Value |
 | --- | --- |
-| `ORCHESTRIX_MANAGEMENT_TELEMETRY_RETENTION_SECONDS` | Integer from 1 to 31,536,000. |
-| `ORCHESTRIX_MANAGEMENT_TELEMETRY_CAPACITY` | Integer from 1 to 100,000 retained events. |
+| `CONFLUXOR_MANAGEMENT_TELEMETRY_RETENTION_SECONDS` | Integer from 1 to 31,536,000. |
+| `CONFLUXOR_MANAGEMENT_TELEMETRY_CAPACITY` | Integer from 1 to 100,000 retained events. |
 
 Supply both keys to opt in under G's explicit management mode. A partial or
 invalid pair fails startup. Both absent keeps task telemetry disabled.
@@ -263,7 +263,7 @@ The one-shot tool does not open PostgreSQL. Use B durable scheduling for shared
 capacity and persistent reconciliation.
 
 ```sh
-dotnet run --file tools/OrchestrixHost/OrchestrixHost.cs -- infer config.json local-chat MODEL --approve-one-local-slot < prompt.txt
+dotnet run --file tools/ConfluxorHost/ConfluxorHost.cs -- infer config.json local-chat MODEL --approve-one-local-slot < prompt.txt
 ```
 
 See the [C implementation](implementation/milestone-c.md) for the supported
@@ -301,17 +301,17 @@ their original entry points.
 
 | Environment setting | Value |
 | --- | --- |
-| `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Foreground processes support `environment` or `stdin`, and native Windows can also use `windows-file`. SCM requires `windows-file`. |
-| `ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE` | Absolute path to a private NTFS file for `windows-file`. It contains the read and submit frames in the same format as `stdin`. |
-| `ORCHESTRIX_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY` | Absolute, normalized path to a dedicated private local NTFS directory. Required when the Windows SCM service enables PostgreSQL. The selected database profile reads only `production-runtime` or `test-runtime`. Supply a private UTF-8 file up to 4096 bytes with an optional final LF or CRLF. Configure this directory as the sole database credential source. | The reader holds verified ancestor handles while opening the single-link NTFS file without following a reparse point.
-| `ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256` | Exact SHA-256 digest of the Windows listener certificate DER in `LocalMachine\My`. Choose this source alone and allow the service identity to use the machine key. |
-| `ORCHESTRIX_MANAGEMENT_READ_TOKEN` and `ORCHESTRIX_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
-| `ORCHESTRIX_MANAGEMENT_CERT_PEM` and `ORCHESTRIX_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
-| `ORCHESTRIX_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing private local directory without links or reparse points. POSIX requires mode 0700. Windows requires fixed local NTFS and the restricted service ACL. Use a separate directory per instance and trust domain. |
-| `ORCHESTRIX_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
-| `ORCHESTRIX_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
-| `ORCHESTRIX_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
-| `ORCHESTRIX_MANAGEMENT_POLL_MS` | 1000 ms by default, valid range 250–10000 ms. |
+| `CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Foreground processes support `environment` or `stdin`, and native Windows can also use `windows-file`. SCM requires `windows-file`. |
+| `CONFLUXOR_MANAGEMENT_WINDOWS_GRANT_FILE` | Absolute path to a private NTFS file for `windows-file`. It contains the read and submit frames in the same format as `stdin`. |
+| `CONFLUXOR_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY` | Absolute, normalized path to a dedicated private local NTFS directory. Required when the Windows SCM service enables PostgreSQL. The selected database profile reads only `production-runtime` or `test-runtime`. Supply a private UTF-8 file up to 4096 bytes with an optional final LF or CRLF. Configure this directory as the sole database credential source. | The reader holds verified ancestor handles while opening the single-link NTFS file without following a reparse point.
+| `CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256` | Exact SHA-256 digest of the Windows listener certificate DER in `LocalMachine\My`. Choose this source alone and allow the service identity to use the machine key. |
+| `CONFLUXOR_MANAGEMENT_READ_TOKEN` and `CONFLUXOR_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
+| `CONFLUXOR_MANAGEMENT_CERT_PEM` and `CONFLUXOR_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
+| `CONFLUXOR_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing private local directory without links or reparse points. POSIX requires mode 0700. Windows requires fixed local NTFS and the restricted service ACL. Use a separate directory per instance and trust domain. |
+| `CONFLUXOR_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
+| `CONFLUXOR_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
+| `CONFLUXOR_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
+| `CONFLUXOR_MANAGEMENT_POLL_MS` | 1000 ms by default, valid range 250–10000 ms. |
 
 For `stdin`, supply the read token and then the submit token, each as 64 hex
 characters followed by a single LF, through supervisor-owned redirected input.
@@ -342,7 +342,7 @@ The management identity file accepts `PolicyVersion: 1`. Omitting the version se
 The optional Admin trust read requires the active grant `installation.trust.read` and token scope `platform:trust:read`. It reports the policy already installed by these settings. Its HTTP response counters depend on the optional runtime sampler. [Installation trust observation](frontend/v06.1/installation-trust.md)
 
 Direct user and service identification use separate scopes. Deployments with
-an atomic scheduler store or an explicit `ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID`
+an atomic scheduler store or an explicit `CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID`
 require an available governance decision journal for these requests.
 Standalone identity with neither setting retains the same transport, scope
 and withdrawal checks. [Direct management API](implementation/milestone-core.md#direct-management-api)
@@ -361,7 +361,7 @@ Use trusted parent directories and allow only the supervisor to replace either f
 
 Database-backed workspace recovery also pins a current membership stream and its exact cutoff through the three membership/cutoff settings in the [recovery contract](deployment/recovery.md#reconcile-authority-before-restored-access). The recovered listener starts with effect fences closed and no bootstrap configuration.
 
-For an isolated restore, set `ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` to the independently confirmed current withdrawal file digest and configure `RevocationFile` in the identity file. The management process verifies the exact file before serving. While that process runs, a missing, malformed or rolled-back withdrawal floor denies identity authorization. An updated withdrawal file must include the original recovered floor. Restart in the recovery profile with a fresh authoritative digest when qualifying a new cutoff. [Isolated recovery procedure](deployment/recovery.md#reconcile-authority-before-restored-access)
+For an isolated restore, set `CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` to the independently confirmed current withdrawal file digest and configure `RevocationFile` in the identity file. The management process verifies the exact file before serving. While that process runs, a missing, malformed or rolled-back withdrawal floor denies identity authorization. An updated withdrawal file must include the original recovered floor. Restart in the recovery profile with a fresh authoritative digest when qualifying a new cutoff. [Isolated recovery procedure](deployment/recovery.md#reconcile-authority-before-restored-access)
 
 A named team workspace requires workspace management, a compatible durable
 database and the activated installation grant `installation.workspaces.create`
@@ -378,7 +378,7 @@ installation provider management grant and scopes. Grant recipients use
 
 ## Workspace identity draft
 
-Set `ORCHESTRIX_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and
+Set `CONFLUXOR_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and
 portable clarification database profile. Each configured Cognito and Auth0
 issuer requires a `Clients` array with the trusted public or confidential
 application IDs. The resource and scopes remain specific to the shared API.
@@ -387,7 +387,7 @@ Role and membership changes use the scoped management routes. See the
 
 ## Work sources (T02 draft)
 
-Set `ORCHESTRIX_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
+Set `CONFLUXOR_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
 management worker profile. Enable T01 workspace management and use an atomic
 storage adapter. The PostgreSQL path requires lineage migration 6 or 1006 as
 appropriate. Leave the setting absent to keep the backlog routes disabled.
@@ -405,7 +405,7 @@ ID. GitHub.com and Jira Cloud are the supplied network implementations. The
 synthetic entry has two generated fixture pages with no upstream transport.
 
 For a network entry, `credential` names a purpose-bound variable beginning
-with `ORCHESTRIX_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
+with `CONFLUXOR_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
 through the trusted supervisor and scope it to read the authorised project or
 repository only. Each variable name binds to a single workspace, connection,
 source kind and tenant (Atlassian cloud or GitHub owner). A connection may reuse
@@ -463,9 +463,9 @@ profile setting can enable product publication or bypass exact approval. See
 
 ## Optional T06 clients (scoped local acceptance)
 
-`ORCHESTRIX_MANAGEMENT_PORTAL` selects `operations` (existing default), `team`, or
+`CONFLUXOR_MANAGEMENT_PORTAL` selects `operations` (existing default), `team`, or
 `disabled`. Disabled omits every bundled web route while preserving management APIs.
-Team requires workspace management and an absolute `ORCHESTRIX_MANAGEMENT_TEAM_PORTAL_FILE`
+Team requires workspace management and an absolute `CONFLUXOR_MANAGEMENT_TEAM_PORTAL_FILE`
 path. Its public JSON registration has `issuer`, `discovery`, `authorizationEndpoint`,
 `tokenEndpoint`, `clientId`, `redirectUri`, `resourceParameter`, `resource`, and `scope`.
 No secret belongs in this file. Endpoints must use HTTPS; issuer/discovery authority
@@ -478,12 +478,12 @@ Issuer CORS, approved callback/client/resource registration and tenant sign-in n
 independent deployment acceptance. The CSP permits only the configured discovery and
 token origins for issuer requests. Tokens remain in tab memory; closing/signing out
 clears them. No browser or CLI vendor credentials, direct database access or model
-configuration exists. The [standalone CLI](../tools/OrchestrixCli/README.md) needs
+configuration exists. The [standalone CLI](../tools/ConfluxorCli/README.md) needs
 only a public registration and the shared API; web assets are optional.
 
 ## Optional T08 reporting
 
-`ORCHESTRIX_MANAGEMENT_REPORTING_FILE` selects a bounded absolute public JSON file;
+`CONFLUXOR_MANAGEMENT_REPORTING_FILE` selects a bounded absolute public JSON file;
 absence disables reporting without changing execution or pause/ask behavior. Durable
 workspace persistence and migrations 10/1010 are required. Configure notice, audience,
 retention, verified human/synthetic classification and separate aggregate/named/review/
@@ -493,15 +493,15 @@ token totals. [Complete schema/example, scopes and disclosure policy](../deploy/
 
 ### V02 stock engineering catalog
 
-Use `ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE` with workspace management and the existing identity and PostgreSQL settings. Pair the offline rehearsal with `ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB=portable-test-loopback`. This fixes the database and login purpose to portable TestRuntime and the host to 127.0.0.1. The subscription-first profile uses the existing verified-TLS portable profile; missing execution guarantees prevent acquisition. Configure only trusted server-side values as described in the [engineering profile](../deploy/engineering/README.md).
+Use `CONFLUXOR_MANAGEMENT_ENGINEERING_FILE` with workspace management and the existing identity and PostgreSQL settings. Pair the offline rehearsal with `CONFLUXOR_MANAGEMENT_CLARIFICATION_DB=portable-test-loopback`. This fixes the database and login purpose to portable TestRuntime and the host to 127.0.0.1. The subscription-first profile uses the existing verified-TLS portable profile; missing execution guarantees prevent acquisition. Configure only trusted server-side values as described in the [engineering profile](../deploy/engineering/README.md).
 
 ### V03 engineering routes
 
-The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `ORCHESTRIX_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)
+The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `CONFLUXOR_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)
 
 ## V04 management observability
 
-Set `ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
+Set `CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
 
 Deployments can optionally enroll immutable sampling variants with an exact profile inventory digest. The default file remains deployment-owned. Managed selection takes effect on Worker restart. [Telemetry profile enrollment](frontend/v06.1/telemetry-profiles.md)
 

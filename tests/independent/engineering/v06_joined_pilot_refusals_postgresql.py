@@ -34,8 +34,8 @@ class JoinedPilotRefusals(IntegratedPilot):
 
         self.stop()
         self.start_worker(engineering_env={
-            "ORCHESTRIX_MANAGEMENT_PORTAL": "disabled",
-            "ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS": "offline-rehearsal",
+            "CONFLUXOR_MANAGEMENT_PORTAL": "disabled",
+            "CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS": "offline-rehearsal",
         })
         self.assertEqual(404, self.api("GET", "/team", subject=None)[0])
         self.assertEqual(200, self.api("GET", self.build)[0])

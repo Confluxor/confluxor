@@ -31,16 +31,16 @@ class RecoveredMembership(JoinedPilotRecovery):
 
     def start_worker(self, *args, engineering_env=None, **kwargs):
         environment = dict(engineering_env or {})
-        if "ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256" in environment:
+        if "CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256" in environment:
             path = self.root / "current-memberships.json"
             cutoff_digest = self.encrypted[0][1]
             def iso(value):
                 return datetime.fromisoformat(value).isoformat()
             path.write_text(json.dumps(dict(Version=1, CutoffSha256=cutoff_digest,
                 Cutoff=iso(self.membership_cutoff), ObservedAt=iso(self.observed_at), Events=self.current_memberships)))
-            environment.update(ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE=str(path),
-                               ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256=archive.digest(path),
-                               ORCHESTRIX_MANAGEMENT_RECOVERY_CUTOFF_SHA256=cutoff_digest)
+            environment.update(CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE=str(path),
+                               CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256=archive.digest(path),
+                               CONFLUXOR_MANAGEMENT_RECOVERY_CUTOFF_SHA256=cutoff_digest)
         super().start_worker(*args, engineering_env=environment, **kwargs)
 
     def test_authoritative_membership(self):

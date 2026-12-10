@@ -1,12 +1,12 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Headers;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.WorkSources;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.WorkSources;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
 if (args is not [var path, var state] || !Path.IsPathFullyQualified(path) || !Path.IsPathFullyQualified(state))
     return 2;
@@ -25,7 +25,7 @@ var source = new GitHubIssueSource(sourceTransport, new AuthenticationHeaderValu
     TimeProvider.System, repository[0], repository[1], target.RepositoryId);
 var registration = new WorkSourceRegistration(new(target.Workspace, settings.GetProperty("connection").GetGuid(),
     settings.GetProperty("container").GetString()!), "{\"Kind\":\"github\"}", TimeSpan.FromHours(1), target.Reviewers.ToImmutableArray());
-Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_WORK_SOURCES", null);
+Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES", null);
 return await ManagementHost.RunAsync(workSources: [new(registration, source)], rehearsalPublisher: () =>
     new GitHubDraftPublisher([new(target, _ => Task.FromResult<string?>("fixture-publication"))], remote, remote));
 

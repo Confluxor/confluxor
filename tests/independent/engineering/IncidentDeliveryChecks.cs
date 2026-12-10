@@ -1,6 +1,6 @@
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
 
 // Direct repository fault test isolated from the published-worker dataset.
 internal static class IncidentDeliveryChecks

@@ -413,7 +413,7 @@ class PublicationCommitAcknowledgements(JoinedMonetaryPilot):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             try:
-                self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_DB_PORT": str(proxy.server_address[1])})
+                self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_DB_PORT": str(proxy.server_address[1])})
                 phase = "awaiting-response"
                 yield proxy
                 with proxy.lock:

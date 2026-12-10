@@ -1,4 +1,4 @@
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 var identity = ManagementIdentity.LoadEpoch(args[2], new CredentialEpochFence(args[0], args[1]), null);
 Console.WriteLine("ready");

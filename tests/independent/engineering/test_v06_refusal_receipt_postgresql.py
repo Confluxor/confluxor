@@ -59,7 +59,7 @@ class RefusalAndReceipt(installed.InstalledEngineeringWorker):
             self.stop()
         finally:
             self.sql(db, f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {constraint}")
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled"})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_DISPATCH": "disabled"})
         self.assertEqual(202, self.api("POST", path + "/cancel")[0])
         version = self.sql(db, f"SELECT version FROM orchestration.scheduled_jobs WHERE job_id='{run}' AND state=4").stdout.strip()
         self.assertTrue(version, "Cancellation must retain reconciliation-required state.")

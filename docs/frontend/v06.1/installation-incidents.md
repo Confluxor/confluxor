@@ -1,6 +1,6 @@
 # Installation incident observation
 
-The administrator console at `/console/admin` and `orchestrix platform incidents`
+The administrator console at `/console/admin` and `confluxor platform incidents`
 use `GET /api/v1/platform/observability/incidents`. Supply a current linked
 human identity, the token scope `platform:incidents:read` and the independently
 activated `installation.incidents.read` grant. The route accepts no selectors

@@ -1,4 +1,4 @@
-# Orchestrix agent instructions
+# Confluxor agent instructions
 
 ## Implementation and real-world acceptance
 
@@ -9,7 +9,7 @@ Apply the [proportional verification rule](docs/operating-rules.md#proportional-
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for
-Orchestrix development through V1, ending immediately before public release.
+Confluxor development through V1, ending immediately before public release.
 This is persistent across sessions and agents, not a per-session exception.
 `governance/development-profile.json` selects `private-v1-autonomous`.
 This section supersedes conflicting repository-development approval and stop-on-test-
@@ -20,7 +20,7 @@ Agents may autonomously modify source, architecture, dependencies, project-local
 configuration, existing tests/fixtures/registrations and verification infrastructure;
 remove technically obsolete fixtures; investigate and repair failures; develop
 migrations; operate disposable test databases; update documentation; create branches,
-commit, push to the private Orchestrix repository, create PRs and integrate verified
+commit, push to the private Confluxor repository, create PRs and integrate verified
 changes into main without rewriting history; and proceed through V1 milestones.
 Do not ask for renewed routine development authorization. Preserve meaningful
 behavioral coverage, document justified contract changes, report every failure,
@@ -278,7 +278,7 @@ has failed or has not been performed.
 
 ## Cryptographic agility and post-quantum readiness
 
-Orchestrix must maintain cryptographic agility and support the
+Confluxor must maintain cryptographic agility and support the
 progressive adoption of standardised post-quantum cryptography
 without fundamental architectural changes.
 
@@ -287,7 +287,7 @@ Mandatory engineering principles:
 - Never implement proprietary cryptographic algorithms.
 - Use maintained, standards-compliant cryptographic libraries.
 - Avoid hardcoded cryptographic algorithms in shared contracts.
-- Support versioned cryptographic formats where Orchestrix owns
+- Support versioned cryptographic formats where Confluxor owns
   encryption, signing or verification.
 - Detect platform cryptographic capabilities explicitly.
 - Prevent unauthorised cryptographic downgrades.

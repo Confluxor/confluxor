@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 PROPERTIES = ("AssemblyName", "OutputType", "LangVersion", "Nullable", "AllowUnsafeBlocks",
               "CheckForOverflowUnderflow", "DefineConstants", "TargetPath", "ProjectAssetsFile")
-CLI = Path("tools/OrchestrixCli/OrchestrixCli.csproj")
+CLI = Path("tools/ConfluxorCli/ConfluxorCli.csproj")
 
 
 def digest(path):
@@ -52,11 +52,11 @@ def project_inventory(project, output, scanner, policy, pin):
     build_objects = ROOT / project.parent / "obj"
     if build_objects.resolve(strict=True) != build_objects:
         raise ValueError("The build object directory is redirected")
-    output_path = build_objects / ".orchestrix-crypto-inventory-generated"
+    output_path = build_objects / ".confluxor-crypto-inventory-generated"
     args = ("dotnet", "msbuild", str(project), "-maxcpucount:1", "-nologo",
             "-property:Configuration=Release", "-property:BuildProjectReferences=false",
             "-property:EmitCompilerGeneratedFiles=true", f"-property:CompilerGeneratedFilesOutputPath={output_path}",
-            f"-property:PathMap={output_path}=/_/orchestrix-crypto-generated",
+            f"-property:PathMap={output_path}=/_/confluxor-crypto-generated",
             "-target:Rebuild", "-getProperty:" + ",".join(PROPERTIES),
             "-getItem:Compile,ReferencePathWithRefAssemblies,IntermediateAssembly")
     output_path.mkdir(mode=0o700)
@@ -153,7 +153,7 @@ def main():
             invoke("git", "status", "--porcelain=v1", "--untracked-files=all")):
         raise ValueError("A clean exact source revision is required")
     destination.mkdir(mode=0o700)
-    solution = ElementTree.parse(ROOT / "Orchestrix.slnx")
+    solution = ElementTree.parse(ROOT / "Confluxor.slnx")
     projects = [Path(element.attrib["Path"]) for element in solution.findall(".//Project")
                 if element.attrib["Path"].startswith("src/")] + [CLI]
     rows = []

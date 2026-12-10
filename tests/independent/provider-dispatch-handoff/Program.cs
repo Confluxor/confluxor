@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 foreach (var scenario in Enum.GetValues<Scenario>())
     await CheckAsync(scenario);

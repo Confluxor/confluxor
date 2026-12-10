@@ -35,7 +35,7 @@ The browser sends only the opaque reference operation, public version and receip
 The local credential operator can independently verify the private envelope against the exact selected version and its keyed commitment. Use the existing protected epoch, deployment manifest and credential directory.
 
 ```sh
-dotnet Orchestrix.Worker.dll provider-credential-version verify-active \
+dotnet Confluxor.Worker.dll provider-credential-version verify-active \
   "$CUSTODY_DIRECTORY" "$EPOCH_FILE" "$EPOCH_SHA256" "$PROVIDER_MANIFEST" "$PROVIDER_ID" "$VERSION_UUID"
 ```
 

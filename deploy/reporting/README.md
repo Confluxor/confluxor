@@ -5,7 +5,7 @@ loaded automatically, and grants no aggregate, named, write or export capability
 Use only identities already verified in the selected workspace. Never put credentials,
 real ticket text, source code, names or secrets in reporting settings or metadata.
 
-Reporting is disabled unless `ORCHESTRIX_MANAGEMENT_REPORTING_FILE` is set to an
+Reporting is disabled unless `CONFLUXOR_MANAGEMENT_REPORTING_FILE` is set to an
 absolute path to a validated public settings file. Workspace management and durable
 PostgreSQL reporting storage must also be composed. Apply additive migration 10
 (legacy) or 1010 (portable) through the existing migrator, never the runtime identity.

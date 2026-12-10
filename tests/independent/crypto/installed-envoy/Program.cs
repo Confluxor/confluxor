@@ -1,7 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 if (args.Length is not (3 or 6) ||
     !int.TryParse(args[1], out var port) || !int.TryParse(args[2], out var authorityPort) ||

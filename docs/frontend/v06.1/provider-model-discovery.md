@@ -1,6 +1,6 @@
 # Provider model discovery
 
-An installation operator can enroll an existing adapter's model catalogue using the startup setting `ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY`. Set it to a comma-separated list of registered provider identifiers. An unset value leaves discovery disabled. Startup rejects unknown or unsupported adapters. A disabled-provider stop control also denies discovery for that provider. Changes to this deployment setting take effect on Worker restart.
+An installation operator can enroll an existing adapter's model catalogue using the startup setting `CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY`. Set it to a comma-separated list of registered provider identifiers. An unset value leaves discovery disabled. Startup rejects unknown or unsupported adapters. A disabled-provider stop control also denies discovery for that provider. Changes to this deployment setting take effect on Worker restart.
 
 The installation grant `installation.providers.discover` and OAuth scope `platform:providers:discover` authorize an explicit metadata request. Both the grant `installation.providers.read` and scope `platform:providers:read` are separately required to disclose the response. The corresponding installation provider list exposes `discoveryEnabled`. Enrolling a catalogue leaves the adapter's execution eligibility, containment and funding rules under their existing controls.
 
@@ -21,9 +21,9 @@ are null. Repeating an `approved-catalogue` observation for unchanged approved b
 receipt. The legacy command and response remain available.
 
 An operator can separately enroll an approved metadata snapshot for installed signed gateway routes.
-Set `ORCHESTRIX_MANAGEMENT_MODEL_CATALOGUE_FILE` to the absolute trusted declaration path and
-`ORCHESTRIX_MANAGEMENT_MODEL_CATALOGUE_SHA256` to its lowercase SHA-256. Also list the provider in
-`ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY`. The schema requires `version: 1`, the deployment UUID,
+Set `CONFLUXOR_MANAGEMENT_MODEL_CATALOGUE_FILE` to the absolute trusted declaration path and
+`CONFLUXOR_MANAGEMENT_MODEL_CATALOGUE_SHA256` to its lowercase SHA-256. Also list the provider in
+`CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY`. The schema requires `version: 1`, the deployment UUID,
 a nonempty `revision` UUID, UTC `observedAtUtc` and `expiresAtUtc` no more than 31 days apart, and
 `catalogues` entries containing `provider` and `models` arrays of `{ "id": "...", "model": "..." }`.
 There may be up to 16 catalogues and 64 identifiers per provider. Each catalogue must name an actual

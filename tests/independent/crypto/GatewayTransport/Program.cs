@@ -4,8 +4,8 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
-using Orchestrix.Core;
-using Orchestrix.Worker.Inference;
+using Confluxor.Core;
+using Confluxor.Worker.Inference;
 
 if (args is not [var directory, var mode, var portText] || !Path.IsPathFullyQualified(directory) ||
     !int.TryParse(portText, out var port) || port is < 1024 or > 65535) return 2;

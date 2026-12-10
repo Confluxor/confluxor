@@ -6,7 +6,7 @@ Accepted architectural principle. Implementation and verification pending.
 
 ## Context
 
-Orchestrix coordinates AI inference, engineering workflows, credentials,
+Confluxor coordinates AI inference, engineering workflows, credentials,
 persistent execution evidence and potentially sensitive organisational
 knowledge across heterogeneous providers and deployment environments.
 
@@ -19,10 +19,10 @@ architectural changes or provider and platform lock-in.
 
 ## Decision
 
-Orchestrix will adopt cryptographic agility as a permanent architectural
+Confluxor will adopt cryptographic agility as a permanent architectural
 principle.
 
-Where Orchestrix owns cryptographic operations, it will support:
+Where Confluxor owns cryptographic operations, it will support:
 
 - Algorithm-independent contracts.
 - Versioned cryptographic formats.

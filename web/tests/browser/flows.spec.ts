@@ -25,7 +25,7 @@ test("landing, getting started and documentation flow", async ({ page }) => {
   await page.goto("./");
   await expect(
     page.getByRole("link", { name: "View private source" }).first(),
-  ).toHaveAttribute("href", "https://github.com/mmeshref/orchestrix");
+  ).toHaveAttribute("href", "https://github.com/mmeshref/confluxor");
   await page
     .getByRole("link", { name: "Getting started", exact: true })
     .click();

@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [modulePath, stageSource = 'src/Orchestrix.Persistence.PostgreSql/PostgreSqlEngineeringSchedulingReads.cs',
-    enqueueSource = 'src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingMutations.cs'] = process.argv.slice(2);
+const [modulePath, stageSource = 'src/Confluxor.Persistence.PostgreSql/PostgreSqlEngineeringSchedulingReads.cs',
+    enqueueSource = 'src/Confluxor.Persistence.PostgreSql/PostgreSqlSchedulingMutations.cs'] = process.argv.slice(2);
 assert(modulePath, 'Supply the installed PostgreSQL 17.5 PGlite ESM path');
 const { PGlite } = await import(pathToFileURL(resolve(modulePath)));
 const directory = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql';
@@ -57,7 +57,7 @@ const work = `INSERT INTO orchestration.scheduled_jobs(job_id,task_key,provider_
 const extract = plan => ({ type:plan['Node Type'], index:plan['Index Name'], condition:plan['Index Cond'],
     rows:plan['Actual Rows'], loops:plan['Actual Loops'], sharedHits:plan['Shared Hit Blocks'] });
 async function exercise(portable) {
-    const root = await mkdtemp(join(tmpdir(), 'orchestrix-index-'));
+    const root = await mkdtemp(join(tmpdir(), 'confluxor-index-'));
     const name = portable ? 'fixture_portable' : 'engineering_orchestrator_test';
     const owner = portable ? 'fixture_owner' : 'orchestrator_test_owner';
     const runtime = portable ? 'fixture_runtime' : 'orchestrator_test';

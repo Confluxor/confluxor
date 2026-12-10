@@ -67,9 +67,9 @@ operator authority.
 
 Only trusted server composition controls workflow stops. They never replace current
 membership, exact-revision approval, funding or containment checks. The startup
-settings are `ORCHESTRIX_MANAGEMENT_ADMISSION`, `ORCHESTRIX_MANAGEMENT_DISPATCH` and
-`ORCHESTRIX_MANAGEMENT_PUBLICATION` (`enabled`/`disabled`), plus the explicit
-`ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS` list. Live environment changes require a
+settings are `CONFLUXOR_MANAGEMENT_ADMISSION`, `CONFLUXOR_MANAGEMENT_DISPATCH` and
+`CONFLUXOR_MANAGEMENT_PUBLICATION` (`enabled`/`disabled`), plus the explicit
+`CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS` list. Live environment changes require a
 supervised restart; editing a shell variable does not change an already-running service.
 
 1. To drain, stop new admission while allowing already acknowledged work to finish
@@ -156,9 +156,9 @@ Proceed on the separately authorized isolated PostgreSQL target. Use native `pg_
 
 Keep the restored listener private and its admission, dispatch and publication disabled during recovery. Obtain the current identity withdrawal document from the trusted supervisor or authority outside the backup. Reconcile workspace-specific membership changes issued after the backup cutoff against authoritative records before reopening workspace access. Use the existing membership administration path and check the restored durable workflow and accounting before changing operational controls.
 
-Configure the recovered Worker's identity `RevocationFile` with the current withdrawal document. Give the recovered Worker the separately confirmed document hash through `ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256`. Startup compares the exact bytes before opening the management listener. Per-request authorization rereads the file and requires it to include the startup withdrawals. A file missing at runtime or omitting a startup withdrawal denies identity authorization. Record the current authoritative digest again before each recovered restart. The supervisor controls the digest. The independent membership authority must verify the completeness of its current records.
+Configure the recovered Worker's identity `RevocationFile` with the current withdrawal document. Give the recovered Worker the separately confirmed document hash through `CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256`. Startup compares the exact bytes before opening the management listener. Per-request authorization rereads the file and requires it to include the startup withdrawals. A file missing at runtime or omitting a startup withdrawal denies identity authorization. Record the current authoritative digest again before each recovered restart. The supervisor controls the digest. The independent membership authority must verify the completeness of its current records.
 
-For a database-backed workspace recovery select a private, absolute `ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE`. Supply `ORCHESTRIX_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256` and `ORCHESTRIX_MANAGEMENT_RECOVERY_CUTOFF_SHA256` through the trusted supervisor. The first pins the exact current authority document and the second is the independently reviewed cutoff identity. Configure the withdrawal inputs separately. Disable admission, dispatch and publication and omit bootstrap settings. Keep the recovered database isolated from other writers.
+For a database-backed workspace recovery select a private, absolute `CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE`. Supply `CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256` and `CONFLUXOR_MANAGEMENT_RECOVERY_CUTOFF_SHA256` through the trusted supervisor. The first pins the exact current authority document and the second is the independently reviewed cutoff identity. Configure the withdrawal inputs separately. Disable admission, dispatch and publication and omit bootstrap settings. Keep the recovered database isolated from other writers.
 
 The bounded version-1 membership document uses `Version`, `CutoffSha256`, `Cutoff`, `ObservedAt` and `Events`. Use the exact approved UTC cutoff, the current trusted observation time and every membership event for every recovered workspace in authoritative workspace-time order. Each event supplies `Membership` (workspace, principal, revision, role and status using their canonical record field names), `Actor` and `RecordedAt` at database precision. The restored database history must be an exact prefix. The scheduler replays missing events after the cutoff using actual administrator and self-acceptance rules, appends the correlated custody evidence and requires a commit acknowledgement before opening. No trusted source is inferred from deployment configuration or a backup. If the post-cutoff history, scope or current authoritative access records are incomplete, keep access fenced.
 
@@ -222,7 +222,7 @@ The Windows SCM stop controls only the Windows host and SSH helper. Keep the pai
 
 Enable trusted POSIX Git only with a service-owned private output root and a
 trusted Python 3.9+ interpreter. The Worker selects `/usr/bin/python3` by
-default. A deployment can set `ORCHESTRIX_ENGINEERING_POSIX_PYTHON` to an
+default. A deployment can set `CONFLUXOR_ENGINEERING_POSIX_PYTHON` to an
 approved absolute path. Windows uses the existing private NTFS roots and
 Job Objects. Git and the interpreter run under the service identity.
 

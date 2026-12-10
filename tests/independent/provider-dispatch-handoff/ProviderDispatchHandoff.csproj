@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
-    <Compile Include="../../Orchestrix.Workflows.Tests/WorkflowFixtures.cs" Link="WorkflowFixtures.cs" />
+    <ProjectReference Include="../../../src/Confluxor.Core/Confluxor.Core.csproj" />
+    <Compile Include="../../Confluxor.Workflows.Tests/WorkflowFixtures.cs" Link="WorkflowFixtures.cs" />
   </ItemGroup>
 </Project>

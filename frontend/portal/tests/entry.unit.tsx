@@ -39,7 +39,7 @@ it.each(['valid','invalid'] as const)('renders only the %s callback result and r
   expect(screen.queryByRole('button',{name:'Sign in'})).toBeNull();
   const status = screen.getByRole('status');
   expect(status.textContent).toBe(outcome === 'valid' ? 'Return to the original portal tab.' : 'Invalid sign-in callback. Close this window and start again.');
-  if (outcome === 'valid') expect(relay).toHaveBeenCalledExactlyOnceWith({kind:'orchestrix-console-code',code:'synthetic-code',state},location.origin);
+  if (outcome === 'valid') expect(relay).toHaveBeenCalledExactlyOnceWith({kind:'confluxor-console-code',code:'synthetic-code',state},location.origin);
   else expect(relay).not.toHaveBeenCalled();
 });
 
@@ -85,7 +85,7 @@ it('root diagnostics disclose only fixed messages for recovered and terminal ren
   mounted.options!.onCaughtError!(error, {componentStack:'Private component context'});
   mounted.options!.onUncaughtError!(error, {componentStack:'Private component context'});
   expect(log.mock.calls).toEqual([
-    ['Orchestrix caught a page-rendering error.'],
-    ['Orchestrix encountered an application error.'],
+    ['Confluxor caught a page-rendering error.'],
+    ['Confluxor encountered an application error.'],
   ]);
 });

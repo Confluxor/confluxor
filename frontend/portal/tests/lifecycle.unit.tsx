@@ -31,12 +31,12 @@ function oauth(expiresIn = 600) {
   const popup = { closed:false,close:vi.fn(),location:{replace:(url: string) => {
     const params = new URL(url).searchParams;
     window.dispatchEvent(new MessageEvent('message',{origin,source:popup as unknown as Window,
-      data:{kind:'orchestrix-console-code',code:'fixture-code',state:params.get('state')}}));
+      data:{kind:'confluxor-console-code',code:'fixture-code',state:params.get('state')}}));
   }}};
   vi.spyOn(window,'open').mockReturnValue(popup as unknown as Window);
   return (url: string) => {
     if (url.endsWith('/registration')) return json({issuer,discovery:issuer+'/metadata',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
-      redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:orchestrix',resourceParameter:'resource',scope:'identity:read workspace:read'});
+      redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:confluxor',resourceParameter:'resource',scope:'identity:read workspace:read'});
     if (url.endsWith('/metadata')) return json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']});
     if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:expiresIn});
     if (url.endsWith('/identity')) return json({principalId:actor});

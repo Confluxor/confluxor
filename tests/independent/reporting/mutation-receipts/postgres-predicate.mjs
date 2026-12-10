@@ -12,7 +12,7 @@ const annotation = '00000000-0000-4000-8000-000000000007';
 const annotationStream = '00000000-0000-4000-8000-000000000008';
 const redaction = '00000000-0000-4000-8000-000000000009';
 const timestamp = '2026-12-09T00:00:00Z';
-const directory = 'src/Orchestrix.Persistence.PostgreSql';
+const directory = 'src/Confluxor.Persistence.PostgreSql';
 const implementation = await readFile(directory + '/PostgreSqlReportingMutationDelivery.cs', 'utf8');
 const predicate = implementation.match(/"""\s*(SELECT EXISTS .+?)\s*"""/s)?.[1];
 assert(predicate);

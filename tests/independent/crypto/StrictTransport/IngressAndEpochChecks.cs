@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 internal static class IngressAndEpochChecks
 {

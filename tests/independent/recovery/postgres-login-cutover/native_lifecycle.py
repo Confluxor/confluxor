@@ -56,7 +56,7 @@ class NativeLogin(DisposablePostgreSqlFixture, unittest.TestCase):
             cls.create_database(database, role+"_owner", role+"_migrator", role)
         project=Path(__file__).with_name("driver")/"NativeCheckout.csproj"
         cls.command("dotnet","build","-m:1","-c","Release",str(project),"--artifacts-path",str(cls.root/"managed"))
-        cls.driver=cls.root/"managed/bin/NativeCheckout/release/Orchestrix.Workflows.Tests.dll"
+        cls.driver=cls.root/"managed/bin/NativeCheckout/release/Confluxor.Workflows.Tests.dll"
         cls.psql = Path(cls.tools["psql"]).resolve(strict=True)
         with cls.psql.open("rb") as stream:
             cls.psql_pin = hashlib.file_digest(stream,"sha256").hexdigest()
@@ -189,7 +189,7 @@ class NativeLogin(DisposablePostgreSqlFixture, unittest.TestCase):
         self.trust_reload(database,role,lineage,first)
 
     def trust_reload(self,database,role,lineage,password):
-        module = importlib.util.spec_from_file_location("orchestrix_fixture_trust_reload", Path(__file__).with_name("trust_reload.py"))
+        module = importlib.util.spec_from_file_location("confluxor_fixture_trust_reload", Path(__file__).with_name("trust_reload.py"))
         procedure = importlib.util.module_from_spec(module)
         module.loader.exec_module(procedure)
         procedure.exercise_trust_reload(self,cutover,database,role,lineage,password)

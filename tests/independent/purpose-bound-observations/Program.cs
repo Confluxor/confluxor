@@ -4,17 +4,17 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 var directory = Directory.CreateTempSubdirectory("purpose-observation-");
 try { await VerifyAsync(directory.FullName); }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_OBSERVABILITY_EXPORT_TOKEN", null);
     directory.Delete(recursive: true);
 }
 
@@ -35,8 +35,8 @@ static async Task VerifyAsync(string folder)
     var bytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, deployment, grants = operationsAllowed.Select(operation => new { principal = actor, operation }) });
     File.WriteAllBytes(path, bytes);
     InstallationGrantActivation.Activate(path, deployment, InstallationGrantActivation.First, Convert.ToHexStringLower(SHA256.HashData(bytes)));
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", path);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN", "synthetic-no-network-fixture");
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", path);
+    Environment.SetEnvironmentVariable("CONFLUXOR_OBSERVABILITY_EXPORT_TOKEN", "synthetic-no-network-fixture");
     var config = ManagementOperationalConfiguration.Read(name => name.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal) ? deployment.ToString("D") : null);
     var epoch = true;
     var bound = new RuntimeTelemetryConfiguration(1, 1, 2, 16, 1, 1, deployment, new(operations, target, new("https://fixture.invalid/")))

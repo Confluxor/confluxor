@@ -2,14 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>org.orchestrix.management</string>
+    <key>Label</key><string>org.confluxor.management</string>
     <key>ProgramArguments</key>
     <array>
         <string>@DOTNET_ABSOLUTE_PATH@</string>
-        <string>/opt/orchestrix/releases/@WORKER_SHA256@/Orchestrix.Worker.dll</string>
+        <string>/opt/confluxor/releases/@WORKER_SHA256@/Confluxor.Worker.dll</string>
         <string>manage</string>
     </array>
-    <key>WorkingDirectory</key><string>/opt/orchestrix/releases/@WORKER_SHA256@</string>
+    <key>WorkingDirectory</key><string>/opt/confluxor/releases/@WORKER_SHA256@</string>
     <key>LimitLoadToSessionType</key><string>@LAUNCHD_SESSION_TYPE@</string>
     <key>Umask</key><integer>63</integer>
     <key>ProcessType</key><string>Background</string>
@@ -22,16 +22,16 @@
     <key>EnvironmentVariables</key>
     <dict>
         <key>DOTNET_CLI_TELEMETRY_OPTOUT</key><string>1</string>
-        <key>ORCHESTRIX_MANAGEMENT_PORT</key><string>8443</string>
-        <key>ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND</key><string>stdin</string>
-        <key>ORCHESTRIX_MANAGEMENT_CERT_PEM</key><string>@TRUST_DIRECTORY@/management-chain.pem</string>
-        <key>ORCHESTRIX_MANAGEMENT_KEY_PEM</key><string>@RUNTIME_DIRECTORY@/management-key.pem</string>
-        <key>ORCHESTRIX_MANAGEMENT_STATE_DIR</key><string>@STATE_DIRECTORY@</string>
-        <key>ORCHESTRIX_MANAGEMENT_MIN_TLS</key><string>1.2</string>
-        <key>ORCHESTRIX_MANAGEMENT_PORTAL</key><string>disabled</string>
-        <key>ORCHESTRIX_MANAGEMENT_ADMISSION</key><string>disabled</string>
-        <key>ORCHESTRIX_MANAGEMENT_DISPATCH</key><string>disabled</string>
-        <key>ORCHESTRIX_MANAGEMENT_PUBLICATION</key><string>disabled</string>
+        <key>CONFLUXOR_MANAGEMENT_PORT</key><string>8443</string>
+        <key>CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND</key><string>stdin</string>
+        <key>CONFLUXOR_MANAGEMENT_CERT_PEM</key><string>@TRUST_DIRECTORY@/management-chain.pem</string>
+        <key>CONFLUXOR_MANAGEMENT_KEY_PEM</key><string>@RUNTIME_DIRECTORY@/management-key.pem</string>
+        <key>CONFLUXOR_MANAGEMENT_STATE_DIR</key><string>@STATE_DIRECTORY@</string>
+        <key>CONFLUXOR_MANAGEMENT_MIN_TLS</key><string>1.2</string>
+        <key>CONFLUXOR_MANAGEMENT_PORTAL</key><string>disabled</string>
+        <key>CONFLUXOR_MANAGEMENT_ADMISSION</key><string>disabled</string>
+        <key>CONFLUXOR_MANAGEMENT_DISPATCH</key><string>disabled</string>
+        <key>CONFLUXOR_MANAGEMENT_PUBLICATION</key><string>disabled</string>
     </dict>
 </dict>
 </plist>

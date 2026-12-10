@@ -22,7 +22,7 @@ class ReportingPostgreSqlAcceptance(HELPERS.T05PostgreSqlAcceptance):
         project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
-</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj'))}"/></ItemGroup></Project>''')
+</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj'))}"/></ItemGroup></Project>''')
         (folder / "Program.cs").write_text(Path(__file__).with_name("ReportingPostgresChecks.cs").read_text())
         cls.command("dotnet","build",str(project),"--disable-build-servers","-m:1")
         cls.reporting_dll=folder / "bin/Debug/net10.0/Reporting.dll"

@@ -6,9 +6,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 
 int count = 0;
 void Check(bool ok, string label)
@@ -41,8 +41,8 @@ try
     var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
     string? Settings(string name) => name switch
     {
-        "ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE" => manifest,
-        "ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256" => hash,
+        "CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_FILE" => manifest,
+        "CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_SHA256" => hash,
         _ => null
     };
     Check(WorkspaceNameConfiguration.Read(_ => null, null) == null, "historical installations keep external ownership");

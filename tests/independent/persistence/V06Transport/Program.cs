@@ -1,5 +1,5 @@
 using Npgsql;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql;
 
 var mount = args is [_, _, _, "mounted", var directory] ? directory : null;
 if (mount is not null) args = args[..4];

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 // The existing loopback SSH harness provides an ephemeral Git peer, independently observes
 // actual refs and auth, and demands zero effects for each negative case.

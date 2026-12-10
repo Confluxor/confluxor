@@ -29,7 +29,7 @@ class EnrolledCheckout(unittest.TestCase):
             raise RuntimeError("Managed runtime and certificate fixture generator required")
         subprocess.run([cls.dotnet,"build","-m:1","-c","Release",str(HERE/"driver/NativeCheckout.csproj"),
                         "--artifacts-path",str(cls.root/"managed")],check=True,capture_output=True,timeout=240)
-        cls.driver=cls.root/"managed/bin/NativeCheckout/release/Orchestrix.Workflows.Tests.dll"
+        cls.driver=cls.root/"managed/bin/NativeCheckout/release/Confluxor.Workflows.Tests.dll"
         cls.pem=cls.root/"fixture.pem"
         subprocess.run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=test-root",
                         "-out",str(cls.pem),"-keyout",str(cls.root/"fixture.key")],check=True,capture_output=True,timeout=20)

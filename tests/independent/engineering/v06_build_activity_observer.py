@@ -74,7 +74,7 @@ ROLLBACK;
         counts.update({name: row[name] for name in ("distinctRequested", "distinctProduced", "distinctCompleted")})
         if not all(type(value) is int and 0 <= value <= 1024 for value in counts.values()):
             raise ValueError("Invalid bounded reporting observation.")
-        target = Path(os.environ["ORCHESTRIX_BUILD_ACTIVITY_OBSERVATION"])
+        target = Path(os.environ["CONFLUXOR_BUILD_ACTIVITY_OBSERVATION"])
         with target.open("x", encoding="utf-8") as output:
             json.dump(counts, output, sort_keys=True)
             output.write("\n")

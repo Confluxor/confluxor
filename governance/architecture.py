@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ADAPTER = re.compile(
-    r"\b(?:Orchestrator|Orchestrix)\.(?:Providers|Persistence|Worker)\b"
+    r"\b(?:Orchestrator|Orchestrix|Confluxor)\.(?:Providers|Persistence|Worker)\b"
     r"|\b(?:Npgsql|OpenAI|Microsoft\.Win32\.Registry|Microsoft\.VisualBasic\.Devices"
     r"|System\.Management|AWSSDK|Azure\.AI|Amazon\.Bedrock)\b",
     re.IGNORECASE,

@@ -3,15 +3,16 @@ WORKDIR /src
 ENV DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 COPY global.json Directory.Build.targets LICENSE NOTICE COPYRIGHT THIRD-PARTY-NOTICES.md ./
-COPY src/Orchestrix.Core/ src/Orchestrix.Core/
-COPY src/Orchestrix.Persistence.PostgreSql/ src/Orchestrix.Persistence.PostgreSql/
-COPY src/Orchestrix.Providers.Codex/ src/Orchestrix.Providers.Codex/
-COPY src/Orchestrix.Providers.OpenAICompatible/ src/Orchestrix.Providers.OpenAICompatible/
-COPY tools/OrchestrixHost/*.cs tools/OrchestrixHost/
+COPY src/Confluxor.Core/ src/Confluxor.Core/
+COPY src/Confluxor.Persistence.PostgreSql/ src/Confluxor.Persistence.PostgreSql/
+COPY src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/ src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/
+COPY src/Confluxor.Providers.Codex/ src/Confluxor.Providers.Codex/
+COPY src/Confluxor.Providers.OpenAICompatible/ src/Confluxor.Providers.OpenAICompatible/
+COPY tools/ConfluxorHost/*.cs tools/ConfluxorHost/
 COPY tools/DatabaseMigrator/MigratorCli.cs tools/DatabaseMigrator/
-RUN dotnet publish tools/OrchestrixHost/OrchestrixHost.cs -c Release --no-self-contained -o /out \
+RUN dotnet publish tools/ConfluxorHost/ConfluxorHost.cs -c Release --no-self-contained -o /out \
     -p:NuGetAudit=true -p:NuGetAuditMode=all \
-    && dotnet publish tools/OrchestrixHost/DatabaseOperations.cs -c Release --no-self-contained -o /out/database \
+    && dotnet publish tools/ConfluxorHost/DatabaseOperations.cs -c Release --no-self-contained -o /out/database \
         -p:NuGetAudit=true -p:NuGetAuditMode=all
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0
@@ -19,5 +20,5 @@ WORKDIR /app
 COPY --from=build /out/ ./
 COPY --from=build /src/LICENSE /src/NOTICE /src/COPYRIGHT /src/THIRD-PARTY-NOTICES.md ./
 USER $APP_UID
-ENTRYPOINT ["dotnet", "OrchestrixHost.dll"]
+ENTRYPOINT ["dotnet", "ConfluxorHost.dll"]
 CMD ["check"]

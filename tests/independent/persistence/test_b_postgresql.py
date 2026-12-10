@@ -19,7 +19,7 @@ class FreshSchedulingDatabase(helpers.DisposablePostgreSqlFixture, unittest.Test
                                  ("orchestrix_test", "orchestrix_test")):
             cls.create_database(database, prefix + "_owner", prefix + "_migrator", prefix)
         artifacts = cls.root / "artifacts"
-        cls.command("dotnet", "build", str(helpers.ROOT / "tools/OrchestrixHost/projects/PortableEntryPoint.csproj"),
+        cls.command("dotnet", "build", str(helpers.ROOT / "tools/ConfluxorHost/projects/PortableEntryPoint.csproj"),
                     "--artifacts-path", str(artifacts), "-p:PortableEntryPoint=tests/MilestoneBDatabaseChecks.cs",
                     "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false", "-p:NuGetAudit=true",
                     "-p:NuGetAuditMode=all")

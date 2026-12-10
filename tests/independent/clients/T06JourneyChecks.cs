@@ -5,22 +5,22 @@ using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Worker.WorkSources;
+using Confluxor.Cli;
+using Confluxor.Worker.WorkSources;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Orchestrix.Worker.Management;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 var checks = 0;
 if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
@@ -31,7 +31,7 @@ if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
 var git = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
     .Select(dir => Path.Combine(dir, "git")).First(File.Exists);
 var root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(),
-    "orchestrix-journey-" + Guid.NewGuid().ToString("N"));
+    "confluxor-journey-" + Guid.NewGuid().ToString("N"));
 if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 try
 {
@@ -52,9 +52,9 @@ try
     var candidateRef = "refs/orchestrix/candidates/" + run.ToString("N");
     Git("--git-dir", mirror, "fetch", "-q", working, "HEAD:" + candidateRef);
 
-    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 }));
-    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
-        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035 }));
+    Check(Confluxor.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 }));
+    Check(Confluxor.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
+        Confluxor.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035 }));
     var store = new FixtureStore { Now = DateTimeOffset.UtcNow };
     var scheduler = new DurableScheduling(store);
     var workspace = Guid.NewGuid();
@@ -133,9 +133,9 @@ try
         new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), new FixtureClock(store.Now)),
         [tokens], "fixture-api");
     var managementAssembly = typeof(ManagementHost).Assembly;
-    managementAssembly.GetType("Orchestrix.Worker.Management.EngineeringWorkflowApi")!.GetMethod("Map")!
+    managementAssembly.GetType("Confluxor.Worker.Management.EngineeringWorkflowApi")!.GetMethod("Map")!
         .Invoke(null, [app, workflow, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical), CancellationToken.None]);
-    managementAssembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!.GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+    managementAssembly.GetType("Confluxor.Worker.Management.WorkspaceApi")!.GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
         .Invoke(null, [app, store, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
     WorkspaceClientApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
     new ClarificationApi(store, requireMembership: true).Map(app, _ => CryptoEvidence.VerifiedClassical, identity);

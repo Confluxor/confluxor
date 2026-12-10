@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 internal static class EligibilityChecks
 {

@@ -10,7 +10,7 @@ PROGRAM = r"""
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 var directory = args[0];
 var config = Path.Combine(directory, "identity.json");
@@ -74,10 +74,10 @@ Console.WriteLine("Authoritative recovery cutoff passed.");
 
 class RecoveredRevocations(unittest.TestCase):
     def test_authoritative_recovery_cutoff(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-recovery-identity-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-recovery-identity-") as temporary:
             folder = Path(temporary).resolve()
             project = folder / "RecoveryIdentity.csproj"
-            worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
+            worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
             project.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>

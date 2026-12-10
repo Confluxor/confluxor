@@ -29,7 +29,7 @@ class PhysicalAudit(DisposablePostgreSqlFixture, unittest.TestCase):
         artifacts = cls.root / "audit-artifacts"
         cls.command("dotnet", "build", str(source), "--artifacts-path", str(artifacts),
                     "--disable-build-servers", "-m:1", "-c", "Release")
-        cls.assembly = artifacts / "bin" / source.stem / "release" / "Orchestrix.Workflows.Tests.dll"
+        cls.assembly = artifacts / "bin" / source.stem / "release" / "Confluxor.Workflows.Tests.dll"
 
     def test_durable_audit_and_authority(self):
         output = self.command("dotnet", str(self.assembly), "native", lineage, str(self.port),

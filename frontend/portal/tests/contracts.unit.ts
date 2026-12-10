@@ -35,7 +35,7 @@ describe('scope and verified identity', () => {
   });
   it('requires matching origin, popup, state and bounded code', () => {
     const popup = {} as Window;
-    const message = { origin: 'https://console.test', source: popup, data: { kind: 'orchestrix-console-code', state: H, code: 'code' } } as MessageEvent;
+    const message = { origin: 'https://console.test', source: popup, data: { kind: 'confluxor-console-code', state: H, code: 'code' } } as MessageEvent;
     expect(callbackCode(message, message.origin, popup, H)).toBe('code');
     expect(callbackCode(message, 'https://untrusted.test', popup, H)).toBeNull();
     expect(callbackCode(message, message.origin, {} as Window, H)).toBeNull();

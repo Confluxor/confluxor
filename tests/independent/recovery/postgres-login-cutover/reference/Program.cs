@@ -1,8 +1,8 @@
 using System.Text;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 var version = new string('a', 32);
-var reference = $"orchestrix-postgres-login-v1\norchestrix_test\norchestrix_test\n{version}\n";
+var reference = $"orchestrix-postgres-login-v1\nconfluxor_test\nconfluxor_test\n{version}\n";
 string Read(string value)
 {
     using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(value));
@@ -12,7 +12,7 @@ string Read(string value)
 if (Read(reference) != version) throw new InvalidOperationException("Unrecognised approved public version.");
 var cases = 1;
 foreach (var rejected in new[] {
-    reference.Replace("-v1", "-v2"), reference.Replace("orchestrix_test\n", "orchestrix\n"),
+    reference.Replace("-v1", "-v2"), reference.Replace("orchestrix_test\n", "confluxor\n"),
     reference.Replace(version, "../sibling"), reference.Replace(version, version.ToUpperInvariant()),
     reference.TrimEnd(), "\uFEFF" + reference, reference + "extra\n", reference.Replace("\n", "\r\n") })
 {

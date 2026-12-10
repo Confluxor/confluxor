@@ -1,5 +1,5 @@
 {
-  "schema": "orchestrix.test-fixture/ai-outcomes/v1",
+  "schema": "confluxor.test-fixture/ai-outcomes/v1",
   "synthetic": true,
   "note": "Expected results for one fully metered Bug/Build cohort, not production records or a vendor protocol. Input and output are disjoint provider-normalised categories.",
   "tasks": [

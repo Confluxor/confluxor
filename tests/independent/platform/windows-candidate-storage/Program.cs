@@ -2,8 +2,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 if (!OperatingSystem.IsWindows() || args is not [var parent] || !Path.IsPathFullyQualified(parent))
     return 2;

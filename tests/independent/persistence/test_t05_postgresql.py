@@ -300,7 +300,7 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
-</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj'))}" /></ItemGroup></Project>''')
+</PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(ROOT / 'src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj'))}" /></ItemGroup></Project>''')
         (cls.root / 'Program.cs').write_text(SOURCE)
         cls.command('dotnet', 'build', str(project), '--disable-build-servers', '-m:1')
         cls.dll = cls.root / 'bin/Debug/net10.0/Acceptance.dll'
@@ -377,11 +377,11 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
 using NpgsqlTypes;
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 var portable = args[0] == "portable";
 var action = args[1];

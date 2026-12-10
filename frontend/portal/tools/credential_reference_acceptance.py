@@ -19,7 +19,7 @@ def exercise(app):
     spec.loader.exec_module(wire)
     root = app.root / "reference-custody"
     root.mkdir(mode=0o700)
-    worker = str(app.root / "worker/Orchestrix.Worker.dll")
+    worker = str(app.root / "worker/Confluxor.Worker.dll")
     provider, model, deployment, version = "fixture-local", "fixture-model-v1", str(uuid.uuid4()), str(uuid.uuid4())
     calls, errors = [], []
     endpoint, cert = wire.start_recipient(app, "local", "synthetic", calls, errors)
@@ -66,7 +66,7 @@ def exercise(app):
         task=app.source_task,revision="synthetic",mode="Analyze",provider=provider,model=model,recipient=provider,
         qualificationSha256=wire.digest(payload),funding="Local",maximumRunUsd=0,expiresAt=stamp(590))])
     installed, _ = private("catalog.json",catalog)
-    binding = "ORCHESTRIX_GATEWAY_TOKEN_"+wire.digest((provider+"\n"+endpoint+"\n"+pin).encode())
+    binding = "CONFLUXOR_GATEWAY_TOKEN_"+wire.digest((provider+"\n"+endpoint+"\n"+pin).encode())
     secret = secrets.token_hex(24)
     commitment = operator("provider-credential-version","stage",str(root),version,
         data=json.dumps(dict(provider=provider,endpoint=endpoint,certificateSha256=pin,token=secret)).encode())
@@ -81,11 +81,11 @@ def exercise(app):
     grants, grant_pin = private("grants.json",dict(version=1,deployment=deployment,
         grants=[dict(principal=app.owner,operation=action) for action in operations]))
     activation = str(uuid.UUID(operator("installation-grants","activate",str(grants),deployment,"uninitialized",grant_pin)))
-    app.credential_environment={"ORCHESTRIX_MANAGEMENT_"+name:value for name,value in dict(
+    app.credential_environment={"CONFLUXOR_MANAGEMENT_"+name:value for name,value in dict(
         GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=str(grants),ENGINEERING_FILE=str(installed),
         CREDENTIAL_EPOCH_FILE=str(epoch),CREDENTIAL_EPOCH_SHA256=epoch_pin,PROVIDER_CREDENTIAL_VERSIONS=str(manifest),
         PROVIDER_CREDENTIAL_DIRECTORY=str(root),ADMISSION="disabled",DISPATCH="disabled",PUBLICATION="disabled").items()}
-    app.credential_environment["ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"]=str(anchor)
+    app.credential_environment["CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"]=str(anchor)
     app.credential_environment.update(provider_evidence.settings)
     app.portal_scopes += " platform:providers:read platform:credentials:read platform:credentials:validate " + " ".join(SCOPES)
     observed = app.browser_journey("credentials","auth0")
@@ -96,7 +96,7 @@ def exercise(app):
     operation = str(uuid.UUID(observed["operation"]))
 
     def cli(*args):
-        result = subprocess.run([app.tools["dotnet"],str(app.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(app.tls_cert),
+        result = subprocess.run([app.tools["dotnet"],str(app.root/"cli/confluxor.dll"),"--loopback-ca",str(app.tls_cert),
             "--origin",f"https://127.0.0.1:{app.web_port}","--token-stdin","--json","platform",*args],input=app.jwt("owner")+"\n",
             text=True,capture_output=True,cwd=app.root,timeout=15,env={"HOME":str(app.root),"PATH":os.defpath})
         app.assertEqual(0,result.returncode,"Headless credential metadata operation failed")

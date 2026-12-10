@@ -45,7 +45,7 @@ provenance or clear the hard-coded implementation gates.
 ## Concrete runtime artifacts and host boundary
 
 `management.service.in` supplies the actual existing framework-dependent entry
-point `dotnet Orchestrix.Worker.dll manage`, dedicated API identity, private state,
+point `dotnet Confluxor.Worker.dll manage`, dedicated API identity, private state,
 restart backoff, graceful stop and a loopback-only network boundary. Public settings
 are in `management-public.env.example`; secret grant frames and TLS key must come
 from a separately accepted supervisor. The API identity cannot access a Docker
@@ -76,16 +76,16 @@ make the host/origin policy compatible. These are named implementation gates.
 Buildable artifacts, without starting services:
 
 ```sh
-dotnet publish src/Orchestrix.Worker/Orchestrix.Worker.csproj -c Release --no-self-contained -o /tmp/orchestrix-pilot/worker
-dotnet pack tools/OrchestrixCli/OrchestrixCli.csproj -c Release -o /tmp/orchestrix-pilot/packages
+dotnet publish src/Confluxor.Worker/Confluxor.Worker.csproj -c Release --no-self-contained -o /tmp/confluxor-pilot/worker
+dotnet pack tools/ConfluxorCli/ConfluxorCli.csproj -c Release -o /tmp/confluxor-pilot/packages
 ```
 
 Use a reviewed .NET 10 ASP.NET runtime, matching OS/architecture, verified file
 hashes and third-party notices. Package install remains project-local:
 
 ```sh
-dotnet tool install Orchestrix.Engineer.Cli --add-source /tmp/orchestrix-pilot/packages --tool-path /tmp/orchestrix-pilot/cli
-/tmp/orchestrix-pilot/cli/orchestrix help
+dotnet tool install Confluxor.Engineer.Cli --add-source /tmp/confluxor-pilot/packages --tool-path /tmp/confluxor-pilot/cli
+/tmp/confluxor-pilot/cli/confluxor help
 ```
 
 No cloud deployment command is supplied. Never point a rehearsal at production.
@@ -95,13 +95,13 @@ No cloud deployment command is supplied. Never point a rehearsal at production.
 The shipped profiles explicitly set admission, dispatch and publication disabled.
 The runtime controls are server-owned and stop-only for the current instance:
 
-- Stop new work with `ORCHESTRIX_MANAGEMENT_ADMISSION=disabled`. A deliberate drain
+- Stop new work with `CONFLUXOR_MANAGEMENT_ADMISSION=disabled`. A deliberate drain
   keeps already-approved dispatch enabled while observing existing leases and
   reservations. Changing environment requires a reviewed restart; environment
   settings are not a live control API.
-- Freeze external execution with `ORCHESTRIX_MANAGEMENT_DISPATCH=disabled` and
-  publication with `ORCHESTRIX_MANAGEMENT_PUBLICATION=disabled`. Optional
-  `ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS` identifies exact configured provider
+- Freeze external execution with `CONFLUXOR_MANAGEMENT_DISPATCH=disabled` and
+  publication with `CONFLUXOR_MANAGEMENT_PUBLICATION=disabled`. Optional
+  `CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS` identifies exact configured provider
   IDs. None of these controls grants approval, funds or containment.
 - Preserve unresolved reservations and claims. A lost provider or publication
   response is not proof that nothing happened. Record the exact run/manifest,
@@ -214,7 +214,7 @@ flowchart LR
 
 Keep ingress private to the authorized engineer network. Qualify remote API calls with a real hostname and a trusted issuer, valid certificate chain and hostname checks on every TLS hop. The proxy must discard caller-supplied forwarding identities. Restrict database ingress to the authorized service, migration and maintenance identities' network paths. Remote PostgreSQL requires VerifyFull and server-required SCRAM. Prove that a job on the same host cannot reach PostgreSQL, metadata, mounted secrets, the launcher socket or the archive authority. The shipped loopback-only unit needs a scoped network policy for any accepted remote database or issuer. Giving all service processes the host instance profile would defeat identity separation.
 
-For secret injection from AWS, allow the trusted delivery identity to retrieve only the named purpose-specific secret. Where encryption uses a customer-managed KMS key, scope decryption to that key and service use. Keep migration, recovery and publisher credentials off the management identity. Use private service-owned files or supervised stdin frames according to the component's supported backend. Use IAM or SSH access for designated host administration only. The independently installed engineer CLI authenticates to Orchestrix through its normal registration and HTTPS origin. Session Manager port forwarding may provide a private transport under scoped operator authority. Its SSH and port-forwarded sessions do not record application payloads, so product authorization and governance journaling remain required. [AWS secret policies](https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html) · [AWS session connections](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) · [CLI configuration](../../tools/OrchestrixCli/README.md)
+For secret injection from AWS, allow the trusted delivery identity to retrieve only the named purpose-specific secret. Where encryption uses a customer-managed KMS key, scope decryption to that key and service use. Keep migration, recovery and publisher credentials off the management identity. Use private service-owned files or supervised stdin frames according to the component's supported backend. Use IAM or SSH access for designated host administration only. The independently installed engineer CLI authenticates to Confluxor through its normal registration and HTTPS origin. Session Manager port forwarding may provide a private transport under scoped operator authority. Its SSH and port-forwarded sessions do not record application payloads, so product authorization and governance journaling remain required. [AWS secret policies](https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html) · [AWS session connections](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) · [CLI configuration](../../tools/ConfluxorCli/README.md)
 
 Probe both `/health/live` and `/health/ready` through the private TLS origin. Exercise authenticated API calls from the engineer machine independently of health probes. During maintenance, suspend admission, reconcile in-flight effects, drain or explicitly hold outstanding questions, stop dispatch/publication and quiesce writes for the backup cutoff. Verify an encrypted restore to a fresh isolated environment under new login credentials. Re-enable admission following catalog, role, grant, membership and receipt checks. Artifact rollback requires a known compatible schema. The owner sets operational RPO/RTO after rehearsal. EC2 platform verification with synthetic collaborators is separate from V08.2 hosted acceptance. [Recovery procedure](../../docs/deployment/recovery.md)
 

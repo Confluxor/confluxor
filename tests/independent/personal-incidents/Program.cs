@@ -3,13 +3,13 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Management;
 
 var now = DateTimeOffset.UnixEpoch.AddDays(20_000);
 var workspace = Guid.NewGuid();
@@ -28,7 +28,7 @@ var job = new ScheduledJob(new(run, "local", task.ToString("D"), null, "fixture"
     ScheduledState.Completed, now, now, 0, 1, Governed: true);
 var settlement = new RecordedSettlement(new(evidence, run, true, [], "v02-verification-failed:" + artifact), now);
 var before = SchedulingSnapshot.Empty with { Jobs = [job], Clarifications = [registration] };
-var projection = typeof(PostgreSqlOrchestrationPersistence).Assembly.GetType("Orchestrix.Persistence.PostgreSql.SchedulingEventProjection")!
+var projection = typeof(PostgreSqlOrchestrationPersistence).Assembly.GetType("Confluxor.Persistence.PostgreSql.SchedulingEventProjection")!
     .GetMethod("Changes", BindingFlags.NonPublic | BindingFlags.Static)!;
 OperationalEvent Produce(SchedulingSnapshot snapshot) => ((IEnumerable<OperationalEvent>)
     projection.Invoke(null, [before, snapshot, now, null])!).Single(item => item.Kind == "verification");

@@ -24,9 +24,9 @@ $root = (New-Item -Path (Join-Path $StateParent ('archive-set-' + [guid]::NewGui
 try {
     $inventory = (New-Item -Path (Join-Path $root 'inventory') -ItemType Directory).FullName
     $build = Join-Path $root 'build'
-    & $dotnet build src/Orchestrix.Worker/Orchestrix.Worker.csproj -c Release -m:1 --artifacts-path $build | Out-Null
+    & $dotnet build src/Confluxor.Worker/Confluxor.Worker.csproj -c Release -m:1 --artifacts-path $build | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Worker build failed.' }
-    $worker = Join-Path $build 'bin/Orchestrix.Worker/release/Orchestrix.Worker.dll'
+    $worker = Join-Path $build 'bin/Confluxor.Worker/release/Confluxor.Worker.dll'
     $set = [guid]::NewGuid()
     function Material($Name, $Epoch) {
         $key = Join-Path $root "$Name.key"

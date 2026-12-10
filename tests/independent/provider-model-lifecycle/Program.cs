@@ -7,11 +7,11 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
 
 if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This fixture uses the supported POSIX provider epoch.");
 const string provider = "synthetic-gateway", model = "selected-model", modelRevision = "reviewed-v1";
@@ -83,16 +83,16 @@ try
     var operations = new[] { InstallationManagementApi.Providers, InstallationManagementApi.DiscoverModels,
         InstallationManagementApi.ReadCredentials, InstallationManagementApi.ValidateCredentials, InstallationManagementApi.VerifyCredentialCustody };
     Grants(operations);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY", provider + ",synthetic-adapter");
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY", provider + ",synthetic-adapter");
     var journal = new Journal();
     var identity = new ManagementIdentity(new(new Links(actor), new(TimeSpan.FromMinutes(5),
         CryptoRequirement.Classical, CryptoRequirement.Classical), TimeProvider.System), [new FixtureIssuer()], "management");
-    var config = ManagementOperationalConfiguration.Read(key => key == "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" ?
+    var config = ManagementOperationalConfiguration.Read(key => key == "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" ?
         deployment.ToString("D") : null);
     await using var registry = new ProviderRegistry();
     gateway.Register(registry, custody);
-    registry.Register(Orchestrix.Providers.Codex.CodexProvider.Descriptor with { ProviderId = "synthetic-adapter" }, false,
+    registry.Register(Confluxor.Providers.Codex.CodexProvider.Descriptor with { ProviderId = "synthetic-adapter" }, false,
         _ => throw new InvalidOperationException("Metadata must never acquire execution."));
     registry.RegisterModelDiscovery("synthetic-adapter", (_, _, _) =>
         Task.FromResult(new PublicModelPage([new("adapter", "adapter-model")], true)));
@@ -244,8 +244,8 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY", null);
     folder.Delete(true);
 }
 

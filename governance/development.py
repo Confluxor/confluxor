@@ -1,7 +1,7 @@
 """Profile-aware local development integrity and mandatory pre-release gate.
 
 The strict integrity evaluator and GitHub approval implementation remain unchanged.
-This is repository development tooling, never an Orchestrix runtime policy input.
+This is repository development tooling, never an Confluxor runtime policy input.
 """
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from integrity import commit_tree, worktree, changes, git, unique_fields
+from integrity import RUNNERS, commit_tree, worktree, changes, git, unique_fields
 
 PRIVATE = "private-v1-autonomous"
 
@@ -25,7 +25,7 @@ def profile(repo):
     value = json.loads(path.read_text(), object_pairs_hook=unique_fields)
     if value.get("schema") != 1 or value.get("profile") not in {PRIVATE, "strict"}:
         raise ValueError("unknown development profile")
-    if value["profile"] == PRIVATE and (value.get("repository") != "mmeshref/orchestrix"
+    if value["profile"] == PRIVATE and (value.get("repository") not in {"mmeshref/orchestrix", "mmeshref/confluxor"}
             or value.get("authority") != "repository-owner-standing-directive-2026-12-04"
             or value.get("expires") != "v1-pre-public-release"
             or value.get("remote_verification") != "disabled"):
@@ -98,7 +98,20 @@ def main():
         if not args.base or not (args.head or args.worktree):
             parser.error("check requires --base and either --head or --worktree")
         base = commit_tree(repo, args.base)
-        head = worktree(repo, base, args.base) if args.worktree else commit_tree(repo, args.head)
+        head = None if args.worktree else commit_tree(repo, args.head)
+        # Retain private-profile protection across the mechanical project moves.
+        if mode == PRIVATE:
+            observed_paths = (git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+                              .decode().split("\0") if args.worktree else head)
+            renamed_runners = {
+                "tools/confluxorhost/confluxorhost.cs",
+                "src/confluxor.persistence.postgresql/portableverificationaccess.cs",
+            }
+            portable_directories = ("tools/confluxorhost/tests/", "tools/confluxorhost/verification/")
+            names = {path.casefold() for path in (*base, *observed_paths)}
+            RUNNERS.update(renamed_runners | {name for name in names if name.startswith(portable_directories)})
+        if args.worktree:
+            head = worktree(repo, base, args.base)
         delta = changes(base, head)
         violations = immutable_violations(repo, base, head, args.worktree, args.base)
         invalid = any(item["after"] and item["after"]["mode"] not in {"100644", "100755"} for item in delta)

@@ -6,11 +6,11 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
 
 const string provider = "qualification-fixture/signed";
 const string model = "model-v1";
@@ -29,7 +29,7 @@ var count = 0;
 try
 {
     Grant(InstallationManagementApi.Providers);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
     var gateway = Route();
     var proof = JsonSerializer.SerializeToUtf8Bytes(new
     {
@@ -54,7 +54,7 @@ try
     builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
     await using var app = builder.Build();
     var config = ManagementOperationalConfiguration.Read(name =>
-        name == "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" ? deployment.ToString("D") : null);
+        name == "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" ? deployment.ToString("D") : null);
     InstallationManagementApi.MapWithInfrastructure(app, identity, journal, config, null, _ => Task.FromResult(true),
         _ => CryptoEvidence.VerifiedClassical, registry, id => id == provider ? model : null, null, null, null, null,
         qualifiedRoute: id => id == provider ? gateway : null);
@@ -122,7 +122,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(true);
 }
 void Check(bool predicate, string label)

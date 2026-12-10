@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 internal static class BranchContinuation
 {

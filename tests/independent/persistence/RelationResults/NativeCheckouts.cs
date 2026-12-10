@@ -1,6 +1,6 @@
 using Npgsql;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 internal static class NativeCheckouts
 {

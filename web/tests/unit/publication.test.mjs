@@ -115,7 +115,7 @@ test("only approved same-version artifacts are attached to an explicitly public 
   assert.equal(result.downloads.length, 1);
   assert.equal(
     result.downloads[0].url,
-    "https://github.com/mmeshref/orchestrix/releases/download/v1.0.0/orchestrix-example.tar.gz",
+    "https://github.com/mmeshref/confluxor/releases/download/v1.0.0/orchestrix-example.tar.gz",
   );
   assert.throws(
     () => resolvePublication(cleanRelease, [validArtifact, validArtifact]),

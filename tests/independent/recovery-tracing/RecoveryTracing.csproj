@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Exercise the same internal worker surface as the runtime telemetry suite. -->
-    <AssemblyName>Orchestrix.RuntimeTelemetry.Tests</AssemblyName>
+    <AssemblyName>Confluxor.RuntimeTelemetry.Tests</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
+    <ProjectReference Include="../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
   </ItemGroup>
 </Project>

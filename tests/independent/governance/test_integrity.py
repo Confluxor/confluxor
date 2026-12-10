@@ -270,7 +270,7 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(violations(project), [])
 
     def test_rejects_concrete_provider_reference_and_host_binding(self):
-        project = self.project('<ProjectReference Include="../Orchestrix.Providers.Sample/Sample.csproj" />',
+        project = self.project('<ProjectReference Include="../Confluxor.Providers.Sample/Sample.csproj" />',
                                '[DllImport("fixture")] static extern void HostCall();')
         self.assertEqual(len(violations(project)), 2)
 

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
-const directory = 'src/Orchestrix.Persistence.PostgreSql/';
+const directory = 'src/Confluxor.Persistence.PostgreSql/';
 const source = readFileSync(directory + 'PostgreSqlConnectionSource.cs', 'utf8');
 const migrations = directory + 'Migrations/';
 const boundary = readFileSync(migrations + 'PortableBoundarySql.cs', 'utf8');

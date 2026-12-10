@@ -12,7 +12,7 @@ Use **Create a team workspace** in Admin, or read the revision of
 same command from the headless CLI.
 
 ```text
-orchestrix platform create-workspace OPERATION_UUID GRANT_SHA256 DISPLAY_NAME
+confluxor platform create-workspace OPERATION_UUID GRANT_SHA256 DISPLAY_NAME
 ```
 
 `POST /api/v1/platform/workspaces/changes` takes this version 1 command.

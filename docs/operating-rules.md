@@ -1,4 +1,4 @@
-# How Orchestrix is expected to work
+# How Confluxor is expected to work
 
 ## Implementation and real-world acceptance
 
@@ -27,7 +27,7 @@ For V04.1/V05 private integration only, the owner permits a noncritical resource
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for
-Orchestrix development through V1, ending immediately before public release.
+Orchestrix development, now Confluxor, through V1, ending immediately before public release.
 This is persistent across sessions and agents, not a per-session exception.
 `governance/development-profile.json` selects `private-v1-autonomous`.
 This section supersedes conflicting repository-development approval and stop-on-test-
@@ -38,7 +38,7 @@ Agents may autonomously modify source, architecture, dependencies, project-local
 configuration, existing tests/fixtures/registrations and verification infrastructure;
 remove technically obsolete fixtures; investigate and repair failures; develop
 migrations; operate disposable test databases; update documentation; create branches,
-commit, push to the private Orchestrix repository, create PRs and integrate verified
+commit, push to the private Confluxor repository, create PRs and integrate verified
 changes into main without rewriting history; and proceed through V1 milestones.
 Do not ask for renewed routine development authorization. Preserve meaningful
 behavioral coverage, document justified contract changes, report every failure,
@@ -101,7 +101,7 @@ An explicit, applicable workspace policy can supply a decision already made by a
 
 ## 4. One authority behind every client
 
-Use the portal, terminal or your own system. They all ask Orchestrix to do the same work. The server decides permissions, holds the backlog and run state, chooses eligible providers, applies budgets and records evidence. The portal does not acquire models, sign its own user tokens, maintain another ledger, or call vendors on the engineer's behalf. Admin tools manage membership and allowances. Admin status on its own does not confer the owner's authority to answer or the reviewing engineer's authority to publish.
+Use the portal, terminal or your own system. They all ask Confluxor to do the same work. The server decides permissions, holds the backlog and run state, chooses eligible providers, applies budgets and records evidence. The portal does not acquire models, sign its own user tokens, maintain another ledger, or call vendors on the engineer's behalf. Admin tools manage membership and allowances. Admin status on its own does not confer the owner's authority to answer or the reviewing engineer's authority to publish.
 
 ## 5. Know who acted; protect what they can see
 
@@ -129,7 +129,7 @@ A started task, generated patch, successful build, passed test, approved merge a
 
 ## 10. Keep the platform replaceable
 
-Mac mini plus Codex is the reference configuration. EC2 plus OpenAI through Bedrock is a pilot configuration. Neither is mandatory for Core. Identity, task sources, repositories, inference, credentials and platform services plug into server contracts. The same guarantees must hold when an adapter changes. Do not implement an existing Orchestrix capability again in a portal, CLI or pilot-specific backend.
+Mac mini plus Codex is the reference configuration. EC2 plus OpenAI through Bedrock is a pilot configuration. Neither is mandatory for Core. Identity, task sources, repositories, inference, credentials and platform services plug into server contracts. The same guarantees must hold when an adapter changes. Do not implement an existing Confluxor capability again in a portal, CLI or pilot-specific backend.
 
 ## 11. Coach from evidence
 
@@ -375,7 +375,7 @@ has failed or has not been performed.
 
 ### Cryptographic agility and post-quantum readiness
 
-Orchestrix must maintain cryptographic agility and support the
+Confluxor must maintain cryptographic agility and support the
 progressive adoption of standardised post-quantum cryptography
 without fundamental architectural changes.
 
@@ -384,7 +384,7 @@ Mandatory engineering principles:
 - Never implement proprietary cryptographic algorithms.
 - Use maintained, standards-compliant cryptographic libraries.
 - Avoid hardcoded cryptographic algorithms in shared contracts.
-- Support versioned cryptographic formats where Orchestrix owns
+- Support versioned cryptographic formats where Confluxor owns
   encryption, signing or verification.
 - Detect platform cryptographic capabilities explicitly.
 - Prevent unauthorised cryptographic downgrades.
@@ -430,7 +430,7 @@ provider or platform APIs. It is a narrow guard against obvious coupling.
 
 The accepted portable tests run via `scripts/check-portable.py tests`
 and the approved six-platform candidate job. Additive .NET suites live
-under `tools/OrchestrixHost/tests/` as standalone `*Checks.cs` file
+under `tools/ConfluxorHost/tests/` as standalone `*Checks.cs` file
 applications. Run them with `python3 -I -B scripts/check-portable-p2.py`
 or `python` on Windows. Both portable runners compile the entry points
 with the conventional SDK project. Declare any new compile inputs and
@@ -513,14 +513,14 @@ Use a trusted base for local integrity checks. Exit 0 means no unapproved differ
 
 Source: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-Read [AGENTS.md](../AGENTS.md), the [canonical context](project-context.md), the [architecture](architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Orchestrix.Core](../src/Orchestrix.Core/ProviderContracts.cs).
+Read [AGENTS.md](../AGENTS.md), the [canonical context](project-context.md), the [architecture](architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Confluxor.Core](../src/Confluxor.Core/ProviderContracts.cs).
 
 The project uses the Apache License, Version 2.0. Under Section 5, contributions intentionally submitted for inclusion are licensed under Apache-2.0 unless the submitter explicitly states otherwise. Separate agreements with the licensor retain their terms. Submit material you have authority to contribute and preserve applicable third-party licence and notice text. Review direct and transitive dependency attribution whenever the resolved dependency graph changes. [Licence, including Sections 1 and 5](../LICENSE) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
 
 Run a focused check for the code you change, then run the full offline suite:
 
 ```bash
-dotnet test tests/Orchestrix.Providers.Codex.Tests/Orchestrix.Providers.Codex.Tests.csproj --disable-build-servers -m:1 -p:UseSharedCompilation=false
+dotnet test tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj --disable-build-servers -m:1 -p:UseSharedCompilation=false
 bash scripts/verify-milestone-offline.sh
 ```
 
@@ -609,7 +609,7 @@ Configuration, provider and storage controls apply at the boundary that owns exe
 
 Source: [docs/configuration.md](configuration.md).
 
-The [configuration probe](../tools/OrchestrixHost/OrchestrixHost.cs) loads and
+The [configuration probe](../tools/ConfluxorHost/ConfluxorHost.cs) loads and
 validates settings before registering providers. From lowest to highest, the
 layers are built-in `portable` defaults, the selected profile, one explicitly
 named JSON file, and the documented environment overrides. An unset value
@@ -619,9 +619,9 @@ ambiguous settings and null top-level overrides.
 
 | Environment override | Effect |
 | --- | --- |
-| `ORCHESTRIX_PROFILE` | Selects `portable` or `macosReference` instead of the profile named in the file. |
-| `ORCHESTRIX_DATA_DIRECTORY` | Replaces the configured data directory with an absolute native path. |
-| `ORCHESTRIX_RECOVERY_DIRECTORY` | Replaces the configured recovery root with an absolute native path. |
+| `CONFLUXOR_PROFILE` | Selects `portable` or `macosReference` instead of the profile named in the file. |
+| `CONFLUXOR_DATA_DIRECTORY` | Replaces the configured data directory with an absolute native path. |
+| `CONFLUXOR_RECOVERY_DIRECTORY` | Replaces the configured recovery root with an absolute native path. |
 
 Profiles remain explicit. `portable` starts with zero providers, no
 database, an OS-selected local application data directory and a recovery
@@ -720,7 +720,7 @@ Source: [docs/configuration.md](configuration.md).
 | Credit controls | `RequireNoUsageCreditConsumption` requests confirmed prevention. Codex cannot establish it. Account credit use, quota-reset redemption and monetary API credits are distinct. The budget engine rejects redemption even with a grant. |
 | Execution modes | `PureInference` for native tool-free calls and `AgentExecution` for managed agents and delegated runtimes. Codex supports delegated `AgentExecution` only. |
 
-See [execution policy](implementation/07.3-execution-policy.md), [budget policy](implementation/07.4-budget-policy.md) and the [Core contracts](../src/Orchestrix.Core/BudgetContracts.cs).
+See [execution policy](implementation/07.3-execution-policy.md), [budget policy](implementation/07.4-budget-policy.md) and the [Core contracts](../src/Confluxor.Core/BudgetContracts.cs).
 
 #### Local context library draft
 
@@ -753,14 +753,14 @@ their original entry points.
 
 | Environment setting | Value |
 | --- | --- |
-| `ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Choose `environment` or `stdin`. |
-| `ORCHESTRIX_MANAGEMENT_READ_TOKEN` and `ORCHESTRIX_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
-| `ORCHESTRIX_MANAGEMENT_CERT_PEM` and `ORCHESTRIX_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
-| `ORCHESTRIX_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing 0700 local directory with no symlinks in its path. Use a separate directory per service instance and trust domain. |
-| `ORCHESTRIX_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
-| `ORCHESTRIX_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
-| `ORCHESTRIX_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
-| `ORCHESTRIX_MANAGEMENT_POLL_MS` | 1000 ms by default, valid range 250–10000 ms. |
+| `CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND` | Required. Choose `environment` or `stdin`. |
+| `CONFLUXOR_MANAGEMENT_READ_TOKEN` and `CONFLUXOR_MANAGEMENT_SUBMIT_TOKEN` | Required only for `environment`. Use two distinct, randomly generated 32-byte values encoded as 64 hex characters. Supervisor injection only. |
+| `CONFLUXOR_MANAGEMENT_CERT_PEM` and `CONFLUXOR_MANAGEMENT_KEY_PEM` | Absolute paths to the provisioned certificate and private key PEMs. The key must have mode 0400 or 0600. Supply a certificate trusted by the client with an IP subject alternative name for `127.0.0.1`. |
+| `CONFLUXOR_MANAGEMENT_STATE_DIR` | Absolute path to a dedicated, pre-existing 0700 local directory with no symlinks in its path. Use a separate directory per service instance and trust domain. |
+| `CONFLUXOR_MANAGEMENT_PORT` | 8443 by default, valid range 1024–65535. |
+| `CONFLUXOR_MANAGEMENT_MIN_TLS` | `1.2` by default, or `1.3` for a TLS 1.3 minimum. |
+| `CONFLUXOR_MANAGEMENT_CAPACITY` | 256 tasks by default, valid range 1–4096. Includes completed tasks. |
+| `CONFLUXOR_MANAGEMENT_POLL_MS` | 1000 ms by default, valid range 250–10000 ms. |
 
 For `stdin`, supply the read token and then the submit token, each as 64 hex
 characters followed by a single LF, through supervisor-owned redirected input.
@@ -774,7 +774,7 @@ a deliberate restart. The service does not change stored credentials.
 
 #### Work sources (T02 draft)
 
-Set `ORCHESTRIX_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
+Set `CONFLUXOR_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
 management worker profile. Enable T01 workspace management and use an atomic
 storage adapter. The PostgreSQL path requires lineage migration 6 or 1006 as
 appropriate. Leave the setting absent to keep the backlog routes disabled.
@@ -792,7 +792,7 @@ ID. GitHub.com and Jira Cloud are the supplied network implementations. The
 synthetic entry has two generated fixture pages with no upstream transport.
 
 For a network entry, `credential` names a purpose-bound variable beginning
-with `ORCHESTRIX_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
+with `CONFLUXOR_WORK_SOURCE_TOKEN_`. Supply the service bearer at process launch
 through the trusted supervisor and scope it to read the authorised project or
 repository only. The server uses Atlassian OAuth access tokens and GitHub REST
 read tokens. Rotation requires refreshing the injected runtime credential and
@@ -842,7 +842,7 @@ provider selection are independent of the Build backend. [T04 draft](implementat
 <details>
 <summary>Identifier compatibility, cutover and rollback</summary>
 
-Source: [docs/deployment/orchestrix-identifier-transition.md](deployment/orchestrix-identifier-transition.md).
+Source: [docs/deployment/confluxor-identifier-transition.md](deployment/confluxor-identifier-transition.md).
 
 #### Compatibility conditions
 
@@ -1103,7 +1103,7 @@ confirming the following additional controls.
    jobs use read-only tokens, no trusted environments and no App key. The
    trusted job reads candidate Git objects with trusted-main code. It cannot
    source candidate workflows, run candidate tests, or install dependencies
-   from the candidate. Require the dedicated App ID for **Orchestrix test
+   from the candidate. Require the dedicated App ID for **Confluxor test
    integrity**. Require the independently confirmed Actions App ID for
    **Orchestrix offline regression**, **Orchestrix Core dependencies** and
    **Orchestrix independent tests** on the GitHub test-merge commit.
@@ -1232,7 +1232,7 @@ For rollout, deploy additive schema/readers before enabling writers; disable dis
 
 ### AI adoption and outcomes: the first release
 
-An executive wants to know whether more eligible people use Orchestrix and whether comparable work gets accepted with less waste. A manager wants to see which practices are worth repeating and which workflows need support. An engineer wants to know what to change on the next ticket. These are three different questions. Show the underlying measures; never compress them into a productivity or employee performance score.
+An executive wants to know whether more eligible people use Confluxor and whether comparable work gets accepted with less waste. A manager wants to see which practices are worth repeating and which workflows need support. An engineer wants to know what to change on the next ticket. These are three different questions. Show the underlying measures; never compress them into a productivity or employee performance score.
 
 **Organisation or team.** Show weekly adoption with counts, first-to-repeat use, accepted outcomes and tokens per accepted task. Add a breakdown of avoidable input gaps, justified decision pauses, system failures, confirmed rework and linked regressions. Navigate from workspace trend to team, comparable task type and mode, then an authorised member and the contributing tasks. An executive starts with aggregates; executive or admin title alone grants no individual drill-down. In the pilot one workspace is one reporting boundary. Label its coverage; do not claim whole-company coverage across disconnected tenants.
 
@@ -1295,9 +1295,9 @@ Pilot comparison defaults, configurable and versioned: at least 5 distinct peopl
 Expand the applicable milestone for its delivery boundaries and acceptance cases. These are requirements for that milestone. Completion is recorded separately.
 
 <details>
-<summary>CORE - Close shared Orchestrix gaps after C-I integration</summary>
+<summary>CORE - Close shared Confluxor gaps after C-I integration</summary>
 
-**Owner and dependency.** Orchestrix Core, persistence, coordinator and existing management API. Start from accepted integrated C-I on main. First produce a gap map: requirement, existing symbol or route, accepted evidence, missing behaviour, smallest extension. Preserve B reservation/lease semantics, D provenance, E containment, F routing, G management, H crypto policy and I observability. Write this map to docs/team-platform/core-gap-map.md with an explicit disposition for every row. Do not implement pilot clients, pilot work-source/publishing adapters or a second service here.
+**Owner and dependency.** Confluxor Core, persistence, coordinator and existing management API. Start from accepted integrated C-I on main. First produce a gap map: requirement, existing symbol or route, accepted evidence, missing behaviour, smallest extension. Preserve B reservation/lease semantics, D provenance, E containment, F routing, G management, H crypto policy and I observability. Write this map to docs/team-platform/core-gap-map.md with an explicit disposition for every row. Do not implement pilot clients, pilot work-source/publishing adapters or a second service here.
 
 **Deliver.** Introduce or extend a versioned step-input contract: required facts/decisions, accepted sources and freshness policy, task/workspace/revision, requester, owner and authorised delegates. Before enqueue/dispatch, tool actions, retries, resume and publish preparation, evaluate coverage and contradictions. Route all modes, including unattended paths, through the same boundary. A workflow with an undeclared decision requirement or absent evidence must not default to permission. Use existing auth/principal and accounting interfaces if available; otherwise implement the shared server boundary now. Implement or reuse both built-in identity adapters (Cognito default, Auth0 alternative) and a custom/in-house interface, canonical issuer/subject mapping, short-lived scoped API token validation, and separate service identities. Enforce transport/key-establishment and token-signature requirements independently under the existing crypto policy; a strict unsupported path must fail closed. Use maintained crypto implementations and offline keys/metadata. Treat reconfiguration and actual tenant sign-in as separate live acceptance. Keep this available without the portal and without installing any T-series client.
 

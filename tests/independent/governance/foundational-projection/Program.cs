@@ -3,11 +3,11 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Management;
 
 var root=Directory.CreateTempSubdirectory("orx-rule-projection-");
 var deployment=Guid.NewGuid();
@@ -36,7 +36,7 @@ try
         TimeProvider.System),[issued],"management");
     var config=ManagementOperationalConfiguration.Read(name=>name.EndsWith("DEPLOYMENT_ID",StringComparison.Ordinal)?deployment.ToString("D"):null);
     Grant(read);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",grantFile);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",grantFile);
     var journal=new Journal();
     var builder=WebApplication.CreateEmptyBuilder(new(){Args=[]});
     builder.Services.AddRouting();builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
@@ -81,14 +81,14 @@ try
     Grant(read);
     var output=new StringWriter();
     using var bridge=new HttpClient(new Forward(http));
-    var cli=new Orchestrix.Cli.EngineerClient(bridge,new Uri("https://management.fixture/"),output);
+    var cli=new Confluxor.Cli.EngineerClient(bridge,new Uri("https://management.fixture/"),output);
     cli.SignIn("human");
     var result=await cli.ExecuteAsync(["platform","governance-rules"],false,true);
     Check(result==0 && output.ToString().Contains("financial-integrity") && !output.ToString().Contains("private-"),
         "headless client uses the same installed governance endpoint without workspace selection");
     await app.StopAsync();
 }
-finally {Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);root.Delete(true);}
+finally {Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);root.Delete(true);}
 Console.WriteLine($"Foundational projection checks: {count} passed, 0 failed, 0 skipped.");
 
 sealed class Forward(HttpClient origin):HttpMessageHandler

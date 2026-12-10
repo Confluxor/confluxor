@@ -44,7 +44,7 @@ class ApprovalPrerequisiteAttribution(installed.InstalledEngineeringWorker):
         self.assertEqual(202, status)
         self.assertEqual("AlreadyApplied", repeated["status"])
         self.stop()
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled"})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_DISPATCH": "disabled"})
         self.assertEqual(422, self.approval_revoked_while_waiting(approve, revocations))
         rows = self.sql("orchestrix_test", f"""SELECT governance::text FROM observability.governance_archive
             WHERE run_id='{run}' AND governance->>'rule' IN ('4','20') ORDER BY sequence""").stdout

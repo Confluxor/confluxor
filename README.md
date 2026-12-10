@@ -1,8 +1,10 @@
-# Orchestrix
+# Confluxor
+
+[Start Here](#start-here) · V06 and V06.1 are accepted. V06.2 changes the technical product identity to Confluxor. Repository and website OIDC cutover require owner acceptance. [V06.2 scope and compatibility](docs/implementation/milestone-v06-2.md)
 
 The private integration branch connects the optional Admin and User console and headless CLI to the Worker. An enrolled owner can provision a personal workspace. The CLI and console support enrolled workspace display names, assigned-run governance and provider evidence, and purpose-scoped model discovery. Separately granted administrators can inspect funding, adjust opted-in global USD ceilings, and stage, activate or roll back operator-enrolled stop controls and engineering configurations. [Integrated management contracts](docs/frontend/v06.1/integrated-management.md)
 A separately granted installation incident view reports active incidents and evaluation coverage through the Admin console and CLI. [Installation incidents](docs/frontend/v06.1/installation-incidents.md)
-Installation administrators with a dedicated grant can also read local diagnostic queue totals through the Admin console or `orchestrix platform queue`. [Queue contract](docs/frontend/v06.1/installation-queue.md)
+Installation administrators with a dedicated grant can also read local diagnostic queue totals through the Admin console or `confluxor platform queue`. [Queue contract](docs/frontend/v06.1/installation-queue.md)
 Use the headless CLI before workspace selection for installation cohort quality and drift, approved telemetry profiles and separately granted provider evidence. Exact native acceptance remains open. [Installation evaluation](docs/frontend/v06.1/installation-evaluation.md)
 Installation reads recheck the current transport credential epoch before returning protected data. [Installation authority](docs/frontend/v06.1/integrated-management.md#installation-reads)
 The separately granted Admin trust read reports the installed identity policy, verified request transport and optional retained access counters. [Trust contract](docs/frontend/v06.1/installation-trust.md)
@@ -57,7 +59,7 @@ The V04.1 candidate bounds PostgreSQL reads for run status and open questions. [
 ![PostgreSQL 17 reference database](https://img.shields.io/badge/PostgreSQL-17%20reference-4169E1)
 [![Apache 2.0 licence](https://img.shields.io/badge/licence-Apache%202.0-2D6A4F)](LICENSE)
 
-Orchestrix is a provider-agnostic AI engineering orchestration platform for
+Confluxor is a provider-agnostic AI engineering orchestration platform for
 coordinating models, agents, context and resources under security, financial
 constraints and deterministic quality gates. The current .NET 10 foundation
 implements execution, policy and persistence contracts; the complete workflow
@@ -98,7 +100,7 @@ containment, catalog composition and live paid inference remain gated.
 [T05](docs/verification/t05-acceptance.md) is integrated with scoped offline, local Git
 and disposable PostgreSQL acceptance; hosted draft publication remains unverified.
 [T06 clients](docs/verification/t06-clients.md) have scoped local acceptance: a separately
-installable [engineer CLI](tools/OrchestrixCli/README.md) and optional team portal.
+installable [engineer CLI](tools/ConfluxorCli/README.md) and optional team portal.
 
 The overnight checkpoint added effect-time identity rechecks, optional Windows CMS archive rotation and a synthetic HTTPS named-group check. Its recorded tally was five partial requirements. [Overnight verification](docs/verification/v06-overnight.md)
 
@@ -121,8 +123,8 @@ Start with the offline configuration check. Use Git, Python 3.9+ and a stable
 repository is required.
 
 ```bash
-git clone https://github.com/mmeshref/orchestrix.git orchestrix
-cd orchestrix
+git clone https://github.com/mmeshref/confluxor.git confluxor
+cd confluxor
 git switch main
 ```
 
@@ -152,7 +154,7 @@ and [delivery gates](ROADMAP.md#team-platform-delivery). The Builvero pilot,
 its shared API, portal and engineer CLI are planned. Local onboarding above
 still uses the subscription-first macOS reference profile.
 
-<!-- orchestrix-team:operating-rules -->
+<!-- confluxor-team:operating-rules -->
 **Security and recovery candidate.** The management API, CLI and portal can resolve an uncertain execution from its stored receipt or look up an already-claimed draft. Native and external acceptance remain open. [Recovery procedure](docs/deployment/recovery.md) · [V05 status](docs/implementation/milestone-v05.md)
 
 **Operational observability.** The management worker records workspace events, serves scoped financial and quality dashboards, and delivers alerts. The lightweight profile uses the existing PostgreSQL database. V04 integrated after all 59 native suites and both benchmark orders passed. V04.1 addresses scheduling costs as history grows. [Worker configuration](deploy/observability/README.md) · [Local acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1](docs/implementation/milestone-v04-1.md)
@@ -161,16 +163,16 @@ still uses the subscription-first macOS reference profile.
 
 These rules describe the intended system. A capability is ready only when its milestone has evidence.
 
-1. **The task owner decides what the work means.** Orchestrix checks the ticket, permitted code and reviewed evidence before each dependent step. If a required fact is missing or two sources disagree, it saves its place, asks the owner or their authorised delegate, and waits. Silence is never an answer.
+1. **The task owner decides what the work means.** Confluxor checks the ticket, permitted code and reviewed evidence before each dependent step. If a required fact is missing or two sources disagree, it saves its place, asks the owner or their authorised delegate, and waits. Silence is never an answer.
 2. **Automation has a boundary.** Analyze explains the work and its risks. Assist guides the engineer through it. Build produces a reviewable change. None of these gives permission to spend outside a limit, widen scope, deploy, or publish.
-3. **The same rules apply from every client.** The portal is optional. Engineers can use the CLI, a customer portal or the API. Orchestrix owns identity, permissions, execution, accounting and evidence. Ticket text, a display name or a model response cannot grant authority.
+3. **The same rules apply from every client.** The portal is optional. Engineers can use the CLI, a customer portal or the API. Confluxor owns identity, permissions, execution, accounting and evidence. Ticket text, a display name or a model response cannot grant authority.
 4. **Credits and work are traceable.** The system reserves credit before paid work and records actual usage. Unknown costs stay open for reconciliation. The pilot begins with a one-off allowance; an admin can add or revoke unused credit.
 5. **A draft is not an accepted change.** An engineer reviews the exact revision and approves draft PR publication separately. Changing the revision invalidates that approval. Checks and human review precede a merge.
 
 6. **Use AI reports for coaching.** Count accepted work, show missing evidence, and distinguish a correct pause from an avoidable gap. Compare like tasks before suggesting changes.
 
 [Read the operating rules, examples and exceptions](docs/operating-rules.md).
-<!-- /orchestrix-team:operating-rules -->
+<!-- /confluxor-team:operating-rules -->
 
 ## Capabilities
 
@@ -206,8 +208,8 @@ The planned team platform extends that foundation through one shared API
 for the optional portal, CLI and direct clients. Analyze, Assist and Build
 pause for a verified owner decision when material evidence is missing.
 Draft PR publication requires separate approval of the exact candidate.
-[Target overview PNG](docs/team-platform/assets/orchestrix-target.png) ·
-[Editable Mermaid](docs/team-platform/assets/orchestrix-target.md)
+[Target overview PNG](docs/team-platform/assets/confluxor-target.png) ·
+[Editable Mermaid](docs/team-platform/assets/confluxor-target.md)
 The B scheduling library has scoped local database and six-target hosted acceptance.
 
 ```mermaid

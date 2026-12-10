@@ -32,7 +32,7 @@ COMMAND_EXIT = re.compile(r"(dotnet|psql|pg_dump|pg_restore): exit (-?[0-9]{1,3}
 # SQLSTATE is extensible. A server can supply an arbitrary five-character value.
 # Emit only codes relevant to the fixture's documented fault/authorization boundaries.
 SQL_STATES = frozenset("08000 08001 08003 08006 0A000 22001 22003 22P02 23502 23503 23505 23514 25006 25P02 28000 28P01 3D000 40001 40P01 42501 42601 42703 42P01 53100 53200 53300 55006 55P03 57014 57P01 57P03".split())
-B_SOURCE = "tools/OrchestrixHost/tests/MilestoneBDatabaseChecks.cs"
+B_SOURCE = "tools/ConfluxorHost/tests/MilestoneBDatabaseChecks.cs"
 GROWTH_SOURCE = "benchmarks/SchedulingGrowth/Program.cs"
 B_INVARIANTS = frozenset(("assertion", "rollback-accounts", "rollback-reservations",
                           "rollback-settlements", "rollback-dispatch"))
@@ -203,7 +203,7 @@ def child_failure(output):
         if code and code[1] in SQL_STATES:
             evidence.update(category="postgres", sqlState=code[1])
         persistence = re.fullmatch(
-            r"(?:Unhandled exception\. | ---> )Orchestrix\.Persistence\.PostgreSql\.PostgreSqlPersistenceException: "
+            r"(?:Unhandled exception\. | ---> )Confluxor\.Persistence\.PostgreSql\.PostgreSqlPersistenceException: "
             r"The PostgreSQL persistence (operation failed|commit was not confirmed)\.", line)
         if persistence:
             evidence.update(category="persistence", commitUnconfirmed=persistence[1] == "commit was not confirmed")

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export async function checkIncidentSql(db) {
-    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalIncidents.cs', 'utf8');
+    const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlOperationalIncidents.cs', 'utf8');
     const sql = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim());
     const definitions = [
         ['put_policy', 'uuid,uuid,bigint,uuid,jsonb', 'INSERT INTO observability.incident_policies'],

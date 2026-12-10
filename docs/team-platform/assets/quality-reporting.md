@@ -1,6 +1,6 @@
 # AI adoption and outcome reporting
 
-Target for T08. This is an optional read model of existing Orchestrix facts. Charts, the CLI and authorised external consumers use the same definitions. Losing analytics does not interrupt execution or the mandatory owner clarification gate.
+Target for T08. This is an optional read model of existing Confluxor facts. Charts, the CLI and authorised external consumers use the same definitions. Losing analytics does not interrupt execution or the mandatory owner clarification gate.
 
 ![Target reporting architecture](quality-reporting.png)
 

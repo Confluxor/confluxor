@@ -1,5 +1,5 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 
 sealed class NoScheduling : IAtomicSchedulingStorage
 {

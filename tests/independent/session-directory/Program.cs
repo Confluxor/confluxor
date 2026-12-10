@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Cli;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Cli;
+using Confluxor.Core.Scheduling;
 
 var owner = Guid.NewGuid();
 var member = Guid.NewGuid();

@@ -41,16 +41,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ox-compose-") as folder, ExitStack() as cleanup:
         work = Path(folder)
         project = "oxv06-" + uuid.uuid4().hex
-        tag = "orchestrix-v06-management:" + project
+        tag = "confluxor-v06-management:" + project
         state, grants = project + "-state", project + "-grants"
         for name in (state, grants):
             if name in out("volume", "ls", "--format", "{{.Name}}").splitlines():
                 raise RuntimeError("volume name collision")
-            docker("volume", "create", "--label", "orchestrix.fixture=" + project, name,
+            docker("volume", "create", "--label", "confluxor.fixture=" + project, name,
                    stdout=subprocess.DEVNULL)
             cleanup.callback(docker, "volume", "rm", name, stdout=subprocess.DEVNULL)
         stage = work / "publish"
-        command(["dotnet", "publish", ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj", "-c", "Release",
+        command(["dotnet", "publish", ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj", "-c", "Release",
                  "--no-self-contained", "--disable-build-servers", "-m:1", "-o", stage])
         for document in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
             shutil.copyfile(ROOT / document, stage / document)
@@ -68,8 +68,8 @@ def main():
         cleanup.callback(docker, "image", "rm", tag, stdout=subprocess.DEVNULL)
         # The private staging umask must not make public binaries unreadable to APP_UID.
         docker("run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--entrypoint=/bin/sh", tag,
-               "-ec", 'test "$(id -u)" = "$APP_UID"; test -r Orchestrix.Worker.runtimeconfig.json; '
-               'test -r Orchestrix.Worker.deps.json; test -r Orchestrix.Worker.dll; test ! -w /app')
+               "-ec", 'test "$(id -u)" = "$APP_UID"; test -r Confluxor.Worker.runtimeconfig.json; '
+               'test -r Confluxor.Worker.deps.json; test -r Confluxor.Worker.dll; test ! -w /app')
         image_id = out("image", "inspect", "--format", "{{.Id}}", tag)
         cert, key = work / "management.pem", work / "management-key.pem"
         command(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
@@ -90,8 +90,8 @@ def main():
                "-v", grants + ":/secrets", "--entrypoint=/bin/sh", args.base, "-ec",
                'umask 077; tar -xf - --no-same-owner -C /secrets; chmod 700 /secrets /state; '
                'chown -R "$APP_UID:$APP_UID" /secrets /state', input=payload.getvalue())
-        environment = {**os.environ, "ORCHESTRIX_MANAGEMENT_IMAGE": tag,
-                       "ORCHESTRIX_MANAGEMENT_STATE_VOLUME": state, "ORCHESTRIX_MANAGEMENT_CREDENTIAL_VOLUME": grants}
+        environment = {**os.environ, "CONFLUXOR_MANAGEMENT_IMAGE": tag,
+                       "CONFLUXOR_MANAGEMENT_STATE_VOLUME": state, "CONFLUXOR_MANAGEMENT_CREDENTIAL_VOLUME": grants}
         def compose(*args_):
             return subprocess.run(["docker", "compose", "-f", DEPLOY / "compose.yaml", "-p", project,
                                    "--profile", "management", *args_], env=environment, check=True,
@@ -104,14 +104,14 @@ def main():
             raise RuntimeError("expected exact service container ID")
         if out("inspect", "--format", "{{.Image}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}}", cid) != image_id + " none true":
             raise RuntimeError("runtime differs from expected image or isolation")
-        docker("exec", cid, "dotnet", "/app/Orchestrix.Worker.dll", "ready")
-        denied = subprocess.run(["docker", "exec", "--env", "ORCHESTRIX_MANAGEMENT_PROBE_CA_PEM=/missing.pem", cid,
-                                 "dotnet", "/app/Orchestrix.Worker.dll", "ready"])
+        docker("exec", cid, "dotnet", "/app/Confluxor.Worker.dll", "ready")
+        denied = subprocess.run(["docker", "exec", "--env", "CONFLUXOR_MANAGEMENT_PROBE_CA_PEM=/missing.pem", cid,
+                                 "dotnet", "/app/Confluxor.Worker.dll", "ready"])
         if denied.returncode != 1:
             raise RuntimeError("missing trust anchor accepted")
         compose("stop", "--timeout", "25", "management")
         compose("up", "-d", "--wait", "--wait-timeout", "60")
-        docker("exec", cid, "dotnet", "/app/Orchestrix.Worker.dll", "ready")
+        docker("exec", cid, "dotnet", "/app/Confluxor.Worker.dll", "ready")
         print("Verified management image " + image_id)
     print("Management Compose: 1 passed, 0 failed, 0 skipped.")
 

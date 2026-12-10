@@ -19,7 +19,7 @@ cd -- "$(dirname "$0")/../.."
 git cat-file -e c4088d84b8ce9f28846b138abba3ae5d2a51d727^{commit}
 
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1
-export ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN=${ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN:-user}
+export CONFLUXOR_VERIFY_LAUNCHD_DOMAIN=${CONFLUXOR_VERIFY_LAUNCHD_DOMAIN:-user}
 export PLAYWRIGHT_MODULE=${PLAYWRIGHT_MODULE:-"$PWD/diagnostics/browser-tools/node_modules/playwright"}
 export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-"$PWD/diagnostics/browser-tools/browsers"}
 for tool in dotnet postgres initdb pg_ctl psql pg_dump pg_restore openssl python3 node plutil launchctl shasum; do
@@ -40,7 +40,7 @@ done
 [[ "$(node -p 'process.platform + "/" + process.arch + "/" + process.version')" == darwin/x64/v24.23.0 ]] ||
     fail 'Native Node.js 24.23.0 required.'
 openssl_version=$(openssl version)
-[[ "$openssl_version" == "OpenSSL ${ORCHESTRIX_INTEL_OPENSSL_VERSION:?approved OpenSSL 3 patch required} "* &&
+[[ "$openssl_version" == "OpenSSL ${CONFLUXOR_INTEL_OPENSSL_VERSION:?approved OpenSSL 3 patch required} "* &&
    "$openssl_version" == 'OpenSSL 3.'* ]] || fail 'Use the pinned, approved OpenSSL 3 build.'
 python3 -I -B - <<'PYTHON'
 import os
@@ -56,11 +56,11 @@ if (platform.machine() != "x86_64" or sys.version_info < (3, 12)
         or stat.S_IMODE(path.stat().st_mode) != 0o700):
     sys.exit("Native Python 3.12+ and a real, owned 0700 TMPDIR are required.")
 PYTHON
-case "$ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN" in
-    user|gui) launchctl print "$ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN/$(id -u)" >/dev/null ;;
+case "$CONFLUXOR_VERIFY_LAUNCHD_DOMAIN" in
+    user|gui) launchctl print "$CONFLUXOR_VERIFY_LAUNCHD_DOMAIN/$(id -u)" >/dev/null ;;
     *) fail 'Use the verifier user or GUI launchd domain.' ;;
 esac
-printf 'revision=%s\nlaunchd_domain=%s\n' "$revision" "$ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN"
+printf 'revision=%s\nlaunchd_domain=%s\n' "$revision" "$CONFLUXOR_VERIFY_LAUNCHD_DOMAIN"
 sw_vers
 printf '%s\n' "$sdk_info" "$openssl_version"
 python3 --version
@@ -87,8 +87,8 @@ listener_checks() {
         dotnet "$listener/bin/Release/net10.0/UnixListenerKeyChecks.dll" "$work"
 }
 cli_checks() {
-    dotnet build tools/OrchestrixCli/OrchestrixCli.csproj -c Release -m:1 --disable-build-servers || return
-    local cli=tools/OrchestrixCli/bin/Release/net10.0/OrchestrixCli.dll rc=0
+    dotnet build tools/ConfluxorCli/ConfluxorCli.csproj -c Release -m:1 --disable-build-servers || return
+    local cli=tools/ConfluxorCli/bin/Release/net10.0/confluxor.dll rc=0
     shasum -a 256 "$cli" || return
     dotnet "$cli" --origin https://127.0.0.1:8443 --workspace 00000000-0000-4000-8000-000000000001 \
         --token-stdin --json candidate approve </dev/null || rc=$?

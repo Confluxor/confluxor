@@ -71,7 +71,7 @@ class InstalledTrust(fixture.InstalledEngineeringWorker):
                 "grants": [{"principal": principal, "operation": OPERATION} for principal in principals]})
             staged.replace(grants)
             digest = hashlib.sha256(grants.read_bytes()).hexdigest()
-            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Orchestrix.Worker.dll"),
+            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Confluxor.Worker.dll"),
                 "installation-grants", "activate", str(grants), deployment, approval, digest],
                 capture_output=True, cwd=self.root, env=env, timeout=20)
             self.assertEqual(0, result.returncode)
@@ -84,7 +84,7 @@ class InstalledTrust(fixture.InstalledEngineeringWorker):
         expected_protocol = "TLS 1.2" if sys.platform == "darwin" else "TLS 1.3"
         settings = {"INSTALLATION_GRANTS_FILE": str(grants), "GOVERNANCE_DEPLOYMENT_ID": deployment,
             "OBSERVABILITY_FILE": str(sampler), "ADMISSION": "disabled", "DISPATCH": "disabled", "MIN_TLS": expected_protocol.rsplit(" ", 1)[1]}
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_" + key: value for key, value in settings.items()})
         operator = self.jwt("owner")
         status, raw, protocol = self.fetch("/health/identity-crypto")
         self.assertEqual(200, status)
@@ -125,7 +125,7 @@ class InstalledTrust(fixture.InstalledEngineeringWorker):
         else:
             self.fail("missing durable intent or handoff for exact trust response")
 
-        cli = subprocess.run([self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+        cli = subprocess.run([self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
             "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
             "--token-stdin", "--json", "platform", "trust"], input=self.jwt("owner") + "\n", text=True,
             capture_output=True, cwd=self.root, env=env, timeout=15)

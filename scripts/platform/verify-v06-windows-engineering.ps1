@@ -47,7 +47,7 @@ try {
     Write-Output "revision=$Revision architecture=$Architecture"
 
     $fixtures = @(
-        @('windows-git', 'WindowsGitChecks', @($StateParent, $GitExecutable), 'Orchestrix.Workflows.Tests'),
+        @('windows-git', 'WindowsGitChecks', @($StateParent, $GitExecutable), 'Confluxor.Workflows.Tests'),
         @('windows-candidate-storage', 'WindowsCandidateStorageChecks', @($StateParent), 'WindowsCandidateStorageChecks'),
         @('windows-db-credential', 'WindowsDatabaseCredentialChecks', @($StateParent), 'WindowsDatabaseCredentialChecks'),
         @('windows-credential-links', 'WindowsCredentialLinkChecks', @($StateParent), 'WindowsCredentialLinkChecks')
@@ -65,7 +65,7 @@ try {
         if ($code -ne 0) { throw 'Native fixture failed.' }
     }
 
-    $worker = Join-Path $root 'src/Orchestrix.Worker/bin/Release/net10.0/Orchestrix.Worker.dll'
+    $worker = Join-Path $root 'src/Confluxor.Worker/bin/Release/net10.0/Confluxor.Worker.dll'
     Write-Output "workerSha256=$((Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash)"
     $scratch = Join-Path $StateParent ('cms-check-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -Path $scratch -ItemType Directory

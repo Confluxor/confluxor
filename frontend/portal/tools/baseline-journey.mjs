@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 
-if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
+if (process.env.CONFLUXOR_V061_OWNER_NATIVE !== '1') {
   console.error('Run the baseline browser journey through verify-owner-native.sh in a normal terminal.');
   process.exit(2);
 }

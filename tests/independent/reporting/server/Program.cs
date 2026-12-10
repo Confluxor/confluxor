@@ -6,14 +6,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Observability;
-using Orchestrix.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Observability;
+using Confluxor.Cli;
 
 var checks = 0;
 var store = new Store();
@@ -108,7 +108,7 @@ var identity=new ManagementIdentity(new ScopedApiIdentity(issuers,new(TimeSpan.F
 var builder=WebApplication.CreateBuilder();builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(o=>{o.Limits.MaxRequestBodySize=0;o.Listen(IPAddress.Loopback,0);});
 await using var app=builder.Build();OutcomeReportingApi.Map(app,service,identity,_=>CryptoEvidence.VerifiedClassical);
-typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!
+typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.WorkspaceApi")!
  .GetMethod("Map",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!
  .Invoke(null,[app,store,identity,(Func<HttpContext,CryptoEvidence>)(_=>CryptoEvidence.VerifiedClassical)]);
 await app.StartAsync();

@@ -1,6 +1,6 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 [assembly: UnsupportedOSPlatform("windows")]
 

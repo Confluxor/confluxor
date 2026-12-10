@@ -6,14 +6,14 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Providers.Codex;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Providers.Codex;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
-var root = Directory.CreateTempSubdirectory("orchestrix-catalogue-");
+var root = Directory.CreateTempSubdirectory("confluxor-catalogue-");
 var deployment = Guid.NewGuid();
 var actor = Guid.NewGuid();
 var checks = 0;
@@ -67,23 +67,23 @@ registry.RegisterModelDiscovery("fixture", async (limit, current, token) =>
     };
 });
 var source = new DirectoryInfo(AppContext.BaseDirectory);
-while (source is not null && !File.Exists(Path.Combine(source.FullName, "Orchestrix.slnx"))) source = source.Parent;
+while (source is not null && !File.Exists(Path.Combine(source.FullName, "Confluxor.slnx"))) source = source.Parent;
 if (source is null) throw new DirectoryNotFoundException("Missing integration source root.");
-var binary = Path.GetFullPath(Path.Combine(source.FullName, "tests", "Orchestrix.Providers.Codex.Tests", "bin",
+var binary = Path.GetFullPath(Path.Combine(source.FullName, "tests", "Confluxor.Providers.Codex.Tests", "bin",
 #if DEBUG
     "Debug",
 #else
     "Release",
 #endif
-    "net10.0", OperatingSystem.IsWindows() ? "Orchestrix.Providers.Codex.Tests.exe" : "Orchestrix.Providers.Codex.Tests"));
+    "net10.0", OperatingSystem.IsWindows() ? "Confluxor.Providers.Codex.Tests.exe" : "Confluxor.Providers.Codex.Tests"));
 if (!File.Exists(binary)) throw new FileNotFoundException("Missing compiled synthetic test adapter.", binary);
 CodexProvider.Register(registry, enabled:false, options:new() { ExecutablePath = binary });
 OfflineEngineeringProvider.Register(registry);
 try
 {
     Grants(read, discover);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", file);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY", "fixture,codex,offline-rehearsal");
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", file);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY", "fixture,codex,offline-rehearsal");
     var config = ManagementOperationalConfiguration.Read(name => name.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal)
         ? deployment.ToString("D") : null);
     var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions {Args=[]});
@@ -172,8 +172,8 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY", null);
     root.Delete(true);
 }
 Console.WriteLine($"Model discovery checks: {checks} passed, 0 failed, 0 skipped.");

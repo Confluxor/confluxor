@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-PREFIX = "ORCHESTRIX_PROGRESS "
+PREFIX = "CONFLUXOR_PROGRESS "
 CHOICES = {
     "benchmark": {"paired", "growth", "qualified"},
     "phase": {"setup", "idle", "warmup", "load", "reconcile", "delivery", "visibility", "replay",

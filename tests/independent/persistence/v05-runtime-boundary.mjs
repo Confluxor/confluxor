@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
-const directory = 'src/Orchestrix.Persistence.PostgreSql/Migrations/';
+const directory = 'src/Confluxor.Persistence.PostgreSql/Migrations/';
 function literal(file, label) {
     const source = readFileSync(directory + file + '.cs', 'utf8');
     const start = source.indexOf(label);

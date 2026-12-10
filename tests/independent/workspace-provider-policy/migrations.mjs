@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {verifiedMigrationInventory} from '../persistence/migration-inventory.mjs';
 
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
-const directory = new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/', import.meta.url);
+const directory = new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/', import.meta.url);
 const sql = new URL('Sql/', directory);
 const adapter = await readFile(new URL('../PostgreSqlWorkspaceProviderPolicies.cs', directory), 'utf8');
 const history = await readFile(new URL('MigrationHistorySql.cs', directory), 'utf8');

@@ -13,8 +13,8 @@ IDENTITY = "a" * 64
 
 DRIVER = """
 using System.Collections.Immutable;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 var (root, mode, run) = (args[0], args[1], Guid.Parse(args[2]));
 var tree = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("fixture.txt", [1]);
@@ -122,7 +122,7 @@ class Ownership(unittest.TestCase):
         build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(build.cleanup)
         project = Path(build.name).resolve()
-        reference = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+        reference = ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"
         (project / "Check.csproj").write_text(
             '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
             '<TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'

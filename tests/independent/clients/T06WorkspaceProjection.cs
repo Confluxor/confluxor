@@ -1,4 +1,4 @@
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core.Scheduling;
 
 internal static class T06WorkspaceProjection
 {

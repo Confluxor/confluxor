@@ -1,5 +1,5 @@
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 // A recovery can change eligibility in either direction. Only a poll with no recovery
 // can use both discovery bits without a fresh eligibility check.

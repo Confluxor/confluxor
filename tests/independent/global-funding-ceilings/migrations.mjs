@@ -4,7 +4,7 @@ import {readFile, readdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
-const migrations = new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/', import.meta.url);
+const migrations = new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/', import.meta.url);
 const sql = new URL('Sql/', migrations);
 const pg = new URL('../',migrations);
 const history = await readFile(new URL('MigrationHistorySql.cs', migrations),'utf8');

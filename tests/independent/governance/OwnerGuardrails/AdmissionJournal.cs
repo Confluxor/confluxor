@@ -1,7 +1,7 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 internal sealed class AdmissionJournal : IAtomicSchedulingStorage, IOperationalSecurityStore, IEngineeringWorkflowEstimate
 {

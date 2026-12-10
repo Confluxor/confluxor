@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace Orchestrix.Clients;
+namespace Confluxor.Clients;
 
 /// <summary>Operator-pinned public client registration. Contains no client secret.</summary>
 public sealed record PublicClientRegistration(Uri Issuer, Uri Discovery, Uri AuthorizationEndpoint,

@@ -120,7 +120,7 @@ measurement and backend decision. [I configuration](../configuration.md#manageme
 
 ## Planned EC2 release pilot
 
-The pilot targets a standalone Orchestrix backend on EC2 with server-side
+The pilot targets a standalone Confluxor backend on EC2 with server-side
 Bedrock access. Keep the Mac mini subscription-first reference profile and
 native/container portability. Portal and CLI receive scoped API access only.
 Use separate job and publisher identities, purpose-bound database credentials
@@ -198,12 +198,12 @@ A claim without a discoverable PR must stay unresolved, without another POST.
 ## Optional T06 client deployment
 
 The existing management listener remains loopback HTTPS with a private key and
-verified identity. `ORCHESTRIX_MANAGEMENT_PORTAL=disabled` removes bundled pages,
+verified identity. `CONFLUXOR_MANAGEMENT_PORTAL=disabled` removes bundled pages,
 JavaScript and CSS while preserving API access. Select `team` plus an absolute
 public registration file to expose `/team`, or retain the default `operations`
 surface. [Configuration](../configuration.md#optional-t06-clients-scoped-local-acceptance).
 
-Install the [engineer .NET tool](../../tools/OrchestrixCli/README.md) separately on
+Install the [engineer .NET tool](../../tools/ConfluxorCli/README.md) separately on
 a client with .NET10; no server checkout or browser assets are needed after package
 installation. The interactive login session is ephemeral. Browser public clients
 need issuer CORS and exact callback registration; those live deployment gates remain

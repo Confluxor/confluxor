@@ -14,8 +14,8 @@ class ObservedPrepaid(PrepaidHttps):
     @classmethod
     def prepare_databases(cls):
         super().prepare_databases()
-        for component, path in (("worker", cls.root / "worker/Orchestrix.Worker.dll"),
-                                ("cli", cls.root / "cli/OrchestrixCli.dll")):
+        for component, path in (("worker", cls.root / "worker/Confluxor.Worker.dll"),
+                                ("cli", cls.root / "cli/confluxor.dll")):
             with path.open("rb") as artifact:
                 digest = hashlib.file_digest(artifact, "sha256").hexdigest()
             print(f"installed-artifact {component} sha256={digest}", flush=True)

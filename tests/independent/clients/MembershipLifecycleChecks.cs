@@ -5,8 +5,8 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 
 var workspace = Guid.NewGuid();
 var foreign = Guid.NewGuid();
@@ -25,7 +25,7 @@ var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(config => config.Listen(IPAddress.Loopback, 0));
 await using var app = builder.Build();
-typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!
+typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.WorkspaceApi")!
     .GetMethod("Map", BindingFlags.Static | BindingFlags.NonPublic)!
     .Invoke(null,[app,store,identity,(Func<HttpContext,CryptoEvidence>)(_=>CryptoEvidence.VerifiedClassical)]);
 await app.StartAsync();

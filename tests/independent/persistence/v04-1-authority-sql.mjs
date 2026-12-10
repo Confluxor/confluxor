@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export async function checkDispatchAuthoritySql(db) {
-    const file = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlDispatchAuthority.cs', 'utf8');
+    const file = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlDispatchAuthority.cs', 'utf8');
     const statements = [...file.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(match => match[1].trim());
     function sql(prefix) {
         const matches = statements.filter(statement => statement.startsWith(prefix));
@@ -61,7 +61,7 @@ export async function checkDispatchAuthoritySql(db) {
         await db.query('INSERT INTO orchestration.work_sources VALUES($1,$2,$3,$4)',
             [foreign, connection, 'fixture', JSON.stringify({...state, Registration: {Key: {...key, Workspace: foreign}}})]);
         assert.equal((await query('SELECT s.workspace_id', [task])).length, 2);
-        const read = name => readFileSync('src/Orchestrix.Persistence.PostgreSql/' + name + '.cs', 'utf8');
+        const read = name => readFileSync('src/Confluxor.Persistence.PostgreSql/' + name + '.cs', 'utf8');
         const literal = (file, key) => {
             const value = file.match(new RegExp('const string ' + key + ' = """([\\s\\S]*?)"""'));
             assert.ok(value, key);

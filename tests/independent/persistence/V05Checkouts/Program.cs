@@ -1,6 +1,6 @@
 using Npgsql;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 if (args is not ["--disposable-test-cluster", var portText] ||
     !int.TryParse(portText, out var port) || port is < 1024 or > 65535)

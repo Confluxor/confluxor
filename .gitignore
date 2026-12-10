@@ -60,7 +60,7 @@ secrets.json
 *.sqlite3
 .netrc
 *.jsonl
-!/tests/Orchestrix.Providers.Codex.Tests/Fixtures/*.jsonl
+!/tests/Confluxor.Providers.Codex.Tests/Fixtures/*.jsonl
 
 # Python generated files
 __pycache__/

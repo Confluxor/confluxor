@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const {PGlite}=await import(pathToFileURL(resolve(process.argv[2])));
-const source=await readFile(new URL('../../../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlRunPresentation.cs',import.meta.url),'utf8');
+const source=await readFile(new URL('../../../../src/Confluxor.Persistence.PostgreSql/PostgreSqlRunPresentation.cs',import.meta.url),'utf8');
 const history=source.match(/db\.Command\("""\s*(SELECT event_id,[\s\S]*?)\s*"""/)[1];
 const head=source.match(/db\.Command\("(SELECT job_version FROM [^"]+)"/)[1];
 const db=new PGlite();

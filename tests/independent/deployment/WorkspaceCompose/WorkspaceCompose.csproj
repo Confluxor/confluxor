@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="../../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
   </ItemGroup>
 </Project>

@@ -5,12 +5,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/ManagementAccess.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs" />
-    <Compile Include="../../../../src/Orchestrix.Worker/Management/GuardrailExceptionApi.cs" />
+    <ProjectReference Include="../../../../src/Confluxor.Core/Confluxor.Core.csproj" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/ScopedApiIdentity.cs" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/OfflineApiIssuers.cs" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/ManagementIdentity.cs" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/ManagementAccess.cs" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/WindowsManagementStorage.cs" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/GuardrailExceptionApi.cs" />
   </ItemGroup>
 </Project>

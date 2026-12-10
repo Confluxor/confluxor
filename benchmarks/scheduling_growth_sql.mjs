@@ -14,7 +14,7 @@ const reference = 'c80903ea4e4c30c9cb37896f344d09450667bdac';
 const { PGlite } = await import(pathToFileURL(resolve(entry)));
 const pkg = JSON.parse(readFileSync(resolve(entry,'../../package.json')));
 assert.equal(pkg.version,'0.3.14');
-const adapter = 'src/Orchestrix.Persistence.PostgreSql/';
+const adapter = 'src/Confluxor.Persistence.PostgreSql/';
 const source = (rev,name) => execFileSync('git',['show',rev+':'+adapter+name+'.cs'],{encoding:'utf8'});
 const candidate = name => source(target,name);
 const read = candidate('PostgreSqlSchedulingReads'), queue = candidate('PostgreSqlEligibleScheduling');

@@ -1,7 +1,7 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Workflows;
-using Orchestrix.Worker.Inference;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Workflows;
+using Confluxor.Worker.Inference;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -9,11 +9,11 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
+using Confluxor.Worker.Management;
 
 int count = 0;
 void Check(bool ok, string message)
@@ -28,8 +28,8 @@ var grants = Path.Combine(root.FullName, "grants.json");
 var store = new Store();
 ManagementOperationalConfiguration Baseline() => ManagementOperationalConfiguration.Read(k => k switch
 {
-    "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
-    "ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS" => "external",
+    "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
+    "CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS" => "external",
     _ => null
 });
 var baseline = Baseline();
@@ -82,7 +82,7 @@ try
             Convert.ToHexStringLower(SHA256.HashData(bytes))).ToString("D");
     }
     Grant(true);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
     var identity = new ManagementIdentity(new(new Links(actor), new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical),
         TimeProvider.System), [new IssuerAdapter()], "management");
     await Refused(() => Start(false), "offline generation refused against production database");
@@ -200,7 +200,7 @@ try
     await app.StopAsync();
     Console.WriteLine($"Engineering generation checks: {count} passed, 0 failed, 0 skipped.");
 }
-finally { Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null); root.Delete(true); }
+finally { Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null); root.Delete(true); }
 
 sealed class Links(Guid actor) : IApiIdentityLinks
 {

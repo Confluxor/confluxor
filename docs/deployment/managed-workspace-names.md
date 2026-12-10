@@ -4,10 +4,10 @@ A workspace administrator can change the display name of a workspace enrolled fo
 
 ## Operator enrollment
 
-Enable durable workspace management and select the installation deployment identifier. Set `ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE` to an absolute path in the operator's protected deployment files and `ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256` to the lowercase SHA-256 of its exact UTF-8 JSON bytes. Activate the declaration once with the local operator command. Use its returned receipt as the expected prior receipt on later changes. The Worker validates the deployment, approved bytes, activation and ownership before enabling the interface.
+Enable durable workspace management and select the installation deployment identifier. Set `CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_FILE` to an absolute path in the operator's protected deployment files and `CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_SHA256` to the lowercase SHA-256 of its exact UTF-8 JSON bytes. Activate the declaration once with the local operator command. Use its returned receipt as the expected prior receipt on later changes. The Worker validates the deployment, approved bytes, activation and ownership before enabling the interface.
 
 ```sh
-dotnet Orchestrix.Worker.dll workspace-names activate "$DECLARATION" "$DEPLOYMENT" uninitialized "$DECLARATION_SHA256"
+dotnet Confluxor.Worker.dll workspace-names activate "$DECLARATION" "$DEPLOYMENT" uninitialized "$DECLARATION_SHA256"
 ```
 
 Keep the same protected declaration and receipt directory for all management processes in the installation. The activation command obtains the exclusive stable gate, verifies the exact staged bytes and previous activation, retains an immutable receipt and atomically publishes its identity. Outstanding naming operations or responses cause activation to decline. Retry once they have drained. A declaration can contain up to 2,048 unique workspaces and occupies at most 512 KiB.

@@ -142,7 +142,7 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
             for field in ("jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected"):
                 cfg.pop(field)
             cfg["gateways"] = dict(evidenceFiles=[], runs=[])
-            env = {"ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor)}
+            env = {"CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor)}
             now = datetime.now(timezone.utc)
             stamp = lambda seconds: (now + timedelta(seconds=seconds)).isoformat()
             for kind in sorted({author, reviewer}):
@@ -170,7 +170,7 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
                 evidence = case.root / (provider+".json")
                 evidence.write_text(json.dumps(dict(version=1, algorithm="ES256", payload=encode(wire), signature=encode(sig))))
                 cfg["gateways"]["evidenceFiles"].append(str(evidence))
-                env["ORCHESTRIX_GATEWAY_TOKEN_"+digest((provider+"\n"+endpoint+"\n"+cert_pin).encode())] = json.dumps(
+                env["CONFLUXOR_GATEWAY_TOKEN_"+digest((provider+"\n"+endpoint+"\n"+cert_pin).encode())] = json.dumps(
                     dict(provider=provider, endpoint=endpoint, certificateSha256=cert_pin, token="token-"+provider))
                 roles = ([None, "author", "author-revision"] if kind == author else []) + (
                     ["review", "review-revision"] if kind == reviewer else [])
@@ -204,7 +204,7 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
 
 
 def installed_run(case, catalog, env, run, *, phase="provider-profile"):
-    env = {**env, "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE":str(
+    env = {**env, "CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE":str(
         fixture_profile(case))}
     case.start_worker(engineering_env=env)
     try:
@@ -292,7 +292,7 @@ def installed_run(case, catalog, env, run, *, phase="provider-profile"):
 
 def uncertain_charge(case, env, run):
     """A dispatched paid author returns a receipt with no authoritative USD amount."""
-    env = {**env, "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(fixture_profile(case))}
+    env = {**env, "CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE": str(fixture_profile(case))}
     root = f"/api/v1/workspaces/{case.workspace}"
     path = f"{root}/backlog/{case.source_task}/runs/{run}"
     day = datetime.now(timezone.utc).date()

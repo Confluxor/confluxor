@@ -1,6 +1,6 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
 
 if (args is not [var mode, var directPort, var proxiedPort, var workspace, var actor, var request])
     return 2;

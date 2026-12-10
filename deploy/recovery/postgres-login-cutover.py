@@ -99,9 +99,9 @@ def execute(plan, phase):
                             env={"LC_ALL": "C", "PGPASSFILE": os.devnull, "PGREQUIREAUTH": "none",
                                  "PGREQUIREPEER": plan["peer"], "PGCONNECT_TIMEOUT": "5", "PGOPTIONS": "-c search_path=pg_catalog"})
     marker = result.stdout.splitlines()[-1:]
-    if phase == "replace" and result.returncode == 0 and marker == [b"ORCHESTRIX_LOGIN_REPLACEMENT_PENDING"]:
+    if phase == "replace" and result.returncode == 0 and marker == [b"CONFLUXOR_LOGIN_REPLACEMENT_PENDING"]:
         raise ReplacementPending()
-    if result.returncode != 0 or marker != [b"ORCHESTRIX_LOGIN_PHASE_CONFIRMED"]:
+    if result.returncode != 0 or marker != [b"CONFLUXOR_LOGIN_PHASE_CONFIRMED"]:
         raise ValueError("PostgreSQL transition uncertain; reconcile from the retained intent")
 
 

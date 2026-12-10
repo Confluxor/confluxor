@@ -31,9 +31,9 @@ $root = (New-Item -Path (Join-Path $StateParent ('cms-rotation-' + [guid]::NewGu
 try {
     $stage = (New-Item -Path (Join-Path $root 'stage') -ItemType Directory).FullName
     $output = Join-Path $root 'build'
-    & $dotnet build src/Orchestrix.Worker/Orchestrix.Worker.csproj -c Release -m:1 --artifacts-path $output -p:NuGetAudit=true -p:NuGetAuditMode=all | Out-Null
+    & $dotnet build src/Confluxor.Worker/Confluxor.Worker.csproj -c Release -m:1 --artifacts-path $output -p:NuGetAudit=true -p:NuGetAuditMode=all | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Worker build failed.' }
-    $worker = Join-Path $output 'bin/Orchestrix.Worker/release/Orchestrix.Worker.dll'
+    $worker = Join-Path $output 'bin/Confluxor.Worker/release/Confluxor.Worker.dll'
     $oldKey = Join-Path $root 'old-key.pem'
     $oldCert = Join-Path $root 'old-cert.pem'
     $newKey = Join-Path $root 'new-key.pem'

@@ -94,7 +94,7 @@ class CredentialCutover(unittest.TestCase):
         self.assertEqual(receipt["confirmed"], 0)
 
     def test_wrong_fence_or_role_never_reaches_database(self):
-        for change in ({"role":"postgres"}, {"epoch":"e"*64}, {"nextVersion":"c"*32}, {"database":"orchestrix"},
+        for change in ({"role":"postgres"}, {"epoch":"e"*64}, {"nextVersion":"c"*32}, {"database":"confluxor"},
                        {"roleOid":3077}, {"socket":"relative"}, {"direction":"other"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.call(**change)

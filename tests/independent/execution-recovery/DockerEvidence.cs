@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 internal static class DockerEvidence
 {
@@ -19,7 +19,7 @@ internal static class DockerEvidence
     [UnsupportedOSPlatform("windows")]
     private static async Task RunPosixAsync()
     {
-        var directory = Directory.CreateTempSubdirectory("orchestrix-docker-review-");
+        var directory = Directory.CreateTempSubdirectory("confluxor-docker-review-");
         var root = directory.FullName;
         if (OperatingSystem.IsMacOS() && root.StartsWith("/var/", StringComparison.Ordinal)) root = "/private" + root;
         try

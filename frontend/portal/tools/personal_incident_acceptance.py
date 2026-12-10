@@ -153,7 +153,7 @@ def exercise(app, grants, deployment, activation, completed, completed_state):
         os.fchmod(stream.fileno(),0o600)
         stream.write(json.dumps(payload).encode())
     os.replace(replacement,grants)
-    change = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+    change = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Confluxor.Worker.dll"),"installation-grants",
         "activate",str(grants),deployment,activation,hashlib.sha256(grants.read_bytes()).hexdigest()],
         capture_output=True,timeout=20,cwd=app.root,env={"HOME":str(app.root),"PATH":os.defpath})
     app.assertEqual(0,change.returncode,"Could not withdraw the fixture's installed recovery grant")

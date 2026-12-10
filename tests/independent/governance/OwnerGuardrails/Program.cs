@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 const string issuer = "https://issuer.invalid", resource = "exception-policy", acr = "fixture-user-presence";
 using var key = RSA.Create(2048);

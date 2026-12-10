@@ -8,10 +8,10 @@ const { PGlite } = await import(pathToFileURL(packageEntry).href);
 const repo = new URL('../../../', import.meta.url);
 const source = (name) => readFile(new URL(name, repo), 'utf8');
 const migration = (name) => source('src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + name + '.sql');
-const persist = await source('src/Orchestrix.Persistence.PostgreSql/PostgreSqlTeamWorkspaceCreation.cs');
-const scheduling = await source('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs');
-const nameRead = await source('src/Orchestrix.Persistence.PostgreSql/PostgreSqlWorkspaceNames.cs');
-const boundary = await source('src/Orchestrix.Persistence.PostgreSql/Migrations/PortableBoundarySql.cs');
+const persist = await source('src/Confluxor.Persistence.PostgreSql/PostgreSqlTeamWorkspaceCreation.cs');
+const scheduling = await source('src/Confluxor.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs');
+const nameRead = await source('src/Confluxor.Persistence.PostgreSql/PostgreSqlWorkspaceNames.cs');
+const boundary = await source('src/Confluxor.Persistence.PostgreSql/Migrations/PortableBoundarySql.cs');
 
 function statement(text, start) {
   const matches = [...text.matchAll(/"""\s*([\s\S]*?)\s*"""/gu)].filter(([, sql]) => sql.startsWith(start));

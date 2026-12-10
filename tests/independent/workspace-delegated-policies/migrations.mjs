@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const root = new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/', import.meta.url);
+const root = new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/', import.meta.url);
 const boundary = await readFile(new URL('PortableBoundarySql.cs', root), 'utf8');
 const policy = await readFile(new URL('../PostgreSqlWorkspaceGovernanceDelegations.cs', root), 'utf8');
 const projection = policy.match(/SELECT revision, transition, severity, recorded_at[\s\S]*?LIMIT 25/)[0];

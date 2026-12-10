@@ -1,6 +1,6 @@
 # Global funding ceilings
 
-The deployment owns the capacity, currency, resource type and account identifier of each canonical global account. `ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS=managed` enables a separately authorized, audited adjustment to the effective ceiling of existing global USD monetary-spend or prepaid-debit accounts. The default `deployment` profile leaves those accounts read-only. Switching off managed writes preserves existing restrictions.
+The deployment owns the capacity, currency, resource type and account identifier of each canonical global account. `CONFLUXOR_MANAGEMENT_FUNDING_CEILINGS=managed` enables a separately authorized, audited adjustment to the effective ceiling of existing global USD monetary-spend or prepaid-debit accounts. The default `deployment` profile leaves those accounts read-only. Switching off managed writes preserves existing restrictions.
 
 Use `GET /api/v1/platform/finance` with the `installation.finance.read` grant and `platform:finance:read` access-token scope. An account row supplies its immutable declared ceiling, effective ceiling, consumed amount, reserved amount, current version and whether the deployment permits a managed adjustment. An installation management grant does not change provider selection, allocate funds to a workspace or member, spend money or authorize fallback.
 

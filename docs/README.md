@@ -1,4 +1,4 @@
-# Orchestrix technical documentation
+# Confluxor technical documentation
 
 [Milestone P acceptance and exact hosted evidence](verification/milestone-p-closure.md)
 is the accepted platform checkpoint. [B implementation](implementation/milestone-b.md)
@@ -31,12 +31,12 @@ commands and counts. Use current installation guides to run commands.
 | Execution and context | [Execution lifecycle](architecture/overview.md#execution-lifecycle), [context, routing and budgets](architecture/overview.md#context-routing-and-resource-governance), [managed and delegated agents](architecture/providers.md#capabilities-and-execution-modes), [multi-agent target](architecture/diagrams.md#multi-agent-orchestration) |
 | Providers | [Provider architecture](architecture/providers.md), [Codex](providers/codex.md), [execution modes](adr/0010-execution-modes.md), [provider registry](adr/0011-provider-registry.md) |
 | Deployment and hardware | [Original default profile](deployment/default-profile.md), [portability](architecture/platform-portability.md), [installation targets](installation.md#installation-targets), [portable hosting](deployment/portable-hosting.md) |
-| Persistence and security | [Database security](architecture/database-security.md), [PostgreSQL runbook](../scripts/postgresql/README.md), [Milestone A persistence](implementation/08-milestone-a.md), [identifier transition plan](deployment/orchestrix-identifier-transition.md) |
+| Persistence and security | [Database security](architecture/database-security.md), [PostgreSQL runbook](../scripts/postgresql/README.md), [Milestone A persistence](implementation/08-milestone-a.md), [identifier transition plan](deployment/confluxor-identifier-transition.md) |
 | Governance | [Protected tests and GitHub activation](governance.md), [agent instructions](../AGENTS.md), [contribution guide](../CONTRIBUTING.md), [private security reporting](../SECURITY.md#reporting-a-vulnerability) |
-| Implementation and evidence | [Roadmap](../ROADMAP.md), [implementation history](implementation/), [Milestone P](implementation/milestone-p.md), [Milestone P.2 evidence](verification/milestone-p2.md), [Milestone A acceptance](verification/milestone-a-final.md), [Orchestrix foundation verification](verification/orchestrix-foundation.md), [verification history](verification/) |
+| Implementation and evidence | [Roadmap](../ROADMAP.md), [implementation history](implementation/), [Milestone P](implementation/milestone-p.md), [Milestone P.2 evidence](verification/milestone-p2.md), [Milestone A acceptance](verification/milestone-a-final.md), [Confluxor foundation verification](verification/confluxor-foundation.md), [verification history](verification/) |
 | Final observability | [I draft](implementation/milestone-i.md), [acceptance criteria](../ROADMAP.md#milestone-i--observability-platform), [instrument decision](adr/0024-observability-instruments.md) |
 | Licensing | [Apache-2.0 licence](../LICENSE), [notices](../NOTICE), [copyright](../COPYRIGHT), [third-party attributions](../THIRD-PARTY-NOTICES.md) |
 
-<!-- orchestrix-team:operating-rules-index -->
+<!-- confluxor-team:operating-rules-index -->
 [Operating rules and decision ownership](operating-rules.md)
-<!-- /orchestrix-team:operating-rules-index -->
+<!-- /confluxor-team:operating-rules-index -->

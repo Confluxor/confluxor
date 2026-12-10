@@ -30,7 +30,7 @@ Homebrew is used by the macOS bootstrap for missing tools. Codex and Keychain ar
 | Codex | Codex CLI and local ChatGPT subscription login for live operations. |
 | Optional | AWS CLI is informational in the full doctor. No AWS CLI or local inference packages are installed by bootstrap. |
 
-`10.0.100` is the existing solution SDK floor. The file-based configuration probe and independent suite require `10.0.300` or later in the stable 10.0 line. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj)
+`10.0.100` is the existing solution SDK floor. The file-based configuration probe and independent suite require `10.0.300` or later in the stable 10.0 line. The tests and scripts use PostgreSQL major 17. The runbook declares Python 3.9+ and bootstrap checks that constraint. The recorded .NET SDK `10.0.404`, PostgreSQL `17.12` and Codex CLI `0.173.0` are observed versions. Npgsql `10.0.4` is restored as a project package. [Reference versions](implementation/01-environment.md) · [Persistence package declaration](../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj)
 
 ## Install or check dependencies
 
@@ -46,7 +46,7 @@ bash scripts/bootstrap.sh
 
 The offline profile needs Git, Python and .NET. The full profile adds PostgreSQL 17 tools and Codex CLI. Add `--check` to either command to check executables without installing. Install modes reuse compatible tools, use Homebrew for missing packages and may require network access or interaction. If Git or Apple's Command Line Tools are missing, run `xcode-select --install`, complete the macOS dialog and retry. Installing the PostgreSQL formula can initialise Homebrew's default cluster. Service startup and sensitive setup are explicit operator steps.
 
-The bootstrap locates its checkout from the script path and makes PATH changes within its own process. It never starts the database or runs inference, and does not edit shell startup files. The root-level [historical bootstrap](../bootstrap-orchestrix.sh) belongs to the initial scaffolding phase and changes shell and database state. Use `scripts/bootstrap.sh` for an existing checkout.
+The bootstrap locates its checkout from the script path and makes PATH changes within its own process. It never starts the database or runs inference, and does not edit shell startup files. The root-level [historical bootstrap](../bootstrap-confluxor.sh) belongs to the initial scaffolding phase and changes shell and database state. Use `scripts/bootstrap.sh` for an existing checkout.
 
 ## PATH setup
 
@@ -85,9 +85,9 @@ validation. To start the reference heartbeat worker, use the existing
 native workflow from the checkout.
 
 ```bash
-dotnet restore src/Orchestrix.Worker
+dotnet restore src/Confluxor.Worker
 DOTNET_hostBuilder__reloadConfigOnChange=false \
-  dotnet run --project src/Orchestrix.Worker --no-restore --no-launch-profile
+  dotnet run --project src/Confluxor.Worker --no-restore --no-launch-profile
 ```
 
 Expect `Application started` and `Worker running at`. Stop with Ctrl+C.
@@ -164,7 +164,7 @@ From the checkout, using the installed .NET SDK and Python:
 bash scripts/doctor.sh --offline
 bash scripts/verify-milestone-offline.sh
 python3 -I -B tests/independent/governance/test_integrity.py
-python3 -I -B governance/architecture.py src/Orchestrix.Core/Orchestrix.Core.csproj
+python3 -I -B governance/architecture.py src/Confluxor.Core/Confluxor.Core.csproj
 python3 -I -B scripts/check-portable.py tests
 python3 -I -B scripts/check-portable-p2.py
 python3 -I -B tests/independent/portable/test_schema_contract.py
@@ -194,7 +194,7 @@ Start the default worker after building and stop it with Ctrl+C. It logs a
 heartbeat about once a second. The separate [management candidate](deployment/portable-hosting.md#management-candidate) uses the ASP.NET Core shared runtime and has unverified startup and lifecycle behavior.
 
 ```bash
-dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile
+dotnet run --project src/Confluxor.Worker --no-build --no-launch-profile
 ```
 
 [Worker startup troubleshooting](troubleshooting.md#worker-startup) · [Full troubleshooting guide](troubleshooting.md)
@@ -213,6 +213,6 @@ The standalone engineer CLI and optional portal are T06 deliverables. The existi
 
 ### V02 reference runtime
 
-The stock management host can run the [engineering rehearsal](../deploy/engineering/README.md) after the documented isolated database, repository, identity, work-source and artifact directories have been provisioned. The [installed reference acceptance procedure](verification/v02-runtime-acceptance.md) uses disposable prerequisites. Real subscription inference remains gated. The standalone [engineer CLI](../tools/OrchestrixCli/README.md) is available from source.
+The stock management host can run the [engineering rehearsal](../deploy/engineering/README.md) after the documented isolated database, repository, identity, work-source and artifact directories have been provisioned. The [installed reference acceptance procedure](verification/v02-runtime-acceptance.md) uses disposable prerequisites. Real subscription inference remains gated. The standalone [engineer CLI](../tools/ConfluxorCli/README.md) is available from source.
 
 For an unattended macOS product service, select the intended launchd domain and identity before rendering the [agent or system daemon template](../deploy/pilot/README.md). GUI, explicit user Background, system supervision and genuine pre-login qualification each have distinct receipts. The default interactive macOS workflow remains available.

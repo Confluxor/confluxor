@@ -68,7 +68,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
                 "grants": [{"principal": principal, "operation": operation} for principal in principals for operation in operations]})
             staged.replace(grants)
             digest = hashlib.sha256(grants.read_bytes()).hexdigest()
-            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Orchestrix.Worker.dll"),
+            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Confluxor.Worker.dll"),
                 "installation-grants", "activate", str(grants), deployment, approval, digest],
                 capture_output=True, cwd=self.root, env=env, timeout=20)
             self.assertEqual(0, result.returncode)
@@ -80,7 +80,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
         activate([self.owner])
         settings = {"INSTALLATION_GRANTS_FILE": str(grants), "GOVERNANCE_DEPLOYMENT_ID": deployment,
             "OBSERVABILITY_FILE": str(sampler), "ADMISSION": "disabled", "DISPATCH": "disabled"}
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_" + key: value for key, value in settings.items()})
         self.assertEqual(401, self.fetch(self.jwt("owner", include_incident_scope=False))[0])
         self.assertEqual(403, self.fetch(self.jwt("admin"))[0])
 
@@ -142,7 +142,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
             self.fail("missing durable intent or completed server handoff for exact incident response")
 
         def run_cli():
-            return subprocess.run([self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+            return subprocess.run([self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
                 "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
                 "--token-stdin", "--json", "platform", "incidents"], input=self.jwt("owner") + "\n", text=True,
                 capture_output=True, cwd=self.root, env=env, timeout=15)
@@ -193,7 +193,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
         inventory = hashlib.sha256(inventory_file.read_bytes()).hexdigest()
         launch.update(ADMISSION="enabled", OBSERVABILITY_FILE=str(baseline_file), TELEMETRY_PROFILES_FILE=str(inventory_file),
                       TELEMETRY_PROFILES_SHA256=inventory)
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in launch.items()})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_" + key: value for key, value in launch.items()})
         scopes = " workspace:admin platform:telemetry:quality:read platform:telemetry:drift:read"
         token = self.jwt("owner", include_incident_scope=False, extra_scopes=scopes +
                          " platform:telemetry:profiles:read platform:telemetry:profiles:manage platform:observe")
@@ -241,7 +241,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
                              "ConfirmedDrift" if view == "drift" else None)
             self.assertEqual(expected, series)
             if compare_cli:
-                command = [self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+                command = [self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
                     "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
                     "--token-stdin", "--json", "platform", view]
                 for attempt in range(3):
@@ -319,7 +319,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
             self.fail("No two new bounded runtime observations from the selected sampler")
 
         def change(*args):
-            command = [self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"), "--loopback-ca", str(self.tls_cert),
+            command = [self.tools["dotnet"], str(self.root / "cli/confluxor.dll"), "--loopback-ca", str(self.tls_cert),
                        "--origin", f"https://127.0.0.1:{self.web_port}", "--token-stdin", "--json", "platform",
                        "telemetry-profile", *args]
             result = subprocess.run(command, input=token + "\n", text=True, capture_output=True,
@@ -328,7 +328,7 @@ class InstalledIncidents(fixture.InstalledEngineeringWorker):
 
         def restart():
             self.stop()
-            self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in launch.items()})
+            self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_" + key: value for key, value in launch.items()})
 
         def confirm_trace(interval, expected):
             # Admission tracing happens before the explicitly disabled dispatch fence.

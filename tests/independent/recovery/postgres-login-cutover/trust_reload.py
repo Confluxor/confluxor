@@ -46,7 +46,7 @@ def exercise_trust_reload(fixture, cutover, database, role, lineage, password):
     def scoped_sessions():
         # The fixture owns this database/role and both test applications.
         sql = ("SELECT pid,(extract(epoch FROM backend_start)*1000000)::bigint FROM pg_stat_activity WHERE datname=current_database() AND usename='" + role +
-               "' AND application_name IN ('Orchestrix fixture trust owned','Orchestrix fixture trust standby') ORDER BY pid")
+               "' AND application_name IN ('Confluxor fixture trust owned','Confluxor fixture trust standby') ORDER BY pid")
         return [tuple(map(int,line.split("|"))) for line in scalar(sql).splitlines()]
 
     def survivors(sessions):

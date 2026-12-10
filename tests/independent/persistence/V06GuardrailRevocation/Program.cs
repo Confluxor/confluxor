@@ -1,4 +1,4 @@
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql;
 
 if (args is not [var port] || !int.TryParse(port, out var databasePort))
     return 2;

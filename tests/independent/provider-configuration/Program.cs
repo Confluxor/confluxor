@@ -3,14 +3,14 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
 var root = Directory.CreateTempSubdirectory("provider-configuration-");
 var deployment = Guid.NewGuid();
@@ -79,14 +79,14 @@ try
     Check(originalRegistry.ListRegistered().All(route => !route.Enabled) && running.RunningGeneration == primary,
         "initial stock startup has no enabled inference provider");
     Grant(true);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
     var issuer = new Issuer(actor);
     var identity = new ManagementIdentity(new(issuer, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical),
         TimeProvider.System), [issuer], "management");
     var config = ManagementOperationalConfiguration.Read(key => key switch
     {
-        "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
-        "ORCHESTRIX_MANAGEMENT_DISPATCH" => "disabled",
+        "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
+        "CONFLUXOR_MANAGEMENT_DISPATCH" => "disabled",
         _ => null,
     });
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
@@ -193,7 +193,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(recursive: true);
 }
 Console.WriteLine($"Provider configuration checks: {passed} passed, 0 failed, 0 skipped.");

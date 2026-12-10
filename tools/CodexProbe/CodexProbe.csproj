@@ -8,6 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../src/Orchestrix.Providers.Codex/CodexChildEnvironment.cs" Link="CodexChildEnvironment.cs" />
+    <Compile Include="../../src/Confluxor.Providers.Codex/CodexChildEnvironment.cs" Link="CodexChildEnvironment.cs" />
   </ItemGroup>
 </Project>

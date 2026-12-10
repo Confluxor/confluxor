@@ -41,19 +41,19 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
   useEffect(() => {
     if (lastRoute.current !== current) document.getElementById('main-content')?.focus();
     lastRoute.current = current;
-    document.title = (navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? modes[current.mode]) + ' · Orchestrix';
+    document.title = (navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? modes[current.mode]) + ' · Confluxor';
   }, [current]);
   return <div className="layout">
     <a className="skip" href="#main-content">Skip to content</a>
     <aside className="sidebar">
-      <Link className="brand" to={href(current.mode, current.workspace)}><span className="brand-mark"><Icon name="mark" /></span><span>Orchestrix</span></Link>
+      <Link className="brand" to={href(current.mode, current.workspace)}><span className="brand-mark"><Icon name="mark" /></span><span>Confluxor</span></Link>
       <div className="area-name">{modes[current.mode]}</div>
       <button type="button" className="mobile-nav" aria-controls="section-nav" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Navigation</button>
       <nav id="section-nav" className={expanded ? 'expanded' : ''} aria-label={modes[current.mode]} onClick={() => setExpanded(false)}>
         {(allowed ? navigation[current.mode] : navigation[current.mode].slice(0, 1)).map(([page, name, icon]) =>
           <Link key={page} to={href(current.mode, current.workspace, page)} current={current.page === page}><Icon name={icon}/><span>{name}</span></Link>)}
       </nav>
-      <p className="sidebar-footer"><span className="small-dot" /> Orchestrix management</p>
+      <p className="sidebar-footer"><span className="small-dot" /> Confluxor management</p>
     </aside>
     <div className="body">
       <header className="toolbar">
@@ -135,8 +135,8 @@ function Portal({ current }: { current: Route }) {
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}
       {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user ? <div className="sign-in"><Heading title="Sign in to Orchestrix" description="Use the identity provider configured for this installation." />
-      <Panel title="Orchestrix sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
+    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description="Use the identity provider configured for this installation." />
+      <Panel title="Confluxor sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
     </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}

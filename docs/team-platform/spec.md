@@ -1,8 +1,8 @@
-# Orchestrix team platform and Builvero release pilot
+# Confluxor team platform and Builvero release pilot
 
 **Product and engineering specification | Review edition 2 | 4 December 2026**
 
-An engineer should be able to take a real release blocker from their assigned backlog, ask for an analysis, guided help or an automated build, and get back evidence they can review. If the ticket does not specify the expected behaviour, Orchestrix must stop and ask. The pilot succeeds when that entire journey works from either the optional portal or the CLI, including after a restart, without losing ownership, money or human control over publication.
+An engineer should be able to take a real release blocker from their assigned backlog, ask for an analysis, guided help or an automated build, and get back evidence they can review. If the ticket does not specify the expected behaviour, Confluxor must stop and ask. The pilot succeeds when that entire journey works from either the optional portal or the CLI, including after a restart, without losing ownership, money or human control over publication.
 
 This document describes the intended system and its acceptance tests. It does not certify the C-I drafts, a cloud environment, post-quantum readiness or a Builvero release. Technical names below describe contracts: reuse the symbols and routes on integrated main where they already provide the behaviour.
 
@@ -24,11 +24,11 @@ Real-world acceptance uses one native Mac mini control plane with remote ChatGPT
 | 9 | T07 | EC2 pilot package, recovery rehearsal and live acceptance plan. |
 | 10 | T08 | Optional AI adoption and outcome reporting, engineer coaching, admin drill-down and provider-neutral extensions. |
 
-T01-T08 are new package identifiers, not a renaming of existing Orchestrix milestones. The supplied scripts target the Orchestrix repository for shared APIs and optional modules. This packaging is a proposed implementation choice: the optional clients can be distributed separately, and no script changes or pushes the Builvero application. Before splits into additional repositories, agree ownership and release/version contracts.
+T01-T08 are new package identifiers, not a renaming of existing Confluxor milestones. The supplied scripts target the Confluxor repository for shared APIs and optional modules. This packaging is a proposed implementation choice: the optional clients can be distributed separately, and no script changes or pushes the Builvero application. Before splits into additional repositories, agree ownership and release/version contracts.
 
 ## What gets deployed
 
-Orchestrix can run on its own. Its management API is the shared entry point for a customer management system, scripts, the optional web portal and standalone CLI. The pilot targets EC2 and OpenAI models served through Amazon Bedrock. The Mac mini plus Codex reference profile and native/container portability remain intact. OpenAI direct billing, AWS credentials on clients and a second inference adapter in the portal are outside scope.
+Confluxor can run on its own. Its management API is the shared entry point for a customer management system, scripts, the optional web portal and standalone CLI. The pilot targets EC2 and OpenAI models served through Amazon Bedrock. The Mac mini plus Codex reference profile and native/container portability remain intact. OpenAI direct billing, AWS credentials on clients and a second inference adapter in the portal are outside scope.
 
 | Owner | Authoritative responsibility | Boundary |
 |---|---|---|
@@ -39,7 +39,7 @@ Orchestrix can run on its own. Its management API is the shared entry point for 
 | Portal and standalone CLI | Collect user intent, present results and questions | Same API and identity; no direct databases, model configuration, source backend or quota ledger. |
 | Persistent storage | Authoritative run checkpoints, append-only credit/audit evidence, recoverable job and outbox state | Use existing PostgreSQL boundary; keep test and production separate. Limit artifact storage by workspace and digest. |
 
-The package includes both PNG and editable Mermaid versions of the [platform overview](assets/orchestrix-target.md) and [pilot integration](assets/team-integration.md). For T08 see the [reporting architecture](assets/quality-reporting.md) and [illustrative dashboards](assets/quality-dashboards.png). These are target architecture views.
+The package includes both PNG and editable Mermaid versions of the [platform overview](assets/confluxor-target.md) and [pilot integration](assets/team-integration.md). For T08 see the [reporting architecture](assets/quality-reporting.md) and [illustrative dashboards](assets/quality-dashboards.png). These are target architecture views.
 
 ## Reuse map for the existing milestones
 
@@ -56,7 +56,7 @@ The package includes both PNG and editable Mermaid versions of the [platform ove
 
 1. A workspace admin connects a read-only Jira project, maps a stable Jira assignee identifier to an active member, grants the one-off pilot allowance and permits a specific Builvero repo. Jira bug BV-42 arrives; repeat sync updates its revision, not its identity.
 2. The engineer requests Build. The API binds the requester, owner, charge principal and source revision to a run. Only permitted context is retrieved. “Fix the CSV export” fails to specify archived records. The system saves its checkpoint, asks the owner and waits without starting the dependent edit.
-3. The engineer answers in the CLI: “Exclude archived records; preserve the order of active records.” Orchestrix records the answer and checks both its sufficiency and its current revision. Sufficient credit, a permitted model and verified containment allow one job to start.
+3. The engineer answers in the CLI: “Exclude archived records; preserve the order of active records.” Confluxor records the answer and checks both its sufficiency and its current revision. Sufficient credit, a permitted model and verified containment allow one job to start.
 4. A worker edits an isolated checkout and runs allowed checks. The review shows exactly what changed, for which repo/base and with which evidence. The operator can instead use Analyze for recommendations or Assist to learn each approved step.
 5. The engineer approves the exact proposed draft for publication. Only the publisher creates the candidate branch and draft PR. Another request after a lost response resolves to the same PR. The admin sees one distinct work item, the attempts, credit reserved/settled and any unresolved cost. A human still owns merge/release.
 
@@ -155,7 +155,7 @@ For rollout, deploy additive schema/readers before enabling writers; disable dis
 
 ## AI adoption and outcomes: the first release
 
-An executive wants to know whether more eligible people use Orchestrix and whether comparable work gets accepted with less waste. A manager wants to see which practices are worth repeating and which workflows need support. An engineer wants to know what to change on the next ticket. These are three different questions. Show the underlying measures; never compress them into a productivity or employee performance score.
+An executive wants to know whether more eligible people use Confluxor and whether comparable work gets accepted with less waste. A manager wants to see which practices are worth repeating and which workflows need support. An engineer wants to know what to change on the next ticket. These are three different questions. Show the underlying measures; never compress them into a productivity or employee performance score.
 
 **Organisation or team.** Show weekly adoption with counts, first-to-repeat use, accepted outcomes and tokens per accepted task. Add a breakdown of avoidable input gaps, justified decision pauses, system failures, confirmed rework and linked regressions. Navigate from workspace trend to team, comparable task type and mode, then an authorised member and the contributing tasks. An executive starts with aggregates; executive or admin title alone grants no individual drill-down. In the pilot one workspace is one reporting boundary. Label its coverage; do not claim whole-company coverage across disconnected tenants.
 
@@ -228,9 +228,9 @@ Also document the T08 adoption and outcomes foundation in README, roadmap and ar
 
 Install the bundled reviewed rules page as docs/operating-rules.md. Put the short overview near the start of the root README and include a link from the documentation index. Use an owned marker block for idempotence. Preserve all other README content, current evidence and the source of truth. This stage is deterministic and does not invoke Codex.
 
-## CORE | Close shared Orchestrix gaps after C-I integration
+## CORE | Close shared Confluxor gaps after C-I integration
 
-**Owner and dependency.** Orchestrix Core, persistence, coordinator and existing management API. Start from accepted integrated C-I on main. First produce a gap map: requirement, existing symbol or route, accepted evidence, missing behaviour, smallest extension. Preserve B reservation/lease semantics, D provenance, E containment, F routing, G management, H crypto policy and I observability. Write this map to docs/team-platform/core-gap-map.md with an explicit disposition for every row. Do not implement pilot clients, pilot work-source/publishing adapters or a second service here.
+**Owner and dependency.** Confluxor Core, persistence, coordinator and existing management API. Start from accepted integrated C-I on main. First produce a gap map: requirement, existing symbol or route, accepted evidence, missing behaviour, smallest extension. Preserve B reservation/lease semantics, D provenance, E containment, F routing, G management, H crypto policy and I observability. Write this map to docs/team-platform/core-gap-map.md with an explicit disposition for every row. Do not implement pilot clients, pilot work-source/publishing adapters or a second service here.
 
 **Deliver.** Introduce or extend a versioned step-input contract: required facts/decisions, accepted sources and freshness policy, task/workspace/revision, requester, owner and authorised delegates. Before enqueue/dispatch, tool actions, retries, resume and publish preparation, evaluate coverage and contradictions. Route all modes, including unattended paths, through the same boundary. A workflow with an undeclared decision requirement or absent evidence must not default to permission. Use existing auth/principal and accounting interfaces if available; otherwise implement the shared server boundary now. Implement or reuse both built-in identity adapters (Cognito default, Auth0 alternative) and a custom/in-house interface, canonical issuer/subject mapping, short-lived scoped API token validation, and separate service identities. Enforce transport/key-establishment and token-signature requirements independently under the existing crypto policy; a strict unsupported path must fail closed. Use maintained crypto implementations and offline keys/metadata. Treat reconfiguration and actual tenant sign-in as separate live acceptance. Keep this available without the portal and without installing any T-series client.
 

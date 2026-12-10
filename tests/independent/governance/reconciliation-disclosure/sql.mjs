@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
-const directory = new URL('../../../../src/Orchestrix.Persistence.PostgreSql/',import.meta.url);
+const directory = new URL('../../../../src/Confluxor.Persistence.PostgreSql/',import.meta.url);
 const source = await readFile(new URL('PostgreSqlReconciliationDisclosure.cs',directory),'utf8');
 const statements = [...source.matchAll(/(?:db\.Command|db\.ScalarAsync)\("""\s+([\s\S]*?)\s+"""/g)].map(match=>match[1]);
 assert.equal(statements.length,2);

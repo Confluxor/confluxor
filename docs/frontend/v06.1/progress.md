@@ -1,6 +1,6 @@
 # V06.1 frontend progress ledger
 
-Baseline dcf70bbb828b9ea9cdd0004fffb6576071ab81de in feature/v06-1-production-frontend. Local and remotely observed main c4088d84b8ce9f28846b138abba3ae5d2a51d727. Remote identity mmeshref/orchestrix, PRIVATE. Tracked verification workflows are disabled. GitHub reported an active Copilot workflow, which is outside the tracked verification workflows.
+Baseline dcf70bbb828b9ea9cdd0004fffb6576071ab81de in feature/v06-1-production-frontend. Local and remotely observed main c4088d84b8ce9f28846b138abba3ae5d2a51d727. Remote identity mmeshref/confluxor, PRIVATE. Tracked verification workflows are disabled. GitHub reported an active Copilot workflow, which is outside the tracked verification workflows.
 
 The baseline has independently authenticated loopback instance operations and workspace OIDC. There is no workspace directory or global browser configuration API. Workspace invitation links and in-memory reviewed workspace shortcuts bridge directory discovery. Instance credentials are in-memory only and cannot grant tenant access. Configuration unavailable from the baseline is described in the integration proposal. Browser designs use local CSS and native SVG. No external generation or inference is needed.
 

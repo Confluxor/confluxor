@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
 if (OperatingSystem.IsWindows())
     throw new PlatformNotSupportedException("Run this fixture with a POSIX temporary directory.");
 
-var temporary = Directory.CreateTempSubdirectory("orchestrix-credential-check-");
+var temporary = Directory.CreateTempSubdirectory("confluxor-credential-check-");
 try
 {
     var epochPath = Path.Combine(temporary.FullName, "epoch.json");

@@ -34,18 +34,18 @@ def prepare(app, first, second, pool):
         grants=[dict(principal=app.owner, operation=operation) for operation in OPERATIONS]))
     enrollment, enrollment_hash = write("funding.json", dict(version=1, deployment=deployment,
         pools=[dict(account=pool, resource=0, workspaces=[first, second])]))
-    result = subprocess.run([app.tools["dotnet"], str(app.root / "worker/Orchestrix.Worker.dll"),
+    result = subprocess.run([app.tools["dotnet"], str(app.root / "worker/Confluxor.Worker.dll"),
         "installation-grants", "activate", grants, deployment, "uninitialized", grant_hash],
         cwd=app.root, env={"HOME": str(app.root), "PATH": os.defpath, "DOTNET_CLI_TELEMETRY_OPTOUT": "1"},
         capture_output=True, timeout=20)
     app.assertEqual(0, result.returncode, "Dedicated allocation grant activation failed")
     app.funding_environment = {
-        "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment,
-        "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": grants,
-        "ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_FILE": enrollment,
-        "ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256": enrollment_hash,
-        "ORCHESTRIX_MANAGEMENT_ADMISSION": "disabled", "ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled",
-        "ORCHESTRIX_MANAGEMENT_PUBLICATION": "disabled",
+        "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment,
+        "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE": grants,
+        "CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_FILE": enrollment,
+        "CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256": enrollment_hash,
+        "CONFLUXOR_MANAGEMENT_ADMISSION": "disabled", "CONFLUXOR_MANAGEMENT_DISPATCH": "disabled",
+        "CONFLUXOR_MANAGEMENT_PUBLICATION": "disabled",
     }
     app.funding_material = dict(first=first, second=second)
     app.portal_scopes += " platform:finance:allocations:read platform:finance:allocations:manage"

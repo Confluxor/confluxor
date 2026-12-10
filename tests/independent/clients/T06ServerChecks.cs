@@ -6,13 +6,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
-using Orchestrix.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Cli;
 
 var checks = 0;
 var store = new Store();
@@ -114,7 +114,7 @@ await using var app = builder.Build();
 WorkspaceClientApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
 WorkspaceObservabilityApi.MapViews(app, store, new EmptyEvidence(), null, identity, _ => CryptoEvidence.VerifiedClassical);
 // Exercise the original internal route registration without changing its production visibility.
-typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!
+typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.WorkspaceApi")!
     .GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
     .Invoke(null, [app, store, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
 new ClarificationApi(store, true).Map(app, _ => CryptoEvidence.VerifiedClassical, identity);
@@ -251,7 +251,7 @@ if (!await delegateClient.SelectWorkspaceAsync(workspace)) throw new Exception("
 Check(await delegateClient.ExecuteAsync(["questions", "list"], true, true) == 0,
     "independent CLI sees current delegated questions");
 var answer = $$$"""{"version":{{{pending.Job!.Version}}},"scope":{"workspace":"{{{scope.Workspace}}}","task":"{{{scope.Task}}}","revision":"{{{scope.Revision}}}"},"values":{"scope":"no"}}""";
-var answerFile = Path.Combine(Path.GetTempPath(), "orchestrix-t06-answer-" + Guid.NewGuid().ToString("N") + ".json");
+var answerFile = Path.Combine(Path.GetTempPath(), "confluxor-t06-answer-" + Guid.NewGuid().ToString("N") + ".json");
 try
 {
     await File.WriteAllTextAsync(answerFile, answer);

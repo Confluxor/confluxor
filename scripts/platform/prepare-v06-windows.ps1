@@ -11,8 +11,8 @@ param(
     [Parameter(Mandatory)][string]$VerifierParent,
     [Parameter(Mandatory)][string]$ServiceParent,
     [Parameter(Mandatory)][string]$ServiceDotnet,
-    [string]$VerifierUser = 'orchestrix-verifier',
-    [string]$ServiceUser = 'orchestrix-service',
+    [string]$VerifierUser = 'confluxor-verifier',
+    [string]$ServiceUser = 'confluxor-service',
     [ValidateRange(1024,65535)][int]$ServicePort = 18443,
     [switch]$ValidateOnly
 )
@@ -157,15 +157,15 @@ $InstallDirectory = [IO.Path]::GetFullPath($InstallDirectory)
 $installParent = Resolve-NativePath (Split-Path -Parent $InstallDirectory)
 $InstallDirectory = Join-Path $installParent (Split-Path -Leaf $InstallDirectory)
 Assert-TrustedAncestors $installParent @($system,$admins)
-$serviceName = 'OrchestrixV06Verification'
-$worker = Join-Path $InstallDirectory 'Orchestrix.Worker.dll'
+$serviceName = 'ConfluxorV06Verification'
+$worker = Join-Path $InstallDirectory 'Confluxor.Worker.dll'
 $binding = '"{0}" "{1}" manage' -f $ServiceDotnet,$worker
 $account = ".\$ServiceUser"
 $public = Join-Path $VerifierParent 'v06-public'
 $state = Join-Path $ServiceParent 'state'
 $grants = Join-Path $ServiceParent 'grants'
 $grant = Join-Path $grants 'management.frames'
-$expectedBuild = Join-Path $nativeBuild 'Orchestrix.Worker.dll'
+$expectedBuild = Join-Path $nativeBuild 'Confluxor.Worker.dll'
 if ((Get-FileHash -LiteralPath $expectedBuild).Hash -ne $WorkerSha256) {
     throw 'The source Worker does not match the supplied native build digest.'
 }
@@ -214,7 +214,7 @@ if ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue) -or
     throw 'Fresh fixture paths and an unused disposable service name are required. Use -ValidateOnly for an existing setup.'
 }
 
-$tag = "Orchestrix V06 $Architecture $($Revision.Substring(0,10))"
+$tag = "Confluxor V06 $Architecture $($Revision.Substring(0,10))"
 $store = 'Cert:\LocalMachine\My'
 if (Get-ChildItem $store | Where-Object { $_.FriendlyName.StartsWith("$tag ",[StringComparison]::Ordinal) }) {
     throw 'Certificate fixtures already exist for the selected candidate.'
@@ -289,7 +289,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-public static class OrchestrixV06ServiceLogon {
+public static class ConfluxorV06ServiceLogon {
     [StructLayout(LayoutKind.Sequential)]
     struct ObjectAttributes {
         public int Length;
@@ -331,7 +331,7 @@ public static class OrchestrixV06ServiceLogon {
 '@
 $serviceSid = [byte[]]::new($service.SID.BinaryLength)
 $service.SID.GetBinaryForm($serviceSid,0)
-[OrchestrixV06ServiceLogon]::Grant($serviceSid)
+[ConfluxorV06ServiceLogon]::Grant($serviceSid)
 $password = [Security.SecureString]::new()
 try {
     foreach ($character in ('Orx!9a' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))).ToCharArray()) {
@@ -346,15 +346,15 @@ try {
     $password.Dispose()
 }
 $settings = @(
-    "ORCHESTRIX_MANAGEMENT_PORT=$ServicePort"
-    "ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256=$($pins.Good)"
-    "ORCHESTRIX_MANAGEMENT_STATE_DIR=$state"
-    'ORCHESTRIX_MANAGEMENT_PORTAL=disabled'
-    'ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND=windows-file'
-    "ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE=$grant"
-    'ORCHESTRIX_MANAGEMENT_ADMISSION=disabled'
-    'ORCHESTRIX_MANAGEMENT_DISPATCH=disabled'
-    'ORCHESTRIX_MANAGEMENT_PUBLICATION=disabled'
+    "CONFLUXOR_MANAGEMENT_PORT=$ServicePort"
+    "CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256=$($pins.Good)"
+    "CONFLUXOR_MANAGEMENT_STATE_DIR=$state"
+    'CONFLUXOR_MANAGEMENT_PORTAL=disabled'
+    'CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND=windows-file'
+    "CONFLUXOR_MANAGEMENT_WINDOWS_GRANT_FILE=$grant"
+    'CONFLUXOR_MANAGEMENT_ADMISSION=disabled'
+    'CONFLUXOR_MANAGEMENT_DISPATCH=disabled'
+    'CONFLUXOR_MANAGEMENT_PUBLICATION=disabled'
 )
 New-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" `
     -Name Environment -PropertyType MultiString -Value $settings | Out-Null

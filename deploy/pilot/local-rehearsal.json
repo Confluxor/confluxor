@@ -31,14 +31,14 @@
     }
   },
   "identities": {
-    "api": "orchestrix-api",
-    "worker": "orchestrix-worker",
-    "publisher": "orchestrix-publisher",
-    "migrator": "orchestrix-migrator",
-    "databaseRuntime": "orchestrix-db-runtime",
-    "databaseOwner": "orchestrix-db-owner",
-    "backup": "orchestrix-backup",
-    "ingress": "orchestrix-ingress"
+    "api": "confluxor-api",
+    "worker": "confluxor-worker",
+    "publisher": "confluxor-publisher",
+    "migrator": "confluxor-migrator",
+    "databaseRuntime": "confluxor-db-runtime",
+    "databaseOwner": "confluxor-db-owner",
+    "backup": "confluxor-backup",
+    "ingress": "confluxor-ingress"
   },
   "controls": {
     "admissionEnabled": false,

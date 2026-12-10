@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Hosting;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Worker.Management;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Management;
 
 internal static class EnrolledCheckout
 {

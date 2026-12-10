@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[3]
-HOST = Path("tools/OrchestrixHost")
+HOST = Path("tools/ConfluxorHost")
 
 
 def file_state(root):
@@ -94,7 +94,7 @@ class PortableRunnerSourcePreservation(unittest.TestCase):
 
     def check_outcomes(self, build_exit, run_exit):
         for runner, arguments, source in (
-            ("scripts/check-portable.py", ["check"], "OrchestrixHost.cs"),
+            ("scripts/check-portable.py", ["check"], "ConfluxorHost.cs"),
             ("scripts/check-portable.py", ["tests"], "verification/MilestonePChecks.cs"),
             ("scripts/check-portable-p2.py", [], "tests/SyntheticChecks.cs"),
         ):

@@ -145,7 +145,7 @@ and database settings. [Current configuration](configuration.md#worker-and-provi
 | --- | --- |
 | The SDK cannot write its file-based app cache | Use `python3 -I -B scripts/check-portable.py check` or its Windows equivalent. It builds the portable SDK project with temporary build outputs. |
 | Configuration fails with an unknown, incomplete or duplicate setting | Compare the file with the current examples. Credential values belong in the selected backend. |
-| The PostgreSQL identity has no supported lineage | Select `legacy` for an existing installation, or explicitly set `database.lineage` to `portableV1` for a fresh Orchestrix or custom map. [Transition plan](deployment/orchestrix-identifier-transition.md) |
+| The PostgreSQL identity has no supported lineage | Select `legacy` for an existing installation, or explicitly set `database.lineage` to `portableV1` for a fresh Confluxor or custom map. [Transition plan](deployment/confluxor-identifier-transition.md) |
 | Portable migration reports an identity or infrastructure error | Check the database and authenticated login, owner NOLOGIN, effective membership, ACLs, absence of partial provisioning and expected history. Examine uncertain outcomes with `status` before retrying. [Portable database procedure](deployment/portable-postgresql.md) |
 | Mounted credential unavailable | Check the configured purpose and basename, direct path, ownership, link count, 0400/0600 mode and the filesystem and ACL requirements. Use an explicitly configured supported backend on Windows. [Credential configuration](configuration.md#postgresql) |
 | NuGet reports `NU1900` | Package content came from the local cache. The advisory endpoint could not be reached. Re-run the audited build in an authorised environment with access to the configured feed before release. |
@@ -154,7 +154,7 @@ In the restricted verification sandbox, the worker produced no logs with default
 
 ```bash
 DOTNET_hostBuilder__reloadConfigOnChange=false \
-  dotnet run --project src/Orchestrix.Worker --no-build --no-launch-profile
+  dotnet run --project src/Confluxor.Worker --no-build --no-launch-profile
 ```
 
 ## PostgreSQL migration CLI
@@ -185,7 +185,7 @@ the workflow was queued, dispatch the trusted workflow from current main.
 Source restoration and the protected runner correction were explicitly approved
 and are applied. Do not request those approvals again or replay restoration over
 existing files. Both Python portable runners use
-`tools/OrchestrixHost/projects/PortableEntryPoint.csproj` with disposable outputs;
+`tools/ConfluxorHost/projects/PortableEntryPoint.csproj` with disposable outputs;
 do not run `dotnet project convert` against checkout sources. Historical conversion
 commands and diagnostics are evidence only.
 
@@ -456,7 +456,7 @@ expired intake. [Reporting policy](../deploy/reporting/README.md).
 
 A 404 on submission can mean the durable workspace service has no active matching source binding or the authenticated requester no longer owns the issue. Inspect the configured workspace, connection, container, source freshness and current assignee. A persisted connector absent from the startup work-source profile can be disabled. A waiting question holds no dispatch authority; use its current revision and authorized respondent before continuing. For an interrupted author/reviewer dispatch, inspect the persisted intent, settlement and private output reference. Do not replay a provider invocation solely because the HTTP response was lost.
 
-If a disposable HTTPS API works with a test client but the CLI cannot select a workspace, verify the certificate subject alternative name and trust chain for the exact origin. The [CLI guide](../tools/OrchestrixCli/README.md) documents process-scoped loopback CA trust. Never disable certificate verification.
+If a disposable HTTPS API works with a test client but the CLI cannot select a workspace, verify the certificate subject alternative name and trust chain for the exact origin. The [CLI guide](../tools/ConfluxorCli/README.md) documents process-scoped loopback CA trust. Never disable certificate verification.
 
 ## V02.8 native verification
 

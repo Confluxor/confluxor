@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
-const sql = readFileSync(new URL('../../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlPersonalGovernance.cs',import.meta.url),'utf8')
+const sql = readFileSync(new URL('../../../src/Confluxor.Persistence.PostgreSql/PostgreSqlPersonalGovernance.cs',import.meta.url),'utf8')
   .match(/db\.Command\("""\s+([\s\S]*?)\s+"""/)[1];
 const db = new PGlite();
 const id = n => '10000000-0000-0000-0000-'+String(n).padStart(12,'0');

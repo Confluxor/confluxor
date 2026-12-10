@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 internal static class NativeFinanceDelivery
 {

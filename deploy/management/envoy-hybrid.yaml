@@ -17,8 +17,8 @@ static_resources:
                   ecdh_curves: [X25519MLKEM768]
                 alpn_protocols: [http/1.1]
                 tls_certificates:
-                  - certificate_chain: {filename: /etc/orchestrix/ingress/public-chain.pem}
-                    private_key: {filename: /etc/orchestrix/ingress/public-key.pem}
+                  - certificate_chain: {filename: /etc/confluxor/ingress/public-chain.pem}
+                    private_key: {filename: /etc/confluxor/ingress/public-key.pem}
           filters:
             - name: envoy.filters.network.http_connection_manager
               typed_config:
@@ -78,10 +78,10 @@ static_resources:
               tls_minimum_protocol_version: TLSv1_3
               tls_maximum_protocol_version: TLSv1_3
             tls_certificates:
-              - certificate_chain: {filename: /etc/orchestrix/ingress/hop-client-chain.pem}
-                private_key: {filename: /etc/orchestrix/ingress/hop-client-key.pem}
+              - certificate_chain: {filename: /etc/confluxor/ingress/hop-client-chain.pem}
+                private_key: {filename: /etc/confluxor/ingress/hop-client-key.pem}
             validation_context:
-              trusted_ca: {filename: /etc/orchestrix/ingress/worker-root.pem}
+              trusted_ca: {filename: /etc/confluxor/ingress/worker-root.pem}
               match_typed_subject_alt_names:
                 - san_type: IP_ADDRESS
                   matcher: {exact: "127.0.0.1"}

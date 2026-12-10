@@ -13,10 +13,10 @@ class PublicationBoundaries(unittest.TestCase):
     def test_publication_boundaries(self):
         dotnet = shutil.which("dotnet")
         self.assertIsNotNone(dotnet, ".NET 10 SDK is required")
-        with tempfile.TemporaryDirectory(prefix="orchestrix-t05-boundaries-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-t05-boundaries-") as temporary:
             folder = pathlib.Path(temporary).resolve()
             (folder / "Program.cs").write_text(SOURCE, encoding="utf-8")
-            worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
+            worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
             project = folder / "Boundaries.csproj"
             project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
@@ -35,8 +35,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 if (JsonSerializer.IsReflectionEnabledByDefault) throw new Exception("Reflection must be disabled");
 var identity = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");

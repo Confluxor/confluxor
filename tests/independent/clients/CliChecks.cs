@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Cli;
+using Confluxor.Cli;
 
 var checks = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception(name); checks++; }

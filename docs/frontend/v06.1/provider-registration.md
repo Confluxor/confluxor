@@ -1,7 +1,7 @@
 # Provider registration from signed deployment envelopes
 
 Use Provider registrations in the Admin console or
-`orchestrix platform provider-registration`. Both read
+`confluxor platform provider-registration`. Both read
 `GET /api/v1/platform/provider-registrations` with the active
 `installation.providers.registration.read` grant and
 `platform:providers:registration:read` scope. A change additionally requires

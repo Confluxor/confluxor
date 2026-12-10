@@ -87,7 +87,7 @@ database, the verified TLS hostname, `PGSSLMODE=verify-full`,
 administration controls separately, have its administrator implement the
 same role, ACL and pristine database specification, then use the same
 application checks. A managed instance that cannot meet a control is
-unsupported. No Homebrew or Orchestrix-native operator tooling is required.
+unsupported. No Homebrew or Confluxor-native operator tooling is required.
 PostgreSQL's database creation is a separate statement. Inspect any partial
 result through the administrator. Automatic adoption and cleanup are disabled.
 [PostgreSQL role membership](https://www.postgresql.org/docs/17/catalog-pg-auth-members.html) ·
@@ -124,10 +124,10 @@ environment references through the operator's credential mechanism.
   set -e
   export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1
   cfg=docs/deployment/examples/portable-postgresql-test.json
-  read -rs -p 'Test migrator password: ' ORCHESTRIX_SECRET_TEST_MIGRATION; printf '\n'
-  read -rs -p 'Test runtime password: ' ORCHESTRIX_SECRET_TEST_RUNTIME; printf '\n'
-  export ORCHESTRIX_SECRET_TEST_MIGRATION ORCHESTRIX_SECRET_TEST_RUNTIME
-  operation() { dotnet run --file tools/OrchestrixHost/DatabaseOperations.cs -- "$@"; }
+  read -rs -p 'Test migrator password: ' CONFLUXOR_SECRET_TEST_MIGRATION; printf '\n'
+  read -rs -p 'Test runtime password: ' CONFLUXOR_SECRET_TEST_RUNTIME; printf '\n'
+  export CONFLUXOR_SECRET_TEST_MIGRATION CONFLUXOR_SECRET_TEST_RUNTIME
+  operation() { dotnet run --file tools/ConfluxorHost/DatabaseOperations.cs -- "$@"; }
   operation migrate "$cfg" plan --environment test
   read -r -p 'Type APPLY_TEST to migrate this disposable test database: ' p2_confirmation
   test "$p2_confirmation" = APPLY_TEST
@@ -232,7 +232,7 @@ result for the account and session type being tested.
 
 ```bash
 DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-  dotnet run --file tools/OrchestrixHost/DatabaseOperations.cs -- \
+  dotnet run --file tools/ConfluxorHost/DatabaseOperations.cs -- \
   check-keychain config/providers.json testRuntime
 ```
 

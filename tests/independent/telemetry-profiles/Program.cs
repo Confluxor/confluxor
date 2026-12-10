@@ -3,17 +3,17 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 var scratch = Directory.CreateTempSubdirectory("telemetry-profile-selection-");
 try { await VerifyAsync(scratch.FullName); }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     scratch.Delete(recursive: true);
 }
 
@@ -76,7 +76,7 @@ static async Task VerifyAsync(string root)
         .Select(operation => new { principal, operation }));
     var seal = Write(grantPath, new { version = 1, deployment, grants });
     var activation = InstallationGrantActivation.Activate(grantPath, deployment, InstallationGrantActivation.First, seal);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
     var issuer = new FixtureIdentity(actor, second);
     var identity = new ManagementIdentity(new(issuer, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
         CryptoRequirement.Classical), TimeProvider.System), [issuer], "management");

@@ -1,5 +1,5 @@
 using System.Text;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql;
 
 if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS() ||
     args is not [var parent] || !Path.IsPathFullyQualified(parent))

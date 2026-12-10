@@ -58,7 +58,7 @@ SELECT has_replacement AS replacement_observed FROM pg_temp.login_scope \gset
 COMMIT;
 \if :replacement_observed
 \else
-\echo ORCHESTRIX_LOGIN_REPLACEMENT_PENDING
+\echo CONFLUXOR_LOGIN_REPLACEMENT_PENDING
 \quit
 \endif
 \elif :admit
@@ -82,4 +82,4 @@ SELECT 1 / CASE WHEN EXISTS (SELECT FROM pg_temp.login_scope WHERE enabled AND h
 \else
 SELECT 1/0;
 \endif
-\echo ORCHESTRIX_LOGIN_PHASE_CONFIRMED
+\echo CONFLUXOR_LOGIN_PHASE_CONFIRMED

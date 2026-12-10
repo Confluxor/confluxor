@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Workflows;
 
 internal static class ScratchRecovery
 {
@@ -14,7 +14,7 @@ internal static class ScratchRecovery
     [UnsupportedOSPlatform("windows")]
     private static async Task RunPosixAsync()
     {
-        var parent = Directory.CreateTempSubdirectory("orchestrix-git-test-");
+        var parent = Directory.CreateTempSubdirectory("confluxor-git-test-");
         var root = parent.FullName;
         if (OperatingSystem.IsMacOS() && root.StartsWith("/var/", StringComparison.Ordinal)) root = "/private" + root;
         var ownership = Path.Combine(root, "git-scratch-v1");

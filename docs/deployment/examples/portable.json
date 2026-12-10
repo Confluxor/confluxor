@@ -16,7 +16,7 @@
         "host": "postgres.example.invalid",
         "port": 5432,
         "tlsMode": "verifyFull",
-        "credentialReference": "ORCHESTRIX_SECRET_POSTGRES_TEST_RUNTIME"
+        "credentialReference": "CONFLUXOR_SECRET_POSTGRES_TEST_RUNTIME"
       }
     ]
   }

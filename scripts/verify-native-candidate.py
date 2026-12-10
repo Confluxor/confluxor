@@ -320,10 +320,10 @@ def main():
     parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05", "milestone/v06", INTEGRATION))
     parser.add_argument("revision")
     parser.add_argument("--check", action="store_true", help="Revalidate retained evidence, including after branch retirement")
-    parser.add_argument("--postgres-bin", type=Path, default=os.environ.get("ORCHESTRIX_POSTGRES_BIN",
+    parser.add_argument("--postgres-bin", type=Path, default=os.environ.get("CONFLUXOR_POSTGRES_BIN",
                                                                           "/opt/homebrew/opt/postgresql@17/bin"))
-    parser.add_argument("--browser-tools", type=Path, default=os.environ.get("ORCHESTRIX_BROWSER_TOOLS",
-                                                Path.home() / "Documents/Orchestrix/diagnostics/browser-tools"))
+    parser.add_argument("--browser-tools", type=Path, default=os.environ.get("CONFLUXOR_BROWSER_TOOLS",
+                                                Path.home() / "Documents/Confluxor/diagnostics/browser-tools"))
     return verify(parser.parse_args())
 
 

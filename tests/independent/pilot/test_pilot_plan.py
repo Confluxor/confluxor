@@ -24,7 +24,7 @@ class PilotPlanChecks(unittest.TestCase):
             PLAN.validate(value)
 
     def run_cli(self, command, content):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-pilot-plan-") as folder:
+        with tempfile.TemporaryDirectory(prefix="confluxor-pilot-plan-") as folder:
             path = pathlib.Path(folder) / "public.json"
             path.write_text(content)
             return subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts/pilot_plan.py"), command, str(path)],
@@ -59,7 +59,7 @@ class PilotPlanChecks(unittest.TestCase):
                 self.rejected(changed)
         environment = PLAN.render(self.api)["runtimeEnvironment"]
         for name in ("ADMISSION", "DISPATCH", "PUBLICATION"):
-            self.assertEqual(environment["ORCHESTRIX_MANAGEMENT_" + name], "disabled")
+            self.assertEqual(environment["CONFLUXOR_MANAGEMENT_" + name], "disabled")
 
     def test_security_invariants_fail_closed(self):
         for section, name, value in (
@@ -152,15 +152,15 @@ class PilotPlanChecks(unittest.TestCase):
 
     def test_concrete_service_template_retains_real_entrypoint_and_disabled_state(self):
         unit = (ROOT / "deploy/pilot/management.service.in").read_text()
-        self.assertIn("Orchestrix.Worker.dll manage", unit)
-        self.assertIn("User=orchestrix-api", unit)
+        self.assertIn("Confluxor.Worker.dll manage", unit)
+        self.assertIn("User=confluxor-api", unit)
         self.assertIn("StandardInput=file:", unit)
         self.assertIn("IPAddressDeny=any", unit)
         self.assertIn("IPAddressAllow=localhost", unit)
         self.assertNotIn("[Install]\n", unit)
         public = (ROOT / "deploy/pilot/management-public.env.example").read_text()
         for name in ("ADMISSION", "DISPATCH", "PUBLICATION"):
-            self.assertIn("ORCHESTRIX_MANAGEMENT_" + name + "=disabled", public)
+            self.assertIn("CONFLUXOR_MANAGEMENT_" + name + "=disabled", public)
         self.assertNotIn("TOKEN=", public)
         self.assertNotIn("PASSWORD=", public)
 

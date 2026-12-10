@@ -66,7 +66,7 @@ class InstalledQueue(fixture.InstalledEngineeringWorker):
                     "grants": [{"principal": p, "operation": OPERATION} for p in principals]}).encode())
             pending.replace(grant_file)
             digest = hashlib.sha256(grant_file.read_bytes()).hexdigest()
-            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Orchestrix.Worker.dll"),
+            result = subprocess.run([self.tools["dotnet"], str(self.root / "worker/Confluxor.Worker.dll"),
                 "installation-grants", "activate", str(grant_file), deployment, approval, digest],
                 capture_output=True, cwd=self.root, env=env, timeout=20)
             self.assertEqual(0, result.returncode, "disposable grant activation")
@@ -77,7 +77,7 @@ class InstalledQueue(fixture.InstalledEngineeringWorker):
         settings = {"INSTALLATION_GRANTS_FILE": str(grant_file), "GOVERNANCE_DEPLOYMENT_ID": deployment,
             "READ_TOKEN": reader, "SUBMIT_TOKEN": submitter, "ADMISSION": "enabled", "DISPATCH": "disabled",
             "CAPACITY": "2", "TELEMETRY_RETENTION_SECONDS": "60", "TELEMETRY_CAPACITY": "8"}
-        worker = {"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()}
+        worker = {"CONFLUXOR_MANAGEMENT_" + key: value for key, value in settings.items()}
         self.start_worker(engineering_env=worker)
 
         operator = self.jwt("owner")
@@ -115,7 +115,7 @@ class InstalledQueue(fixture.InstalledEngineeringWorker):
         else:
             self.fail("missing durable intent or server-side handoff for the exact response digest")
 
-        cli = subprocess.run([self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+        cli = subprocess.run([self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
             "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
             "--token-stdin", "--json", "platform", "queue"], input=self.jwt("owner") + "\n", text=True,
             capture_output=True, cwd=self.root, env=env, timeout=15)
@@ -124,7 +124,7 @@ class InstalledQueue(fixture.InstalledEngineeringWorker):
         self.assertEqual(counts, (shown["queuedChecks"], shown["completedChecks"]))
 
         self.stop()
-        worker["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "enabled"
+        worker["CONFLUXOR_MANAGEMENT_DISPATCH"] = "enabled"
         self.start_worker(engineering_env=worker)
         for _ in range(40):
             if observation()[1] == (0, 1):

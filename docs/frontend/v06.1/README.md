@@ -1,4 +1,4 @@
-# V06.1 Orchestrix portal
+# V06.1 Confluxor portal
 
 The integrated candidate serves the optional production assets and has a separate native acceptance profile. [Worker and CLI contracts](integrated-management.md)
 
@@ -8,8 +8,8 @@ The integrated candidate serves the optional production assets and has a separat
 
 V06.1 provides one optional React application with Admin and User modes. An individual can claim a fresh installation with a separately enrolled owner identity, open the resulting personal workspace and later invite other users. Existing installations use the current membership directory or an explicit workspace link. Every workspace entry checks the current membership.
 
-- **With the portal.** In `frontend/portal`, use Node 24 or 26, `npm ci --ignore-scripts` and `npm run build`. Configure the Worker’s `ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS` with the absolute `dist` path and `ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION` with the public registration file. The Worker serves the optional static application at `/console`. First-owner setup additionally requires the owner registration described in the identity guide.
-- **Headless.** Configure the Worker with the existing validated profiles. Use the [engineer CLI](../../../tools/OrchestrixCli/README.md) and scoped management API. Disable the portal to omit static routes and assets. Node is a build and verification dependency for the portal.
+- **With the portal.** In `frontend/portal`, use Node 24 or 26, `npm ci --ignore-scripts` and `npm run build`. Configure the Worker’s `CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS` with the absolute `dist` path and `CONFLUXOR_MANAGEMENT_CONSOLE_REGISTRATION` with the public registration file. The Worker serves the optional static application at `/console`. First-owner setup additionally requires the owner registration described in the identity guide.
+- **Headless.** Configure the Worker with the existing validated profiles. Use the [engineer CLI](../../../tools/ConfluxorCli/README.md) and scoped management API. Disable the portal to omit static routes and assets. Node is a build and verification dependency for the portal.
 - **Identity.** Use an externally configured OIDC provider. Amazon Cognito is the reference setup. Auth0 is the second baseline Worker adapter. The application sign-in uses a public OAuth registration and authorization code with S256 PKCE. Application identity, workspace authority and provider credentials have separate contracts. [Identity setup and qualification](identity.md)
 
 ## Admin and User modes
@@ -24,7 +24,7 @@ One shell and client manage both modes. A switch aborts previous requests, clear
 
 ```mermaid
 flowchart LR
-  P[Optional portal Admin and User] --> S[Verified Orchestrix identity]
+  P[Optional portal Admin and User] --> S[Verified Confluxor identity]
   C[CLI and scoped integrations] --> S
   I[Configured OIDC provider] --> S
   S --> A[Worker authorization and current membership]

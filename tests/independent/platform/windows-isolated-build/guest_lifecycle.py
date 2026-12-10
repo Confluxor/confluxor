@@ -18,7 +18,7 @@ ENGINE = "fixture-engine"
 RUN = "b" * 32
 NONCE = "c" * 32
 IDENTITY = "d" * 64
-NAME = "orchestrix-win-" + NONCE
+NAME = "confluxor-win-" + NONCE
 
 
 class Engine(guest.Guest):

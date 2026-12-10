@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
-const source = fs.readFileSync('src/Orchestrix.Worker/Management/TeamPortal.cs', 'utf8');
+const source = fs.readFileSync('src/Confluxor.Worker/Management/TeamPortal.cs', 'utf8');
 function literal(name) {
   return source.split('public const string '+name+' = """\n')[1].split('\n        """;')[0]
     .split('\n').map(line=>line.startsWith('        ')?line.slice(8):line).join('\n');

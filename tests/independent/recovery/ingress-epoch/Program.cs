@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 var state = Directory.CreateTempSubdirectory("ingress-epoch-");
 var marker = Path.Combine(state.FullName,"epoch.json");
@@ -38,8 +38,8 @@ try
     }
     if (args is ["--versions"])
     {
-        const string rootOption = "ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS";
-        const string peerOption = "ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256";
+        const string rootOption = "CONFLUXOR_MANAGEMENT_INGRESS_VERSIONS";
+        const string peerOption = "CONFLUXOR_MANAGEMENT_INGRESS_CLIENT_SHA256";
         Environment.SetEnvironmentVariable(rootOption,state.FullName);
         try
         {

@@ -6,35 +6,35 @@ services:
       workspace-services:
         aliases: [management.workspace.internal]
     environment:
-      ORCHESTRIX_MANAGEMENT_WORKSPACES: enabled
-      ORCHESTRIX_MANAGEMENT_CLARIFICATION_DB: portable
-      ORCHESTRIX_MANAGEMENT_DB_HOST: ${ORCHESTRIX_POSTGRES_TLS_NAME:?qualified PostgreSQL certificate hostname required}
-      ORCHESTRIX_MANAGEMENT_DB_PORT: ${ORCHESTRIX_POSTGRES_PORT:-5432}
-      ORCHESTRIX_MANAGEMENT_DB_CA_FILE: /run/orchestrix-policy/postgres-ca.pem
-      ORCHESTRIX_MANAGEMENT_DB_TRANSPORT_POLICY: ${ORCHESTRIX_POSTGRES_TRANSPORT_POLICY:?explicit qualified transport policy required}
-      ORCHESTRIX_MANAGEMENT_DB_SECRET_DIRECTORY: /run/orchestrix-db
-      ORCHESTRIX_MANAGEMENT_IDENTITY_FILE: /run/orchestrix-policy/identity.json
+      CONFLUXOR_MANAGEMENT_WORKSPACES: enabled
+      CONFLUXOR_MANAGEMENT_CLARIFICATION_DB: portable
+      CONFLUXOR_MANAGEMENT_DB_HOST: ${CONFLUXOR_POSTGRES_TLS_NAME:?qualified PostgreSQL certificate hostname required}
+      CONFLUXOR_MANAGEMENT_DB_PORT: ${CONFLUXOR_POSTGRES_PORT:-5432}
+      CONFLUXOR_MANAGEMENT_DB_CA_FILE: /run/confluxor-policy/postgres-ca.pem
+      CONFLUXOR_MANAGEMENT_DB_TRANSPORT_POLICY: ${CONFLUXOR_POSTGRES_TRANSPORT_POLICY:?explicit qualified transport policy required}
+      CONFLUXOR_MANAGEMENT_DB_SECRET_DIRECTORY: /run/confluxor-db
+      CONFLUXOR_MANAGEMENT_IDENTITY_FILE: /run/confluxor-policy/identity.json
     volumes:
       - type: volume
         source: workspace-policy
-        target: /run/orchestrix-policy
+        target: /run/confluxor-policy
         read_only: true
         volume:
           nocopy: true
       - type: volume
         source: db-runtime
-        target: /run/orchestrix-db
+        target: /run/confluxor-db
         read_only: true
         volume:
           nocopy: true
 networks:
   workspace-services:
     external: true
-    name: ${ORCHESTRIX_PRIVATE_NETWORK:?qualified internal service network required}
+    name: ${CONFLUXOR_PRIVATE_NETWORK:?qualified internal service network required}
 volumes:
   workspace-policy:
     external: true
-    name: ${ORCHESTRIX_POLICY_VOLUME:?qualified issuer policy volume required}
+    name: ${CONFLUXOR_POLICY_VOLUME:?qualified issuer policy volume required}
   db-runtime:
     external: true
-    name: ${ORCHESTRIX_DB_RUNTIME_VOLUME:?dedicated runtime secret volume required}
+    name: ${CONFLUXOR_DB_RUNTIME_VOLUME:?dedicated runtime secret volume required}

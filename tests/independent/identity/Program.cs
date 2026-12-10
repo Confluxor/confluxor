@@ -2,7 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Security.Authentication;
 using Microsoft.AspNetCore.Connections.Features;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 // The synthetic handshake isolates API authorization from platform certificate provisioning.
 // The paired stock-worker fixture independently exercises the real TLS listener.

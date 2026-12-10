@@ -48,18 +48,18 @@ def verify():
     if sys.platform != "darwin" or os.getuid() == 0:
         raise RuntimeError("The designated unprivileged macOS identity is required.")
     user = os.getuid()
-    configured = os.environ.get("ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN", "user")
+    configured = os.environ.get("CONFLUXOR_VERIFY_LAUNCHD_DOMAIN", "user")
     if configured not in ("user", "gui"):
         raise RuntimeError("Use the verifier's user or GUI launchd domain.")
-    session = os.environ.get("ORCHESTRIX_VERIFY_LAUNCHD_SESSION", "default")
+    session = os.environ.get("CONFLUXOR_VERIFY_LAUNCHD_SESSION", "default")
     if session != "default" and (configured, session) != ("user", "Background"):
         raise RuntimeError("Use the default session or the explicit user-domain Background session.")
     domain = f"{configured}/{user}"
     subprocess.run(["launchctl", "print", domain], check=True, stdout=subprocess.DEVNULL)
     dotnet = Path(shutil.which("dotnet")).resolve()
-    project = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+    project = ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"
     subprocess.run([dotnet, "build", project, "-c", "Release", "-m:1", "--disable-build-servers"], check=True)
-    worker = project.parent / "bin/Release/net10.0/Orchestrix.Worker.dll"
+    worker = project.parent / "bin/Release/net10.0/Confluxor.Worker.dll"
     with tempfile.TemporaryDirectory(prefix="ox-launchd-") as tmp:
         private = Path(tmp).resolve()
         certificate, key, grants, state = (private / name for name in ("cert.pem", "key.pem", "grants", "state"))
@@ -84,7 +84,7 @@ def verify():
 
         @contextmanager
         def service(admission, dispatch):
-            label = "org.orchestrix.fixture." + uuid.uuid4().hex
+            label = "org.confluxor.fixture." + uuid.uuid4().hex
             job = domain + "/" + label
             plan = private / (label + ".plist")
             reader, submitter = secrets.token_hex(32), secrets.token_hex(32)
@@ -94,7 +94,7 @@ def verify():
                             STATE_DIR=str(state), ADMISSION=admission, DISPATCH=dispatch, PUBLICATION="disabled",
                             PORTAL="disabled", POLL_MS="250")
             service_plan = dict(Label=label, ProgramArguments=[str(dotnet), str(worker), "manage"],
-                EnvironmentVariables={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()},
+                EnvironmentVariables={"CONFLUXOR_MANAGEMENT_" + key: value for key, value in settings.items()},
                 RunAtLoad=True, Umask=0o077, StandardInPath=str(grants),
                 StandardOutPath=str(private / "service.log"), StandardErrorPath=str(private / "service.log"))
             if session == "Background":

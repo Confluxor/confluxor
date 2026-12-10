@@ -23,7 +23,7 @@ def main():
 
     root = Path(__file__).resolve().parent.parent
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith("ORCHESTRIX_SECRET_")}
+           if not key.upper().startswith("CONFLUXOR_SECRET_")}
     env["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false"
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
 
@@ -35,9 +35,9 @@ def main():
     if sdk.returncode != 0 or feature is None or int(feature.group(1)) < 300:
         parser.exit(2, "A stable .NET 10 SDK (10.0.300 or later in the 10.0 line) is required.\n")
 
-    project = root / "tools/OrchestrixHost/projects/PortableEntryPoint.csproj"
+    project = root / "tools/ConfluxorHost/projects/PortableEntryPoint.csproj"
     if options.command == "check":
-        source = Path("OrchestrixHost.cs")
+        source = Path("ConfluxorHost.cs")
         arguments = ["check"]
         if options.configuration is not None:
             arguments.append(options.configuration.absolute())
@@ -45,7 +45,7 @@ def main():
         source = Path("verification/MilestonePChecks.cs")
         arguments = []
 
-    with tempfile.TemporaryDirectory(prefix="orchestrix-portable-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="confluxor-portable-") as temporary:
         artifacts = Path(temporary).resolve()
         built = run("build", project, "--artifacts-path", artifacts, "--disable-build-servers",
                     f"-p:PortableEntryPoint={source.as_posix()}", "-m:1",

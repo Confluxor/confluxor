@@ -54,12 +54,12 @@ def prepare(app, *, execution=False, routing=None):
                   ["installation.engineering." + action for action in ("read", "stage", "activate", "rollback")])
     grants, grant_revision = private("grants.json", dict(version=1,deployment=deployment,grants=[
         dict(principal=app.owner,operation=operation) for operation in operations]))
-    operator = [app.tools["dotnet"], str(app.root/"worker/Orchestrix.Worker.dll"), "installation-grants",
+    operator = [app.tools["dotnet"], str(app.root/"worker/Confluxor.Worker.dll"), "installation-grants",
                 "activate",str(grants),deployment,"uninitialized",grant_revision]
     activation = subprocess.run(operator, stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
     app.assertEqual(0,activation.returncode,"Unable to activate synthetic engineering administration")
     uuid.UUID(activation.stdout.decode("ascii").strip())
-    env = {"ORCHESTRIX_MANAGEMENT_"+k:v for k,v in dict(GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=str(grants),
+    env = {"CONFLUXOR_MANAGEMENT_"+k:v for k,v in dict(GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=str(grants),
         ADMISSION="disabled",DISPATCH="disabled",PUBLICATION="disabled",ENGINEERING_FILE=str(default),ENGINEERING_GENERATIONS_FILE=str(inventory),ENGINEERING_GENERATIONS_SHA256=revision).items()}
     material = dict(deployment=deployment,primary=primary,alternate=alternate,primaryRevision=first,
                     alternateRevision=second,inventory=revision)

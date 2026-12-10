@@ -1,13 +1,13 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 internal static class AggregateChecks
 {
@@ -16,7 +16,7 @@ internal static class AggregateChecks
         var count=0;
         void Check(bool value,string label) { if(!value)throw new Exception("Aggregate: "+label);count++; }
         var repository=new DirectoryInfo(AppContext.BaseDirectory);
-        while(repository is not null && !File.Exists(Path.Combine(repository.FullName,"Orchestrix.slnx"))) repository=repository.Parent;
+        while(repository is not null && !File.Exists(Path.Combine(repository.FullName,"Confluxor.slnx"))) repository=repository.Parent;
         Check(repository is not null && ReportingConfiguration.Load(Path.Combine(repository.FullName,"deploy/reporting/public-settings.example.json")).Workspaces.Length==1,"shipped public example validates");
         var store=new AggregateScheduler();
         var workspace=Guid.NewGuid();var admin=Guid.NewGuid();

@@ -3,10 +3,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 var root = Directory.CreateTempSubdirectory("installation-queue-");
@@ -51,7 +51,7 @@ try
     Check(queue.Find(firstCheck)?.State == "completed" && queue.Find(secondCheck)?.State == "queued",
         "reopened queue retains one completed and one queued diagnostic");
     Grant(operation);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantFile);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantFile);
     var issuer = new Observer(actor, anotherActor);
     var identity = new ManagementIdentity(new(issuer,
         new(TimeSpan.FromMinutes(2), CryptoRequirement.Classical, CryptoRequirement.Classical), TimeProvider.System),
@@ -155,7 +155,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(recursive: true);
 }
 Console.WriteLine($"Installation queue checks: {assertions} passed, 0 failed, 0 skipped.");

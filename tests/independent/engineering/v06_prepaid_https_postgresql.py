@@ -127,8 +127,8 @@ class PrepaidHttps(installed.InstalledEngineeringWorker):
             for role in (None, "author", "author-revision", "review", "review-revision")])
         (self.root / "engineering.json").write_text(json.dumps(config))
         credential = wire.digest((provider + "\n" + endpoint + "\n" + pin).encode())
-        env = {"ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor),
-               "ORCHESTRIX_GATEWAY_TOKEN_" + credential: json.dumps(
+        env = {"CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor),
+               "CONFLUXOR_GATEWAY_TOKEN_" + credential: json.dumps(
                    dict(provider=provider, endpoint=endpoint, certificateSha256=pin, token=token))}
         self.start_worker(engineering_env=env)
         self.addCleanup(self.stop)

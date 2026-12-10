@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql;
 
 if (args is not [var phase, var lineage, var port, var stateFile] ||
     !int.TryParse(port, out var databasePort) || lineage is not ("legacy" or "portable") ||
@@ -19,7 +19,7 @@ var store = new PostgreSqlOrchestrationPersistence(connection);
 var current = phase == "restore" ? new FixtureState(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty) :
     JsonSerializer.Deserialize<FixtureState>(await File.ReadAllTextAsync(stateFile))!;
 const string rule = "isolated-diagnostic", operation = "read-fixture-marker";
-var binding = Convert.ToHexStringLower(SHA256.HashData("orchestrix-isolated-diagnostic"u8));
+var binding = Convert.ToHexStringLower(SHA256.HashData("confluxor-isolated-diagnostic"u8));
 
 Task<GuardrailDecision> Decide(GuardrailRequestKind kind, Guid grant = default, Guid? request = null,
     Guid? actor = null, Guid? workspace = null, int version = 1, string resource = operation,

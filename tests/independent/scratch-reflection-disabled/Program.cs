@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Workflows;
 
 if (OperatingSystem.IsWindows())
     throw new PlatformNotSupportedException("This fixture exercises the POSIX scratch store.");
@@ -13,7 +13,7 @@ await RunAsync();
 static async Task RunAsync()
 {
     Check(!JsonSerializer.IsReflectionEnabledByDefault, "JSON reflection is disabled");
-    var temporary = Directory.CreateTempSubdirectory("orchestrix-reflection-");
+    var temporary = Directory.CreateTempSubdirectory("confluxor-reflection-");
     var root = temporary.FullName;
     if (OperatingSystem.IsMacOS() && (root == "/tmp" || root.StartsWith("/tmp/", StringComparison.Ordinal) ||
         root.StartsWith("/var/", StringComparison.Ordinal)))

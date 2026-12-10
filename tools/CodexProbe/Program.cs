@@ -16,7 +16,7 @@ var startInfo = new ProcessStartInfo
     CreateNoWindow = true
 };
 
-Orchestrix.Providers.Codex.CodexChildEnvironment.Apply(startInfo);
+Confluxor.Providers.Codex.CodexChildEnvironment.Apply(startInfo);
 startInfo.ArgumentList.Add("app-server");
 startInfo.ArgumentList.Add("--listen");
 startInfo.ArgumentList.Add("stdio://");

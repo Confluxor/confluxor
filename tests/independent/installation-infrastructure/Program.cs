@@ -5,12 +5,12 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
 var root=Directory.CreateTempSubdirectory("private-infra-");
 var deployment=Guid.NewGuid(); var actor=Guid.NewGuid();
@@ -49,7 +49,7 @@ try
     Check(new InstallationInfrastructure(actualCatalog,target,null,3).Read().Revision!=infra.Read().Revision &&
         infra.Read().Revision!=empty.Revision,"component revision changes with public operating configuration");
     Grant(operation);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",grantFile);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",grantFile);
     var journal=new Journal();
     var builder=WebApplication.CreateEmptyBuilder(new(){Args=[]});
     builder.Services.AddRouting();builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
@@ -111,7 +111,7 @@ try
     Check((await Fetch()).Status==503,"journal interruption fails closed");
     await app.StopAsync();
 }
-finally {Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);root.Delete(true);}
+finally {Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);root.Delete(true);}
 Console.WriteLine($"Infrastructure checks: {count} passed, 0 failed, 0 skipped.");
 
 sealed class DenyingStore:IAtomicSchedulingStorage

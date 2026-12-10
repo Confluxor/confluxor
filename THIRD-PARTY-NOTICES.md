@@ -1,8 +1,8 @@
 # Third-party notices and NuGet dependency inventory
 
-This inventory records the packages resolved for the nine projects in the [solution](Orchestrix.slnx) after the foundation update. Its source is each project's restored `obj/project.assets.json` graph for `net10.0`, with licence expressions, copyright fields and packaged notice files checked against the matching local NuGet cache entries. It covers the framework-dependent restore on the macOS ARM64 reference host. Runtime-specific, self-contained and container release graphs require their own review.
+This inventory records the packages resolved for the nine projects in the [solution](Confluxor.slnx) after the foundation update. Its source is each project's restored `obj/project.assets.json` graph for `net10.0`, with licence expressions, copyright fields and packaged notice files checked against the matching local NuGet cache entries. It covers the framework-dependent restore on the macOS ARM64 reference host. Runtime-specific, self-contained and container release graphs require their own review.
 
-Orchestrix-owned material uses Apache-2.0. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](COPYRIGHT)
+Confluxor-owned material uses Apache-2.0. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](COPYRIGHT)
 
 ## Restored package inventory
 
@@ -10,12 +10,12 @@ Each row is a resolved package ID and version. **D** marks a project-level direc
 
 | Key | Solution project | Direct | Transitive |
 | --- | --- | ---: | ---: |
-| Core | `Orchestrix.Core` | 0 | 0 |
-| PG | `Orchestrix.Persistence.PostgreSql` | 1 | 2 |
-| Codex | `Orchestrix.Providers.Codex` | 1 | 1 |
-| Worker | `Orchestrix.Worker` | 1 | 27 |
-| PG tests | `Orchestrix.Persistence.Tests` | 0 | 3 |
-| Codex tests | `Orchestrix.Providers.Codex.Tests` | 0 | 2 |
+| Core | `Confluxor.Core` | 0 | 0 |
+| PG | `Confluxor.Persistence.PostgreSql` | 1 | 2 |
+| Codex | `Confluxor.Providers.Codex` | 1 | 1 |
+| Worker | `Confluxor.Worker` | 1 | 27 |
+| PG tests | `Confluxor.Persistence.Tests` | 0 | 3 |
+| Codex tests | `Confluxor.Providers.Codex.Tests` | 0 | 2 |
 | Probe | `CodexProbe` | 0 | 0 |
 | Smoke | `CodexSmokeTest` | 0 | 2 |
 | Migrator | `DatabaseMigrator` | 0 | 3 |
@@ -96,7 +96,7 @@ The optional private management image in `deploy/management` packages the framew
 
 The proposed GitHub workflows reference upstream Actions by immutable commit.
 Their code and bundled dependencies are resolved and run by GitHub-hosted CI.
-These components are outside the NuGet graph and are not bundled in Orchestrix.
+These components are outside the NuGet graph and are not bundled in Confluxor.
 If a future artifact redistributes any of them, review the complete bundled
 dependency and upstream notice inventory for that artifact.
 
@@ -141,7 +141,7 @@ The optional on-device inference helper uses the host's Swift compiler and Apple
 
 ## V04 optional SQL verification dependency
 
-The supplementary, single-process SQL check loads an operator-selected temporary copy of `@electric-sql/pglite` 0.3.14. The npm tarball declares Apache-2.0, carries the Apache 2.0 LICENSE, identifies Electric DB Limited as author, and resolves with no additional npm runtime packages. Its README offers a choice of Apache 2.0 or PostgreSQL terms for PGlite and identifies changes to PostgreSQL itself as PostgreSQL-licensed. The tested binary reports PostgreSQL 17.5. The package and its compiled PostgreSQL, extensions and runtime assets stay outside Orchestrix source archives, the application dependency graph and deployable images. [Package metadata](https://www.npmjs.com/package/@electric-sql/pglite/v/0.3.14) · [Upstream licence](https://github.com/electric-sql/pglite/blob/main/LICENSE) · [PostgreSQL licence](https://www.postgresql.org/about/licence/)
+The supplementary, single-process SQL check loads an operator-selected temporary copy of `@electric-sql/pglite` 0.3.14. The npm tarball declares Apache-2.0, carries the Apache 2.0 LICENSE, identifies Electric DB Limited as author, and resolves with no additional npm runtime packages. Its README offers a choice of Apache 2.0 or PostgreSQL terms for PGlite and identifies changes to PostgreSQL itself as PostgreSQL-licensed. The tested binary reports PostgreSQL 17.5. The package and its compiled PostgreSQL, extensions and runtime assets stay outside Confluxor source archives, the application dependency graph and deployable images. [Package metadata](https://www.npmjs.com/package/@electric-sql/pglite/v/0.3.14) · [Upstream licence](https://github.com/electric-sql/pglite/blob/main/LICENSE) · [PostgreSQL licence](https://www.postgresql.org/about/licence/)
 
 If a distribution includes this verification dependency, inventory the exact binary and all linked/bundled components, preserve applicable copyright and licence notices, and include any required upstream NOTICE material. A complete transitive source-to-WebAssembly attribution inventory was unavailable in the inspected npm tarball. The source checkout contains a verification script and SQL fixture only. [Reproduction and fixture integrity](docs/verification/v04-observability-contracts.md#supplemental-sql-verification)
 
@@ -156,7 +156,7 @@ The Worker restores `Microsoft.Extensions.Hosting.WindowsServices` 10.0.15 and `
 
 ### Private workspace sidecars
 
-The private workspace verification fixture pulls the original NGINX Unprivileged and official PostgreSQL OCI images by architecture-specific manifest digest. Orchestrix's image does not contain their layers. NGINX Unprivileged's build repository declares Apache-2.0. The NGINX server and PostgreSQL server retain their upstream licences, and the images include operating system packages under their own licences. A distribution that bundles or republishes the sidecar images needs a dependency and notice review of its exact manifests before redistribution. [NGINX Unprivileged](https://github.com/nginx/docker-nginx-unprivileged) · [NGINX source licence](https://github.com/nginx/nginx/blob/master/LICENSE) · [PostgreSQL licence](https://www.postgresql.org/about/licence/) · [Verified image digests](docs/verification/v06-continuation.md#linux-verification-and-cryptographic-transport)
+The private workspace verification fixture pulls the original NGINX Unprivileged and official PostgreSQL OCI images by architecture-specific manifest digest. Confluxor's image does not contain their layers. NGINX Unprivileged's build repository declares Apache-2.0. The NGINX server and PostgreSQL server retain their upstream licences, and the images include operating system packages under their own licences. A distribution that bundles or republishes the sidecar images needs a dependency and notice review of its exact manifests before redistribution. [NGINX Unprivileged](https://github.com/nginx/docker-nginx-unprivileged) · [NGINX source licence](https://github.com/nginx/nginx/blob/master/LICENSE) · [PostgreSQL licence](https://www.postgresql.org/about/licence/) · [Verified image digests](docs/verification/v06-continuation.md#linux-verification-and-cryptographic-transport)
 
 ## V06 optional transport distribution inputs
 

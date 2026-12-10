@@ -19,7 +19,7 @@ PROJECT = Path(__file__).with_name("V06GatewayShutdown")
 class GatewayShutdown(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "Requires the macOS Network.framework backend")
     def test_http10_completion_and_receipt_binding(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-tls-shutdown-") as directory:
+        with tempfile.TemporaryDirectory(prefix="confluxor-tls-shutdown-") as directory:
             root = Path(directory).resolve()
             artifacts = root / "artifacts"
             self.command("dotnet", "build", PROJECT, "--artifacts-path", artifacts,

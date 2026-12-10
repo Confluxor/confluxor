@@ -3,12 +3,12 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Npgsql;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Transport;
-using Orchestrix.Worker.WorkSources;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
+using Confluxor.Worker.WorkSources;
 
 [UnsupportedOSPlatform("windows")]
 internal static class HybridSourceWire

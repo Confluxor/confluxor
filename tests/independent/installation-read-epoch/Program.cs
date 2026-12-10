@@ -8,13 +8,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 const string TrustRoute = "/api/v1/platform/trust";
 const string ConfigurationRoute = "/api/v1/platform/configuration";
 const string CapabilitiesRoute = "/api/v1/session/capabilities";
-const string GrantVariable = "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE";
+const string GrantVariable = "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE";
 var root = Directory.CreateTempSubdirectory("installation-read-epoch-");
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });

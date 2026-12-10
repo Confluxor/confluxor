@@ -28,7 +28,7 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--install-browsers" ]; }; th
     printf '%s\n' 'The optional argument is --install-browsers.' >&2
     exit 2
 fi
-export ORCHESTRIX_V061_OWNER_NATIVE=1
+export CONFLUXOR_V061_OWNER_NATIVE=1
 if [ "$profile" = integrated ]; then
     set -- --backend-revision "$revision" "$@"
 fi

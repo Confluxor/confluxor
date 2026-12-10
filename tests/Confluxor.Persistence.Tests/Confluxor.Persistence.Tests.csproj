@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="../../tools/DatabaseMigrator/DatabaseMigrator.csproj" />
+  </ItemGroup>
+  <!-- Run this offline harness from dotnet test, including solution-wide invocations. -->
+  <Target Name="BuildOfflineTests" Condition="'$(VSTestNoBuild)' != 'true'" DependsOnTargets="Build" />
+  <Target Name="RunOfflineTests" BeforeTargets="VSTest" DependsOnTargets="BuildOfflineTests">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot;" />
+  </Target>
+</Project>

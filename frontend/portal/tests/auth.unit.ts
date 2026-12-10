@@ -24,7 +24,7 @@ function responseSequence(...data: unknown[]) {
 }
 function deliver(url: URL, popup: Window, overrides: Record<string, string> = {}, originOverride = origin) {
   window.dispatchEvent(new MessageEvent('message', { origin:originOverride,source:popup,
-    data:{kind:'orchestrix-console-code',state:url.searchParams.get('state'),code:'fixture-code',...overrides} }));
+    data:{kind:'confluxor-console-code',state:url.searchParams.get('state'),code:'fixture-code',...overrides} }));
 }
 beforeEach(() => { vi.stubGlobal('crypto',webcrypto); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
@@ -116,7 +116,7 @@ describe('callback window', () => {
     const state = 'a'.repeat(43);
     history.replaceState(null,'','/console/callback?code=synthetic&state='+state);
     expect(callback()).toBe(true);
-    expect(postMessage).toHaveBeenCalledWith({kind:'orchestrix-console-code',code:'synthetic',state},origin);
+    expect(postMessage).toHaveBeenCalledWith({kind:'confluxor-console-code',code:'synthetic',state},origin);
     expect(close).toHaveBeenCalledOnce();
     expect(location.search).toBe('');
   });

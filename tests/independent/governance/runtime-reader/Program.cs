@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 const string reader = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const string submitter = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -63,7 +63,7 @@ try
     await sampler.StopAsync(default);
     clock.Set(sampler.Read()!.ObservedAt);
     using var fresh = await client.GetAsync(prefix+"metrics");
-    Check((await fresh.Content.ReadAsStringAsync()).Contains("orchestrix_http_authentication_denials_total ", StringComparison.Ordinal),
+    Check((await fresh.Content.ReadAsStringAsync()).Contains("confluxor_http_authentication_denials_total ", StringComparison.Ordinal),
         "fresh captured observation emits actual Prometheus gauges");
     clock.Set(sampler.Read()!.ObservedAt.Add(sampler.ObservationFreshness).AddSeconds(1));
     using var stale = await client.GetAsync(prefix+"metrics");

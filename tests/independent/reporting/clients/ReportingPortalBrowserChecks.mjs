@@ -6,7 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const source = readFileSync(new URL('../../../../src/Orchestrix.Worker/Management/TeamPortal.cs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../../../src/Confluxor.Worker/Management/TeamPortal.cs', import.meta.url), 'utf8');
 function asset(name) {
   const found = source.match(new RegExp('public const string ' + name + ' = """\\n([\\s\\S]*?)\\n        """;'));
   assert.ok(found, name);

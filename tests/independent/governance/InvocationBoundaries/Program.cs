@@ -1,12 +1,12 @@
 using System.Collections.Immutable;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 var identity = PostgreSqlDeploymentIdentity.Orchestrix;
 var password = Console.ReadLine() ?? throw new InvalidDataException();

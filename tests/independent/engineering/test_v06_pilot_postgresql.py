@@ -37,7 +37,7 @@ class IntegratedPilot(clients.IntegratedClients):
         self.tools["dotnet"] = str(self.launcher)
         try:
             super().start_worker(*args, engineering_env={
-                "ORCHESTRIX_MANAGEMENT_PUBLICATION": "enabled", **(engineering_env or {})
+                "CONFLUXOR_MANAGEMENT_PUBLICATION": "enabled", **(engineering_env or {})
             }, **kwargs)
         finally:
             self.tools["dotnet"] = dotnet

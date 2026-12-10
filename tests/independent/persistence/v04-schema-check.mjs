@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 if (process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide the local PGlite ESM entry path and optional built persistence test DLL');
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
-const directory = 'src/Orchestrix.Persistence.PostgreSql/Migrations';
+const directory = 'src/Confluxor.Persistence.PostgreSql/Migrations';
 const history = readFileSync(directory + '/MigrationHistorySql.cs', 'utf8');
 const boundary = readFileSync(directory + '/PortableBoundarySql.cs', 'utf8');
 
@@ -33,7 +33,7 @@ const inspect = rawLiteral(boundary, 'internal static string Schema')
     .replaceAll('{{MigrationHistorySql.PortableMarker}}', schemaMarker)
     .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', tableMarker);
 // Prepare the SQL exercised by the production adapter, including its positional parameter types.
-const adapter = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalEvents.cs', 'utf8');
+const adapter = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlOperationalEvents.cs', 'utf8');
 const statements = [...adapter.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim());
 function statement(prefix, parameterCount) {
     const matches = statements.filter(sql => sql.startsWith(prefix) && (parameterCount === undefined ||
@@ -116,7 +116,7 @@ async function measureOutboxSql(db) {
     const measured = 64;
     const workspace = 'd8517a20-c44e-4ffe-9606-455001195b5d';
     const admin = '7390b84f-0831-4bc5-b714-cbdc56b4fc72';
-    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs','utf8');
+    const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs','utf8');
     const membershipSql = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim())
         .find(sql => sql.startsWith('INSERT INTO orchestration.workspace_membership_events'));
     assert(membershipSql, 'Missing scheduling membership producer SQL');
@@ -187,7 +187,7 @@ async function measureOutboxSql(db) {
 }
 
 async function healthAndReviewSql(db) {
-    const health = rawLiteral(readFileSync('src/Orchestrix.Persistence.PostgreSql/RuntimeHealthReader.cs','utf8'),
+    const health = rawLiteral(readFileSync('src/Confluxor.Persistence.PostgreSql/RuntimeHealthReader.cs','utf8'),
         'const string query');
     const snapshot = async () => (await db.query(health,[],{rowMode:'array'})).rows[0];
     const empty = await snapshot();
@@ -217,7 +217,7 @@ async function healthAndReviewSql(db) {
     const checkpoint = {Inputs:{Authority:{Scope:{Workspace:scope, Task:task}}}};
     await db.query('INSERT INTO orchestration.clarification_events VALUES($1,$2,3,7,$3::jsonb)',
         [dispatch,job,JSON.stringify(checkpoint)]);
-    const file = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalReviewStore.cs','utf8');
+    const file = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlOperationalReviewStore.cs','utf8');
     const expressions = [...file.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m=>m[1].trim());
     const signatures = ['uuid,uuid,uuid,uuid', 'uuid,uuid,uuid,uuid,text,text,smallint,smallint,smallint',
         'uuid,uuid,uuid,uuid,text,text,smallint,smallint,smallint', 'uuid,uuid[]'];

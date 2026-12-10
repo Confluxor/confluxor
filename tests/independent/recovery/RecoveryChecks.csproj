@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
-    <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
-    <ProjectReference Include="../../../src/Orchestrix.Persistence.PostgreSql/Orchestrix.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="../../../src/Confluxor.Core/Confluxor.Core.csproj" />
+    <ProjectReference Include="../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
   </ItemGroup>
 </Project>

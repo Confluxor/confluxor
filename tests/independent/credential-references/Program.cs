@@ -6,10 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
 
 if(OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Enrolled provider custody requires its POSIX coordinator.");
 const string providerId="fixture", model="fixture-model", endpoint="https://127.0.0.1:28443/v1/dispatch";
@@ -74,11 +74,11 @@ try
     }
     var all=new[]{InstallationManagementApi.ReadCredentials,InstallationManagementApi.ValidateCredentials,InstallationManagementApi.Providers};
     Grant(all);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",grants);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",grants);
     var issuer=new FixtureIssuer(actorToken);
     var identity=new ManagementIdentity(new(new Links(actor),new(TimeSpan.FromMinutes(5),CryptoRequirement.Classical,CryptoRequirement.Classical),TimeProvider.System),
         [issuer],"management");
-    var config=ManagementOperationalConfiguration.Read(k=>k=="ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"?deployment.ToString("D"):null);
+    var config=ManagementOperationalConfiguration.Read(k=>k=="CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"?deployment.ToString("D"):null);
     var evidence=new Journal();Action? onStarting=null;
     var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[]});
     builder.Services.AddRouting();builder.Logging.ClearProviders();
@@ -173,7 +173,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",null);
     folder.Delete(true);
 }
 

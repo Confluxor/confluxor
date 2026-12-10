@@ -18,11 +18,11 @@ class WorkspaceClientContracts(unittest.TestCase):
 
     def run_fixture(self, source, expected):
         self.assertIsNotNone(shutil.which("dotnet"))
-        with tempfile.TemporaryDirectory(prefix="orchestrix-t06-server-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-t06-server-") as temporary:
             folder = pathlib.Path(temporary).resolve()
             (folder / "Program.cs").write_text((pathlib.Path(__file__).with_name(source)).read_text())
-            worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
-            cli = escape(str(ROOT / "tools/OrchestrixCli/OrchestrixCli.csproj"))
+            worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
+            cli = escape(str(ROOT / "tools/ConfluxorCli/ConfluxorCli.csproj"))
             projection = escape(str(pathlib.Path(__file__).with_name("T06WorkspaceProjection.cs")))
             helpers = f'<Compile Include="{projection}" />' if source == "T06ServerChecks.cs" else ""
             (folder / "Server.csproj").write_text(f'''<Project Sdk="Microsoft.NET.Sdk.Web">

@@ -69,7 +69,7 @@ class IssuerLifecycle(unittest.TestCase):
                             SUBMIT_TOKEN=secrets.token_hex(32), IDENTITY_FILE=str(root / "identity.json"),
                             CERT_PEM=str(root / "tls.pem"), KEY_PEM=str(root / "tls.key"),
                             STATE_DIR=str(root / "state"), PORT=str(port), PORTAL="disabled")
-            project = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj" if stock_tls else Path(__file__).with_name("IdentityApiFixture.csproj")
+            project = ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj" if stock_tls else Path(__file__).with_name("IdentityApiFixture.csproj")
             subprocess.run([dotnet, "build", str(project),
                             "--disable-build-servers", "-m:1", "--artifacts-path", str(root / "artifacts")],
                            cwd=ROOT, check=True, timeout=180)
@@ -78,7 +78,7 @@ class IssuerLifecycle(unittest.TestCase):
             log = cleanup.enter_context((root / "worker.log").open("w+b"))
             worker = subprocess.Popen([dotnet, str(dll), *arguments], cwd=root, stdin=subprocess.DEVNULL,
                                       env={"HOME": temp, "PATH": os.defpath, "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-                                           **{"ORCHESTRIX_MANAGEMENT_" + k: v for k, v in settings.items()}},
+                                           **{"CONFLUXOR_MANAGEMENT_" + k: v for k, v in settings.items()}},
                                       stdout=log, stderr=subprocess.STDOUT)
             def stop():
                 if worker.poll() is None:

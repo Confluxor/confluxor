@@ -10,14 +10,14 @@ from xml.sax.saxutils import escape
 class TeamPortalChecks(unittest.TestCase):
     def test_public_registration_contract(self):
         root = pathlib.Path(__file__).resolve().parents[3]
-        with tempfile.TemporaryDirectory(prefix="orchestrix-portal-") as directory:
+        with tempfile.TemporaryDirectory(prefix="confluxor-portal-") as directory:
             project = pathlib.Path(directory) / "Check.csproj"
             project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
                                '<OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>'
                                '<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
                                '<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>'
                                '</PropertyGroup><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" />'
-                               f'<Compile Include="{escape(str(root / "src/Orchestrix.Worker/Management/TeamPortal.cs"))}" />'
+                               f'<Compile Include="{escape(str(root / "src/Confluxor.Worker/Management/TeamPortal.cs"))}" />'
                                f'<Compile Include="{escape(str(root / "tests/independent/clients/TeamPortalRegistrationChecks.cs"))}" />'
                                '</ItemGroup></Project>')
             result = subprocess.run(["dotnet", "run", "--project", str(project), "-p:BuildInParallel=false"],

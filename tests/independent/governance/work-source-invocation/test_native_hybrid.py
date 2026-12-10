@@ -28,13 +28,13 @@ class NativeHybridWorkSource(DisposablePostgreSqlFixture, unittest.TestCase):
         cls.command("dotnet", "build", "-m:1", "--nologo", str(HERE / "SourceInvocation.csproj"))
 
     def check_lineage(self, lineage):
-        library = Path(os.environ["ORCHESTRIX_HYBRID_CURL_LIBRARY"]).resolve(strict=True)
+        library = Path(os.environ["CONFLUXOR_HYBRID_CURL_LIBRARY"]).resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix="native-source-tls-", dir=self.root) as directory:
             for case, connections, writes in (("jira", 1, 1), ("between", 2, 1), ("actor", 1, 0)):
                 case_root = Path(directory).resolve() / case
                 case_root.mkdir(mode=0o700)
                 wire.fixture(case_root, self.tools["openssl"],
-                    HERE / "bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll",
+                    HERE / "bin/Debug/net10.0/Confluxor.Workflows.Tests.dll",
                     library, case, connections, writes, native=(lineage, self.port, self.password))
 
     def test_legacy_work_source_hybrid_invocation(self):

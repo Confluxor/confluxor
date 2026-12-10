@@ -2,8 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 const string op = "installation.configuration.plan";
 var admin = Guid.NewGuid();
@@ -26,10 +26,10 @@ void Grant(bool allow = true, bool read = true)
 try
 {
     Grant();
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", file);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", file);
     var config = ManagementOperationalConfiguration.Read(key => key switch {
-        "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
-        "ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS" => "beta,alpha",
+        "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" => deployment.ToString("D"),
+        "CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS" => "beta,alpha",
         _ => null });
     var revision = config.PolicyDigest();
     var identity = new ManagementIdentity(new(new Links(admin), new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
@@ -135,7 +135,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(true);
 }
 

@@ -21,7 +21,7 @@ def verify():
     if sys.platform != "linux" or os.getuid() == 0:
         raise RuntimeError("requires the designated unprivileged Linux verification identity")
     dotnet = Path(shutil.which("dotnet")).resolve()
-    project = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+    project = ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"
     subprocess.run([dotnet, "build", project, "-m:1", "--disable-build-servers"], check=True)
     with tempfile.TemporaryDirectory(prefix="ox-supervisor-") as folder:
         root = Path(folder).resolve()
@@ -49,7 +49,7 @@ def verify():
         @contextmanager
         def service(admission, dispatch):
             # Distinct units make ownership explicit across intentional interruptions.
-            unit = "orchestrix-v06-lifecycle-" + uuid.uuid4().hex + ".service"
+            unit = "confluxor-v06-lifecycle-" + uuid.uuid4().hex + ".service"
             public = {
                 "PORT": str(port), "CREDENTIAL_BACKEND": "stdin", "KEY_PEM": str(key), "CERT_PEM": str(cert),
                 "STATE_DIR": str(state), "ADMISSION": admission, "DISPATCH": dispatch,
@@ -58,8 +58,8 @@ def verify():
             subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
                             "--property=Type=exec", "--property=NoNewPrivileges=yes", "--property=UMask=0077",
                             "--property=StandardInput=file:" + str(frames), "--property=TimeoutStopSec=20",
-                            *["--setenv=ORCHESTRIX_MANAGEMENT_" + k + "=" + v for k, v in public.items()],
-                            dotnet, project.parent / "bin/Debug/net10.0/Orchestrix.Worker.dll", "manage"], check=True)
+                            *["--setenv=CONFLUXOR_MANAGEMENT_" + k + "=" + v for k, v in public.items()],
+                            dotnet, project.parent / "bin/Debug/net10.0/Confluxor.Worker.dll", "manage"], check=True)
             try:
                 deadline = time.monotonic() + 12
                 while time.monotonic() < deadline:

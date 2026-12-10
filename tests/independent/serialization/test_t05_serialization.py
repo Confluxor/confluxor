@@ -19,13 +19,13 @@ def run_fixture(arguments=()):
     dotnet = shutil.which("dotnet")
     if dotnet is None:
         raise RuntimeError(".NET 10 SDK is required")
-    with tempfile.TemporaryDirectory(prefix="orchestrix-t05-serialization-") as directory:
+    with tempfile.TemporaryDirectory(prefix="confluxor-t05-serialization-") as directory:
         directory = pathlib.Path(directory).resolve()
         source = directory / "Compatibility.cs"
         source.write_text("\n".join(line for line in SOURCE.splitlines()
             if not line.startswith(("#!", "#:"))), encoding="utf-8")
         project = pathlib.Path(directory) / "Compatibility.csproj"
-        worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
+        worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
         project.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
@@ -60,11 +60,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
+using Confluxor.Persistence.PostgreSql;
 
 // Only --reference uses explicit reflection metadata, in an isolated historical oracle process.
 // Production and the verification process retain reflection-disabled defaults.
@@ -132,7 +132,7 @@ void Check(bool ok, string label) { if (!ok) throw new Exception(label); count++
 byte[] Expected(string name) => File.ReadAllBytes(Path.Combine(folder, name + ".json"));
 string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value));
 var core = typeof(DraftReviewManifest).Assembly;
-var workflow = Context(Type.GetType("Orchestrix.Core.Workflows.WorkflowJsonContext, Orchestrix.Core")!);
+var workflow = Context(Type.GetType("Confluxor.Core.Workflows.WorkflowJsonContext, Confluxor.Core")!);
 // Decode historical bytes into the actual production DTO and re-encode with its generated metadata.
 void Bytes(string name, JsonTypeInfo info)
 {
@@ -140,9 +140,9 @@ void Bytes(string name, JsonTypeInfo info)
     var value = JsonSerializer.Deserialize(expected, info);
     Check(JsonSerializer.SerializeToUtf8Bytes(value, info).SequenceEqual(expected), name + " exact bytes");
 }
-Bytes("manifest", workflow.GetTypeInfo(Type.GetType("Orchestrix.Core.Workflows.DraftManifestV1, Orchestrix.Core")!)!);
-Bytes("report", workflow.GetTypeInfo(Type.GetType("Orchestrix.Core.Workflows.DraftReportV1, Orchestrix.Core")!)!);
-Bytes("policy", workflow.GetTypeInfo(Type.GetType("Orchestrix.Core.Workflows.WorkflowPolicyV1, Orchestrix.Core")!)!);
+Bytes("manifest", workflow.GetTypeInfo(Type.GetType("Confluxor.Core.Workflows.DraftManifestV1, Confluxor.Core")!)!);
+Bytes("report", workflow.GetTypeInfo(Type.GetType("Confluxor.Core.Workflows.DraftReportV1, Confluxor.Core")!)!);
+Bytes("policy", workflow.GetTypeInfo(Type.GetType("Confluxor.Core.Workflows.WorkflowPolicyV1, Confluxor.Core")!)!);
 Check(m.Seal() == Hash(Expected("manifest")), "manifest SHA256 " + m.Seal());
 Check(m with { RequiredChecks = [] } is var empty && empty.Seal() == Hash(Expected("empty-manifest")), "empty manifest digest");
 var report = typeof(DraftReviewManifest).GetMethod("Report", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -160,7 +160,7 @@ Check(persisted.Options.MaxDepth == 8 && persisted.Options.UnmappedMemberHandlin
     "persisted strict options retained");
 try { JsonSerializer.Deserialize("{\"Unknown\":1}", persisted.GetTypeInfo(typeof(DraftPublicationIntent))!);
     throw new Exception("unknown member accepted"); } catch (JsonException) { count++; Console.WriteLine("PASS unknown member rejected"); }
-var candidateContext = Context(Type.GetType("Orchestrix.Worker.Workflows.CandidateJsonContext, Orchestrix.Worker")!);
+var candidateContext = Context(Type.GetType("Confluxor.Worker.Workflows.CandidateJsonContext, Confluxor.Worker")!);
 Bytes("candidate", candidateContext.GetTypeInfo(typeof(EngineeringCandidate))!);
 if (!OperatingSystem.IsWindows() && (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()))
 {
@@ -214,7 +214,7 @@ sealed class SerializationRemote(DraftPublicationIntent intent) : HttpMessageHan
             Posts++;
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             var root = body.RootElement;
-            if (root.EnumerateObject().Count() != 6 || root.GetProperty("title").GetString() != $"Orchestrix draft for run {intent.Manifest.Run:D}" ||
+            if (root.EnumerateObject().Count() != 6 || root.GetProperty("title").GetString() != $"Confluxor draft for run {intent.Manifest.Run:D}" ||
                 root.GetProperty("head").GetString() != branch || root.GetProperty("base").GetString() != "main" ||
                 root.GetProperty("body").GetString() != $"Approved draft for run {intent.Manifest.Run:D}.\n\n<!-- orchestrix-draft:{intent.Digest} -->" ||
                 !root.GetProperty("draft").GetBoolean() || root.GetProperty("maintainer_can_modify").GetBoolean())

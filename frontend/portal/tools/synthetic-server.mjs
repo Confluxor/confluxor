@@ -9,7 +9,7 @@ const port = Number(process.env.FRONTEND_FIXTURE_PORT ?? '4187');
 const origin = 'https://127.0.0.1:' + port;
 const login = process.env.FRONTEND_FIXTURE_LOGIN ?? 'engineer';
 if (!['engineer', 'admin'].includes(login)) throw new Error('Unknown synthetic preview identity.');
-const root = mkdtempSync(join(tmpdir(), 'orchestrix-portal-test-'));
+const root = mkdtempSync(join(tmpdir(), 'confluxor-portal-test-'));
 const key = join(root, 'tls.key');
 const cert = join(root, 'tls.pem');
 execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',

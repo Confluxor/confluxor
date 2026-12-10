@@ -18,21 +18,21 @@ OVERRIDE = "DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK"
 
 class PublishedCliTls(unittest.TestCase):
     def test_peer_authentication_waiting_conflict_and_interruption(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-cli-tls-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-cli-tls-") as temporary:
             root = Path(temporary).resolve()
             env = {k: v for k, v in os.environ.items() if k != OVERRIDE}
             cli = root / "cli"
-            self.command("dotnet", "publish", ROOT / "tools/OrchestrixCli/OrchestrixCli.csproj",
+            self.command("dotnet", "publish", ROOT / "tools/ConfluxorCli/ConfluxorCli.csproj",
                          "-c", "Release", "--no-self-contained", "-o", cli,
                          "--disable-build-servers", "-m:1", env=env)
-            config = json.loads((cli / "OrchestrixCli.runtimeconfig.json").read_text())
+            config = json.loads((cli / "ConfluxorCli.runtimeconfig.json").read_text())
             self.assertIs(True, config["runtimeOptions"]["configProperties"][SWITCH])
             for name in ("trusted", "unrelated"):
                 self.command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                              "-subj", "/CN=" + name, "-addext", "subjectAltName=IP:127.0.0.1",
                              "-keyout", root / (name + ".key"), "-out", root / (name + ".pem"))
             worker = root / "worker"
-            self.command("dotnet", "publish", ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj",
+            self.command("dotnet", "publish", ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj",
                          "-c", "Release", "--no-self-contained", "-o", worker,
                          "--disable-build-servers", "-m:1", env=env)
             workspace, task, run = (str(uuid.uuid4()) for _ in range(3))
@@ -91,7 +91,7 @@ class PublishedCliTls(unittest.TestCase):
                 thread.start()
 
                 def invoke(expected, status, *command, ca="trusted"):
-                    result = subprocess.run(["dotnet", str(cli / "OrchestrixCli.dll"), "--loopback-ca",
+                    result = subprocess.run(["dotnet", str(cli / "confluxor.dll"), "--loopback-ca",
                         str(root / (ca + ".pem")), "--origin", f"https://127.0.0.1:{server.server_port}",
                         "--workspace", workspace, "--token-stdin", "--json", *command],
                         input=secret + "\n", capture_output=True, text=True, env=env, timeout=25)
@@ -105,10 +105,10 @@ class PublishedCliTls(unittest.TestCase):
                     invoke(2, "invalid-or-unavailable", "balance", ca="unrelated")
                     invoke(5, "interactive-approval-required", "candidate", "approve", task, run)
                     self.assertEqual([], paths)
-                    readiness = {**env, "ORCHESTRIX_MANAGEMENT_PORT": str(server.server_port),
-                                 "ORCHESTRIX_MANAGEMENT_MIN_TLS": "1.3",
-                                 "ORCHESTRIX_MANAGEMENT_PROBE_CA_PEM": str(root / "trusted.pem")}
-                    self.command("dotnet", worker / "Orchestrix.Worker.dll", "ready", env=readiness)
+                    readiness = {**env, "CONFLUXOR_MANAGEMENT_PORT": str(server.server_port),
+                                 "CONFLUXOR_MANAGEMENT_MIN_TLS": "1.3",
+                                 "CONFLUXOR_MANAGEMENT_PROBE_CA_PEM": str(root / "trusted.pem")}
+                    self.command("dotnet", worker / "Confluxor.Worker.dll", "ready", env=readiness)
                     invoke(3, "waiting", "run", "show", task, run)
                     outcome = "conflict"
                     invoke(4, "conflict", "run", "show", task, run)

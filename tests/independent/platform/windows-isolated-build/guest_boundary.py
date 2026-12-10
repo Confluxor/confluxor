@@ -19,7 +19,7 @@ def main():
     writable = Path("/workspace/workload-marker")
     writable.write_bytes(b"disposable")
     assert writable.read_bytes() == b"disposable"
-    for sentinel in ("/run/orchestrix-fixture-credential", "/srv/orchestrix-fixture-other-workspace/sentinel",
+    for sentinel in ("/run/confluxor-fixture-credential", "/srv/confluxor-fixture-other-workspace/sentinel",
                      "/var/run/docker.sock", "/dev/host"):
         assert not Path(sentinel).exists()
         try:
@@ -29,7 +29,7 @@ def main():
         else:
             raise AssertionError("A boundary sentinel was readable.")
     try:
-        Path("/orchestrix-check-fixture-write").write_bytes(b"disposable")
+        Path("/confluxor-check-fixture-write").write_bytes(b"disposable")
     except OSError:
         pass
     else:

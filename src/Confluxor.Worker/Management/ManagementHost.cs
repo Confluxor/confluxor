@@ -1,0 +1,909 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Connections.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Hosting.WindowsServices;
+using Npgsql;
+using Confluxor.Core.Observability;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.WorkSources;
+using Confluxor.Worker.Workflows;
+using Confluxor.Core;
+using Confluxor.Core.Persistence;
+
+namespace Confluxor.Worker.Management;
+
+public static class ManagementHost
+{
+    public static async Task<int> RunAsync(ManagementIdentity? identity = null, IAtomicSchedulingStorage? scheduling = null,
+        IEnumerable<WorkSourceAdapter>? workSources = null,
+        Func<IAtomicSchedulingStorage, EngineeringWorkflowService>? workflowComposition = null,
+        Func<IDraftPublisher>? rehearsalPublisher = null)
+    {
+        IDisposable? publisherLifetime = null;
+        ProviderRegistry? engineeringProviders = null;
+        string? startupStage = "runtime-configuration";
+        using var shutdownBudget = new CancellationTokenSource();
+        try
+        {
+            var operationConfiguration = ManagementOperationalConfiguration.Read(Environment.GetEnvironmentVariable);
+            var epochPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_FILE");
+            var epochPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CREDENTIAL_EPOCH_SHA256");
+            if ((epochPath is null) != (epochPin is null))
+                throw new InvalidOperationException("Credential epochs require an independently approved pin.");
+            var epoch = epochPath is null ? null : new CredentialEpochFence(epochPath, epochPin!);
+            var eligibilityPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_EXCEPTION_ELIGIBILITY_FILE");
+            var eligibilityPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_EXCEPTION_ELIGIBILITY_SHA256");
+            if ((eligibilityPath is null) != (eligibilityPin is null))
+                throw new InvalidOperationException("Exception eligibility requires independent exact approval.");
+            // Stock composition registers zero exception effects. Adding an effect requires trusted product composition.
+            var eligibility = eligibilityPath is null ? null : new OperationExceptionRegistry(eligibilityPath, eligibilityPin!, []);
+            var backend = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND");
+            if (backend == "stdin" && !Console.IsInputRedirected)
+                return 2;
+            var windowsService = OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService();
+            if (windowsService && backend != "windows-file")
+                throw new InvalidOperationException("The Windows service requires a private management grant file.");
+            startupStage = "identity";
+            var access = await Task.Run(() => LoadManagementAccess(backend)).WaitAsync(TimeSpan.FromSeconds(5));
+            var identityPath = EpochArtifactMount.Identity(epoch);
+            var recoveryRevocations = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256");
+            if (recoveryRevocations is not null && (identity is not null || identityPath is null))
+                throw new InvalidOperationException("Recovery requires a configured identity and authoritative revocation snapshot.");
+            if (epoch?.Selects("oidc") == true)
+            {
+                if (identity is not null || identityPath is null)
+                    throw new InvalidOperationException("The selected OIDC epoch requires its exact configured identity artifact.");
+                identity = ManagementIdentity.LoadEpoch(identityPath, epoch, recoveryRevocations);
+            }
+            else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
+            startupStage = "database";
+            var databaseProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CLARIFICATION_DB");
+            var rehearsalDatabase = databaseProfile == "portable-test-loopback";
+            var databaseEnabled = databaseProfile switch
+            {
+                null => false,
+                "portable" or "portable-test-loopback" => true,
+                _ => throw new InvalidOperationException("Unsupported clarification database profile.")
+            };
+            if ((databaseEnabled || scheduling is not null) && identity is null)
+                throw new InvalidOperationException("Clarification requires verified API identity.");
+            if (databaseEnabled && scheduling is not null)
+                throw new InvalidOperationException("Select one clarification storage source.");
+            if (!databaseEnabled && (epoch?.Selects("postgres-login") == true || epoch?.Selects("postgres-trust") == true))
+                throw new InvalidOperationException("The selected PostgreSQL credential epoch requires a database.");
+            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
+            var namePolicy = WorkspaceNameConfiguration.Read(Environment.GetEnvironmentVariable,operationConfiguration.Deployment);
+            if (namePolicy != null && (database == null || identity == null || Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORKSPACES") != "enabled"))
+                throw new InvalidOperationException("Workspace name ownership requires the durable workspace management topology.");
+            scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database,namePolicy);
+            var deploymentConfiguration = operationConfiguration;
+            using (var configurationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                operationConfiguration = await deploymentConfiguration.AtStartup(
+                    Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_STOP_POLICY_OWNER"),
+                    scheduling as IInstallationStopPolicyStore, configurationDeadline.Token);
+            if (eligibility is not null && (identity?.Owner is null || scheduling is not PostgreSqlOrchestrationPersistence))
+                throw new InvalidOperationException("Exception eligibility requires durable evidence and separate owner identity.");
+            var workspaceEnabled = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORKSPACES") switch
+            {
+                null => false,
+                "enabled" => true,
+                _ => throw new InvalidOperationException("Unsupported workspace profile.")
+            };
+            var membershipPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_FILE");
+            var membershipDigest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_RECOVERY_MEMBERSHIP_SHA256");
+            var recoveryCutoff = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_RECOVERY_CUTOFF_SHA256");
+            var reconcileMembership = membershipPath is not null || membershipDigest is not null || recoveryCutoff is not null;
+            if ((reconcileMembership && (!workspaceEnabled || database is null || recoveryRevocations is null || membershipPath is null)) ||
+                (recoveryRevocations is not null && workspaceEnabled && !rehearsalDatabase && !reconcileMembership))
+                throw new InvalidOperationException("Workspace recovery requires independent current membership authority.");
+            if (recoveryRevocations is not null && workspaceEnabled && (deploymentConfiguration.AdmissionEnabled ||
+                deploymentConfiguration.DispatchEnabled || deploymentConfiguration.PublicationEnabled))
+                throw new InvalidOperationException("Recovered workspace startup requires closed effect fences.");
+            var recoveredMembership = reconcileMembership
+                ? RecoveredMembership.Load(membershipPath!, membershipDigest, recoveryCutoff) : null;
+            var portalProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PORTAL") ?? "operations";
+            if (portalProfile is not ("operations" or "team" or "disabled"))
+                throw new InvalidOperationException("Unsupported management portal profile.");
+            if (portalProfile == "team" && !workspaceEnabled)
+                throw new InvalidOperationException("The team portal requires workspace management.");
+            var teamPortal = portalProfile == "team"
+                ? TeamPortal.LoadRegistration(AbsolutePath("TEAM_PORTAL_FILE")) : null;
+            var bootstrapWorkspace = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_BOOTSTRAP_WORKSPACE");
+            var bootstrapAdmin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_BOOTSTRAP_ADMIN");
+            if (recoveredMembership is not null && (bootstrapWorkspace is not null || bootstrapAdmin is not null))
+                throw new InvalidOperationException("Recovered workspace authority cannot be provisioned from bootstrap settings.");
+            if (workspaceEnabled && (scheduling is null || identity?.SupportsWorkspaceClients != true))
+                throw new InvalidOperationException("Workspaces require atomic storage and trusted issuer clients.");
+            if (workspaceEnabled && !WorkspaceApi.SupportsHostedMembership(scheduling))
+                throw new InvalidOperationException("Workspace hosting requires authoritative membership and member-page reads and durable response delivery.");
+            if (workflowComposition is not null && !workspaceEnabled)
+                throw new InvalidOperationException("Engineering workflows require workspace management.");
+            startupStage = "engineering";
+            var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
+            if (rehearsalDatabase && engineeringFile is null)
+                throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
+            if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
+                throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
+            var generationFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_GENERATIONS_FILE");
+            var generationPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_GENERATIONS_SHA256");
+            if ((generationFile is null) != (generationPin is null) || generationFile != null &&
+                (engineeringFile == null || operationConfiguration.Deployment == null || scheduling is not IEngineeringGenerationStore))
+                throw new InvalidOperationException("Engineering generation selection requires deployment-owned inventory, pin and durable storage.");
+            EngineeringGenerations? generations = null;
+            var publicationFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_FILE");
+            var publicationPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
+            if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
+                (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
+                throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
+            var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
+            var providerCustody = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
+            if ((providerManifest != null || providerCustody != null || epoch?.Selects("provider") == true) &&
+                (providerManifest == null || providerCustody == null || epoch?.Selects("provider") != true || engineeringFile == null))
+                throw new InvalidOperationException("Provider credential versions require a selected provider epoch, private custody and engineering catalog.");
+            var providerCredentials = providerManifest is null ? null :
+                new Confluxor.Worker.Inference.ProviderEpochCredentials(epoch!,providerManifest,providerCustody!);
+            engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
+            var workflow = workflowComposition?.Invoke(scheduling!);
+            StockEngineeringCatalog? catalog = null;
+            var qualificationEvidence = PinnedProviderEvidence.Configured("CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS");
+            var catalogueEvidence = PinnedProviderEvidence.Configured("CONFLUXOR_MANAGEMENT_MODEL_CATALOGUE");
+            if ((qualificationEvidence != null || catalogueEvidence != null) &&
+                (engineeringFile == null || operationConfiguration.Deployment == null))
+                throw new InvalidOperationException("Provider model evidence requires an installed engineering catalog and deployment identity.");
+
+            if (rehearsalPublisher is not null && (!rehearsalDatabase || engineeringFile is null))
+                throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
+            if (engineeringFile is not null)
+            {
+                if (generationFile != null)
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    generations = await EngineeringGenerations.Load(generationFile,generationPin!,operationConfiguration.Deployment!.Value,engineeringFile,
+                        scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
+                        Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
+                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null);
+                }
+                catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                    Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
+                    credentialEpoch: epoch is null ? null : epoch.Current);
+                if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
+                    throw new InvalidOperationException("The catalog must use its intended database environment.");
+                foreach (var reason in catalog.UnavailableReasons)
+                    Console.Error.WriteLine("Engineering admission unavailable: " + reason);
+                if (qualificationEvidence != null)
+                {
+                    if (!catalog.HasQualifiedGateway)
+                        throw new InvalidOperationException("Independent model qualifications require a registered qualified gateway.");
+                    var modelQualifications = new ProviderModelQualifications(qualificationEvidence, operationConfiguration.Deployment!.Value);
+                    foreach (var candidate in generations?.Catalogs.Values ?? [catalog])
+                        candidate.RequireModelQualifications(modelQualifications);
+                }
+                catalog.Register(engineeringProviders!,providerCredentials);
+                var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
+                var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
+                if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
+                    throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
+                var publisher = publicationFile is null ? rehearsalPublisher?.Invoke() :
+                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current);
+                publisherLifetime = publisher as IDisposable;
+                workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
+                    engineeringProviders!, catalog, catalog, TimeProvider.System,
+                    backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
+                    generatedCandidates: draftArtifacts, executableCheck: catalog.ExecutableCheck);
+            }
+            var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
+            var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
+                scheduling is Confluxor.Core.Persistence.IOrchestrationPersistence receipts
+                ? new OutcomeReportingService(scheduling, evidence, receipts, ReportingConfiguration.Load(reportingPath), workflow)
+                : throw new InvalidOperationException("Reporting requires workspace management and durable reporting storage.");
+            if (workflow is not null) operationConfiguration.Apply(workflow.Controls);
+            var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
+            if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
+                (sourceProfile is not null && workSources is not null))
+                throw new InvalidOperationException("Work sources require workspace management and one configuration source.");
+            using var sourceHttp = sourceProfile is null ? null : WorkSourceConfiguration.CreateClient();
+            var clock = TimeProvider.System;
+            if (sourceProfile is not null)
+                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
+            if (workSources is not null && (scheduling is not IWorkSourceDecisionStore || scheduling is not IWorkSourceInvocationStorage))
+                throw new InvalidOperationException("Management work sources require durable invocation authority.");
+            var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
+            {
+                CredentialEpoch = epoch is null ? null : epoch.Current,
+                HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
+                RequireInvocationAuthority = true
+            };
+            if (database!=null && scheduling is not IClarificationDecisionStore)
+                throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
+            var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled,
+                epoch is null ? null : epoch.Current, requireDurableAuthority: true);
+            var port = ReadInteger("PORT", 8443, 1024, 65535);
+            if (teamPortal is not null && new Uri(teamPortal.RedirectUri) !=
+                new Uri($"https://127.0.0.1:{port}/team/callback"))
+                throw new InvalidOperationException("The portal callback must match the configured management listener.");
+            startupStage = "console";
+            var consoleAssets = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS");
+            var consoleRegistration = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CONSOLE_REGISTRATION");
+            var ownerRegistration = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CONSOLE_OWNER_REGISTRATION");
+            var consolePublicOrigin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CONSOLE_PUBLIC_ORIGIN");
+            if (portalProfile != "disabled" && (consoleAssets is null && (consoleRegistration is not null || consolePublicOrigin is not null || ownerRegistration is not null) ||
+                consoleRegistration is not null && !workspaceEnabled))
+                throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
+            var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
+                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin, ownerRegistration, identity?.Owner);
+            var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
+            var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
+            var minimumTls = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MIN_TLS") ?? "1.2";
+            var protocols = minimumTls switch
+            {
+                "1.2" => SslProtocols.Tls12 | SslProtocols.Tls13,
+                "1.3" => SslProtocols.Tls13,
+                _ => throw new InvalidOperationException("Invalid management TLS policy.")
+            };
+            var engineeringFault = 0;
+            var stateDirectory = AbsolutePath("STATE_DIR");
+            using var queue = QueueState.OpenHosted(stateDirectory, capacity, epoch);
+            var directListener = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DIRECT_LISTENER") switch
+            {
+                null or "enabled" => true,
+                "disabled" => false,
+                _ => throw new InvalidOperationException("Invalid direct listener selection.")
+            };
+            var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
+            if (ingressPort == port || !directListener && ingressPort == 0)
+                throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
+            using var certificate = LoadEpochListener(epoch);
+            if (epoch?.Selects("management-tls") == true)
+                epoch.RequireArtifact("management-tls", certificate.RawData);
+            var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
+            if (ingressEpoch != null && ingressPort == 0)
+                throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
+            if (ingressPort == 0 && Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INGRESS_VERSIONS") != null)
+                throw new InvalidOperationException("An ingress version mount requires the forwarding listener.");
+            using var ingress = ingressPort == 0 ? null : EpochArtifactMount.OpenIngress(ingressPort,stateDirectory,ingressEpoch);
+            var api = new ManagementApi(queue, access, operationConfiguration.AdmissionEnabled)
+            {
+                Deployment = operationConfiguration.Deployment,
+                PolicyDigest = operationConfiguration.PolicyDigest(),
+                Epoch = epoch
+            };
+            var telemetry = CreateTelemetry(queue, access);
+
+            startupStage = "observability";
+            var observabilityFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE");
+            var telemetryInventory = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_TELEMETRY_PROFILES_FILE");
+            var telemetryPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_TELEMETRY_PROFILES_SHA256");
+            TelemetryProfiles? telemetryProfiles = null;
+            RuntimeTelemetryConfiguration? telemetryProfile = null;
+            Func<bool>? currentObservability = null;
+            if ((telemetryInventory is null) != (telemetryPin is null))
+                throw new InvalidOperationException("Managed telemetry requires an inventory and its approved digest.");
+            if (telemetryInventory != null)
+            {
+                if (observabilityFile == null || operationConfiguration.Deployment is not { } telemetryDeployment ||
+                    scheduling is not ITelemetryProfileStore approvals)
+                    throw new InvalidOperationException("Managed telemetry requires its default profile, deployment and durable selector.");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                telemetryProfiles = await TelemetryProfiles.LoadAsync(telemetryInventory, telemetryPin!, telemetryDeployment,
+                    observabilityFile, approvals, deadline.Token);
+                telemetryProfile = telemetryProfiles.Running;
+                currentObservability = telemetryProfiles.Current;
+            }
+            else if (observabilityFile != null)
+                telemetryProfile = RuntimeTelemetryConfiguration.Load(observabilityFile, out currentObservability);
+            var workerCount = engineeringFile is null ? 0 : ReadInteger("ENGINEERING_WORKERS", 1, 1, 32);
+            var runtimeTelemetry = telemetryProfile is null ? null : new RuntimeTelemetry(
+                telemetryProfile, AbsolutePath("STATE_DIR"), workerCount,
+                database, scheduling as IOperationalEventDeliveryStore, () => engineeringProviders?.ListRegistered()
+                    .Select(r => catalog!.ObserveQualification(r.Capabilities.ProviderId)).ToArray() ?? [],
+                currentExport: () => currentObservability!() && epoch?.Current() != false,
+                holdExportEpoch: epoch is null ? null : epoch.HoldActiveEpoch)
+                { ManagementReadiness = () => queue.Ready };
+
+            var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
+            if (windowsService)
+                builder.Services.AddWindowsService(options => options.ServiceName = "ConfluxorManagement");
+            else
+                builder.Host.UseConsoleLifetime();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseKestrel().PreferHostingUrls(false);
+            builder.Services.AddRouting();
+            if (identity is not null)
+                builder.Services.AddSingleton(new SelfIdentityDisclosure(scheduling as IGovernanceDecisionJournal,
+                    journalRequired: scheduling is not null || operationConfiguration.Deployment is not null,
+                    operationConfiguration.Deployment, epoch is null ? null : epoch.Current));
+            builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
+            if (epoch is not null)
+                builder.Services.AddHostedService(services => PostgreSqlRuntimeEpoch.Monitor(epoch,
+                    services.GetRequiredService<IHostApplicationLifetime>(), database));
+            if (scheduling is PostgreSqlOrchestrationPersistence fundedStorage)
+                builder.Services.AddHostedService(_ => new FundingWaiterMaintenance(fundedStorage));
+            if (runtimeTelemetry is not null) builder.Services.AddHostedService(_ => runtimeTelemetry);
+            else if (scheduling is IOperationalEventDeliveryStore maintenance)
+                builder.Services.AddHostedService(_ => new EvidenceRetention(maintenance));
+            if (identity?.Owner is not null && scheduling is PostgreSqlOrchestrationPersistence guardrails)
+                builder.Services.AddHostedService(_ => new GuardrailRestoration(guardrails));
+            builder.Services.AddHostedService<ManagementPump>(_ => new ManagementPump(queue, TimeSpan.FromMilliseconds(interval), telemetry, operationConfiguration.DispatchEnabled));
+            if (engineeringFile is not null && workflow is not null)
+                builder.Services.AddHostedService<EngineeringPump>(services => new(workflow, TimeSpan.FromMilliseconds(interval), workerCount, runtimeTelemetry)
+                {
+                    StopHost = () =>
+                    {
+                        if (Interlocked.Exchange(ref engineeringFault, 1) == 0)
+                            services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+                    }
+                });
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                // Use the explicit listener exclusively, including when hosting configuration is present.
+                options.Configure(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), reloadOnChange: false);
+                options.AddServerHeader = false;
+                options.Limits.MaxRequestBodySize = 0;
+                options.Limits.MaxRequestHeadersTotalSize = 8192;
+                options.Limits.MaxConcurrentConnections = 32;
+                options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
+                options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(15);
+                if (directListener) options.Listen(IPAddress.Loopback, port, listen =>
+                {
+                    listen.Protocols = HttpProtocols.Http1;
+                    listen.UseHttps(https =>
+                    {
+                        https.ServerCertificate = certificate;
+                        https.SslProtocols = protocols;
+                        if (identity is not null || epoch is not null)
+                            https.OnAuthenticate = (_, ssl) =>
+                            {
+                                if (epoch?.Current() == false) throw new AuthenticationException("The TLS credential epoch was fenced.");
+                                ssl.AllowTlsResume = false;
+                            };
+                    });
+                });
+                if (ingress is not null) options.Listen(IPAddress.Loopback, ingress.Port, listen =>
+                {
+                    listen.Protocols = HttpProtocols.Http1;
+                    listen.UseHttps(https => ingress.Configure(https, certificate, epoch));
+                });
+            });
+
+            await using var app = builder.Build();
+            using var requestEffects = new CancellationTokenSource();
+            app.Lifetime.ApplicationStarted.Register(queue.Start);
+            using var stopping = app.Lifetime.ApplicationStopping.Register(() =>
+            {
+                shutdownBudget.CancelAfter(TimeSpan.FromSeconds(15));
+                queue.Stop();
+                workflow?.Controls.StopAll();
+                requestEffects.CancelAfter(EngineeringPump.DrainWindow);
+            });
+            app.Use(async (context, next) =>
+            {
+                if (epoch is not null) context.Features.Set(epoch);
+                if (epoch?.Current() == false)
+                {
+                    context.Response.StatusCode = 503;
+                    return;
+                }
+                if (!string.Equals(context.Request.Host.Host, "127.0.0.1", StringComparison.Ordinal) ||
+                    context.Request.Host.Port != port || !context.Request.IsHttps)
+                {
+                    context.Response.StatusCode = 400;
+                    return;
+                }
+                if (context.Connection.LocalPort == ingress?.Port ? !ingress.Admit(context) : HybridIngress.HasHeaders(context))
+                {
+                    context.Response.StatusCode = 403;
+                    return;
+                }
+
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers["Content-Security-Policy"] = teamPortal is not null &&
+                    context.Request.Path.StartsWithSegments("/team")
+                    ? TeamPortal.ContentSecurityPolicy(teamPortal)
+                    : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (scheduling is IOperationalSecurityStore audit)
+                {
+                    context.Response.OnStarting(() => ManagementGovernanceHttp.RecordRefusalAsync(
+                        context, audit, identity, Transport(context), app.Lifetime.ApplicationStopping));
+                }
+                await next(context);
+                runtimeTelemetry?.ObserveAccess(context.Response.StatusCode);
+            });
+
+            if (consolePortal is null && (portalProfile == "operations" || teamPortal is not null && runtimeTelemetry is not null))
+            {
+                app.MapGet(portalProfile == "operations" ? "/" : "/operations", () => Results.Content(Dashboard.Page(telemetry is not null, runtimeTelemetry is not null), "text/html; charset=utf-8"));
+                app.MapGet("/dashboard.js", () => Results.Content(Dashboard.Script, "text/javascript; charset=utf-8"));
+                app.MapGet("/dashboard.css", () => Results.Content(Dashboard.Style, "text/css; charset=utf-8"));
+            }
+            if (consolePortal is null && teamPortal is not null)
+                TeamPortal.Map(app, teamPortal);
+            consolePortal?.Map(app);
+            app.MapGet("/health/live", () => Results.Ok());
+            using var readiness = new SemaphoreSlim(1);
+            async Task<bool> Ready(CancellationToken token) => queue.Ready &&
+                (database == null || await DatabaseReadyAsync(database, readiness, token));
+            app.MapGet("/health/ready", async (CancellationToken token) =>
+            {
+                if (!await Ready(token))
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return api.Health();
+            });
+            app.MapGet("/api/v1/tasks/{id:guid}", async (HttpRequest request, Guid id) =>
+            {
+                var result = api.Status(request.Headers.Authorization, id);
+                return await api.Deliver(request.HttpContext, result, () => telemetry?.Observe(id));
+            });
+            app.MapPut("/api/v1/tasks/{id:guid}", async (HttpRequest request, Guid id) =>
+            {
+                var result = api.Submit(request.Headers.Authorization, id, request.ContentLength,
+                    request.Headers.ContainsKey("Transfer-Encoding"));
+                return await api.Deliver(request.HttpContext, result, () => telemetry?.Observe(id));
+            });
+            if (runtimeTelemetry is not null)
+                RuntimeObservationApi.Map(app, api, runtimeTelemetry, queue, rehearsalDatabase,
+                    scheduling is PostgreSqlOrchestrationPersistence ledger ? async (operations, token) =>
+                        (await ledger.ReadIncidentsAsync(operations, token)).Count(row =>
+                            row.State is "Open" or "Escalated" or "Acknowledged") : null);
+            if (catalogueEvidence != null && (identity == null ||
+                Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null))
+                throw new InvalidOperationException("Model catalogue disclosures require installation identity and grants.");
+            startupStage = "management-routes";
+            if (identity is not null)
+            {
+                MapIdentity(app, identity, questions);
+                var modelCatalogue = catalogueEvidence == null ? null : new InstalledModelCatalogue(catalogueEvidence,
+                    operationConfiguration.Deployment!.Value, id => catalog?.CredentialRoute(id) != null, clock);
+                var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
+                    Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null
+                    ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
+                var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
+                    ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) : null;
+                var infrastructure = new InstallationInfrastructure(catalog, engineeringFile, generations, workerCount);
+                InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
+                    runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
+                    infrastructure, queue, epoch is null ? null : epoch.Current,
+                    workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
+                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility,
+                    telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue, qualifiedRoute: id => catalog?.CredentialRoute(id));
+                if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
+                    ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
+                if (eligibility is not null)
+                    OperationExceptionApi.Map(app, identity, (PostgreSqlOrchestrationPersistence)scheduling!, eligibility, Transport);
+                if (workspaceEnabled)
+                {
+                    if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
+                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
+                    if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
+                        PersonalWorkspaceApi.Map(app, personal, identity, Transport);
+                    WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");
+                    WorkspaceProviderPolicyApi.Baseline? InstalledProviders() =>
+                        engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :
+                            WorkspaceProviderPolicyApi.FromInstallation(engineeringProviders, catalog.RunningFileDigest,
+                                operationConfiguration, workflow?.Controls, provider =>
+                                    catalog.QualifiedRegistrationCurrent(provider) &&
+                                    catalog.CredentialRoute(provider) is { Evidence.ModelRevision: { } modelRevision } route
+                                        ? new WorkspaceModelRevision(provider, route.Route.Model, modelRevision, route.EvidenceDigest.ToLowerInvariant(), route.Funding.ToString()) : null);
+                    CryptoEvidence ProviderTransport(HttpContext context) =>
+                        epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context);
+                    WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,
+                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch);
+                    WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
+                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
+                    WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,
+                        operationConfiguration.Deployment, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch);
+                    WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport);
+                    if (scheduling is IPersonalGovernanceReader personalGovernance)
+                        PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
+                            "workspace:read",ApiIdentityKind.User,epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context)),
+                            epoch is null ? null : epoch.HoldActiveEpoch);
+                    if (reconciliation != null) ReconciliationApi.Map(app, reconciliation, identity, Transport);
+                    if (reporting is not null) OutcomeReportingApi.Map(app, reporting, identity, Transport, requireDurable: true);
+                }
+                if (workflow is not null)
+                    EngineeringWorkflowApi.MapHosted(app, workflow, identity, Transport, requestEffects.Token);
+                if (backlog is not null)
+                    BacklogApi.Map(app, scheduling!, backlog, identity, Transport, clock, requestEffects.Token,
+                        requireDurableAuthority: true);
+            }
+            telemetry?.Map(app, api);
+            if (recoveredMembership is not null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await ((PostgreSqlOrchestrationPersistence)scheduling!).ReconcileRecoveredMembershipAsync(
+                    recoveredMembership.Events, recoveredMembership.Cutoff, recoveredMembership.ObservedAt,
+                    membershipDigest!, recoveryCutoff!, deadline.Token);
+            }
+            if (bootstrapWorkspace is not null || bootstrapAdmin is not null)
+            {
+                if (!workspaceEnabled || !Guid.TryParseExact(bootstrapWorkspace, "D", out var workspace) ||
+                    !Guid.TryParseExact(bootstrapAdmin, "D", out var administrator) ||
+                    !identity!.IsVerifiedUser(administrator))
+                    throw new InvalidOperationException("Workspace bootstrap requires operator configuration and a linked user.");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var status = scheduling is PostgreSqlOrchestrationPersistence declared
+                    ? await declared.BootstrapDeclaredWorkspaceAsync(workspace, administrator, deadline.Token)
+                    : await scheduling!.TransactAsync(tx => tx.BootstrapWorkspace(workspace, administrator), deadline.Token);
+                if (status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Workspace bootstrap was denied.");
+            }
+            if (backlog is not null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await backlog.InitializeAsync(deadline.Token);
+            }
+            else if (workspaceEnabled)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if ((await scheduling!.ReadAsync(deadline.Token)).WorkSources.Any(source => source.Enabled))
+                    await new WorkSourceBacklog(scheduling, [], clock).InitializeAsync(deadline.Token);
+            }
+            if (workflow is not null)
+            {
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                if (catalog is not null && !GitScratchScope.Reconcile(catalog.OutputDirectory, startup.Token) ||
+                    !await workflow.ReconcileExecutionAsync(startup.Token))
+                    throw new InvalidOperationException("The approved engineering executor is unavailable or requires reconciliation.");
+            }
+            if (scheduling is PostgreSqlOrchestrationPersistence durableControl)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await durableControl.RecordExpiredGuardrailsAsync(deadline.Token);
+                await durableControl.RecordControlProfileAsync(runtimeTelemetry?.ProcessInstance ?? Guid.NewGuid(),
+                    operationConfiguration.AdmissionEnabled, operationConfiguration.DispatchEnabled,
+                    operationConfiguration.PublicationEnabled, operationConfiguration.DisabledProviders.Length,
+                    operationConfiguration.PolicyDigest(), operationConfiguration.Deployment, deadline.Token);
+            }
+            startupStage = "listener";
+            await app.StartAsync();
+            startupStage = null;
+            await app.WaitForShutdownAsync();
+            if (Volatile.Read(ref engineeringFault) == 0) return 0;
+            Console.Error.WriteLine("Management service stopped after an engineering polling failure.");
+            return 1;
+        }
+        catch (Exception error)
+        {
+            var category = error switch
+            {
+                PostgreSqlPersistenceException => "persistence",
+                UnauthorizedAccessException => "authorization",
+                AuthenticationException => "tls",
+                ArgumentException or FormatException or System.Text.Json.JsonException => "configuration",
+                IOException => "io",
+                TimeoutException => "timeout",
+                OperationCanceledException => "cancelled",
+                InvalidOperationException => "invalid-state",
+                _ => "unexpected"
+            };
+            Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
+            if (startupStage is not null)
+                Console.Error.WriteLine($"Management startup stage [{startupStage}].");
+            return 1;
+        }
+        finally
+        {
+            publisherLifetime?.Dispose();
+            if (engineeringProviders is not null)
+            {
+                using var disposal = CancellationTokenSource.CreateLinkedTokenSource(shutdownBudget.Token);
+                disposal.CancelAfter(TimeSpan.FromSeconds(15));
+                try { await engineeringProviders.DisposeAsync().AsTask().WaitAsync(disposal.Token); }
+                catch (OperationCanceledException) when (disposal.IsCancellationRequested)
+                {
+                    Console.Error.WriteLine("Engineering provider shutdown left outstanding operations for reconciliation.");
+                }
+            }
+        }
+    }
+
+    private static ManagementAccess LoadManagementAccess(string? backend)
+    {
+        if (backend != "windows-file")
+            return ManagementAccess.Load(backend, Environment.GetEnvironmentVariable, Console.In);
+        if (!OperatingSystem.IsWindows())
+            throw new InvalidOperationException("The Windows management grant backend is unavailable.");
+        return WindowsManagementStorage.LoadManagementAccess(AbsolutePath("WINDOWS_GRANT_FILE"));
+    }
+
+    private static async Task<bool> DatabaseReadyAsync(PostgreSqlConnectionSource database,
+        SemaphoreSlim readiness, CancellationToken token)
+    {
+        if (!readiness.Wait(0))
+            return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            await using var checkout = await database.OpenRuntimeCheckoutAsync(timeout.Token);
+            return true;
+        }
+        catch (Exception error) when (error is NpgsqlException or InvalidOperationException or
+            TimeoutException or OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            readiness.Release();
+        }
+    }
+
+    internal static X509Certificate2 LoadEpochListener(CredentialEpochFence? epoch)
+    {
+        var versions = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_TLS_VERSIONS");
+        var storePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256");
+        if (storePin == "credential-epoch")
+        {
+            if (!OperatingSystem.IsWindows() || versions != null || epoch == null ||
+                Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CERT_PEM") != null ||
+                Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_KEY_PEM") != null)
+                throw new InvalidOperationException("The epoch-selected certificate store requires a Windows listener.");
+            return WindowsManagementStorage.LoadCertificate(epoch.ArtifactPin("management-tls"));
+        }
+        if (versions == null) return LoadListenerCertificate();
+        if (OperatingSystem.IsWindows() || storePin != null ||
+            Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CERT_PEM") != null ||
+            Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_KEY_PEM") != null)
+            throw new InvalidOperationException("Select a single listener credential source.");
+        var directory = EpochArtifactMount.DirectoryFor(epoch, "management-tls", versions);
+        using var certificate = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(directory, "listener.pem"));
+        if (certificate.Length is < 1 or > 262144) throw new InvalidDataException("Invalid listener certificate.");
+        var pem = new byte[(int)certificate.Length];
+        certificate.ReadExactly(pem);
+        if (certificate.ReadByte() != -1) throw new InvalidDataException("Listener certificate changed.");
+        var publicPem = new System.Text.UTF8Encoding(false,true).GetString(pem);
+        using var leaf = X509Certificate2.CreateFromPem(publicPem);
+        epoch!.RequireArtifact("management-tls",leaf.RawData);
+        return LoadListenerKeyPair(publicPem, Path.Combine(directory, "listener.key"));
+    }
+
+    private static X509Certificate2 LoadListenerCertificate()
+    {
+        var storePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256");
+        if (OperatingSystem.IsWindows())
+        {
+            if (storePin is null || Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CERT_PEM") is not null ||
+                Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_KEY_PEM") is not null)
+                throw new InvalidOperationException("Windows requires a purpose-selected LocalMachine certificate.");
+            return WindowsManagementStorage.LoadCertificate(storePin);
+        }
+        if (storePin is not null) throw new InvalidOperationException("Windows certificate store unavailable.");
+        return LoadListenerKeyPair(File.ReadAllText(AbsolutePath("CERT_PEM")), AbsolutePath("KEY_PEM"));
+    }
+
+    private static X509Certificate2 LoadListenerKeyPair(string publicPem, string keyPath)
+    {
+        var keyBytes = new byte[65537];
+        var keyChars = new char[65536];
+        try
+        {
+            var length = PostgreSqlMountedCredential.ReadListenerKey(keyPath, keyBytes);
+            var chars = new System.Text.UTF8Encoding(false, true).GetChars(keyBytes.AsSpan(0, length), keyChars);
+            return X509Certificate2.CreateFromPem(publicPem, keyChars.AsSpan(0, chars));
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(keyBytes);
+            Array.Clear(keyChars);
+        }
+    }
+
+    internal static CryptoEvidence Transport(HttpContext context) =>
+        context.Features.Get<CredentialEpochFence>()?.Current() == false ? CryptoEvidence.Unverified :
+        context.Features.Get<HybridIngress>() is not null ? CryptoEvidence.VerifiedHybrid :
+        context.Features.Get<ITlsHandshakeFeature>()?.Protocol is SslProtocols.Tls12 or SslProtocols.Tls13
+            ? CryptoEvidence.VerifiedClassical : CryptoEvidence.Unverified;
+
+    private static void MapIdentity(WebApplication app, ManagementIdentity identity, ClarificationApi? questions)
+    {
+        app.MapGet("/health/identity-crypto", (HttpContext context) =>
+        {
+            var status = identity.DescribeCrypto(Transport(context));
+            return Results.Json(new
+            {
+                policyVersion = identity.PolicyVersion,
+                transportKeyEstablishment = status.TransportKeyEstablishment.ToString(),
+                tokenSignature = status.TokenSignature.ToString()
+            });
+        });
+        var disclosure = app.Services.GetService<SelfIdentityDisclosure>() ?? SelfIdentityDisclosure.Standalone;
+        app.MapGet(SelfIdentityDisclosure.User.Route, (Func<HttpContext, Task<IResult>>)(context =>
+            disclosure.WriteAsync(context, identity, SelfIdentityDisclosure.User, Transport)));
+        app.MapGet(SelfIdentityDisclosure.Service.Route, (Func<HttpContext, Task<IResult>>)(context =>
+            disclosure.WriteAsync(context, identity, SelfIdentityDisclosure.Service, Transport)));
+        if (questions is not null)
+            questions.Map(app, context => Transport(context), identity);
+    }
+
+    internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch)
+    {
+        var host = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DB_HOST");
+        if (rehearsal && host is not (null or "127.0.0.1"))
+            throw new InvalidOperationException("Disposable rehearsal databases require IPv4 loopback.");
+        var purpose = rehearsal ? PostgreSqlConnectionPurpose.TestRuntime : PostgreSqlConnectionPurpose.ProductionRuntime;
+        var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
+        var (database, login) = deployment.GetConnectionIdentity(purpose);
+        var secretDirectory = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DB_SECRET_DIRECTORY");
+        var windowsDirectory = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WINDOWS_DB_SECRET_DIRECTORY");
+        var password = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DB_PASSWORD");
+        if (epoch?.Selects("postgres-login") == true)
+        {
+            if (password is not null || (secretDirectory is null) == (windowsDirectory is null))
+                throw new InvalidOperationException("A PostgreSQL login epoch requires one versioned private credential directory.");
+            using var approved = epoch.OpenApprovedPublicArtifact("postgres-login", AbsolutePath("DB_LOGIN_REFERENCE"), 512);
+            var version = PostgreSqlLoginEpoch.ReadVersion(approved, database, login);
+            if (secretDirectory is not null) secretDirectory = Path.Combine(secretDirectory, version);
+            if (windowsDirectory is not null) windowsDirectory = Path.Combine(windowsDirectory, version);
+        }
+        if (windowsService && windowsDirectory is null)
+            throw new InvalidOperationException("The Windows service requires a private database credential directory.");
+        if (windowsDirectory is not null)
+        {
+            if (secretDirectory is not null || password is not null)
+                throw new InvalidOperationException("Select one management database credential source.");
+            if (!OperatingSystem.IsWindows())
+                throw new InvalidOperationException("The Windows database credential backend is unavailable.");
+            password = WindowsManagementStorage.LoadDatabasePassword(windowsDirectory, rehearsal);
+        }
+        if (secretDirectory is not null)
+        {
+            if (password is not null)
+                throw new InvalidOperationException("Select one management database credential source.");
+            password = PostgreSqlMountedCredential.Read(secretDirectory, rehearsal ? "test-runtime" : "production-runtime");
+        }
+        var rootFile = EpochArtifactMount.DatabaseTrust(epoch);
+        var options = new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
+            PostgreSqlMigrationLineage.PortableV1)
+        {
+            RequireDecisionRetention = true,
+            RequireGovernanceArchive = true,
+            Host = rehearsal ? "127.0.0.1" : host ?? "localhost",
+            Port = ReadInteger("DB_PORT", 5432, 1, 65535),
+            Database = database,
+            Username = login,
+            RootCertificateFile = rootFile,
+            TransportPolicy = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DB_TRANSPORT_POLICY") switch
+            {
+                null or "compatible" => PostgreSqlTransportPolicy.Compatible,
+                "tls13" => PostgreSqlTransportPolicy.Tls13,
+                "hybrid-required" => PostgreSqlTransportPolicy.HybridRequired,
+                _ => throw new InvalidOperationException("Unknown PostgreSQL transport policy.")
+            },
+            ApplicationName = "Confluxor Management"
+        };
+        return PostgreSqlRuntimeEpoch.Create(options,password ?? "",epoch);
+    }
+
+    private static ManagementTelemetry? CreateTelemetry(QueueState queue, ManagementAccess access)
+    {
+        // No retention or capacity assumptions when telemetry is disabled.
+        var retentionSeconds = ReadInteger("TELEMETRY_RETENTION_SECONDS", 0, 1, 31_536_000);
+        var capacity = ReadInteger("TELEMETRY_CAPACITY", 0, 1, 100_000);
+        if (retentionSeconds == 0 && capacity == 0) return null;
+        if (retentionSeconds == 0 || capacity == 0)
+            throw new InvalidOperationException("Management telemetry requires retention and capacity.");
+        var clock = TimeProvider.System;
+        return new(queue, access, new TelemetryJournal(clock, TimeSpan.FromSeconds(retentionSeconds), capacity), clock);
+    }
+
+    private static string AbsolutePath(string name)
+    {
+        var value = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_" + name);
+        return value is not null && Path.IsPathFullyQualified(value)
+            ? value
+            : throw new InvalidOperationException("Management requires absolute paths.");
+    }
+
+    private static int ReadInteger(string name, int fallback, int minimum, int maximum)
+    {
+        var value = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_" + name);
+        if (value is null) return fallback;
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed >= minimum && parsed <= maximum ? parsed :
+            throw new InvalidOperationException("Management setting outside its allowed range.");
+    }
+}
+
+internal sealed class GuardrailRestoration(PostgreSqlOrchestrationPersistence persistence) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await persistence.RecordExpiredGuardrailsAsync(deadline.Token);
+        }
+    }
+}
+
+internal sealed class ManagementPump(QueueState queue, TimeSpan interval, ManagementTelemetry? telemetry, bool dispatchEnabled) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(interval);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                if (dispatchEnabled) queue.ProcessOne(stoppingToken);
+                telemetry?.Expire();
+            }
+            catch (IOException)
+            {
+                // Queue readiness is latched off. Restart requires operator diagnosis.
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+        }
+    }
+}
+
+
+internal sealed class EngineeringPump(EngineeringWorkflowService workflow, TimeSpan interval, int workers, RuntimeTelemetry? telemetry = null) : BackgroundService
+{
+    // Leave time in the 15-second host shutdown budget for cooperative cancellation
+    // and cleanup after the drain window.
+    internal static readonly TimeSpan DrainWindow = TimeSpan.FromSeconds(8);
+
+    internal Action? StopHost { get; init; }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var effects = new CancellationTokenSource();
+        using var polling = new CancellationTokenSource();
+        var drainStarted = 0;
+        using var drain = stoppingToken.Register(BeginDrain);
+        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => PollAsync()));
+
+        void BeginDrain()
+        {
+            workflow.Controls.StopAll();
+            if (Interlocked.Exchange(ref drainStarted, 1) != 0) return;
+            effects.CancelAfter(DrainWindow);
+            polling.Cancel();
+        }
+
+        async Task PollAsync()
+        {
+            using var timer = new PeriodicTimer(interval);
+            telemetry?.WorkerReady(1);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(polling.Token))
+                {
+                    polling.Token.ThrowIfCancellationRequested();
+                    telemetry?.WorkerBusy(1);
+                    try { await workflow.RunNextEngineeringAsync(effects.Token); }
+                    finally { telemetry?.WorkerBusy(-1); }
+                }
+            }
+            catch (OperationCanceledException) when (polling.IsCancellationRequested) { }
+            catch
+            {
+                // A broken iteration closes the same fences as a supervisor stop.
+                // Sibling iterations get the same opportunity to record effects.
+                BeginDrain();
+                StopHost?.Invoke();
+                throw;
+            }
+            finally { telemetry?.WorkerReady(-1); }
+        }
+    }
+}

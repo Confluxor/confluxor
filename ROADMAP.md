@@ -1,4 +1,6 @@
-# Orchestrix roadmap
+# Confluxor roadmap
+
+V06 and V06.1 are accepted. V06.2 is the Confluxor technical rename and the owner-controlled private repository and website trust cutover. [V06.2 status](docs/implementation/milestone-v06-2.md)
 
 The P39 engineering corrections passed deterministic resource ordering and adapter attribution checks. Native restart and refusal acceptance remain open for the corrected application. [Evidence](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)
 
@@ -109,7 +111,7 @@ gate, approved mechanical rebrand and onboarding are already present; do not
 restart them. The approved recovery, runner correction and final local P.2
 governance patches are also applied. Remote merge enforcement remains an H
 gate. [Current decisions and evidence](docs/project-context.md) ·
-[Historical foundation evidence](docs/verification/orchestrix-foundation.md)
+[Historical foundation evidence](docs/verification/confluxor-foundation.md)
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |

@@ -1,8 +1,8 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
 
 internal static class FundingAllocationFixture
 {

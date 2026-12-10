@@ -33,9 +33,9 @@ class GovernanceRetention(DisposablePostgreSqlFixture, unittest.TestCase):
 
     @classmethod
     def operation(cls, *args, expected=0):
-        env = {**cls.env, "ORCHESTRIX_SECRET_TEST_MIGRATION": cls.password,
-               "ORCHESTRIX_SECRET_TEST_RUNTIME": cls.password}
-        return cls.command("dotnet", "run", "--file", str(ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
+        env = {**cls.env, "CONFLUXOR_SECRET_TEST_MIGRATION": cls.password,
+               "CONFLUXOR_SECRET_TEST_RUNTIME": cls.password}
+        return cls.command("dotnet", "run", "--file", str(ROOT / "tools/ConfluxorHost/DatabaseOperations.cs"),
                            "--", *map(str, args), expected=expected, env=env)
 
     def test_decision_survives_runtime_delete_and_restart(self):

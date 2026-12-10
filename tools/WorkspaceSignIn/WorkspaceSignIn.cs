@@ -1,7 +1,7 @@
 #:include PublicClientSignIn.cs
 
 using System.Net.Http.Headers;
-using Orchestrix.Clients;
+using Confluxor.Clients;
 
 if (args.Length != 10 || !Guid.TryParseExact(args[9], "D", out var workspace) || workspace == Guid.Empty)
 {

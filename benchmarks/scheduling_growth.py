@@ -352,7 +352,7 @@ def build_probe(dotnet, scratch, reference=False):
         build_root.mkdir()
         archive = scratch / "v04.tar"
         subprocess.run(["git","-C",str(ROOT),"archive","--format=tar","-o",str(archive),REFERENCE,
-                        "src/Orchestrix.Core","src/Orchestrix.Persistence.PostgreSql","Directory.Build.targets",
+                        "src/Confluxor.Core","src/Confluxor.Persistence.PostgreSql","Directory.Build.targets",
                         "global.json"],check=True)
         with tarfile.open(archive) as tree:
             tree.extractall(build_root, filter="data")

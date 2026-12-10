@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../../../src/Orchestrix.Worker/Management/PostgreSqlLoginEpoch.cs" Link="PostgreSqlLoginEpoch.cs" />
+    <Compile Include="../../../../../src/Confluxor.Worker/Management/PostgreSqlLoginEpoch.cs" Link="PostgreSqlLoginEpoch.cs" />
   </ItemGroup>
 </Project>

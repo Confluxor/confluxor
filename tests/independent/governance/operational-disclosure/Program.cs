@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using Microsoft.AspNetCore.Routing;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 
 var workspace = Guid.NewGuid();
 var actor = Guid.NewGuid();
@@ -52,7 +52,7 @@ if (args is ["--incident-scopes"])
         Check(claim.Valid && claim.RequiresAdministrator && !(claim with { Runs=grant.Runs }).Valid &&
             digests.Add(claim.ResourceDigest()), $"Distinct active administrator boundary for {view}");
     }
-    var wireType = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.OperationalPolicyWire",throwOnError:true)!;
+    var wireType = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.OperationalPolicyWire",throwOnError:true)!;
     var wire = (System.Text.Json.Serialization.JsonSerializerContext)wireType.GetProperty("Default")!.GetValue(null)!;
     var sample = new OperationalIncident(Guid.NewGuid(), 4, 2, DateTimeOffset.UnixEpoch, null, "Open", 1, null, 0, "InsufficientEvidence");
     var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(ImmutableArray.Create(sample),

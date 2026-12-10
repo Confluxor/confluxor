@@ -1,7 +1,7 @@
 {
   "profile": "portable",
   "deployment": "container",
-  "dataDirectory": "/var/lib/orchestrix",
-  "recoveryDirectory": "/var/lib/orchestrix/recovery",
+  "dataDirectory": "/var/lib/confluxor",
+  "recoveryDirectory": "/var/lib/confluxor/recovery",
   "routing": { "strategy": "offlineOnly" }
 }

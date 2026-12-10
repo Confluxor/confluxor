@@ -8,7 +8,7 @@ if (process.argv.length !== 3) throw new Error('Pass the existing PGlite module 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
 const db = await PGlite.create();
 try {
-    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlWorkspaceMembership.cs', 'utf8');
+    const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlWorkspaceMembership.cs', 'utf8');
     const statements = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(match => match[1].trim());
     const sql = prefix => statements.find(statement => statement.startsWith(prefix));
     await db.exec("CREATE SCHEMA orchestration; CREATE ROLE fixture_runtime; SET orchestrix.runtime_role='fixture_runtime'");

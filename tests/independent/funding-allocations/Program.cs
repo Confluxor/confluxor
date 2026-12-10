@@ -4,19 +4,19 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 var directory = Directory.CreateTempSubdirectory("funding-allocation-");
 try { await Run(directory.FullName); }
 finally
 {
-    foreach (var variable in new[] { "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",
-        "ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_FILE", "ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256" })
+    foreach (var variable in new[] { "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",
+        "CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_FILE", "CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256" })
         Environment.SetEnvironmentVariable(variable, null);
     directory.Delete(recursive: true);
 }
@@ -43,14 +43,14 @@ static async Task Run(string directory)
     }
     var enrollment = Path.Combine(directory, "funding.json");
     var pin = Write(enrollment, new { version = 1, deployment, pools = new[] { pool } });
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_FILE", enrollment);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256", pin);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_FILE", enrollment);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_FUNDING_ALLOCATIONS_SHA256", pin);
     var grants = Path.Combine(directory, "grants.json");
     var permission = new[] { InstallationManagementApi.AllocationRead, InstallationManagementApi.AllocationManage }
         .Select(operation => new { principal = actor, operation });
     var active = InstallationGrantActivation.Activate(grants, deployment, InstallationGrantActivation.First,
         Write(grants, new { version = 1, deployment, grants = permission }));
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
     var config = ManagementOperationalConfiguration.Read(key => key.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal)
         ? deployment.ToString("D") : null);
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });

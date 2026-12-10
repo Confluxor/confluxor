@@ -27,8 +27,8 @@ class PilotPostgreSqlRehearsal(HELPERS.DisposablePostgreSqlFixture, unittest.Tes
         cls.artifacts = cls.root / "artifacts"
         cls.artifacts.mkdir(mode=0o700)
         project = cls.root / "Journey.csproj"
-        worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
-        fixtures = escape(str(ROOT / "tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"))
+        worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
+        fixtures = escape(str(ROOT / "tests/Confluxor.Workflows.Tests/WorkflowFixtures.cs"))
         project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>

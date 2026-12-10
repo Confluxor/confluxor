@@ -6,11 +6,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const screenshots = mkdtempSync(join(tmpdir(), 'orchestrix-t06-browser-'));
+const screenshots = mkdtempSync(join(tmpdir(), 'confluxor-t06-browser-'));
 console.log('Screenshot directory: ' + screenshots);
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const source = readFileSync(new URL('../../../src/Orchestrix.Worker/Management/TeamPortal.cs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../../src/Confluxor.Worker/Management/TeamPortal.cs', import.meta.url), 'utf8');
 function asset(name) {
   const found = source.match(new RegExp('public const string ' + name + ' = """\\n([\\s\\S]*?)\\n        """;'));
   assert.ok(found, name);
@@ -94,7 +94,7 @@ try {
   });
   async function login(){await page.getByRole('button',{name:'Sign in',exact:true}).click();try{await page.getByRole('status').filter({hasText:'Signed in. Select your workspace.'}).waitFor();}catch(error){console.log('UI STATUS',await page.locator('#status').textContent());throw error;}await page.getByLabel('Workspace ID',{exact:true}).fill(workspace);await page.getByRole('button',{name:'Select workspace',exact:true}).click();await page.getByRole('heading',{name:'Current membership',exact:true}).waitFor();}
   await page.goto(origin+'/team');
-  check(await page.title()==='Orchestrix workspace' && await page.getByRole('heading',{name:'My work',exact:true}).isVisible(),'page identity and meaningful content');
+  check(await page.title()==='Confluxor workspace' && await page.getByRole('heading',{name:'My work',exact:true}).isVisible(),'page identity and meaningful content');
   await login();check(!!challenge,'public PKCE popup sign-in validates code challenge');
   await page.getByRole('button',{name:'Assigned work',exact:true}).click();await page.getByText('Synthetic assigned work',{exact:true}).waitFor();
   check(await page.getByRole('table').count()===1,'assigned work renders an accessible table');

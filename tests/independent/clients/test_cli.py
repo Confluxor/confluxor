@@ -18,10 +18,10 @@ class CliTests(unittest.TestCase):
         self.assertIn("CLI checks: 46 passed; 0 failed.", result.stdout)
 
     def test_clean_tool_install(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="confluxor-cli-") as directory:
             base = Path(directory)
             packages, installed = base / "packages", base / "installed"
-            result = subprocess.run(["dotnet", "pack", str(ROOT / "tools/OrchestrixCli/OrchestrixCli.csproj"),
+            result = subprocess.run(["dotnet", "pack", str(ROOT / "tools/ConfluxorCli/ConfluxorCli.csproj"),
                                      "--output", str(packages)], cwd=ROOT, text=True, capture_output=True, timeout=180)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             config = ET.Element("configuration")
@@ -30,11 +30,11 @@ class CliTests(unittest.TestCase):
             ET.SubElement(sources, "add", {"key": "local", "value": str(packages)})
             config_file = base / "NuGet.Config"
             ET.ElementTree(config).write(config_file, encoding="unicode")
-            result = subprocess.run(["dotnet", "tool", "install", "Orchestrix.Engineer.Cli", "--version", "0.1.0",
+            result = subprocess.run(["dotnet", "tool", "install", "Confluxor.Engineer.Cli", "--version", "0.1.0",
                                      "--tool-path", str(installed), "--configfile", str(config_file)],
                                     cwd=base, text=True, capture_output=True, timeout=180)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            executable = installed / ("orchestrix.exe" if os.name == "nt" else "orchestrix")
+            executable = installed / ("confluxor.exe" if os.name == "nt" else "confluxor")
             result = subprocess.run([str(executable), "help"], cwd=base, text=True, capture_output=True, timeout=30)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             self.assertIn("candidate", result.stdout)
@@ -51,8 +51,8 @@ class CliTests(unittest.TestCase):
                                         cwd=base, input="", text=True, capture_output=True, timeout=5)
                 self.assertEqual(2, result.returncode)
                 self.assertEqual(1, json.loads(result.stdout)["version"])
-            self.assertFalse(list(installed.rglob("Orchestrix.Worker.dll")))
-            self.assertFalse(list(installed.rglob("Orchestrix.Core.dll")))
+            self.assertFalse(list(installed.rglob("Confluxor.Worker.dll")))
+            self.assertFalse(list(installed.rglob("Confluxor.Core.dll")))
             self.assertFalse(list(installed.rglob("*.html")))
 
 

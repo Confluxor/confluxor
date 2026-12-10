@@ -86,14 +86,14 @@ class DeliveryTests(unittest.TestCase):
 
     def test_dispatch_approval_is_bound_to_actor_revision_target_and_fresh_run(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1",
-               "GITHUB_REPOSITORY": "mmeshref/orchestrix", "GITHUB_ACTOR": "mmeshref",
+               "GITHUB_REPOSITORY": "mmeshref/confluxor", "GITHUB_ACTOR": "mmeshref",
                "GITHUB_TRIGGERING_ACTOR": "mmeshref", "GITHUB_ACTOR_ID": "42", "GITHUB_REPOSITORY_OWNER_ID": "42"}
         event = {"inputs": {"operation": "publish", "revision": self.revision, "digest": self.digest,
                             "approval": f"approve publish confluxor.io {self.revision} {self.digest}"}}
         publish.authorize_dispatch(env, event, "publish", self.revision, self.digest)
         for name, value in [("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_EVENT_NAME", "pull_request"),
                             ("GITHUB_TRIGGERING_ACTOR", "collaborator"), ("GITHUB_REPOSITORY_OWNER_ID", "99"),
-                            ("GITHUB_REPOSITORY", "elsewhere/orchestrix")]:
+                            ("GITHUB_REPOSITORY", "mmeshref/orchestrix"), ("GITHUB_REPOSITORY", "elsewhere/confluxor")]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 publish.authorize_dispatch({**env, name: value}, event, "publish", self.revision, self.digest)
         for action, rev, digest in [("rollback", self.revision, self.digest), ("publish", "a" * 40, self.digest),
@@ -111,7 +111,8 @@ class DeliveryTests(unittest.TestCase):
 
     def test_forbidden_source_private_code_and_symlinks(self):
         for path, data in [(".env", b"a"), ("docs/internal.md", b"x"), ("state.tfstate", b"{}"),
-                           ("diagrams/key.svg", b"https://github.com/mmeshref/orchestrix")]:
+                           ("diagrams/key.svg", b"https://github.com/mmeshref/confluxor"),
+                           ("diagrams/old.svg", b"https://github.com/mmeshref/orchestrix")]:
             target = self.root / path
             target.parent.mkdir(exist_ok=True)
             target.write_bytes(data)
@@ -271,7 +272,7 @@ class DeliveryTests(unittest.TestCase):
         publish_workflow = next(workflows.glob("website-publish.yml*")).read_text()
         qualify_workflow = next(workflows.glob("website-qualify.yml*")).read_text()
         delivery = (workflows / "website-delivery.yml").read_text()
-        self.assertRegex(publish_workflow, r"uses: mmeshref/orchestrix/\.github/workflows/website-delivery\.yml@[a-f0-9]{40}")
+        self.assertRegex(publish_workflow, r"uses: mmeshref/confluxor/\.github/workflows/website-delivery\.yml@[a-f0-9]{40}")
         self.assertNotIn("id-token: write", qualify_workflow)
         self.assertNotIn("ref: ${{ inputs.revision }}", delivery)
         self.assertRegex(delivery, r"ref: [a-f0-9]{40}")

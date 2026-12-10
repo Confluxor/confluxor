@@ -3,8 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.WorkSources;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.WorkSources;
 
 internal static class PhysicalTlsCheck
 {

@@ -4,7 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 internal static class BoundedHandoffChecks
 {

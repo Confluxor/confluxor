@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core.Scheduling;
 
 sealed class Repository(Guid workspace, Guid admin, Guid recipient, WorkspaceGovernanceBinding binding)
     : IWorkspaceProviderPolicies, IWorkspaceGovernanceDelegations, IWorkspaceResponseDelivery

@@ -167,7 +167,7 @@ def reconcile_owned(directory, docker, nonce, engine):
 
 def reconcile(directory, docker, engine=None):
     private_directory(directory)
-    name = "orchestrix-check-" + directory.name.removeprefix("orchestrix-build-")
+    name = "confluxor-check-" + directory.name.removeprefix("orchestrix-build-")
     with private_file(directory / "launcher.lock") as activity:
         # .NET FileShare.None takes a native flock on this supported Linux target.
         # If it is still held, the launcher's normal cleanup remains authoritative.

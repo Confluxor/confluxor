@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 [assembly: UnsupportedOSPlatform("windows")]
 

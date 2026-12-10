@@ -16,7 +16,7 @@ class ExceptionNative(DisposablePostgreSqlFixture, unittest.TestCase):
         project = Path(__file__).with_name("StrictTransportChecks.csproj")
         output = cls.root / "exception"
         cls.command("dotnet", "build", str(project), "--disable-build-servers", "-m:1", "-o", str(output))
-        cls.dll = output / "Orchestrix.Workflows.Tests.dll"
+        cls.dll = output / "Confluxor.Workflows.Tests.dll"
         for lineage, database, role in (("legacy", "engineering_orchestrator_test", "orchestrator_test"),
                                         ("portable", "orchestrix_test", "orchestrix_test")):
             cls.create_database(database, role + "_owner", role + "_migrator", role)

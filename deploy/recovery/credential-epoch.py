@@ -138,8 +138,8 @@ def provider_inventory(path, pin):
         storage.digest(route["commitment"])
         if (not isinstance(provider, str) or not 1 <= len(provider) <= 128 or provider in entries or version in versions or
                 not isinstance(route["model"], str) or not 1 <= len(route["model"]) <= 256 or
-                not isinstance(binding, str) or not binding.startswith("ORCHESTRIX_GATEWAY_TOKEN_") or
-                len(binding) != len("ORCHESTRIX_GATEWAY_TOKEN_") + 64 or
+                not isinstance(binding, str) or not binding.startswith("CONFLUXOR_GATEWAY_TOKEN_") or
+                len(binding) != len("CONFLUXOR_GATEWAY_TOKEN_") + 64 or
                 any(character not in "0123456789ABCDEF" for character in binding[-64:])):
             raise ValueError("invalid provider custody binding")
         entries[provider] = route

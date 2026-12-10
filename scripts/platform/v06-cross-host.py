@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
        "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2"]
 SCP = ["scp", "-q", "-3", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no"]
-PROJECTS = {"cli": "tools/OrchestrixCli", "pg": "tests/independent/persistence/V06Transport"}
-LIBRARIES = {"cli": "OrchestrixCli.dll", "pg": "V06Transport.dll"}
+PROJECTS = {"cli": "tools/ConfluxorCli", "pg": "tests/independent/persistence/V06Transport"}
+LIBRARIES = {"cli": "confluxor.dll", "pg": "V06Transport.dll"}
 
 
 class VerificationFailure(Exception):
@@ -128,7 +128,7 @@ def serve(kind, prove_tls=False):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 cls.web_port = sock.getsockname()[1]
-            cls.command("dotnet", "publish", str(ROOT / "src/Orchestrix.Worker"), "--no-self-contained",
+            cls.command("dotnet", "publish", str(ROOT / "src/Confluxor.Worker"), "--no-self-contained",
                         "--disable-build-servers", "-m:1", "-o", str(cls.root / "worker"))
 
         operation = classmethod(GovernanceRetention.operation.__func__)
@@ -139,10 +139,10 @@ def serve(kind, prove_tls=False):
     case = suite()
     try:
         if kind == "cli":
-            settings = {"ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
-                        "ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner}
+            settings = {"CONFLUXOR_MANAGEMENT_BOOTSTRAP_WORKSPACE": case.workspace,
+                        "CONFLUXOR_MANAGEMENT_BOOTSTRAP_ADMIN": case.owner}
             if prove_tls:
-                settings["ORCHESTRIX_MANAGEMENT_MIN_TLS"] = "1.3"
+                settings["CONFLUXOR_MANAGEMENT_MIN_TLS"] = "1.3"
             case.start_worker(engineering_env=settings)
             proof = listener_transport(case) if prove_tls else None
             def status(path):
@@ -232,7 +232,7 @@ def checked_port(value):
 
 
 def remote_command(source, revision, *args):
-    return ('set -eu; umask 077; base="$HOME/orchestrix-v06"; export DOTNET_ROOT="$base/dotnet" '
+    return ('set -eu; umask 077; base="$HOME/confluxor-v06"; export DOTNET_ROOT="$base/dotnet" '
             'PATH="$base/dotnet:$base/node/bin:/usr/lib/postgresql/17/bin:$PATH" DOTNET_CLI_HOME="$base/cli-home" '
             'NUGET_PACKAGES="$base/cache/nuget" TMPDIR="$base/tmp" DOTNET_GENERATE_ASPNET_CERTIFICATE=false '
             'DOTNET_CLI_TELEMETRY_OPTOUT=1; cd ' + shlex.quote(source) + '; exec ' +
@@ -259,7 +259,7 @@ def coordinate(args):
         with tempfile.TemporaryDirectory(prefix="ox-tunnel-", dir="/tmp") as sockets:
             with master(args.server, Path(sockets) / "s") as server, master(args.client, Path(sockets) / "c") as client_ssh:
                 target = subprocess.check_output([*client_ssh, args.client,
-                    'umask 077; mktemp -d "$HOME/orchestrix-v06/tmp/cross-host-client.XXXXXXXX"'], text=True).strip()
+                    'umask 077; mktemp -d "$HOME/confluxor-v06/tmp/cross-host-client.XXXXXXXX"'], text=True).strip()
                 require(re.fullmatch(r"/[\w/-]+/cross-host-client\.[A-Za-z0-9]+", target), "Unexpected client directory")
                 try:
                     subprocess.run([*client_ssh, args.client, remote_command(args.client_source, args.revision,

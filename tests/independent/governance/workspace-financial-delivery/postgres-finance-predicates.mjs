@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
 const migrations = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql';
-const implementation = await readFile('src/Orchestrix.Persistence.PostgreSql/PostgreSqlWorkspaceFinanceDelivery.cs', 'utf8');
+const implementation = await readFile('src/Confluxor.Persistence.PostgreSql/PostgreSqlWorkspaceFinanceDelivery.cs', 'utf8');
 const ledger = implementation.match(/"""\s*(SELECT EXISTS \(\s*SELECT FROM \().+?"""/s)?.[0].slice(3, -3).trim();
 const shared = implementation.match(/"""\s*(SELECT bool_and.+?)\s*"""/s)?.[1];
 const execution = implementation.match(/"""\s*(SELECT execution_id.+?)\s*"""/s)?.[1];

@@ -60,12 +60,12 @@ def fixture(root, openssl, dll, library, case, expected_connections, expected_wr
     tls.set_alpn_protocols(["http/1.1"])
     tls.load_cert_chain(certificate_file, root / "private.pem")
     digest = hashlib.sha256(library.read_bytes()).hexdigest()
-    expected_digest = os.environ.get("ORCHESTRIX_HYBRID_CURL_SHA256")
+    expected_digest = os.environ.get("CONFLUXOR_HYBRID_CURL_SHA256")
     if expected_digest is not None and digest != expected_digest:
         raise ValueError("Hybrid fixture bridge digest differs")
-    env = {**os.environ, "ORCHESTRIX_HYBRID_CURL_LIBRARY": str(library),
-           "ORCHESTRIX_HYBRID_CURL_SHA256": digest,
-           "ORCHESTRIX_WORK_SOURCE_HTTPS_POLICY": "hybrid-required"}
+    env = {**os.environ, "CONFLUXOR_HYBRID_CURL_LIBRARY": str(library),
+           "CONFLUXOR_HYBRID_CURL_SHA256": digest,
+           "CONFLUXOR_WORK_SOURCE_HTTPS_POLICY": "hybrid-required"}
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()

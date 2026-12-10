@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { chromium, webkit } from 'playwright';
 
-if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
+if (process.env.CONFLUXOR_V061_OWNER_NATIVE !== '1') {
   console.error('Start browser verification through verify-owner-native.sh in a normal terminal.');
   process.exit(2);
 }

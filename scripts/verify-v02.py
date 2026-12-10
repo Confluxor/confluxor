@@ -158,10 +158,10 @@ def check_registration(glob, expected):
 
 
 def inventory():
-    projects = {name: f"tests/Orchestrix.{name}.Tests/Orchestrix.{name}.Tests.csproj" for name in PROJECTS}
-    check_registration("tests/Orchestrix.*.Tests/*.csproj", projects.values())
-    check_registration("tools/OrchestrixHost/tests/*Checks.cs",
-                       [f"tools/OrchestrixHost/tests/{n}Checks.cs" for n in PORTABLE])
+    projects = {name: f"tests/Confluxor.{name}.Tests/Confluxor.{name}.Tests.csproj" for name in PROJECTS}
+    check_registration("tests/Confluxor.*.Tests/*.csproj", projects.values())
+    check_registration("tools/ConfluxorHost/tests/*Checks.cs",
+                       [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
     for root in ("governance/tests", "tests/independent"):
         check_registration(root + "/**/test_*.py", [p for p in PY_SOURCES if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
@@ -224,10 +224,10 @@ def inventory():
             continue
         if file == "tests/independent/governance/work-source-invocation/test_hybrid_loopback.py":
             yield Suite("integrated-work-source-hybrid-loopback", ["bash", "-c",
-                'test -n "${ORCHESTRIX_HYBRID_CURL_LIBRARY:-}" && '
+                'test -n "${CONFLUXOR_HYBRID_CURL_LIBRARY:-}" && '
                 'dotnet build -m:1 --nologo "$2/SourceInvocation.csproj" && '
-                'exec "$1" -I -B "$2/test_hybrid_loopback.py" "$2/bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll" "$ORCHESTRIX_HYBRID_CURL_LIBRARY"',
-                "orchestrix-strict-source", sys.executable, str(Path(file).parent)],
+                'exec "$1" -I -B "$2/test_hybrid_loopback.py" "$2/bin/Debug/net10.0/Confluxor.Workflows.Tests.dll" "$CONFLUXOR_HYBRID_CURL_LIBRARY"',
+                "confluxor-strict-source", sys.executable, str(Path(file).parent)],
                 {"checks":r"Strict typed source TLS checks: (8) passed, 0 failed, 0 skipped\."},
                 tools=("bash","dotnet","openssl"), prerequisite="" if os.name=="posix" else "Requires POSIX source credential custody")
             continue
@@ -540,7 +540,7 @@ def inventory():
     yield Suite("integrated-git-https-peer", PYTHON + ["tests/independent/crypto/GitSshTransport/classical_https.py"],
                 {case:case+" passed" for case in ("classical","wrong-pin","wrong-name","wrong-root")},
                 tools=("git","openssl"))
-    yield Suite('integrated-personal-migrations', ["node",'tests/independent/personal-bootstrap/migrations.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE",""),'--member-pages'], {
+    yield Suite('integrated-personal-migrations', ["node",'tests/independent/personal-bootstrap/migrations.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE",""),'--member-pages'], {
                     'PASS member SQL legacy empty cursor': 'PASS\\ member\\ SQL\\ legacy\\ empty\\ cursor',
                     'PASS member SQL legacy limit and exact workspace': 'PASS\\ member\\ SQL\\ legacy\\ limit\\ and\\ exact\\ workspace',
                     'PASS member SQL legacy latest disabled revision': 'PASS\\ member\\ SQL\\ legacy\\ latest\\ disabled\\ revision',
@@ -558,14 +558,14 @@ def inventory():
                     'PASS member SQL portable exhausted page': 'PASS\\ member\\ SQL\\ portable\\ exhausted\\ page',
                     'portable personal workspace SQL and physical snapshot: 39 checks passed.': 'portable\\ personal\\ workspace\\ SQL\\ and\\ physical\\ snapshot:\\ (39)\\ checks\\ passed\\.',
                 }, tools=("node",), unit="SQL assertions")
-    yield Suite('integrated-run-history-sql', ["node",'tests/independent/governance/engineering-disclosure/run-history-sql.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-run-history-sql', ["node",'tests/independent/governance/engineering-disclosure/run-history-sql.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'PASS scoped run history returns six ordered metadata fields and retains null historical actor': 'PASS\\ scoped\\ run\\ history\\ returns\\ six\\ ordered\\ metadata\\ fields\\ and\\ retains\\ null\\ historical\\ actor',
                     'PASS indexed history checkpoint is independent of 10000 other jobs and unrelated appends': 'PASS\\ indexed\\ history\\ checkpoint\\ is\\ independent\\ of\\ 10000\\ other\\ jobs\\ and\\ unrelated\\ appends',
                     'PASS same-run append changes the exact history checkpoint used at handoff': 'PASS\\ same\\-run\\ append\\ changes\\ the\\ exact\\ history\\ checkpoint\\ used\\ at\\ handoff',
                     'PASS a 12000-event run stops at one unpaged overflow sentinel and seeks its final hundred rows without scanning preceding history': 'PASS\\ a\\ 12000\\-event\\ run\\ stops\\ at\\ one\\ unpaged\\ overflow\\ sentinel\\ and\\ seeks\\ its\\ final\\ hundred\\ rows\\ without\\ scanning\\ preceding\\ history',
                     'PASS oversized revision returns only its refusal marker and byte count before entering application memory': 'PASS\\ oversized\\ revision\\ returns\\ only\\ its\\ refusal\\ marker\\ and\\ byte\\ count\\ before\\ entering\\ application\\ memory',
                 }, tools=("node",), unit="SQL assertions")
-    yield Suite('integrated-membership-history-sql', ["node",'tests/independent/personal-bootstrap/migrations.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE",""),'--member-history'], {
+    yield Suite('integrated-membership-history-sql', ["node",'tests/independent/personal-bootstrap/migrations.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE",""),'--member-history'], {
                     'PASS membership history legacy empty scoped history': 'PASS\\ membership\\ history\\ legacy\\ empty\\ scoped\\ history',
                     'PASS membership history legacy initial captured revision and event count': 'PASS\\ membership\\ history\\ legacy\\ initial\\ captured\\ revision\\ and\\ event\\ count',
                     'PASS membership history legacy unrelated changes require a new observation without changing the page': 'PASS\\ membership\\ history\\ legacy\\ unrelated\\ changes\\ require\\ a\\ new\\ observation\\ without\\ changing\\ the\\ page',
@@ -577,11 +577,11 @@ def inventory():
                     'PASS membership history portable later workspace event invalidates prior complete history': 'PASS\\ membership\\ history\\ portable\\ later\\ workspace\\ event\\ invalidates\\ prior\\ complete\\ history',
                     'portable personal workspace SQL and physical snapshot: 39 checks passed.': 'portable\\ personal\\ workspace\\ SQL\\ and\\ physical\\ snapshot:\\ (39)\\ checks\\ passed\\.',
                 }, tools=("node",), unit="SQL assertions")
-    yield Suite('integrated-engineering-generation-sql', ["node",'tests/independent/engineering-generations/migrations.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-engineering-generation-sql', ["node",'tests/independent/engineering-generations/migrations.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     '24 engineering generation persisted SQL checks: 10 passed.': '24\\ engineering\\ generation\\ persisted\\ SQL\\ checks:\\ (10)\\ passed\\.',
                     'portable.1024 engineering generation persisted SQL checks: 10 passed.': 'portable\\.1024\\ engineering\\ generation\\ persisted\\ SQL\\ checks:\\ (10)\\ passed\\.',
                 }, tools=("node",), unit="SQL assertions")
-    yield Suite('integrated-financial-cursor-sql', ["node",'tests/independent/global-funding-ceilings/migrations.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-financial-cursor-sql', ["node",'tests/independent/global-funding-ceilings/migrations.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'legacy financial SQL and restart: 18 passed.': 'legacy\\ financial\\ SQL\\ and\\ restart:\\ (18)\\ passed\\.',
                     'portable financial SQL and restart: 18 passed.': 'portable\\ financial\\ SQL\\ and\\ restart:\\ (18)\\ passed\\.',
                 }, tools=("node",), unit="SQL assertions")
@@ -662,13 +662,13 @@ def inventory():
                     'graph changes between staging and final admission suppress the obsolete snapshot': 'PASS\\ graph\\ changes\\ between\\ staging\\ and\\ final\\ admission\\ suppress\\ the\\ obsolete\\ snapshot',
                     'assignment withdrawal before actual write prevents graph disclosure': 'PASS\\ assignment\\ withdrawal\\ before\\ actual\\ write\\ prevents\\ graph\\ disclosure',
                 }, unit="named assertions")
-    yield Suite('integrated-engineering-presentations-sql', ["node",'tests/independent/governance/engineering-disclosure/presentation-sql.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-engineering-presentations-sql', ["node",'tests/independent/governance/engineering-disclosure/presentation-sql.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'scoped stage seek sees the sixth conflicting child using the work-reference index among 10000 unrelated jobs': 'PASS\\ scoped\\ stage\\ seek\\ sees\\ the\\ sixth\\ conflicting\\ child\\ using\\ the\\ work\\-reference\\ index\\ among\\ 10000\\ unrelated\\ jobs',
                     'the exact job returns only its latest checkpoint and excludes other jobs': 'PASS\\ the\\ exact\\ job\\ returns\\ only\\ its\\ latest\\ checkpoint\\ and\\ excludes\\ other\\ jobs',
                     'graph exposes latest chronological settlement while candidate exposes its unique confirmed evidence': 'PASS\\ graph\\ exposes\\ latest\\ chronological\\ settlement\\ while\\ candidate\\ exposes\\ its\\ unique\\ confirmed\\ evidence',
                     'duplicate terminal candidate evidence is observable for mandatory refusal': 'PASS\\ duplicate\\ terminal\\ candidate\\ evidence\\ is\\ observable\\ for\\ mandatory\\ refusal',
                 }, unit="named assertions")
-    yield Suite('integrated-personal-run-sql', ["node",'tests/independent/personal-governance/projection.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-personal-run-sql', ["node",'tests/independent/personal-governance/projection.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'exact tenant, run, task, actor and recipient including null-attribution, privileged and installation exclusion': 'PASS\\ exact\\ tenant,\\ run,\\ task,\\ actor\\ and\\ recipient\\ including\\ null\\-attribution,\\ privileged\\ and\\ installation\\ exclusion',
                     'ordered bounded pagination and exclusive cursor': 'PASS\\ ordered\\ bounded\\ pagination\\ and\\ exclusive\\ cursor',
                     'latest decision, including withholding superseded rows, and database watermark': 'PASS\\ latest\\ decision,\\ including\\ withholding\\ superseded\\ rows,\\ and\\ database\\ watermark',
@@ -676,11 +676,11 @@ def inventory():
                     'PASS representative 10,000-event indexed query ': 'PASS\\ representative\\ 10,000\\-event\\ indexed\\ query\\ \\[.+\\]',
                     'exhausted candidate budget discloses neither partial rows nor a suppressed continuation': 'PASS\\ exhausted\\ candidate\\ budget\\ discloses\\ neither\\ partial\\ rows\\ nor\\ a\\ suppressed\\ continuation',
                 }, unit="named assertions")
-    yield Suite('integrated-retention-sql', ["node",'tests/independent/personal-governance/retention.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-retention-sql', ["node",'tests/independent/personal-governance/retention.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'legacy actual migrated archive trigger, hot-window expiry, independent retention and runtime custody': 'PASS\\ legacy\\ actual\\ migrated\\ archive\\ trigger,\\ hot\\-window\\ expiry,\\ independent\\ retention\\ and\\ runtime\\ custody',
                     'portable actual migrated archive trigger, hot-window expiry, independent retention and runtime custody': 'PASS\\ portable\\ actual\\ migrated\\ archive\\ trigger,\\ hot\\-window\\ expiry,\\ independent\\ retention\\ and\\ runtime\\ custody',
                 }, unit="named assertions")
-    yield Suite('integrated-reconciliation-sql', ["node",'tests/independent/governance/reconciliation-disclosure/sql.mjs',getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")], {
+    yield Suite('integrated-reconciliation-sql', ["node",'tests/independent/governance/reconciliation-disclosure/sql.mjs',getenv("CONFLUXOR_TEST_PGLITE_MODULE","")], {
                     'case page requires exact registered workspace, membership-backed binding and ordered limit': 'PASS\\ case\\ page\\ requires\\ exact\\ registered\\ workspace,\\ membership\\-backed\\ binding\\ and\\ ordered\\ limit',
                     'newly admitted lower job invalidates a full earlier page': 'PASS\\ newly\\ admitted\\ lower\\ job\\ invalidates\\ a\\ full\\ earlier\\ page',
                     'independent case cursor remains exclusive': 'PASS\\ independent\\ case\\ cursor\\ remains\\ exclusive',
@@ -698,20 +698,20 @@ def inventory():
     yield Suite("integrated-management-tls-stock", PYTHON + ['tests/independent/recovery/management-tls-cutover/run.py', '--full-worker'], {"checks":'Management\\ TLS\\ cutover\\ checks\\ \\(stock\\ Worker\\ HTTPS\\):\\ (21) passed, 0 failed, 0 skipped\\.'}, tools=("dotnet","openssl"), prerequisite="" if os.name=="posix" else "POSIX direct listener custody")
     yield Suite("integrated-legacy-dashboard-refusal", ["dotnet","run","-c","Release","--project","tests/independent/governance/operational-disclosure/OperationalDisclosureChecks.csproj","--","--legacy-dashboard"],
                 {"checks":r"Legacy dashboard checks: (2) passed, 0 failed, 0 skipped\."}, tools=("dotnet",))
-    yield Suite("integrated-personal-provider-sql", ["node","tests/independent/personal-provider-evidence/projection.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-personal-provider-sql", ["node","tests/independent/personal-provider-evidence/projection.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {"projection":r"Personal provider evidence PostgreSQL 17[0-9]{4}: (32) passed, 0 failed, 0 skipped\."},tools=("node",))
-    yield Suite("integrated-delegated-provider-sql", ["node","tests/independent/workspace-provider-policy/migrations.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-delegated-provider-sql", ["node","tests/independent/workspace-provider-policy/migrations.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {"legacy":r"legacy provider policy SQL and physical snapshot: (11) checks passed\.",
                  "portable":r"portable provider policy SQL and physical snapshot: (13) checks passed\."},tools=("node",))
     yield Suite("integrated-installed-incidents-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/installation-incidents","installed.py","test_installed_worker_evaluates_authorized_incident_aggregate"],
                 {}, "local integration", ("dotnet","openssl"), "test bodies",postgres=True,expected_test_bodies=1)
     yield Suite("integrated-report-mutation-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/reporting/mutation-receipts","native_receipts.py"],
                 {}, "local integration", ("dotnet",), "test bodies",postgres=True,expected_test_bodies=2)
-    yield Suite("integrated-report-mutation-sql",["node","tests/independent/reporting/mutation-receipts/postgres-predicate.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-report-mutation-sql",["node","tests/independent/reporting/mutation-receipts/postgres-predicate.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {name:name+r" PostgreSQL 17[.][0-9]+ committed-row predicate: (14) passed, 0 failed, 0 skipped[.]" for name in ("legacy","portable")},tools=("node",))
     yield Suite("integrated-workspace-delegation-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/workspace-provider-delegations","native_delegations.py"],
                 {}, "local integration", ("dotnet",), "test bodies",postgres=True,expected_test_bodies=2)
-    yield Suite("integrated-workspace-delegation-sql",["node","tests/independent/workspace-provider-delegations/postgres-wasm.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-workspace-delegation-sql",["node","tests/independent/workspace-provider-delegations/postgres-wasm.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {lineage:lineage+r" PostgreSQL 17[.][0-9]+: (13) SQL boundary checks passed[.]" for lineage in ("legacy","portable")},tools=("node",))
     yield Suite("integrated-stock-oidc-cutover",PYTHON+["tests/independent/recovery/management-oidc-cutover/run.py"],
                 {"witnesses":r"Managed OIDC checks: (21) passed, 0 failed, 0 skipped[.]"},tools=("dotnet","openssl"),prerequisite=posix_final)
@@ -721,7 +721,7 @@ def inventory():
                 {"checks":r"Reporting HTTP handoff: (16) passed[.]"},tools=("dotnet",))
     yield Suite("integrated-team-workspace-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/team-workspace-creation","native_team.py"],
                 {}, "local integration", ("dotnet",), "test bodies",postgres=True,expected_test_bodies=2)
-    yield Suite("integrated-team-workspace-sql", ["node","tests/independent/team-workspace-creation/postgres-wasm.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-team-workspace-sql", ["node","tests/independent/team-workspace-creation/postgres-wasm.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {lineage:lineage+r" PostgreSQL 17[.][0-9]+: (12) SQL boundary checks passed[.]" for lineage in ("legacy","portable")},tools=("node",))
     yield Suite("integrated-hot-window-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/personal-provider-retention","native_retention.py"],
                 {}, "local integration", ("dotnet",), "test bodies",postgres=True,expected_test_bodies=2)
@@ -733,14 +733,14 @@ def inventory():
                 {}, "local integration", ("dotnet","openssl"), "test bodies",postgres=True,expected_test_bodies=1)
     yield Suite("integrated-workspace-provider-policy-native",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/workspace-provider-policy","native_policy.py"],
                 {}, "local integration", ("dotnet",), "test bodies",postgres=True,expected_test_bodies=2)
-    yield Suite("integrated-workspace-name-sql", ["node","tests/independent/workspace-names/migrations.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-workspace-name-sql", ["node","tests/independent/workspace-names/migrations.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {lineage:lineage+r" workspace naming SQL and physical snapshot: (14) checks passed\." for lineage in ("legacy","portable")},tools=("node",))
     yield Suite("integrated-physical-login-cutover",PYTHON+["scripts/platform/v06-focused-suite.py","tests/independent/recovery/postgres-login-cutover","native_lifecycle.py"],
                 {}, "local integration", ("dotnet","openssl"), "test bodies",postgres=True,expected_test_bodies=2,
                 prerequisite="" if os.name=="posix" else "Requires POSIX peer control")
     yield Suite("integrated-personal-unresolved", ["dotnet","run","-c","Release","--project","tests/independent/personal-governance/Governance.csproj","--","--unresolved"],
                 {"cases":r"Personal unresolved HTTP: (14) passed, 0 failed, 0 skipped\."},tools=("dotnet",))
-    yield Suite("integrated-personal-unresolved-sql", ["node","tests/independent/personal-governance/cases.mjs",getenv("ORCHESTRIX_TEST_PGLITE_MODULE","")],
+    yield Suite("integrated-personal-unresolved-sql", ["node","tests/independent/personal-governance/cases.mjs",getenv("CONFLUXOR_TEST_PGLITE_MODULE","")],
                 {name:"PASS "+re.escape(name)+(r" \[.+\]" if "indexed planning" in name else "") for name in ['root and child jointly require current governed case and exact independently attributed evidence', 'settlement removes a case and a newly witnessed child changes the final snapshot', 'bounded indexed planning against 10000 unrelated jobs and events', 'over-capacity run identifies exhausted budget for whole-response refusal']},tools=("node",))
     for name, project, label, count in (
             ("provider-registration", "provider-registration/Registration", "Provider registration checks", 20),
@@ -763,12 +763,12 @@ def inventory():
         yield Suite("integrated-"+name, invocation,
                     {"checks":rf"{label}: ({count}) passed, 0 failed, 0 skipped\."}, tools=tools,
                     prerequisite=posix_final if name == "provider-model-lifecycle" else "")
-    pglite = getenv("ORCHESTRIX_TEST_PGLITE_MODULE", "")
+    pglite = getenv("CONFLUXOR_TEST_PGLITE_MODULE", "")
     yield Suite("integrated-provider-runtime-withdrawal", ["bash", "-c",
-                'test -n "${ORCHESTRIX_HYBRID_CURL_LIBRARY:-}" && test -n "${ORCHESTRIX_HYBRID_CURL_SHA256:-}" && '
+                'test -n "${CONFLUXOR_HYBRID_CURL_LIBRARY:-}" && test -n "${CONFLUXOR_HYBRID_CURL_SHA256:-}" && '
                 'dotnet build --disable-build-servers -m:1 "$2/ProviderRuntime.csproj" && '
-                'exec "$1" -I -B "$2/check.py" "$2/bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll" src/Orchestrix.Worker/bin/Debug/net10.0/Orchestrix.Worker.dll',
-                "orchestrix-provider-withdrawal", sys.executable, "tests/independent/recovery/provider-runtime-withdrawal"],
+                'exec "$1" -I -B "$2/check.py" "$2/bin/Debug/net10.0/Confluxor.Workflows.Tests.dll" src/Confluxor.Worker/bin/Debug/net10.0/Confluxor.Worker.dll',
+                "confluxor-provider-withdrawal", sys.executable, "tests/independent/recovery/provider-runtime-withdrawal"],
                 {"checks":r"Stock provider withdrawal checks: (21) passed, 0 failed, 0 skipped\."},
                 tools=("bash","dotnet","openssl"), prerequisite=posix_final)
     yield Suite("integrated-telemetry-profiles-sql", ["node","tests/independent/telemetry-profiles/migrations.mjs",pglite],
@@ -803,7 +803,7 @@ def inventory():
                 "old evidence beyond the run scan reports suppressed coverage"))):
         yield Suite("integrated-"+name+"-sql", ["node","tests/independent/"+name+"/projection.mjs",pglite],
                     {check:re.escape("PASS "+check) for check in checks}, tools=("node",), unit="named assertions")
-    yield Suite("core-dependencies",PYTHON+["governance/architecture.py","src/Orchestrix.Core/Orchestrix.Core.csproj"],
+    yield Suite("core-dependencies",PYTHON+["governance/architecture.py","src/Confluxor.Core/Confluxor.Core.csproj"],
                 {"architecture":r"Core architecture dependency check passed\."},unit="static gate")
     baseline = "e3a7d89a3a8db36554942c417be9328f71cd7212"
     migrations = "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"

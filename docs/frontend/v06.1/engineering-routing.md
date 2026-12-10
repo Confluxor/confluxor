@@ -1,6 +1,6 @@
 # Engineering routing
 
-Use the Engineering routing panel or `orchestrix platform routing`.
+Use the Engineering routing panel or `confluxor platform routing`.
 The Worker serves the enrolled stock profile at
 `GET /api/v1/configuration/installation/routing/engineering`.
 Reading requires `installation.routing.read` and `platform:routing:read`.

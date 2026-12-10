@@ -1,7 +1,7 @@
 services:
   management:
     profiles: [management]
-    image: ${ORCHESTRIX_MANAGEMENT_IMAGE:?approved local management image required}
+    image: ${CONFLUXOR_MANAGEMENT_IMAGE:?approved local management image required}
     pull_policy: never
     network_mode: none
     read_only: true
@@ -15,37 +15,37 @@ services:
     environment:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_EnableDiagnostics: "0"
-      ORCHESTRIX_MANAGEMENT_PORT: "8443"
-      ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND: stdin
-      ORCHESTRIX_MANAGEMENT_KEY_PEM: /run/orchestrix-private/management-key.pem
-      ORCHESTRIX_MANAGEMENT_CERT_PEM: /run/orchestrix-private/management.pem
-      ORCHESTRIX_MANAGEMENT_PROBE_CA_PEM: /run/orchestrix-private/ca.pem
-      ORCHESTRIX_MANAGEMENT_STATE_DIR: /var/lib/orchestrix
-      ORCHESTRIX_MANAGEMENT_PORTAL: disabled
-      ORCHESTRIX_MANAGEMENT_ADMISSION: disabled
-      ORCHESTRIX_MANAGEMENT_DISPATCH: disabled
-      ORCHESTRIX_MANAGEMENT_PUBLICATION: disabled
+      CONFLUXOR_MANAGEMENT_PORT: "8443"
+      CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND: stdin
+      CONFLUXOR_MANAGEMENT_KEY_PEM: /run/confluxor-private/management-key.pem
+      CONFLUXOR_MANAGEMENT_CERT_PEM: /run/confluxor-private/management.pem
+      CONFLUXOR_MANAGEMENT_PROBE_CA_PEM: /run/confluxor-private/ca.pem
+      CONFLUXOR_MANAGEMENT_STATE_DIR: /var/lib/confluxor
+      CONFLUXOR_MANAGEMENT_PORTAL: disabled
+      CONFLUXOR_MANAGEMENT_ADMISSION: disabled
+      CONFLUXOR_MANAGEMENT_DISPATCH: disabled
+      CONFLUXOR_MANAGEMENT_PUBLICATION: disabled
     healthcheck:
-      test: [CMD, dotnet, /app/Orchestrix.Worker.dll, ready]
+      test: [CMD, dotnet, /app/Confluxor.Worker.dll, ready]
       interval: 10s
       timeout: 5s
       retries: 3
     volumes:
       - type: volume
         source: state
-        target: /var/lib/orchestrix
+        target: /var/lib/confluxor
         volume:
           nocopy: true
       - type: volume
         source: credentials
-        target: /run/orchestrix-private
+        target: /run/confluxor-private
         read_only: true
         volume:
           nocopy: true
 volumes:
   state:
     external: true
-    name: ${ORCHESTRIX_MANAGEMENT_STATE_VOLUME:?private service state volume required}
+    name: ${CONFLUXOR_MANAGEMENT_STATE_VOLUME:?private service state volume required}
   credentials:
     external: true
-    name: ${ORCHESTRIX_MANAGEMENT_CREDENTIAL_VOLUME:?private service credential volume required}
+    name: ${CONFLUXOR_MANAGEMENT_CREDENTIAL_VOLUME:?private service credential volume required}

@@ -60,10 +60,10 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
             "Include the lower endpoint in " + cls.function,json.dumps(directive),data=cls.password+"\n").stdout.strip().splitlines()
         uuid.UUID(cls.task)
         uuid.UUID(cls.source_task)
-        cls.command("dotnet","publish",str(ROOT/"src/Orchestrix.Worker/Orchestrix.Worker.csproj"),"-c","Release",
+        cls.command("dotnet","publish",str(ROOT/"src/Confluxor.Worker/Confluxor.Worker.csproj"),"-c","Release",
                     "--no-self-contained","--disable-build-servers","-m:1","-p:NuGetAudit=true","-p:NuGetAuditMode=all",
                     "-o",str(cls.root/"worker"))
-        cls.command("dotnet","publish",str(ROOT/"tools/OrchestrixCli/OrchestrixCli.csproj"),"-c","Release",
+        cls.command("dotnet","publish",str(ROOT/"tools/ConfluxorCli/ConfluxorCli.csproj"),"-c","Release",
                     "--no-self-contained","--disable-build-servers","-m:1","-p:NuGetAudit=true","-p:NuGetAuditMode=all",
                     "-o",str(cls.root/"cli"))
         cls.working = cls.root/"work"
@@ -151,13 +151,13 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
                         PUBLICATION="disabled",WORK_SOURCES=json.dumps([{"workspace":self.workspace,"connectionId":self.source,
                             "container":"team/release","kind":"synthetic","readers":[self.owner],"freshnessMinutes":60}]))
         env = {"HOME":str(self.root),"PATH":command_path,"DOTNET_CLI_TELEMETRY_OPTOUT":"1",
-               **{"ORCHESTRIX_MANAGEMENT_"+k:v for k,v in settings.items()}, **(engineering_env or {})}
+               **{"CONFLUXOR_MANAGEMENT_"+k:v for k,v in settings.items()}, **(engineering_env or {})}
         self.worker_log = (self.root/"worker.log").open("ab")
         self.addCleanup(self.worker_log.close)
-        launch = {"outcome": "starting", "optionalTelemetry": "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE" in env}
+        launch = {"outcome": "starting", "optionalTelemetry": "CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE" in env}
         self.worker_launches.append(launch)
         try:
-            self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"manage"],
+            self.worker = subprocess.Popen([self.tools["dotnet"],str(self.root/"worker/Confluxor.Worker.dll"),"manage"],
                                            cwd=self.root,env=env,stdin=subprocess.DEVNULL,stdout=self.worker_log,
                                            stderr=subprocess.STDOUT)
             self.owned_workers.append(self.worker)
@@ -279,7 +279,7 @@ END; $barrier$;
             conn.close()
 
     def cli(self,*args,untrusted=False):
-        cmd = [self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.wrong_ca if untrusted else self.tls_cert),"--origin",f"https://127.0.0.1:{self.web_port}",
+        cmd = [self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",str(self.wrong_ca if untrusted else self.tls_cert),"--origin",f"https://127.0.0.1:{self.web_port}",
                "--workspace",self.workspace,"--token-stdin","--json",*args]
         result = subprocess.run(cmd,input=self.jwt("owner")+"\n",text=True,capture_output=True,timeout=15,cwd=self.root,
                                 env={"HOME":str(self.root),"PATH":os.defpath})
@@ -299,7 +299,7 @@ END; $barrier$;
         original = {"workspace": self.workspace, "connectionId": self.source, "container": "team/release",
                     "kind": "synthetic", "readers": [self.owner], "freshnessMinutes": 60}
         source = dict(original, connectionId=connection, container=container)
-        env = {"ORCHESTRIX_MANAGEMENT_WORK_SOURCES": json.dumps([original, source])}
+        env = {"CONFLUXOR_MANAGEMENT_WORK_SOURCES": json.dumps([original, source])}
         catalog = dict(self.base_catalog, connection=connection, container=container)
         config = self.root / "engineering.json"
         prior = config.read_bytes()

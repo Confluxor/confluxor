@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const source = file => readFileSync(new URL('../../../src/Orchestrix.Persistence.PostgreSql/' + file, import.meta.url), 'utf8');
+const source = file => readFileSync(new URL('../../../src/Confluxor.Persistence.PostgreSql/' + file, import.meta.url), 'utf8');
 const sql = source('PostgreSqlPersonalProviderEvidence.cs').match(/db\.Command\("""\s+([\s\S]*?)\s+"""/)[1];
 const registrationSql = source('PostgreSqlOperationalDisclosure.cs').match(/db\.ScalarAsync\("""\s+(SELECT NOT EXISTS\(SELECT FROM unnest[\s\S]+?)\s+"""/)[1];
 const db = new PGlite();

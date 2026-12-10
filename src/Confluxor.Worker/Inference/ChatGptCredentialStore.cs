@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+
+namespace Confluxor.Worker.Inference;
+
+internal sealed class ChatGptCredentialStore
+{
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private readonly string root;
+    private readonly NativeInferenceRoute route;
+    private string SessionPath => Path.Combine(root, route.CredentialVariable + ".json");
+
+    internal ChatGptCredentialStore(string directory, NativeInferenceRoute route)
+    {
+        if (OperatingSystem.IsWindows() || !Path.IsPathFullyQualified(directory) || Path.GetFullPath(directory) != directory ||
+            route.Protocol != NativeInferenceRoute.ChatGpt) throw ChatGptRegistration.Invalid();
+        for (var d = new DirectoryInfo(directory); d != null; d = d.Parent)
+        {
+            if (!d.Exists || d.LinkTarget != null || (d.Attributes & FileAttributes.ReparsePoint) != 0) throw ChatGptRegistration.Invalid();
+            var mode = File.GetUnixFileMode(d.FullName);
+            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 && (mode & UnixFileMode.StickyBit) == 0)
+                throw ChatGptRegistration.Invalid();
+        }
+        if (File.GetUnixFileMode(directory) != (PrivateFile | UnixFileMode.UserExecute)) throw ChatGptRegistration.Invalid();
+        this.root = directory;
+        this.route = route;
+    }
+
+    internal string? Credential()
+    {
+        var session = ReadSession();
+        return session == null ? null : JsonSerializer.Serialize(new { provider = route.Id, endpoint = route.Endpoint.AbsoluteUri,
+            model = route.Model, authentication = route.Authentication, token = session.AccessToken, expiresAt = session.ExpiresAt,
+            issuedClientId = session.IssuedClientId, grantedScopes = session.GrantedScopes });
+    }
+
+    internal ChatGptRegistration.Session? ReadSession()
+    {
+        if (!File.Exists(SessionPath)) return null;
+        var s = JsonSerializer.Deserialize<ChatGptRegistration.Session>(Read(SessionPath, 65536), QualifiedGateway.Json);
+        return s?.Provider == route.Id && s.Model == route.Model ? s : throw ChatGptRegistration.Invalid();
+    }
+
+    internal void Replace(ChatGptRegistration.Session session)
+    {
+        if (session.Model != route.Model || session.Provider != route.Id) throw ChatGptRegistration.Invalid();
+        var current = ReadSession();
+        if (current != null && (session.IssuedClientId != current.IssuedClientId || session.Subject != current.Subject ||
+            session.HostId != current.HostId)) throw ChatGptRegistration.Invalid();
+        Write(SessionPath, JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json), current != null);
+    }
+
+    private byte[] Read(string path, int limit)
+    {
+        var f = new FileInfo(path);
+        if (OperatingSystem.IsWindows() || f.LinkTarget != null || (f.Attributes & FileAttributes.ReparsePoint) != 0 ||
+            File.GetUnixFileMode(path) != PrivateFile) throw ChatGptRegistration.Invalid();
+        using var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (reader.Length <= 0 || reader.Length > limit) throw ChatGptRegistration.Invalid();
+        byte[] data = new byte[(int)reader.Length];
+        reader.ReadExactly(data);
+        if (reader.ReadByte() != -1) throw ChatGptRegistration.Invalid();
+        return data;
+    }
+
+    private void Write(string path, byte[] data, bool replace)
+    {
+        if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
+        string temporary = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (var output = new FileStream(temporary, new FileStreamOptions { Mode = FileMode.CreateNew,
+                Access = FileAccess.Write, Share = FileShare.None, UnixCreateMode = PrivateFile }))
+            {
+                output.Write(data);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, path, replace);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    internal static async Task<int> Run(string action, string directory, string id, string model)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
+            var r = new NativeInferenceRoute(id, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
+            r.Validate();
+            var store = new ChatGptCredentialStore(directory, r);
+            var lockPath = Path.Combine(directory, ".registration.lock");
+            if (new FileInfo(lockPath).LinkTarget != null) throw ChatGptRegistration.Invalid();
+            using var exclusive = new FileStream(lockPath, new FileStreamOptions { Mode = FileMode.OpenOrCreate,
+                Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = PrivateFile });
+            var hostPath = Path.Combine(directory, "host.json");
+            if (!File.Exists(hostPath)) store.Write(hostPath, JsonSerializer.SerializeToUtf8Bytes("urn:uuid:" + Guid.NewGuid().ToString("D")), false);
+            var host = JsonSerializer.Deserialize<string>(store.Read(hostPath, 128)) ?? throw ChatGptRegistration.Invalid();
+            var prior = store.ReadSession();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            string pending = store.SessionPath + ".refresh-pending";
+            if (action == "provider-refresh")
+            {
+                if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
+                // If the process dies after a rotated grant is issued, a later refresh must not replay the old secret.
+                store.Write(pending, "pending"u8.ToArray(), false);
+                var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior);
+                store.Replace(await refresh.RefreshAsync(deadline.Token));
+            }
+            else store.Replace(await Interactive(r, host, prior, deadline.Token));
+            File.Delete(pending);
+            Console.WriteLine("Saved scoped subscription credentials in the operator credential directory.");
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or
+            CryptographicException or JsonException or ArgumentException or InvalidOperationException or FormatException or
+            KeyNotFoundException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            Console.Error.WriteLine("Subscription credential operation failed. Check the private directory, browser consent and grant validity.");
+            return 1;
+        }
+    }
+
+    private static async Task<ChatGptRegistration.Session> Interactive(NativeInferenceRoute route, string host,
+        ChatGptRegistration.Session? prior, CancellationToken token)
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
+        builder.Configuration.Sources.Clear();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Listen(IPAddress.Loopback, 0);
+            options.Limits.MaxRequestBodySize = 0;
+            options.Limits.MaxRequestLineSize = 8192;
+        });
+        await using var listener = builder.Build();
+        var returned = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Uri? callback = null;
+        listener.MapGet("/auth/callback", async (HttpContext context) =>
+        {
+            if (callback == null || context.Request.Host.Value != callback.Authority ||
+                context.Connection.RemoteIpAddress == null || !IPAddress.IsLoopback(context.Connection.RemoteIpAddress))
+            { context.Response.StatusCode = 400; return; }
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            context.Response.Headers["Content-Security-Policy"] = "default-src 'none'";
+            await context.Response.WriteAsync("Return to Confluxor to see whether sign-in completed.");
+            returned.TrySetResult(new Uri(callback.AbsoluteUri + context.Request.QueryString.Value));
+        });
+        await listener.StartAsync(token);
+        callback = new Uri(new Uri(listener.Urls.Single()), "/auth/callback");
+        var attempt = new ChatGptRegistration(route, callback, host, prior);
+        using var browser = Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true });
+        var redirect = await returned.Task.WaitAsync(token);
+        await listener.StopAsync(token);
+        return await attempt.CompleteAsync(redirect, token);
+    }
+}

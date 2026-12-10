@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1' && !process.argv.includes('--list')) {
+if (process.env.CONFLUXOR_V061_OWNER_NATIVE !== '1' && !process.argv.includes('--list')) {
   throw new Error('Run browser workloads through verify-owner-native.sh in a normal native terminal.');
 }
 

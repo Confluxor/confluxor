@@ -1,6 +1,6 @@
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
 
 var workspace = Guid.NewGuid();
 var actor = Guid.NewGuid();

@@ -41,14 +41,14 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         if result.returncode:
             raise pilot.HELPERS.diag.FixtureCommandFailure("dotnet", 0, result.returncode, result.stdout)
 
-    fixture_source = "tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"
+    fixture_source = "tests/Confluxor.Workflows.Tests/WorkflowFixtures.cs"
     journey_source = "tests/independent/pilot/T07PostgreSqlJourney.cs"
 
     @classmethod
     def build_journey(cls, source_root, driver, label, *sources):
         driver.mkdir(mode=0o700)
         project = driver / "Journey.csproj"
-        worker = source_root / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+        worker = source_root / "src/Confluxor.Worker/Confluxor.Worker.csproj"
         if not sources:
             sources = (source_root / cls.fixture_source, source_root / cls.journey_source)
         source_items = "".join(f'<Compile Include="{escape(str(path))}" />' for path in sources)
@@ -62,8 +62,8 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         cls.build_artifact(label, "build", str(project), "--disable-build-servers", "-m:1")
         result = driver / "bin/Debug/net10.0/Journey.dll"
         for path in (*sources, result,
-                     result.with_name("Orchestrix.Core.dll"), result.with_name("Orchestrix.Persistence.PostgreSql.dll"),
-                     result.with_name("Orchestrix.Worker.dll"), result.with_suffix(".runtimeconfig.json")):
+                     result.with_name("Confluxor.Core.dll"), result.with_name("Confluxor.Persistence.PostgreSql.dll"),
+                     result.with_name("Confluxor.Worker.dll"), result.with_suffix(".runtimeconfig.json")):
             print(f"{label} {path.name} SHA-256 {archive.digest(path)}", flush=True)
         return result
 
@@ -89,12 +89,12 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         historical_journey = (previous / cls.journey_source).read_text()
         if historical_journey.count(context) != 1:
             raise ValueError("Could not extract the exact pinned historical snapshot serializer.")
-        serializer.write_text("using System.Text.Json.Serialization;\nusing Orchestrix.Core.Scheduling;\n" + context + "\n")
+        serializer.write_text("using System.Text.Json.Serialization;\nusing Confluxor.Core.Scheduling;\n" + context + "\n")
         capture_source = pilot.ROOT / "tests/independent/pilot/T07HistoricalSnapshot.cs"
         cls.historical_dll = cls.build_journey(previous, cls.root / "historical-reader",
                                                "pinned V05 historical snapshot", capture_source, serializer)
         operations = cls.root / "database-operations"
-        cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
+        cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/ConfluxorHost/DatabaseOperations.cs"),
                     "-c", "Release", "--no-self-contained", "--disable-build-servers",
                     "-o", str(operations))
         cls.database_operations = operations / "DatabaseOperations.dll"
@@ -118,8 +118,8 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
             connection["port"] = self.port
         config = self.root / "upgrade.json"
         config.write_text(json.dumps(cfg))
-        migration_env = {**self.env, "ORCHESTRIX_SECRET_TEST_MIGRATION": migrator_password}
-        runtime_env = {**self.env, "ORCHESTRIX_SECRET_TEST_RUNTIME": self.password}
+        migration_env = {**self.env, "CONFLUXOR_SECRET_TEST_MIGRATION": migrator_password}
+        runtime_env = {**self.env, "CONFLUXOR_SECRET_TEST_RUNTIME": self.password}
         applied = self.command("dotnet", str(self.database_operations), "migrate", str(config), "apply",
                                "--environment", "test", "--allow-migration", env=migration_env)
         self.assertEqual([1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035], [row["Id"] for row in json.loads(applied.stdout)["committed"]])

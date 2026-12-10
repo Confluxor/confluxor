@@ -14,7 +14,7 @@ def main():
     if sys.platform != "darwin" or platform.machine() != "arm64" or int(platform.mac_ver()[0].split(".")[0]) < 27:
         sys.exit("Requires macOS 27+ arm64 and an installed FoundationModels SDK")
     subprocess.run(["xcode-select", "-p"], check=True, stdout=subprocess.DEVNULL)
-    with tempfile.TemporaryDirectory(prefix="orchestrix-apple-verify-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="confluxor-apple-verify-") as temporary:
         scratch = Path(temporary)
         helper = scratch / "helper"
         subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library", "-target", "arm64-apple-macos27.0",

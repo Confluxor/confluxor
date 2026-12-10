@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
-    <ProjectReference Include="../../../tools/OrchestrixCli/OrchestrixCli.csproj" />
+    <ProjectReference Include="../../../src/Confluxor.Core/Confluxor.Core.csproj" />
+    <ProjectReference Include="../../../tools/ConfluxorCli/ConfluxorCli.csproj" />
   </ItemGroup>
 </Project>

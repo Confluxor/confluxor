@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 // Verify the adapter's dependency query with the migration-granted runtime permissions.
 export async function checkMutationDependencies(db) {
-    const code = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingMutations.cs', 'utf8');
+    const code = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlSchedulingMutations.cs', 'utf8');
     const sql = [...code.matchAll(/"""([\s\S]*?)"""/g)].map(m => m[1].trim());
     const select = sql.find(s => s.startsWith('WITH relevant AS'));
     const outside = sql.find(s => s.startsWith('SELECT account_id,sum'));
@@ -60,7 +60,7 @@ export async function checkMutationDependencies(db) {
         assert.equal((await register([uuid(50)],true,null,null)).find(r=>r.job_id===uuid(25)).work_reference,waiter);
         assert.deepEqual(await register([uuid(50)],false,null,null), []);
         // Account and allowance selection must keep (workspace, member) pairs intact.
-        const storage = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs', 'utf8');
+        const storage = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlSchedulingStorage.cs', 'utf8');
         const accountSql = storage.match(/const string accountRows = """([\s\S]*?)""";/)[1] +
             storage.match(/db.Command\(accountRows \+ "( WHERE account_id [^"]+)"/)[1];
         const creditSql = storage.match(/const string creditRows = "([^"]+)"/)[1] + ' ' +

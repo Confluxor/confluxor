@@ -1,6 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 if (!OperatingSystem.IsWindows() || args.Length != 1 || !Path.IsPathFullyQualified(args[0]))
 {

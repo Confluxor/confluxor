@@ -25,8 +25,8 @@ class OperationsEvaluation:
             os.fchmod(stream.fileno(), 0o600)
             stream.write(json.dumps(dict(version=1, deployment=deployment, workspace=app.workspace,
                 rules=[dict(rule=self.rule, version=1, policySha256=pin, drift=drift) for drift in (False, True)])).encode())
-        self.settings = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_FILE": str(path),
-                         "ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_SHA256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        self.settings = {"CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_FILE": str(path),
+                         "CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_SHA256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
     def produce(self, action):
         return self.app.command("dotnet", str(self.app.seed), "installation-evaluation", *self.app.seed_args,

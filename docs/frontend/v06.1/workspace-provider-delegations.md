@@ -44,9 +44,9 @@ workspace overview. The equivalent headless commands work after selecting
 the workspace.
 
 ```text
-orchestrix workspace provider-delegation PRINCIPAL
-orchestrix workspace change-provider-delegation OPERATION PRINCIPAL EXPECTED_REVISION GRANT_SHA256 active|withdrawn [EXPIRES_UTC]
-orchestrix workspace delegated-providers
+confluxor workspace provider-delegation PRINCIPAL
+confluxor workspace change-provider-delegation OPERATION PRINCIPAL EXPECTED_REVISION GRANT_SHA256 active|withdrawn [EXPIRES_UTC]
+confluxor workspace delegated-providers
 ```
 
 Use the exact operation and complete original command when retrying an

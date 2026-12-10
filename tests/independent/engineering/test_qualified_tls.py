@@ -18,7 +18,7 @@ spec.loader.exec_module(fixture)
 
 class QualifiedHttpsProfiles(unittest.TestCase):
     def test_stock_https_four_profiles(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-https-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="confluxor-https-") as temporary:
             self.root = Path(temporary).resolve()
             tools = {name: shutil.which(name) for name in ("git", "openssl", "dotnet")}
             self.assertTrue(all(tools.values()), "Git, OpenSSL and the .NET 10 SDK are required.")
@@ -27,10 +27,10 @@ class QualifiedHttpsProfiles(unittest.TestCase):
             self.function = "in_window_" + uuid.uuid4().hex[:10]
             before = f"def {self.function}(value, lower, upper):\n    return lower < value < upper\n"
             self.after = before.replace("lower <", "lower <=")
-            project = ROOT / "tests/Orchestrix.Workflows.Tests"
+            project = ROOT / "tests/Confluxor.Workflows.Tests"
             subprocess.run([tools["dotnet"], "build", str(project), "-m:1", "--nologo"], cwd=ROOT, check=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150)
-            binary = project / "bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll"
+            binary = project / "bin/Debug/net10.0/Confluxor.Workflows.Tests.dll"
             isolated = {"PATH":os.defpath, "HOME":str(self.root), "GIT_CONFIG_GLOBAL":os.devnull,
                         "GIT_CONFIG_NOSYSTEM":"1", "GIT_ALLOW_PROTOCOL":"file", "DOTNET_CLI_TELEMETRY_OPTOUT":"1"}
             def git(*args):
@@ -58,10 +58,10 @@ class QualifiedHttpsProfiles(unittest.TestCase):
                 endpoints = [json.loads(base64.b64decode(json.loads(Path(path).read_text())["payload"]))["endpoint"]
                              for path in json.loads(catalog.read_text())["gateways"]["evidenceFiles"]]
                 self.assertEqual(len(endpoints), len(set(endpoints)))
-                probe = os.environ.get("ORCHESTRIX_TEST_TELEMETRY_PROBE")
+                probe = os.environ.get("CONFLUXOR_TEST_TELEMETRY_PROBE")
                 arguments = ["--qualified-telemetry", probe] if probe in ("on", "off") else ["--qualified-https"]
                 result = subprocess.run([tools["dotnet"], str(binary), *arguments, str(catalog),
-                    env["ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"], ",".join(endpoints)], env={**isolated, **env},
+                    env["CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"], ",".join(endpoints)], env={**isolated, **env},
                     cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=80)
                 self.assertEqual(0, result.returncode, result.stderr)
                 if probe in ("on", "off"):

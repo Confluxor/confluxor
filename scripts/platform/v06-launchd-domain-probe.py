@@ -22,7 +22,7 @@ def probe(domain, private, session_type=None):
     result["domainExit"] = scope.returncode
     if scope.returncode:
         return {**result, "status": "unavailable-domain"}
-    label = "org.orchestrix.domain-probe." + uuid.uuid4().hex
+    label = "org.confluxor.domain-probe." + uuid.uuid4().hex
     job = f"{target}/{label}"
     path, marker = (private / (label + suffix) for suffix in (".plist", ".ready"))
     settings = {
@@ -79,8 +79,8 @@ def main():
 def lifecycle(domain, session):
     fixture = Path(__file__).resolve().parents[2] / "tests/independent/deployment/launchd-lifecycle.py"
     result = subprocess.run([sys.executable, "-I", "-B", str(fixture)],
-                            env={**os.environ, "ORCHESTRIX_VERIFY_LAUNCHD_DOMAIN": domain,
-                                 "ORCHESTRIX_VERIFY_LAUNCHD_SESSION": session},
+                            env={**os.environ, "CONFLUXOR_VERIFY_LAUNCHD_DOMAIN": domain,
+                                 "CONFLUXOR_VERIFY_LAUNCHD_SESSION": session},
                             capture_output=True, text=True)
     lines = result.stdout.splitlines()
     observations = re.findall(r"(?m)^Launchd cleanup: removed; transitional observations=(\d{1,3})\.$", result.stdout)

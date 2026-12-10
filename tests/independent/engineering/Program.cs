@@ -1,8 +1,8 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 // Fixture provisions only synthetic prerequisites in an isolated loopback test database.
 // The worker process owns every engineering transition following task import.
@@ -53,7 +53,7 @@ if (args[0] == "query-budget")
             await store.ReadOperationalSnapshotAsync(rows, bytes, default);
             throw new Exception("Over-budget snapshot returned data.");
         }
-        catch (Orchestrix.Core.Observability.OperationalQueryCapacityException) { }
+        catch (Confluxor.Core.Observability.OperationalQueryCapacityException) { }
     }
     if (!await store.HasOperationalGrantAsync(workspace, admin, true, default) ||
         await store.HasOperationalGrantAsync(workspace, owner, true, default) ||

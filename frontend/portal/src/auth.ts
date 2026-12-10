@@ -34,14 +34,14 @@ export function callback() {
   if (!window.opener || url.pathname !== '/console/callback' || url.hash ||
     url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
     url.searchParams.has('error') || !code || code.length > 4096 || !state || !/^[\w-]{43}$/.test(state)) return false;
-  window.opener.postMessage({ kind: 'orchestrix-console-code', code, state }, location.origin);
+  window.opener.postMessage({ kind: 'confluxor-console-code', code, state }, location.origin);
   window.close();
   return true;
 }
 
 export function callbackCode(event: MessageEvent, origin: string, popup: Window, state: string) {
   const data = event.data;
-  return event.origin === origin && event.source === popup && data?.kind === 'orchestrix-console-code' &&
+  return event.origin === origin && event.source === popup && data?.kind === 'confluxor-console-code' &&
     data.state === state && typeof data.code === 'string' && data.code.length > 0 && data.code.length <= 4096
     ? data.code as string : null;
 }

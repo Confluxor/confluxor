@@ -136,14 +136,14 @@ class JoinedPilotRecovery(JoinedPilotRefusals):
         withdrawals.write_text(current)
         digest = archive.digest(withdrawals)
         withdrawals.write_text(stale)
-        recovery = {"ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256": digest}
+        recovery = {"CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256": digest}
         with self.assertRaisesRegex(AssertionError, "before readiness"):
             self.start_worker(engineering_env=recovery)
         self.assertIsNotNone(self.worker.poll())
         self.stop()
         withdrawals.write_text(current)
-        recovery.update(ORCHESTRIX_MANAGEMENT_ADMISSION="disabled",
-                        ORCHESTRIX_MANAGEMENT_DISPATCH="disabled", ORCHESTRIX_MANAGEMENT_PUBLICATION="disabled")
+        recovery.update(CONFLUXOR_MANAGEMENT_ADMISSION="disabled",
+                        CONFLUXOR_MANAGEMENT_DISPATCH="disabled", CONFLUXOR_MANAGEMENT_PUBLICATION="disabled")
         self.start_worker(engineering_env=recovery)
         workspace = f"/api/v1/workspaces/{self.workspace}"
         self.assertEqual(200, self.api("GET", workspace + "/membership", subject="admin")[0])

@@ -7,8 +7,8 @@ if (!packageEntry) throw new Error('Provide the vetted PostgreSQL 17 WASM module
 const { PGlite } = await import(pathToFileURL(packageEntry).href);
 const repo = new URL('../../../', import.meta.url);
 const source = (name) => readFile(new URL(name, repo), 'utf8');
-const persistence = await source('src/Orchestrix.Persistence.PostgreSql/PostgreSqlWorkspaceProviderDelegations.cs');
-const boundary = await source('src/Orchestrix.Persistence.PostgreSql/Migrations/PortableBoundarySql.cs');
+const persistence = await source('src/Confluxor.Persistence.PostgreSql/PostgreSqlWorkspaceProviderDelegations.cs');
+const boundary = await source('src/Confluxor.Persistence.PostgreSql/Migrations/PortableBoundarySql.cs');
 const find = (prefix) => [...persistence.matchAll(/"""\s*([\s\S]*?)\s*"""/gu)].find(([, sql]) => sql.startsWith(prefix))[1];
 const insert = find('INSERT INTO orchestration.workspace_provider_read_delegations');
 const latest = find('SELECT deployment_id,actor_id');

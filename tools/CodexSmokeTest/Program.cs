@@ -1,6 +1,6 @@
 using System.Globalization;
-using Orchestrix.Core;
-using Orchestrix.Providers.Codex;
+using Confluxor.Core;
+using Confluxor.Providers.Codex;
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, signal) =>

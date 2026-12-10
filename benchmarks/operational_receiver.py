@@ -68,9 +68,9 @@ class OperationalReceiver:
                             for scope in resource["scopeLogs"]:
                                 for event in scope["logRecords"]:
                                     attrs = {v["key"]:v["value"] for v in event["attributes"]}
-                                    if attrs["orchestrix.workspace"]["stringValue"] != receiver.workspace:
+                                    if attrs["confluxor.workspace"]["stringValue"] != receiver.workspace:
                                         raise ValueError("wrong workspace")
-                                    ids.append(int(attrs["orchestrix.event.sequence"]["stringValue"]))
+                                    ids.append(int(attrs["confluxor.event.sequence"]["stringValue"]))
                         with receiver.lock:
                             receiver.ids.update(ids)
                     elif self.path == "/v1/traces":

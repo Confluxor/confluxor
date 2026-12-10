@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Workflows;
 
 if (args is not [var docker, var socket, var config, var image]) return 2;
 var checks = ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("interrupt", ["/bin/sleep", "45"]);

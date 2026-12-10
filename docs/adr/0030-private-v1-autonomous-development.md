@@ -14,7 +14,7 @@ local entry point inventories protected changes while allowing standing-authoriz
 edits and rejecting immutable-file violations. Original strict governance code and
 remote workflow definitions remain unchanged and checksum-recorded. Remote CI
 verification workflows stay disabled, with state verified before integration.
-No profile setting is consumed by Orchestrix runtime or product publication policy.
+No profile setting is consumed by Confluxor runtime or product publication policy.
 
 At V1 pre-release restore `strict`, independently verify protected-test review and
 remote enforcement against the exact release candidate, and obtain explicit public

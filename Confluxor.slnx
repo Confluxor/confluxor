@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Confluxor.Context.LocalFiles/Confluxor.Context.LocalFiles.csproj" />
+    <Project Path="src/Confluxor.Core/Confluxor.Core.csproj" />
+    <Project Path="src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
+    <Project Path="src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj" />
+    <Project Path="src/Confluxor.Providers.OpenAICompatible/Confluxor.Providers.OpenAICompatible.csproj" />
+    <Project Path="src/Confluxor.Worker/Confluxor.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Confluxor.Context.Tests/Confluxor.Context.Tests.csproj" />
+    <Project Path="tests/Confluxor.ManagedTools.Tests/Confluxor.ManagedTools.Tests.csproj" />
+    <Project Path="tests/Confluxor.Persistence.Tests/Confluxor.Persistence.Tests.csproj" />
+    <Project Path="tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj" />
+    <Project Path="tests/Confluxor.Routing.Tests/Confluxor.Routing.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CodexProbe/CodexProbe.csproj" />
+    <Project Path="tools/CodexSmokeTest/CodexSmokeTest.csproj" />
+    <Project Path="tools/DatabaseMigrator/DatabaseMigrator.csproj" />
+    <Project Path="tools/ConfluxorCli/ConfluxorCli.csproj" />
+  </Folder>
+</Solution>

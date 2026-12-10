@@ -37,7 +37,7 @@ spec.loader.exec_module(module)
 
 
 def check_receiver_tls():
-    with tempfile.TemporaryDirectory(prefix="orchestrix-receiver-") as directory, ExitStack() as cleanup:
+    with tempfile.TemporaryDirectory(prefix="confluxor-receiver-") as directory, ExitStack() as cleanup:
         temp = Path(directory)
         case = unittest.TestCase()
         case.addCleanup = cleanup.callback
@@ -58,9 +58,9 @@ def check_receiver_tls():
             profile.update(export=dest, sampleSeconds=1)
             file = temp / "profile.json"
             file.write_text(json.dumps(profile))
-            subprocess.run(["dotnet", "run", "--project", "tests/Orchestrix.RuntimeTelemetry.Tests",
+            subprocess.run(["dotnet", "run", "--project", "tests/Confluxor.RuntimeTelemetry.Tests",
                 "-p:BuildInParallel=false","--","--receiver",str(file),expectation], cwd=root, check=True,
-                env={**os.environ,"ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN":receiver.key})
+                env={**os.environ,"CONFLUXOR_OBSERVABILITY_EXPORT_TOKEN":receiver.key})
             if expectation == "reject":
                 case.assertEqual((set(), 0, 0), receiver.current())
         case.assertEqual(({7}, 1, 1), receiver.current())
@@ -87,7 +87,7 @@ with Progress("qualified", order="off-first") as progress:
         with tempfile.TemporaryFile(mode="w+t") as errors:
             with subprocess.Popen([sys.executable, "-I", "-B", "-u", "-m", "unittest", "discover",
                     "-s", "tests/independent/engineering", "-p", "test_qualified_tls.py"], cwd=root,
-                    env={**os.environ, "ORCHESTRIX_TEST_TELEMETRY_PROBE":mode},
+                    env={**os.environ, "CONFLUXOR_TEST_TELEMETRY_PROBE":mode},
                     stdout=subprocess.PIPE, stderr=errors, text=True) as proc:
                 for line in proc.stdout:
                     if line.startswith("v04-profile "):

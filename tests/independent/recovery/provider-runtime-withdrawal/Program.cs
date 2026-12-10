@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Orchestrix.Core;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
 
 const string provider = "fixture";
 const string model = "fixture-model";

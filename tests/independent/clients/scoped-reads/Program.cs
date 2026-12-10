@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core.Scheduling;
 
 var now = DateTimeOffset.UtcNow;
 var workspace = Guid.NewGuid();

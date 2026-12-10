@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
-const code = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlWorkspaceRunReader.cs', 'utf8');
+const code = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlWorkspaceRunReader.cs', 'utf8');
 const [status, questions] = [...code.matchAll(/"""([\s\S]*?)"""/g)].map(match => match[1]);
 const id = number => '00000000-0000-0000-0000-' + String(number).padStart(12, '0');
 

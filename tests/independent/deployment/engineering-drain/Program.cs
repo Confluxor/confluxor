@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 await RunAsync(graceful: true);
 await RunAsync(graceful: false);
@@ -13,7 +13,7 @@ static async Task RunAsync(bool graceful)
     const int workers = 2;
     var storage = new BlockingProbe(workers);
     var workflow = new EngineeringWorkflowService(storage, null!, null!, null!, null!, TimeProvider.System);
-    var type = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.EngineeringPump", true)!;
+    var type = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.EngineeringPump", true)!;
     using var pump = (BackgroundService)Activator.CreateInstance(type, workflow, TimeSpan.FromMilliseconds(1), workers, null)!;
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     await pump.StartAsync(deadline.Token);

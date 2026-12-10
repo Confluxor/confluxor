@@ -1,8 +1,8 @@
 # Stock draft publication
 
 The Worker can compose a GitHub draft publisher when an operator explicitly
-sets both `ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_FILE` and
-`ORCHESTRIX_MANAGEMENT_GITHUB_PUBLICATION_SHA256`. Leave both absent to
+sets both `CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_FILE` and
+`CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_SHA256`. Leave both absent to
 disable the publisher. Only the durable production engineering composition
 accepts these settings. Offline and injected rehearsal publishers retain their
 own admission rules.

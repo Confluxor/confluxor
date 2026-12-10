@@ -97,7 +97,7 @@ def check_allocation(before, after):
 
 def fixture_env():
     return {key: value for key, value in os.environ.items()
-            if not key.upper().startswith(("PG", "ORCHESTRIX_SECRET_"))}
+            if not key.upper().startswith(("PG", "CONFLUXOR_SECRET_"))}
 
 
 def initialize(command, env):

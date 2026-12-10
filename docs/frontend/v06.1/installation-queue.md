@@ -1,6 +1,6 @@
 # Installation diagnostic queue
 
-The optional console shows the diagnostic queue under Installation administration at `/console/admin`. The equivalent CLI command is `orchestrix platform queue`. Both use `GET /api/v1/platform/queue` with a current linked human identity, token scope `platform:queue:read` and an active `installation.queue.read` grant. Installation authorization is independent of workspace membership and of the generic installation observability grant. The operator enrolls the grant through the existing installation activation procedure. [Installation grants](integrated-management.md#installation-reads)
+The optional console shows the diagnostic queue under Installation administration at `/console/admin`. The equivalent CLI command is `confluxor platform queue`. Both use `GET /api/v1/platform/queue` with a current linked human identity, token scope `platform:queue:read` and an active `installation.queue.read` grant. Installation authorization is independent of workspace membership and of the generic installation observability grant. The operator enrolls the grant through the existing installation activation procedure. [Installation grants](integrated-management.md#installation-reads)
 
 The request accepts no query or body. The no-store response contains only these version 1 fields.
 

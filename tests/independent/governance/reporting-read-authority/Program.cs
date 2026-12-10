@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 
 if (args is ["native", var lineage, var port])
 {

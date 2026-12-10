@@ -8,7 +8,7 @@ SCENARIO = r'''
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync("src/Orchestrix.Worker/Management/TeamPortal.cs", "utf8");
+const source = fs.readFileSync("src/Confluxor.Worker/Management/TeamPortal.cs", "utf8");
 const script = source.split('public const string Script = """\n')[1].split('\n        """;')[0];
 const nodes = new Map();
 const calls = [];

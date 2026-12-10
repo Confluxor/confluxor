@@ -159,7 +159,7 @@
     "reason": "Canonical native Mac mini, subscription-first, Codex and optional provider defaults are preserved.",
     "status": "unchanged"
   },
-  "docs/deployment/orchestrix-identifier-transition.md": {
+  "docs/deployment/confluxor-identifier-transition.md": {
     "reason": "The identifier transition guidance remains applicable to legacy and portable deployments; the pilot introduces no rename.",
     "status": "unchanged"
   },
@@ -331,7 +331,7 @@
     "reason": "Preserves P.2 portable database and mounted credential checkpoint.",
     "status": "historical"
   },
-  "docs/verification/orchestrix-foundation.md": {
+  "docs/verification/confluxor-foundation.md": {
     "reason": "Preserves the foundation before the coordinated rebrand.",
     "status": "historical"
   },

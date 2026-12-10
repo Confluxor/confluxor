@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Orchestrix.Providers.Codex.Tests" />
-    <ProjectReference Include="../../src/Orchestrix.Core/Orchestrix.Core.csproj" />
-    <ProjectReference Include="../../src/Orchestrix.Providers.Codex/Orchestrix.Providers.Codex.csproj" />
+    <InternalsVisibleTo Include="Confluxor.Providers.Codex.Tests" />
+    <ProjectReference Include="../../src/Confluxor.Core/Confluxor.Core.csproj" />
+    <ProjectReference Include="../../src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj" />
   </ItemGroup>
 </Project>

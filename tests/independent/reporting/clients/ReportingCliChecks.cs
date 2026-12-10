@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Cli;
+using Confluxor.Cli;
 var checks = 0;
 void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException(name); checks++; }
 var workspace = Guid.NewGuid(); var member = Guid.NewGuid(); var task = Guid.NewGuid(); var run = Guid.NewGuid();
@@ -30,7 +30,7 @@ Check(await client.ExecuteAsync(["report", "self", "2026-11-02"], true, true) ==
 handler.Reply = _ => (200, "{}");
 Check(await client.ExecuteAsync(["balance"], true, true) == 0, "existing execution client path independent");
 Check(await client.ExecuteAsync(["report", "task", task.ToString()], true, true) == 0 && handler.Requests.Last().Path.EndsWith($"/reports/tasks/{task}"), "authorised task drilldown route");
-var file = Path.Combine(Path.GetTempPath(), "orchestrix-outcome-" + Guid.NewGuid().ToString("N") + ".json");
+var file = Path.Combine(Path.GetTempPath(), "confluxor-outcome-" + Guid.NewGuid().ToString("N") + ".json");
 try
 {
     var operation = Guid.NewGuid(); var prior = Guid.NewGuid();

@@ -9,8 +9,8 @@ using System.Text;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 const string UserRoute = "/api/v1/identity";
 const string ServiceRoute = "/api/v1/service-identity";

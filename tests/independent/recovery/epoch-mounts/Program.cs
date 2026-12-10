@@ -2,9 +2,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
-var root = Directory.CreateTempSubdirectory("orchestrix-epochs-");
+var root = Directory.CreateTempSubdirectory("confluxor-epochs-");
 var cases = 0;
 const string scope = "identity:read";
 const string issuer = "https://issuer.invalid";
@@ -100,7 +100,7 @@ static byte[] Roots(CredentialEpochFence epoch)
 static ManagementIdentity Identity(CredentialEpochFence epoch)=>ManagementIdentity.LoadEpoch(EpochArtifactMount.Identity(epoch)!,epoch,null);
 static string Pin(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
 static string Encode(byte[] bytes)=>Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
-static void Set(string name,string? value)=>Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_"+name,value);
+static void Set(string name,string? value)=>Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_"+name,value);
 static bool Fails(Action operation)
 {
     try {operation();return false;}

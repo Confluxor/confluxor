@@ -395,7 +395,7 @@ class InstalledBenchmarkLifecycle(unittest.TestCase):
             EarlyExit.source_state = fixture.diag.source_state()
             EarlyExit.pg_version = "17.12"
             EarlyExit.worker_launches, EarlyExit.startup_failures, EarlyExit.owned_workers = [], [], []
-            exe = EarlyExit.root / "worker" / "Orchestrix.Worker.dll"
+            exe = EarlyExit.root / "worker" / "Confluxor.Worker.dll"
             exe.parent.mkdir()
             exe.write_text("print('Management service startup or shutdown failed [configuration].')\n"
                            "print('secret-worker-payload')\nraise SystemExit(17)\n")

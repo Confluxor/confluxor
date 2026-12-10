@@ -57,9 +57,9 @@ class JoinedMonetaryPilot(IntegratedPilot):
         path.write_text(json.dumps(catalog))
         credential = wire.digest((provider + "\n" + endpoint + "\n" + pin).encode())
         self.qualified_env = {
-            "ORCHESTRIX_MANAGEMENT_ENGINEERING_FILE": str(path),
-            "ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor),
-            "ORCHESTRIX_GATEWAY_TOKEN_" + credential: json.dumps(
+            "CONFLUXOR_MANAGEMENT_ENGINEERING_FILE": str(path),
+            "CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor),
+            "CONFLUXOR_GATEWAY_TOKEN_" + credential: json.dumps(
                 dict(provider=provider, endpoint=endpoint, certificateSha256=pin, token="token-" + provider)),
         }
         return {grant["role"]: grant for grant in catalog["gateways"]["runs"]}

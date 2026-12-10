@@ -3,9 +3,9 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Core.Observability;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Management;
 
 if (args is not [var phase, var port, var statePath] || !int.TryParse(port, out var databasePort))
     return 2;
@@ -111,7 +111,7 @@ async Task<(HttpStatusCode Code, GuardrailDecision? Decision)> Request(string ac
     message.Content = new ByteArrayContent(bytes);
     message.Content.Headers.ContentType = new("application/json");
     using var response = await client.SendAsync(message);
-    var diagnostic = response.Headers.TryGetValues("X-Orchestrix-Diagnostic", out var markers) &&
+    var diagnostic = response.Headers.TryGetValues("X-Confluxor-Diagnostic", out var markers) &&
         markers.SequenceEqual(["ready"]);
     Require(diagnostic == (action == "use" && response.IsSuccessStatusCode));
     return (response.StatusCode, response.IsSuccessStatusCode ?

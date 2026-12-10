@@ -12,7 +12,7 @@ from pathlib import Path
 MAXIMUM_BYTES = 65536
 REF = re.compile(r"ref:[a-z][a-z0-9-]{2,63}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
-IDENTITY = re.compile(r"orchestrix-[a-z][a-z0-9-]{1,31}\Z")
+IDENTITY = re.compile(r"confluxor-[a-z][a-z0-9-]{1,31}\Z")
 GATES = (
     ("production-composition", "platform-owner", "Implement and verify the production workflow catalog and trusted composition entry point."),
     ("remote-ingress", "platform-security-owner", "Verify remote ingress, exact host/callback binding and TLS on every hop; existing management is loopback-only."),
@@ -180,10 +180,10 @@ def render(plan: dict) -> dict:
         "adapter": plan["target"]["adapter"], "configurationSha256": hashlib.sha256(canonical).hexdigest(),
         "publicConfigurationValid": True, "deploymentReady": False,
         "networkCalls": 0, "credentialsResolved": 0, "mutations": 0,
-        "runtimeEnvironment": {"ORCHESTRIX_MANAGEMENT_ADMISSION": "disabled",
-                               "ORCHESTRIX_MANAGEMENT_DISPATCH": "disabled",
-                               "ORCHESTRIX_MANAGEMENT_PUBLICATION": "disabled",
-                               "ORCHESTRIX_MANAGEMENT_PORTAL": plan["publicConfiguration"]["portal"]},
+        "runtimeEnvironment": {"CONFLUXOR_MANAGEMENT_ADMISSION": "disabled",
+                               "CONFLUXOR_MANAGEMENT_DISPATCH": "disabled",
+                               "CONFLUXOR_MANAGEMENT_PUBLICATION": "disabled",
+                               "CONFLUXOR_MANAGEMENT_PORTAL": plan["publicConfiguration"]["portal"]},
         "unresolvedArtifactPins": sum(value["sha256"] is None for value in plan["artifacts"].values()),
         "migrationOrder": plan["migrationOrder"],
         "gates": [{"id": name, "ownerRole": owner, "state": "open", "requiredEvidence": evidence} for name, owner, evidence in GATES],

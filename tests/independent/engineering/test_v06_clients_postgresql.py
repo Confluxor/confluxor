@@ -33,8 +33,8 @@ class IntegratedClients(installed.InstalledEngineeringWorker):
             authorizationEndpoint=issuer+"authorize", tokenEndpoint=issuer+"token", clientId="fixture-cli",
             redirectUri=origin+"/team/callback", resourceParameter="resource", resource=installed.RESOURCE,
             scope=installed.SCOPES)))
-        self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_PORTAL":"team",
-            "ORCHESTRIX_MANAGEMENT_TEAM_PORTAL_FILE":str(registration)})
+        self.start_worker(engineering_env={"CONFLUXOR_MANAGEMENT_PORTAL":"team",
+            "CONFLUXOR_MANAGEMENT_TEAM_PORTAL_FILE":str(registration)})
         public = self.openssl("x509","-in",str(self.tls_cert),"-pubkey","-noout")
         der = self.openssl("pkey","-pubin","-outform","DER",data=public)
         request = dict(origin=origin, issuer=issuer, run=run, workspace=self.workspace,

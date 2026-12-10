@@ -3,10 +3,10 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Cli;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 
@@ -17,7 +17,7 @@ if (args is ["native", var lineage, var port])
 }
 
 const string route = "/api/v1/platform/workspaces/changes";
-const string grantVariable = "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE";
+const string grantVariable = "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE";
 var root = Directory.CreateTempSubdirectory("team-workspace-creation-");
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
 var deployment = Guid.NewGuid();

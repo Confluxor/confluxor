@@ -48,7 +48,7 @@ Future V06 trusted enforcement boundaries mediate every enabled effect and keep 
 
 Engineering execution separates the inference recipient, authentication, funding contract, hosting boundary, trusted verification and human publication. A qualified deployment can operate local-only, commercial-only or mixed. Its task/run grants select eligible routes. Only the personal reference strategy prefers subscriptions. [Decision and status](../adr/0036-engineering-recipients-and-funding.md) · [Source Build diagram](diagrams.md#v028-source-build-and-funding-boundaries)
 
-Orchestrix is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
+Confluxor is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 The [canonical context](../project-context.md) reconciles decisions and evidence.
 Deterministic quality verification, review and escalation are product boundaries:
@@ -66,14 +66,14 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 
 | Component | Current responsibility | Target direction |
 | --- | --- | --- |
-| [Core](../../src/Orchestrix.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
-| [Local context adapter](../../src/Orchestrix.Context.LocalFiles/) | The engineering worker ranks pinned Git documents and explicitly promoted summaries using Core contracts. | Native installed acceptance, live quality comparisons and optional external services have separate gates. |
+| [Core](../../src/Confluxor.Core/) | Registry, execution and capability contracts, static execution policy, deterministic budget preflight, explicit-provider coordination, optional persistence and B scheduling/accounting contracts | Provider-independent orchestration across verified mechanisms and routing |
+| [Local context adapter](../../src/Confluxor.Context.LocalFiles/) | The engineering worker ranks pinned Git documents and explicitly promoted summaries using Core contracts. | Native installed acceptance, live quality comparisons and optional external services have separate gates. |
 | [Provider adapters](providers.md) | Codex implements catalogue, health, quota and delegated execution. C drafts optional loopback chat. | Independent adapters for subscription-backed, API, cloud, local, remote self-hosted and custom backends |
-| [PostgreSQL adapter](../../src/Orchestrix.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and performance acceptance |
-| [Worker](../../src/Orchestrix.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
+| [PostgreSQL adapter](../../src/Confluxor.Persistence.PostgreSql/) | Purpose-bound Npgsql pools, legacy and portable migration catalogues, scoped persistence repositories and B atomic scheduling storage | External deployment and performance acceptance |
+| [Worker](../../src/Confluxor.Worker/) and [operator tools](../../tools/) | Worker heartbeat, configuration probe, explicit database migrator and standalone Codex diagnostics and smoke CLI | General task submission, management and deployment lifecycle |
 | [Host infrastructure](platform-portability.md#planned-infrastructure-boundaries) | OS and architecture detection, native path settings, purpose-bound environment, Keychain and mounted credential readers and provider-specific subprocess handling | Verified portable isolation, other credential stores and service management |
 
-The [composition probe](../../tools/OrchestrixHost/OrchestrixHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
+The [composition probe](../../tools/ConfluxorHost/ConfluxorHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
 
 Native macOS products opt into Network.framework at the outbound client boundary before network initialization. The Worker, CLI and migrator use published runtime settings. The portable host and database commands share startup composition. The backend remains outside Core. The qualified macOS gateway lets TLS finish processing pending records after raw socket closure. HTTP framing or authenticated TLS closure establishes response completion within the original request deadline. [ADR 0044](../adr/0044-macos-client-transport-initialization.md) · [Updated flows](diagrams.md#native-client-transport-and-recovery-admission)
 
@@ -178,7 +178,7 @@ Budget preflight exists today. Quota windows, usage credits and currency-denomin
 
 Windows SCM selects a private NTFS PostgreSQL runtime credential directory when database-backed management is enabled. The Worker selects the exact realm file and validates the handle before reading. PostgreSQL TLS, roles and lineage checks continue through the shared persistence adapter. Native installed evidence is pending. [Windows service boundary](../deployment/windows-native-qualification.md#database-backed-scm-follow-up)
 
-PostgreSQL owns durable execution state and evidence. Production and test have separate databases, roles and credentials. The legacy map remains active. An explicitly selected portable lineage supports default Orchestrix and custom identities on fresh PostgreSQL 17 databases. The target placements are local, remote, managed and containerised PostgreSQL. Remote connections require verified TLS and SCRAM. Plaintext is restricted to loopback profiles. The original migrator retains the loopback profile. The portable command consumes explicit connection and credential settings. Default/custom local portable PostgreSQL, TLS/SCRAM and failure-recovery acceptance is recorded; external target-network execution remains unverified. [Database security](database-security.md) · [Connection configuration](../configuration.md#postgresql)
+PostgreSQL owns durable execution state and evidence. Production and test have separate databases, roles and credentials. The legacy map remains active. An explicitly selected portable lineage supports default Confluxor and custom identities on fresh PostgreSQL 17 databases. The target placements are local, remote, managed and containerised PostgreSQL. Remote connections require verified TLS and SCRAM. Plaintext is restricted to loopback profiles. The original migrator retains the loopback profile. The portable command consumes explicit connection and credential settings. Default/custom local portable PostgreSQL, TLS/SCRAM and failure-recovery acceptance is recorded; external target-network execution remains unverified. [Database security](database-security.md) · [Connection configuration](../configuration.md#postgresql)
 
 Milestone A accepted migrations 1 and 2 on test, scoped repositories, idempotent writes, versioned transitions and atomic finalisation of local execution evidence and observed consumption. Provider dispatch lies outside the transaction. Quota observations append independently. Production remains unmigrated. [Milestone A implementation](../implementation/08-milestone-a.md) · [Acceptance evidence](../verification/milestone-a-final.md)
 
@@ -332,23 +332,23 @@ Generated Builds can bind a supplemental executable check. The Windows Worker se
 
 ```text
 .
-├── Orchestrix.slnx                 # Nine projects in the .NET solution
+├── Confluxor.slnx                 # Nine projects in the .NET solution
 ├── global.json                                  # Stable .NET 10 SDK selection
 ├── config/
 │   └── providers.json                           # Native macOS reference configuration example
 ├── src/
-│   ├── Orchestrix.Core/                       # Provider contracts, coordination and policy
-│   ├── Orchestrix.Persistence.PostgreSql/     # Npgsql repositories and immutable migrations
-│   ├── Orchestrix.Providers.Codex/            # Codex discovery and delegated execution
-│   └── Orchestrix.Worker/                     # Hosted heartbeat scaffold
+│   ├── Confluxor.Core/                       # Provider contracts, coordination and policy
+│   ├── Confluxor.Persistence.PostgreSql/     # Npgsql repositories and immutable migrations
+│   ├── Confluxor.Providers.Codex/            # Codex discovery and delegated execution
+│   └── Confluxor.Worker/                     # Hosted heartbeat scaffold
 ├── tools/
-│   ├── OrchestrixHost/                          # Typed configuration and startup probe
+│   ├── ConfluxorHost/                          # Typed configuration and startup probe
 │   ├── CodexProbe/                              # Developer protocol diagnostics
 │   ├── CodexSmokeTest/                          # Standalone provider smoke CLI
 │   └── DatabaseMigrator/                        # Versioned database migration CLI
 ├── tests/
-│   ├── Orchestrix.Providers.Codex.Tests/      # Application and provider fixture harness
-│   └── Orchestrix.Persistence.Tests/          # Offline and authorised live persistence checks
+│   ├── Confluxor.Providers.Codex.Tests/      # Application and provider fixture harness
+│   └── Confluxor.Persistence.Tests/          # Offline and authorised live persistence checks
 ├── scripts/
 │   └── postgresql/                              # Database runbooks, setup and acceptance tooling
 └── docs/

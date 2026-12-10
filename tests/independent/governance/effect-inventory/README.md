@@ -1,6 +1,6 @@
 # Compiled enforcement inventory
 
-Build the product assemblies in Release with portable PDBs. Run the inventory on the exact source checkout and all shipped Orchestrix assemblies, including the Worker and optional operator tools. The tool verifies the DLL/PDB relationship and each non-generated production source checksum. The input identifies compiled methods, native imports, IL offsets, typed call sites, delegate bindings, async state machines and possible virtual/interface implementations. It loads metadata for the selected adapters without starting them.
+Build the product assemblies in Release with portable PDBs. Run the inventory on the exact source checkout and all shipped Confluxor assemblies, including the Worker and optional operator tools. The tool verifies the DLL/PDB relationship and each non-generated production source checksum. The input identifies compiled methods, native imports, IL offsets, typed call sites, delegate bindings, async state machines and possible virtual/interface implementations. It loads metadata for the selected adapters without starting them.
 
 ```sh
 dotnet run --project tests/independent/governance/effect-inventory/EffectInventory.csproj -c Release -- SOURCE_CHECKOUT CALLS_JSON ASSEMBLY...

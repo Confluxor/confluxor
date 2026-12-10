@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const repository = new URL('../../../src/Orchestrix.Persistence.PostgreSql/', import.meta.url);
+const repository = new URL('../../../src/Confluxor.Persistence.PostgreSql/', import.meta.url);
 const read = path => readFileSync(new URL(path, repository), 'utf8');
 const projection = read('PostgreSqlInstallationEvaluation.cs').match(/db.Command\(\$"""([\s\S]+?)"""/)[1];
 const workspace = '10000000-0000-4000-8000-000000000001';

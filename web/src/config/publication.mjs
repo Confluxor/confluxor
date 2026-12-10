@@ -1,7 +1,7 @@
 import approvedArtifacts from "../content/release-artifacts.json" with { type: "json" };
 
 const productionOrigin = "https://confluxor.io";
-const repository = "https://github.com/mmeshref/orchestrix";
+const repository = "https://github.com/mmeshref/confluxor";
 const modes = {
   "private-preview": [
     "Private preview",

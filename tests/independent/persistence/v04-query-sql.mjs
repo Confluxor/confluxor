@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export async function checkOperationalQuerySql(db) {
-    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalSnapshot.cs','utf8');
+    const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlOperationalSnapshot.cs','utf8');
     const queries = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(match => match[1].trim());
     const sql = prefix => {
         const found = queries.filter(query => query.startsWith(prefix));

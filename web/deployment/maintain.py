@@ -18,10 +18,10 @@ from publish import AWS
 from readiness import readiness
 
 WEB = Path(__file__).resolve().parents[1]
-REPOSITORY = "mmeshref/orchestrix"
+REPOSITORY = "mmeshref/confluxor"
 API = "repos/" + REPOSITORY
 WORKFLOWS = ("website-qualify.yml", "website-publish.yml")
-DELIVERY_SHA = "098e580ba4294d516107f04d9ffa12d6c3c8f51b"
+DELIVERY_SHA = "90d473deeadf34a2859210c7aa979a27e437ddd4"
 SUBJECT_KEYS = ["repo", "actor_id", "event_name", "workflow_ref", "workflow_sha"]
 VARIABLES = ("CONTENT_BUCKET", "ARCHIVE_BUCKET", "DISTRIBUTION_ID", "DEPLOY_ROLE_ARN", "AWS_REGION")
 ISSUER = "token.actions.githubusercontent.com"

@@ -50,13 +50,13 @@ try {
     Invoke-Checked dotnet @('build', "$fixture/WindowsQueueChecks.csproj", '-m:1', '-c', 'Release',
         '--disable-build-servers')
     Invoke-Checked dotnet @("$fixture/bin/Release/net10.0/WindowsQueueChecks.dll", $StateParent)
-    $worker = 'src/Orchestrix.Worker/bin/Release/net10.0/Orchestrix.Worker.dll'
+    $worker = 'src/Confluxor.Worker/bin/Release/net10.0/Confluxor.Worker.dll'
     Get-FileHash -Algorithm SHA256 -LiteralPath $worker
     Invoke-Checked python @('-I','-B',"$fixture/windows-listener.py",'--arch',$Architecture,'--worker',$worker,
         '--parent',$StateParent,'--ca',$CaPem,'--pin',$Good,'--expired',$Expired,'--wrong-san',$WrongSan,
         '--client-only',$ClientOnly,'--key-denied',$KeyDenied)
     # The supervisor provisions this disposable service with admission, dispatch and publication disabled.
-    $name = 'OrchestrixV06Verification'
+    $name = 'ConfluxorV06Verification'
     $service = Get-Service -Name $name
     $serviceWorkerPath = (Resolve-Path -LiteralPath $ServiceWorker).Path
     $serviceDotnetPath = (Resolve-Path -LiteralPath $ServiceDotnet).Path
@@ -94,10 +94,10 @@ sys.exit(1)
         }
     }
     Write-Output 'Native SCM service identity, TLS readiness, stop and restart checks passed.'
-    $cli = 'tools/OrchestrixCli'
-    Invoke-Checked dotnet @('build', "$cli/OrchestrixCli.csproj", '-c', 'Release', '-m:1', '--disable-build-servers')
-    Get-FileHash -Algorithm SHA256 -LiteralPath "$cli/bin/Release/net10.0/OrchestrixCli.dll"
-    '' | & dotnet "$cli/bin/Release/net10.0/OrchestrixCli.dll" --origin https://127.0.0.1:8443 `
+    $cli = 'tools/ConfluxorCli'
+    Invoke-Checked dotnet @('build', "$cli/ConfluxorCli.csproj", '-c', 'Release', '-m:1', '--disable-build-servers')
+    Get-FileHash -Algorithm SHA256 -LiteralPath "$cli/bin/Release/net10.0/confluxor.dll"
+    '' | & dotnet "$cli/bin/Release/net10.0/confluxor.dll" --origin https://127.0.0.1:8443 `
         --workspace 00000000-0000-4000-8000-000000000001 --token-stdin --json candidate approve
     if ($LASTEXITCODE -ne 5) { throw 'Standalone CLI did not refuse noninteractive approval.' }
     Write-Output 'Native Windows queue, TLS, and standalone CLI checks completed.'

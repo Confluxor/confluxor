@@ -3,8 +3,8 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 internal static class ExportEpochHeaderChecks

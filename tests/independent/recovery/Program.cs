@@ -1,10 +1,10 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 
 static Guid Key(int family, int number) => new(number, checked((short)family), 1, new byte[8]);
 static ResourceKey Usd() => new(ResourceKind.MonetarySpend, "USD");
@@ -154,7 +154,7 @@ var lineage=PostgreSqlMigrationLineage.PortableV1;
 var options=new PostgreSqlConnectionOptions(migrator ? PostgreSqlConnectionPurpose.TestMigration : PostgreSqlConnectionPurpose.TestRuntime,
     PostgreSqlTlsMode.DisableOnLoopback,identity,lineage)
     { Host="127.0.0.1",Port=port,Database=identity.Test.Database,Username=migrator ? identity.Test.Migrator : identity.Test.Runtime,
-      ApplicationName="orchestrix-recovery-fixture"};
+      ApplicationName="confluxor-recovery-fixture"};
 await using var source=new PostgreSqlConnectionSource(options,password);
 if (migrator)
 {

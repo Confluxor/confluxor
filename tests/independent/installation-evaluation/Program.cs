@@ -5,10 +5,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
 var ct = timeout.Token;
@@ -47,9 +47,9 @@ try
     var approved = Write(enrollment, new { version = 1, deployment, workspace, rules = new[] {
         new InstallationEvaluationRule(policy, 1, pin, false), new InstallationEvaluationRule(policy, 1, pin, true)
     } });
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_FILE", enrollment);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_SHA256", approved);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_FILE", enrollment);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_SHA256", approved);
     var config = ManagementOperationalConfiguration.Read(name => name.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal)
         ? deployment.ToString("D") : null);
     using var telemetry = new RuntimeTelemetry(new(1, 1, 8, 16, 1, 1, deployment, null) { OperationsWorkspace = workspace },
@@ -149,8 +149,8 @@ try
 }
 finally
 {
-    foreach (var name in new[] { "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE",
-        "ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_FILE", "ORCHESTRIX_MANAGEMENT_INSTALLATION_EVALUATION_SHA256" })
+    foreach (var name in new[] { "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE",
+        "CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_FILE", "CONFLUXOR_MANAGEMENT_INSTALLATION_EVALUATION_SHA256" })
         Environment.SetEnvironmentVariable(name, null);
     root.Delete(recursive:true);
 }

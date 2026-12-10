@@ -19,7 +19,7 @@ from uuid import uuid4
 
 
 def run(binary, dist):
-    with tempfile.TemporaryDirectory(prefix="orchestrix-console-host-", dir="/private/tmp" if sys.platform == "darwin" else None) as workspace:
+    with tempfile.TemporaryDirectory(prefix="confluxor-console-host-", dir="/private/tmp" if sys.platform == "darwin" else None) as workspace:
         root = Path(workspace).resolve()
         state = root / "state"
         state.mkdir(mode=0o700)
@@ -49,7 +49,7 @@ def run(binary, dist):
 
         def controlled(settings, exercise):
             env = {"PATH": os.environ["PATH"], "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
-                   **{"ORCHESTRIX_MANAGEMENT_" + name: value for name, value in (base | settings).items()}}
+                   **{"CONFLUXOR_MANAGEMENT_" + name: value for name, value in (base | settings).items()}}
             with subprocess.Popen([shutil.which("dotnet"), str(binary), "manage"], cwd=root, env=env,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as worker:
                 try:

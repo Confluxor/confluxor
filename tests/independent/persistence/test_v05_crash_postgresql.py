@@ -91,7 +91,7 @@ class ProcessRecovery(fixture.DisposablePostgreSqlFixture, unittest.TestCase):
             self.assertEqual("boundary",self.marker(child))
             if action == "interrupted-claim":
                 result = self.sql("postgres", """
-                    SELECT count(*) FROM pg_stat_activity WHERE application_name='orchestrix-recovery-fixture'
+                    SELECT count(*) FROM pg_stat_activity WHERE application_name='confluxor-recovery-fixture'
                     AND datname='orchestrix_test' AND state='idle in transaction'
                     """)
                 self.assertEqual("1",result.stdout.strip())

@@ -35,7 +35,7 @@ PRODUCT_PATHS = [
 ]
 PROFILES = ("fast", "isolated", "baseline", "cross-browser", "security", "accessibility", "visual",
             "capture-visual", "headless", "native", "full", "integrated")
-OWNER_NATIVE = "ORCHESTRIX_V061_OWNER_NATIVE"
+OWNER_NATIVE = "CONFLUXOR_V061_OWNER_NATIVE"
 NATIVE_ONLY = "Browser execution is environmentally blocked in this sandbox. Run verify-owner-native.sh from a normal native terminal."
 NATIVE_BROWSER_ENGINES = ("chromium", "webkit")
 MANDATORY_BROWSER_PROJECTS = (*NATIVE_BROWSER_ENGINES, "mobile")
@@ -210,7 +210,7 @@ def disposable_backend(lane, env=None, *, integrated_revision=None):
         if not matches_integration(ROOT, integrated_revision):
             blocked_cases(name, selected, "The integrated Worker source changed before the journey.")
             return
-        env = dict(os.environ if env is None else env, ORCHESTRIX_V061_INTEGRATION_REVISION=integrated_revision)
+        env = dict(os.environ if env is None else env, CONFLUXOR_V061_INTEGRATION_REVISION=integrated_revision)
     elif git("diff", "--name-only", BASE, "HEAD", "--", *protected) or git("status", "--porcelain", "--", *protected):
         blocked_cases(name, selected, "Current protected backend tree differs from the exact baseline.")
         return
@@ -240,7 +240,7 @@ def static_proposal():
     if sha256(patch.read_bytes()).hexdigest() != entry["sha256"]:
         blocked("static-proposal", "Worker proposal digest differs from the reviewed input.")
         return
-    with tempfile.TemporaryDirectory(prefix="orchestrix-v061-static-") as directory:
+    with tempfile.TemporaryDirectory(prefix="confluxor-v061-static-") as directory:
         target = Path(directory).resolve()
         with tempfile.TemporaryFile() as archive:
             subprocess.run(["git", "archive", BASE], cwd=ROOT, stdout=archive, check=True)
@@ -254,10 +254,10 @@ def static_proposal():
             blocked("static-proposal", "Worker proposal post-image digest differs.")
             return
         worker = target / "published"
-        if step("static-build", ["dotnet", "publish", "src/Orchestrix.Worker/Orchestrix.Worker.csproj", "-c", "Release",
+        if step("static-build", ["dotnet", "publish", "src/Confluxor.Worker/Confluxor.Worker.csproj", "-c", "Release",
                                  "--no-self-contained", "--disable-build-servers", "-m:1", "-o", str(worker)], cwd=target):
             step("static-proposal", ["python3", "-I", "-B", "tools/static_host_check.py",
-                                     str(worker / "Orchestrix.Worker.dll"), str(PORTAL / "dist")])
+                                     str(worker / "Confluxor.Worker.dll"), str(PORTAL / "dist")])
 
 
 def test_summary(path, *, startup_blocked=False):
@@ -325,7 +325,7 @@ def browsers(profile, unavailable, *, label='browser', env=None):
         counts[label]["blocked"] += max(0, selected - counts[label]["selected"])
         counts[label]["selected"] = selected
         artifact(label + "JUnit", junit.name)
-    if passed and env.get("ORCHESTRIX_V061_INTEGRATION_REVISION"):
+    if passed and env.get("CONFLUXOR_V061_INTEGRATION_REVISION"):
         try:
             require_exact(browser_list(log), browser_junit(junit))
         except (OSError, ValueError, KeyError, etree.ParseError) as error:
@@ -365,7 +365,7 @@ def native(env, install_browsers, integrated_revision=None):
         return run_native(env, install_browsers, integrated_revision)
     # Firefox on macOS needs a canonical profile path and isolated application data.
     # The same private paths must reach discovery, engine probes and functional tests.
-    with tempfile.TemporaryDirectory(prefix="orchestrix-portal-browsers-") as directory:
+    with tempfile.TemporaryDirectory(prefix="confluxor-portal-browsers-") as directory:
         root = Path(directory).resolve(strict=True)
         for name in ("app", "cache"):
             (root / name).mkdir(mode=0o700)
@@ -421,12 +421,12 @@ def run_native(env, install_browsers, integrated_revision=None):
         blocked_cases("baseline", backend_case_count("baseline", integrated_revision), "PostgreSQL prerequisite unavailable.")
         blocked_cases("headless", backend_case_count("headless", integrated_revision), "PostgreSQL prerequisite unavailable.")
     if integrated_revision:
-        with tempfile.TemporaryDirectory(prefix="orchestrix-integrated-worker-") as directory:
+        with tempfile.TemporaryDirectory(prefix="confluxor-integrated-worker-") as directory:
             if matches_integration(ROOT, integrated_revision) and step("integrated-worker-build",
-                    ["dotnet", "publish", "src/Orchestrix.Worker/Orchestrix.Worker.csproj", "-c", "Release",
+                    ["dotnet", "publish", "src/Confluxor.Worker/Confluxor.Worker.csproj", "-c", "Release",
                      "--no-self-contained", "--disable-build-servers", "-m:1", "-o", directory], env, cwd=ROOT):
                 step("integrated-static-host", ["python3", "-I", "-B", "tools/static_host_check.py",
-                     str(Path(directory) / "Orchestrix.Worker.dll"), str(PORTAL / "dist")], env)
+                     str(Path(directory) / "Confluxor.Worker.dll"), str(PORTAL / "dist")], env)
             elif "integrated-worker-build" not in steps:
                 blocked("integrated-worker-build", "Source identity changed.")
     else:
@@ -488,8 +488,8 @@ def report(profile, revision, backend):
             native_expected = expected.get("registeredNative", {})
             registered = registered_native_passes(ROOT, revision, native_expected)
             affected = affected_native_passes(ROOT, revision, native_expected,
-                os.environ.get("ORCHESTRIX_V061_AFFECTED_EVIDENCE"),
-                os.environ.get("ORCHESTRIX_V061_AFFECTED_EVIDENCE_SHA256"))
+                os.environ.get("CONFLUXOR_V061_AFFECTED_EVIDENCE"),
+                os.environ.get("CONFLUXOR_V061_AFFECTED_EVIDENCE_SHA256"))
             passed["registeredNative"] = Counter(registered) | Counter(affected)
             results["registeredNativeCases"] = dict(registered)
             results["affectedNativeCases"] = dict(affected)
@@ -512,8 +512,8 @@ def report(profile, revision, backend):
                 if steps.get(name, {}).get("status") != "failed":
                     blocked(name, "One or more required cases lack a passing result.")
     (EVIDENCE / "acceptance.json").write_text(json.dumps(results, indent=2) + "\n")
-    lines = ["<!doctype html><html lang='en'><meta charset='utf-8'><title>Orchestrix frontend acceptance</title>",
-             "<h1>Orchestrix frontend acceptance</h1>", f"<p>{escape(profile)} · {escape(revision)}</p>",
+    lines = ["<!doctype html><html lang='en'><meta charset='utf-8'><title>Confluxor frontend acceptance</title>",
+             "<h1>Confluxor frontend acceptance</h1>", f"<p>{escape(profile)} · {escape(revision)}</p>",
              f"<p>Backend {escape(backend)} · Working tree {'changed' if results['workingTreeDirty'] else 'clean'}</p>",
              "<h2>Checks</h2><ul>"]
     for key, value in steps.items():
@@ -571,7 +571,7 @@ def main():
     for target in ("unit.xml", "browser.xml", "assets.json"):
         (EVIDENCE / target).unlink(missing_ok=True)
     env = dict(os.environ)
-    env.pop("ORCHESTRIX_V061_INTEGRATION_REVISION", None)
+    env.pop("CONFLUXOR_V061_INTEGRATION_REVISION", None)
     env.setdefault("npm_config_cache", str(PORTAL / "evidence/npm-cache"))
     if not step("dependency-restore", ["npm", "ci", "--ignore-scripts", "--no-audit"], env):
         return report(profile, revision, args.backend_revision)
@@ -606,7 +606,7 @@ def main():
     if built and profile == "native":
         native(env, args.install_browsers)
     if built and profile == "integrated":
-        env["ORCHESTRIX_V061_INTEGRATION_REVISION"] = revision
+        env["CONFLUXOR_V061_INTEGRATION_REVISION"] = revision
         step("all-browser-cases", ["npm", "run", "browser", "--", "--list", "--reporter=list",
                                    *MANDATORY_BROWSER_ARGS], env)
         native(env, args.install_browsers, revision)

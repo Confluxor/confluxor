@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export async function checkEngineeringReadSql(db) {
-    const source = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlEngineeringSchedulingReads.cs', 'utf8');
+    const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlEngineeringSchedulingReads.cs', 'utf8');
     const [prefixSql, receiptSql] = [...source.matchAll(/"""([\s\S]*?)"""/g)].map(m => m[1].trim());
     const id = n => '04120000-0000-4000-8000-' + String(n).padStart(12, '0');
     const key = n => id(n).replaceAll('-', '');

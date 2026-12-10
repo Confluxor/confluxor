@@ -1,8 +1,8 @@
-#:project ../src/Orchestrix.Worker/Orchestrix.Worker.csproj
+#:project ../src/Confluxor.Worker/Confluxor.Worker.csproj
 
 using System.Diagnostics;
 using System.Globalization;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 if (OperatingSystem.IsWindows())
 {
@@ -34,7 +34,7 @@ foreach (var capacity in new[] { 32, 256 })
     // Sample zero warms the same code paths in a separate disposable directory.
     for (var sample = 0; sample <= samples; sample++)
     {
-        var path = Path.Combine(scratch.FullName, "orchestrix-h-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(scratch.FullName, "confluxor-h-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path, privateMode);
         try
         {

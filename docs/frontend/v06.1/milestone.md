@@ -4,7 +4,7 @@ The owner's 9 December 2026 scope amendment requires Admin to verify current cre
 
 The owner-approved compressed portal limits are 105,000 bytes initially and 150,000 bytes in total. Apply the exact executable threshold change through the protected procedure. Keep functional pagination, bounded requests and the static asset limits. The owner withdrew the dedicated portal and system controlled-performance gates on 9 December 2026. [Scope and deferrals](../../../ROADMAP.md#post-v1-backlog)
 
-Deliver one optional Orchestrix portal with Admin and User modes. Keep one authoritative backend and a complete headless workflow. Preserve the subscription-first native reference option and support personal installation with optional team expansion.
+Deliver one optional Confluxor portal with Admin and User modes. Keep one authoritative backend and a complete headless workflow. Preserve the subscription-first native reference option and support personal installation with optional team expansion.
 
 1. Select the independently accepted V06 revision and review the [backend contract inventory](backend-contracts.md). Resolve each missing authority and lifecycle contract with separate integration evidence.
 2. Preserve each original functional and security predicate across both modes, the CLI, APIs and validated declarative configuration. Independently verify tenant isolation, immediate withdrawal, replay protection and exact approval. Cover role-specific navigation and denial without trusting the browser.

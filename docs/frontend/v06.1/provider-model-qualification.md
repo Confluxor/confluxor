@@ -1,8 +1,8 @@
 # Independent model qualification
 
 For an installed signed gateway, an installation can require a separately approved model review
-before dispatch. Set `ORCHESTRIX_MANAGEMENT_MODEL_QUALIFICATIONS_FILE` to the absolute path of the
-trusted declaration and `ORCHESTRIX_MANAGEMENT_MODEL_QUALIFICATIONS_SHA256` to its lowercase
+before dispatch. Set `CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_FILE` to the absolute path of the
+trusted declaration and `CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_SHA256` to its lowercase
 SHA-256. Keep the approval pin and the reviewed evidence under the installation's independent
 qualification custody. Approval and renewal use that operator-owned declaration, independently of
 the catalogue metadata and engineering generation selection.

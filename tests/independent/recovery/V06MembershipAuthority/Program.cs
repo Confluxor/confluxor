@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core.Scheduling;
 
 var workspace = Guid.NewGuid();
 var otherWorkspace = Guid.NewGuid();

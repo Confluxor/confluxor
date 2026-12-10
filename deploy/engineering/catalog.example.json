@@ -5,7 +5,7 @@
   "connection": "f32d96f6-33ee-4f68-9ace-55b0cbddcbe1",
   "container": "team/release",
   "repository": "release",
-  "bareRepository": "/srv/orchestrix/rehearsal/objects.git",
+  "bareRepository": "/srv/confluxor/rehearsal/objects.git",
   "gitExecutable": "/usr/bin/git",
   "baseRevision": "1111111111111111111111111111111111111111",
   "readPaths": ["src/settings.json"],
@@ -14,5 +14,5 @@
   "jsonCheckPath": "src/settings.json",
   "jsonCheckProperty": "mode",
   "jsonCheckExpected": "stable",
-  "outputDirectory": "/srv/orchestrix/rehearsal/outcomes"
+  "outputDirectory": "/srv/confluxor/rehearsal/outcomes"
 }

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-Orchestrator.Worker-864384cc-f8e8-4ba0-a614-6bca60a9b1b2</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Confluxor.Context.LocalFiles/Confluxor.Context.LocalFiles.csproj" />
+    <ProjectReference Include="../Confluxor.Providers.OpenAICompatible/Confluxor.Providers.OpenAICompatible.csproj" />
+    <ProjectReference Include="../Confluxor.Core/Confluxor.Core.csproj" />
+    <ProjectReference Include="../Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj" />
+    <ProjectReference Include="../Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
+    <InternalsVisibleTo Include="Confluxor.Workflows.Tests" />
+    <InternalsVisibleTo Include="Confluxor.WorkSources.Tests" />
+    <InternalsVisibleTo Include="Confluxor.RuntimeTelemetry.Tests" />
+    <EmbeddedResource Include="Workflows/git-supervisor.py" LogicalName="Confluxor.GitSupervisor" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+  </ItemGroup>
+</Project>

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from development import PRIVATE, profile
 
 
-REPOSITORY = "mmeshref/orchestrix"
+REPOSITORY = "mmeshref/confluxor"
 MAIN = "refs/heads/main"
 VERIFY_WORKFLOWS = {"Offline verification", "Trusted test integrity", "Pre-T05 focused reconciliation"}
 
@@ -133,9 +133,9 @@ def guard_local(branch_ref, expected, phase):
 
 def hook_options(ref, expected):
     cmd = shlex.join([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "_guard", ref, expected])
-    opts = ["-c", "hook.orchestrix-milestone-tip.event=reference-transaction",
-            "-c", f"hook.orchestrix-milestone-tip.command={cmd}"]
-    require("orchestrix-milestone-tip" in git(*opts, "hook", "list", "reference-transaction").splitlines(),
+    opts = ["-c", "hook.confluxor-milestone-tip.event=reference-transaction",
+            "-c", f"hook.confluxor-milestone-tip.command={cmd}"]
+    require("confluxor-milestone-tip" in git(*opts, "hook", "list", "reference-transaction").splitlines(),
             "Git must support process-local reference transaction hooks")
     return opts
 

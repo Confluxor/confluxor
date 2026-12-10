@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
   </ItemGroup>
 </Project>

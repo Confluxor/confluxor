@@ -8,14 +8,14 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 DRIVER = """
 using Microsoft.Extensions.Hosting;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 var store = new FaultingProbe();
 var workflow = new EngineeringWorkflowService(store, null!, null!, null!, null!, TimeProvider.System);
-var type = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.EngineeringPump", true)!;
+var type = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.EngineeringPump", true)!;
 using var pump = (BackgroundService)Activator.CreateInstance(type, workflow, TimeSpan.FromMilliseconds(1), 2, null)!;
 var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 type.GetProperty("StopHost", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -79,7 +79,7 @@ class DrainFailure(unittest.TestCase):
         build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(build.cleanup)
         project = Path(build.name).resolve()
-        reference = ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+        reference = ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"
         (project / "Drain.csproj").write_text(
             '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
             '<TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'

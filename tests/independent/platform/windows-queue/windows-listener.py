@@ -46,7 +46,7 @@ def establish_private_acl(directory, env):
     # verified owner an explicit ACE before creating any grants or queue files.
     command = r"""
     $ErrorActionPreference = 'Stop'
-    $directory = [IO.DirectoryInfo]::new($env:ORCHESTRIX_FIXTURE_DIRECTORY)
+    $directory = [IO.DirectoryInfo]::new($env:CONFLUXOR_FIXTURE_DIRECTORY)
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $sid = [Security.Principal.SecurityIdentifier]
     $trusted = @($user, $sid::new('S-1-5-18'), $sid::new('S-1-5-32-544'))
@@ -76,7 +76,7 @@ def establish_private_acl(directory, env):
     }
     """
     result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-                            env={**env, "ORCHESTRIX_FIXTURE_DIRECTORY": directory}, timeout=15,
+                            env={**env, "CONFLUXOR_FIXTURE_DIRECTORY": directory}, timeout=15,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(result.returncode == 0, "Could not establish the private NTFS fixture ACL")
 
@@ -114,7 +114,7 @@ def run(args):
         grant_file.write_bytes((read + "\n" + submit + "\n").encode("ascii"))
         public = dict(PORT=str(port), WINDOWS_CERT_SHA256=args.pin, STATE_DIR=state, PORTAL="disabled",
                       CREDENTIAL_BACKEND="windows-file", WINDOWS_GRANT_FILE=str(grant_file), ADMISSION="enabled", DISPATCH="disabled", PUBLICATION="disabled")
-        baseline = {**env, **{"ORCHESTRIX_MANAGEMENT_" + key: val for key, val in public.items()}}
+        baseline = {**env, **{"CONFLUXOR_MANAGEMENT_" + key: val for key, val in public.items()}}
 
         @contextlib.contextmanager
         def launch(settings):
@@ -173,15 +173,15 @@ def run(args):
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         require(checked.returncode == 0, "Designated leaf material missing or ambiguous in LocalMachine/My")
         for change in [
-            {"ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256": "non-hex"},
-            {"ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256": secrets.token_hex(32)},
-            {"ORCHESTRIX_MANAGEMENT_CERT_PEM": str(anchor)},
-            *({"ORCHESTRIX_MANAGEMENT_WINDOWS_CERT_SHA256": v} for v in pins[1:])
+            {"CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256": "non-hex"},
+            {"CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256": secrets.token_hex(32)},
+            {"CONFLUXOR_MANAGEMENT_CERT_PEM": str(anchor)},
+            *({"CONFLUXOR_MANAGEMENT_WINDOWS_CERT_SHA256": v} for v in pins[1:])
         ]:
             with launch({**baseline, **change}) as denied:
                 require(denied.wait(timeout=20) == 1, "Invalid certificate selection accepted")
                 require(not (Path(state) / "management.lock").exists(), "Rejected listener reached queue ownership")
-        with launch({**baseline, "ORCHESTRIX_MANAGEMENT_WINDOWS_GRANT_FILE": str(grant_file.with_name("missing"))}) as denied:
+        with launch({**baseline, "CONFLUXOR_MANAGEMENT_WINDOWS_GRANT_FILE": str(grant_file.with_name("missing"))}) as denied:
             require(denied.wait(timeout=15) == 1, "Missing grant file accepted")
             require(not (Path(state) / "management.lock").exists(), "Missing grants reached queue ownership")
         with launch(baseline) as proc:
@@ -190,7 +190,7 @@ def run(args):
                     "Runtime authorization was not enforced")
             require(request(path, "PUT", submit)[0] == 202, "Synthetic submission was not admitted")
             require(request(path, "PUT", submit)[0] == 200, "Idempotent submission did not replay")
-            with launch({**baseline, "ORCHESTRIX_MANAGEMENT_PORT": str(free_port())}) as competitor:
+            with launch({**baseline, "CONFLUXOR_MANAGEMENT_PORT": str(free_port())}) as competitor:
                 require(competitor.wait(timeout=15) == 1, "Duplicate management owner accepted")
         # launch() forcibly terminated the exact process after the durable acknowledgement.
         with launch(baseline) as restarted:

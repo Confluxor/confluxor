@@ -22,7 +22,7 @@ class PortableDatabaseTls(PostgreSqlTransport):
         self.serve("server.pem")
         env = {k: v for k, v in self.env.items() if k != OVERRIDE}
         install = self.root / "portable-database"
-        self.command("dotnet", "publish", str(ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
+        self.command("dotnet", "publish", str(ROOT / "tools/ConfluxorHost/DatabaseOperations.cs"),
                      "-c", "Release", "--no-self-contained", "--disable-build-servers",
                      "-o", str(install), env=env)
         worker = install / "DatabaseOperations.dll"
@@ -36,8 +36,8 @@ class PortableDatabaseTls(PostgreSqlTransport):
         def invoke(*args, expected=0):
             file.write_text(json.dumps(settings))
             return self.command("dotnet", str(worker), args[0], str(file), *args[1:], expected=expected,
-                                env={**env, "ORCHESTRIX_SECRET_TEST_MIGRATION": migrator,
-                                     "ORCHESTRIX_SECRET_TEST_RUNTIME": self.password})
+                                env={**env, "CONFLUXOR_SECRET_TEST_MIGRATION": migrator,
+                                     "CONFLUXOR_SECRET_TEST_RUNTIME": self.password})
 
         applied = invoke("migrate", "apply", "--environment", "test", "--allow-migration")
         self.assertEqual(list(range(1001, 1036)), [row["Id"] for row in json.loads(applied.stdout)["committed"]])

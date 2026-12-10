@@ -1,7 +1,7 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 sealed class FixtureIdentity(Guid actor) : IApiIdentityLinks, IApiIssuerAdapter
 {

@@ -3,11 +3,11 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
 
 var directory = Directory.CreateTempSubdirectory("recovery-receipts-");
 try
@@ -16,7 +16,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     directory.Delete(recursive: true);
 }
 
@@ -40,7 +40,7 @@ static async Task ValidateAsync(string directory)
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
     var active = InstallationGrantActivation.Activate(path, deployment, InstallationGrantActivation.First, WriteGrant(true));
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", path);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", path);
     var config = ManagementOperationalConfiguration.Read(name => name.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal)
         ? deployment.ToString("D") : null);
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });

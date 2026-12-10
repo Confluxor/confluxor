@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const root = new URL('../../../src/Orchestrix.Persistence.PostgreSql/', import.meta.url);
+const root = new URL('../../../src/Confluxor.Persistence.PostgreSql/', import.meta.url);
 const storage = await readFile(new URL('PostgreSqlEngineeringGeneration.cs', root), 'utf8');
 const insert = storage.match(/"""\s*(INSERT INTO orchestration\.telemetry_profiles[\s\S]+?)\s*"""/)[1];
 const boundary = await readFile(new URL('Migrations/PortableBoundarySql.cs', root), 'utf8');

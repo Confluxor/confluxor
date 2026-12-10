@@ -2,7 +2,7 @@
 ARG ASPNET_BASE
 FROM ${ASPNET_BASE}
 WORKDIR /app
-COPY --chown=0:0 --chmod=0444 *.dll Orchestrix.Worker.deps.json Orchestrix.Worker.runtimeconfig.json ./
+COPY --chown=0:0 --chmod=0444 *.dll Confluxor.Worker.deps.json Confluxor.Worker.runtimeconfig.json ./
 COPY --chown=0:0 --chmod=0444 LICENSE NOTICE COPYRIGHT THIRD-PARTY-NOTICES.md ./
 USER $APP_UID
-ENTRYPOINT ["/bin/sh", "-ec", "exec dotnet /app/Orchestrix.Worker.dll manage < /run/orchestrix-private/management.frames"]
+ENTRYPOINT ["/bin/sh", "-ec", "exec dotnet /app/Confluxor.Worker.dll manage < /run/confluxor-private/management.frames"]

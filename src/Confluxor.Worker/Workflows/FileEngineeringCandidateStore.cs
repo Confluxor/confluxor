@@ -1,0 +1,225 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
+
+namespace Confluxor.Worker.Workflows;
+
+/// <summary>Immutable, content-addressed metadata in an engine-owned directory outside workload access.</summary>
+public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEngineeringOutputStore
+{
+    private const string Prefix = "t04-candidate:";
+    private readonly string directory;
+    private readonly Guid workspace;
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    public FileEngineeringCandidateStore(string directory, Guid workspace = default)
+    {
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()) ||
+            !Path.IsPathFullyQualified(directory))
+            throw new ArgumentException("A private absolute candidate directory is required.");
+
+        this.directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        this.workspace = workspace;
+        if (!PrivateDirectory())
+            throw new ArgumentException("A stable private candidate directory is required.");
+    }
+
+    internal bool PrivateDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var ancestry = WindowsManagementStorage.HoldPrivateDirectory(directory);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+        for (var ancestor = new DirectoryInfo(directory); ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (!ancestor.Exists || ancestor.LinkTarget is not null ||
+                (ancestor.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            var mode = File.GetUnixFileMode(ancestor.FullName);
+            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 &&
+                (mode & UnixFileMode.StickyBit) == 0) return false;
+            if (ancestor.FullName == directory && mode != (PrivateFile | UnixFileMode.UserExecute)) return false;
+        }
+        return true;
+    }
+
+    // All artifacts are direct children of the trusted directory. Read through one bounded
+    // open handle so a change in the path or in the reported length cannot enlarge the read.
+    internal async Task<byte[]?> ReadArtifactAsync(string path, int min, int max, CancellationToken token)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(path) != directory) return null;
+            await using var file = OperatingSystem.IsWindows()
+                ? WindowsManagementStorage.OpenPrivateFile(path) : OpenUnixArtifact(path);
+            if (file is null) return null;
+            var length = file.Length;
+            if (length < min || length > max) return null;
+            var bytes = new byte[(int)length];
+            await file.ReadExactlyAsync(bytes, token);
+            if (file.ReadByte() != -1) return null;
+            return bytes;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private FileStream? OpenUnixArtifact(string path)
+    {
+        if (!PrivateDirectory()) return null;
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget is not null ||
+            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (File.GetUnixFileMode(file.SafeFileHandle) == PrivateFile) return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+        file.Dispose();
+        return null;
+    }
+
+    public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
+    {
+        if (!build.HasBoundDiff())
+            throw new InvalidDataException("Diff does not match the candidate evidence.");
+        await WriteImmutableAsync(DiffPath(build.Candidate), build.Diff, build.Candidate.Run, "stage-candidate-diff", token);
+        return await StageAsync(build.Candidate, token);
+    }
+
+    public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
+    {
+        if (accepted.DiffDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)) return null;
+        var bytes = await ReadArtifactAsync(DiffPath(accepted), 8, ReviewedBuild.MaximumDiffBytes, token);
+        return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest ? new(accepted, bytes) : null;
+    }
+
+    async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
+    {
+        if (dispatch == Guid.Empty || response.Length is 0 or > 32768)
+            throw new InvalidDataException("Invalid engineering output.");
+        var bytes = System.Text.Encoding.UTF8.GetBytes(response);
+        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".response"), bytes, dispatch, "stage-dispatch-response", token);
+        await WriteImmutableAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"),
+            System.Text.Encoding.ASCII.GetBytes(digest), dispatch, "stage-dispatch-reference", token);
+    }
+
+    async Task<string?> IEngineeringOutputStore.ReadAsync(Guid dispatch, CancellationToken token)
+    {
+        if (dispatch == Guid.Empty) return null;
+        var reference = await ReadArtifactAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"), 64, 64, token);
+        if (reference is null) return null;
+        var digest = System.Text.Encoding.ASCII.GetString(reference);
+        if (!digest.All(char.IsAsciiHexDigit)) return null;
+        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".response"), 1, 131072, token);
+        return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest
+            ? System.Text.Encoding.UTF8.GetString(bytes) : null;
+    }
+
+    private string DiffPath(EngineeringCandidate candidate) =>
+        Path.Combine(directory, $"{candidate.Run:N}-{candidate.DiffDigest}.diff");
+
+    public async Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, CandidateJsonContext.Default.EngineeringCandidate);
+        if (bytes.Length > 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds its read limit.");
+        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".json"), bytes, candidate.Run, "stage-candidate-metadata", token);
+        return Prefix + digest;
+    }
+
+    internal async Task WriteImmutableAsync(string target, ReadOnlyMemory<byte> bytes, Guid execution, string purpose, CancellationToken token)
+    {
+        if (Path.GetDirectoryName(target) != directory || !OperatingSystem.IsWindows() && !PrivateDirectory())
+            throw new InvalidDataException("Candidate storage boundary changed.");
+        // Keep all Windows ancestors pinned across creation, flush, publication and cleanup.
+        using var ancestry = OperatingSystem.IsWindows() ? WindowsManagementStorage.HoldPrivateDirectory(directory) : null;
+        if (File.Exists(target))
+        {
+            await RequireMatchingArtifactAsync();
+            return;
+        }
+        var process = Environment.ProcessPath ?? throw new IOException("The staging process identity is unavailable.");
+        using var staging = GitScratchScope.Create(directory,
+            new(workspace, execution, purpose, Convert.ToHexString(SHA256.HashData(bytes.Span))), process, target);
+        var temporary = Path.Combine(staging.Metadata, "artifact");
+        await using (var file = OperatingSystem.IsWindows() ? WindowsManagementStorage.CreatePrivateFile(temporary) :
+            new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = PrivateFile
+            }))
+        {
+            await file.WriteAsync(bytes, token);
+            file.Flush(flushToDisk: true);
+        }
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateFile(temporary, target, allowPrivateMove: true);
+            else
+            {
+                File.Move(temporary, target);
+                using var parent = PosixPrivateStorage.OpenDirectory(directory);
+                PosixPrivateStorage.Sync(parent);
+            }
+        }
+        catch (IOException) when (File.Exists(target)) { await RequireMatchingArtifactAsync(); }
+
+        async Task RequireMatchingArtifactAsync()
+        {
+            var existing = await ReadArtifactAsync(target, bytes.Length, bytes.Length, token);
+            if (existing is null || !existing.AsSpan().SequenceEqual(bytes.Span))
+                throw new InvalidDataException("Conflicting immutable candidate artifact.");
+            if (!OperatingSystem.IsWindows())
+            {
+                using var parent = PosixPrivateStorage.OpenDirectory(directory);
+                PosixPrivateStorage.Sync(parent);
+            }
+        }
+    }
+
+    public async Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token)
+    {
+        if (!snapshot.Jobs.Any(job => job.Work.Id == run && job.State == ScheduledState.Completed))
+            return null;
+        var reference = snapshot.Settlements.LastOrDefault(row => row.Evidence.JobId == run &&
+            row.Evidence.TerminalConfirmed && row.Evidence.EvidenceReference.StartsWith(Prefix, StringComparison.Ordinal))
+            ?.Evidence.EvidenceReference;
+        if (reference is null) return null;
+        var digest = reference[Prefix.Length..];
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
+        try
+        {
+            var path = Path.Combine(directory, digest + ".json");
+            var bytes = await ReadArtifactAsync(path, 1, 1024 * 1024, token);
+            if (bytes is null || Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+            var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
+            return candidate?.Run == run ? candidate : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+}
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
+internal partial class CandidateJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

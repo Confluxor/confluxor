@@ -1,0 +1,274 @@
+using System.Collections.Immutable;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Confluxor.Core;
+using Confluxor.Worker.Transport;
+
+namespace Confluxor.Worker.Inference;
+
+/// <summary>Independent deployment evidence for one gateway route. V1 uses ES256 over the exact UTF-8 payload.</summary>
+public sealed class QualifiedGateway
+{
+    internal sealed record Envelope(int Version, string Algorithm, byte[] Payload, byte[] Signature);
+    internal sealed record Observation(string Fixture, string ReviewVersion, DateTimeOffset ReviewedAt, int LatencyMs,
+        int TotalTokens, bool Passed);
+    internal sealed record Document(int Version, string Contract, string Provider, string Model, string Funding,
+        string Endpoint, string CertificateSha256, string Recipient, string Location, string Enforcement, bool Healthy, bool ModelReady,
+        string AssessmentSha256, int? LocalMemoryMiB, int MaximumConcurrent,
+        string PriceVersion, string Currency, decimal MaximumUsd, decimal? PrepaidBalanceUsd, int InputBytes, int InputTokens, int OutputTokens,
+        int OutputBytes, DateTimeOffset VerifiedAt, DateTimeOffset StatusExpiresAt, DateTimeOffset ExpiresAt, Observation[] Observations, SubscriptionWindow? Entitlement = null, byte[]? TlsRootDer = null, NativeInferenceRoute? Native = null, byte[]? InstrumentPublicKey = null, string? ModelRevision = null, string? TransportPolicy = null);
+    internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
+        bool OrdinaryUsageAllowed, bool SpendControlReached);
+
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.General)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 8, AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
+    };
+    internal readonly Document Evidence;
+    internal readonly TimeProvider Clock;
+    internal bool RequiresHybrid => Evidence.TransportPolicy == "hybrid-required";
+    internal SslProtocols TlsProtocols => Evidence.TransportPolicy switch
+    {
+        null or "compatible" => SslProtocols.Tls12 | SslProtocols.Tls13,
+        "tls13" => SslProtocols.Tls13,
+        _ => throw Invalid()
+    };
+    public RouteIdentity Route { get; }
+    public string EvidenceDigest { get; }
+    // Status and quota refreshes can retain independent deployment qualification for a pinned model.
+    internal string? ReviewedRuntimeVersion => Evidence.ModelRevision is null ? null : Convert.ToHexString(
+        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { Evidence.TransportPolicy is null ? "qualified-runtime-version-v1" :
+            "qualified-runtime-version-v2/" + Evidence.TransportPolicy, Evidence.Contract,
+            Evidence.Provider, Evidence.Model, Evidence.ModelRevision, Evidence.Recipient, Evidence.Endpoint,
+            Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) })));
+    public ExecutionFunding Funding { get; }
+    public InferenceLocation Location { get; }
+    public string Recipient => Evidence.Recipient;
+    public string CredentialVariable => CredentialBinding(Route.ProviderId, Endpoint.AbsoluteUri, Evidence.CertificateSha256);
+    internal static string CredentialBinding(string provider,string endpoint,string certificate) =>
+        "CONFLUXOR_GATEWAY_TOKEN_" + Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(provider + "\n" + endpoint + "\n" + certificate)));
+    public decimal MaximumUsd => Evidence.MaximumUsd;
+    public MonetaryApiCreditBalance? PrepaidBalance => Evidence.PrepaidBalanceUsd is { } usd && Current
+        && Clock.GetUtcNow() < StatusExpiresAt ? new(usd, "USD") : null;
+    internal SubscriptionQuotaEvidence? Quota => Evidence.Entitlement is { } e && Current && Clock.GetUtcNow() < StatusExpiresAt
+        ? new(new QuotaSnapshot(e.OrdinaryUsageAllowed,
+            new(e.Id, Primary: new(e.UsedPercent, e.DurationMinutes, e.ResetsAt), SpendControlReached: e.SpendControlReached),
+            ImmutableDictionary<string, RateLimitBucket>.Empty, null) { ObservedAt = VerifiedAt }, VerifiedAt) : null;
+    public int InputBytes => Evidence.Native?.OutputSchema is { } schema
+        ? Math.Min(Evidence.InputBytes, Evidence.InputTokens - 256) - schema.BudgetBytes : Evidence.InputBytes;
+    public int InputTokens => Evidence.InputTokens;
+    public int OutputTokens => Evidence.OutputTokens;
+    public int OutputBytes => Evidence.OutputBytes;
+    public string PriceVersion => Evidence.PriceVersion;
+    public DateTimeOffset VerifiedAt => Evidence.VerifiedAt;
+    public DateTimeOffset ExpiresAt => Evidence.ExpiresAt;
+    public DateTimeOffset StatusExpiresAt => Evidence.StatusExpiresAt;
+    public RouteComparison Comparison { get; }
+    internal bool NativeChat => Evidence.Version == 3;
+    internal Uri Endpoint { get; }
+    private Func<bool>? CredentialEpoch { get; init; }
+    private Func<bool>? modelQualification;
+
+    internal void RequireModelQualification(Func<bool> qualification)
+    {
+        if (Interlocked.CompareExchange(ref modelQualification, qualification, null) is not null)
+            throw new InvalidOperationException("The provider model qualification is already bound.");
+    }
+
+    private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
+        VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
+    internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
+    internal bool RequiresIndependentReview => modelQualification is not null;
+
+    internal Task<T> StartQualifiedOperationAsync<T>(ExecutionRequest request, Func<CancellationToken, Task<T>> begin,
+        CancellationToken token) => request.StartProviderOperationAsync(ct =>
+        {
+            if (!ModelQualificationCurrent) throw new ModelQualificationUnavailableException();
+            return begin(ct);
+        }, token);
+
+    private QualifiedGateway(Document evidence, string digest, ExecutionFunding funding, InferenceLocation location,
+        Uri endpoint, TimeProvider clock)
+    {
+        Evidence = evidence;
+        EvidenceDigest = digest;
+        Route = new(evidence.Provider, evidence.Model);
+        Funding = funding;
+        Location = location;
+        Endpoint = endpoint;
+        Clock = clock;
+        Comparison = new(digest, "engineering", ExecutionMode.PureInference,
+            [.. evidence.Observations.Select(o => o.Fixture)],
+            [.. evidence.Observations.Select(o => new ReviewedRouteObservation(Route, o.Fixture, o.ReviewVersion,
+                o.ReviewedAt, o.Passed, TimeSpan.FromMilliseconds(o.LatencyMs), o.TotalTokens))]);
+    }
+
+    public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>
+        Load(evidencePath, publicKeyPath, clock, null);
+
+    internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch)
+    {
+        try
+        {
+            var envelope = JsonSerializer.Deserialize<Envelope>(ReadTrustedFile(evidencePath, 32768), Json);
+            var spki = ReadTrustedFile(publicKeyPath, 4096);
+            using var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(spki, out int used);
+            if (envelope is not { Version: 1, Algorithm: "ES256", Signature.Length: 64, Payload.Length: > 0 and <= 16384 }
+                || used != spki.Length || key.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7"
+                || !key.VerifyData(envelope.Payload, envelope.Signature, HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+                throw Invalid();
+            var e = JsonSerializer.Deserialize<Document>(envelope.Payload, Json) ?? throw Invalid();
+            var time = clock ?? TimeProvider.System;
+            // The signed envelope controls both transports of a funded native invocation.
+            if (e.TransportPolicy is not (null or "compatible" or "tls13" or "hybrid-required")) throw Invalid();
+            var funding = e.Funding switch
+            {
+                "local" => ExecutionFunding.Local, "metered" => ExecutionFunding.MeteredMonetary,
+                "prepaid" => ExecutionFunding.PrepaidMonetaryCredit, "subscription" => ExecutionFunding.Subscription, _ => throw Invalid()
+            };
+            var location = e.Location switch
+            {
+                "inside" => InferenceLocation.InsideDeployment, "outside" => InferenceLocation.OutsideDeployment,
+                _ => throw Invalid()
+            };
+            var subscription = funding == ExecutionFunding.Subscription;
+            bool nativeChat = e.Version == 3;
+            var protocol = (e.Version, e.Contract, funding) switch
+            {
+                (1, "orchestrix-inference-v1", not ExecutionFunding.Subscription) => e.Entitlement == null,
+                (2, "orchestrix-entitlement-v2", ExecutionFunding.Subscription) => e.Entitlement != null,
+                (3, "isolated-chat-completions-v1", ExecutionFunding.Local) => e.Entitlement == null,
+                (4, "bounded-native-inference-v1", ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit) =>
+                    e.Native != null && e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement == null,
+                _ => false
+            };
+            if (!protocol || (e.Version != 4 && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
+                || !e.Healthy || !e.ModelReady || !Identifier(e.Model) || !Identifier(e.PriceVersion) || !Identifier(e.Recipient)
+                || e.ModelRevision is not null && !Identifier(e.ModelRevision)
+                || e.AssessmentSha256 is not { Length: 64 } || !e.AssessmentSha256.All(char.IsAsciiHexDigit)
+                || e.MaximumConcurrent is < 1 or > 1024 || e.CertificateSha256 is not { Length: 64 } || !e.CertificateSha256.All(char.IsAsciiHexDigit)
+                || !Uri.TryCreate(e.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https"
+                || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" : "/v1/dispatch")
+                || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
+                || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
+                || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
+                || e.VerifiedAt > time.GetUtcNow() || e.StatusExpiresAt <= time.GetUtcNow() || e.StatusExpiresAt > e.ExpiresAt
+                || e.ExpiresAt - e.VerifiedAt > TimeSpan.FromDays(30)
+                || e.Observations is not { Length: >= 2 and <= 32 }
+                || e.Observations.Any(o => o is null || !Identifier(o.Fixture) || !Identifier(o.ReviewVersion)
+                    || !o.Passed || o.LatencyMs is <= 0 or > 30000 || o.TotalTokens is < 1 or > 73728
+                    || o.ReviewedAt > e.VerifiedAt || e.VerifiedAt - o.ReviewedAt > TimeSpan.FromDays(30))
+                || e.Observations.Select(o => o.Fixture).Distinct(StringComparer.Ordinal).Count() != e.Observations.Length)
+                throw Invalid();
+            if (funding == ExecutionFunding.PrepaidMonetaryCredit
+                ? e.PrepaidBalanceUsd is null || e.PrepaidBalanceUsd < e.MaximumUsd
+                : e.PrepaidBalanceUsd is not null)
+                throw Invalid();
+            if (subscription)
+            {
+                if (e.Enforcement != "entitlement-only-v2" || e.MaximumUsd != 0 || e.LocalMemoryMiB != null ||
+                    e.Entitlement is not { } q || !Identifier(q.Id) || q.UsedPercent is < 0 or > 100 ||
+                    q.DurationMinutes is < 1 or > 525600 || q.ResetsAt <= e.VerifiedAt ||
+                    q.ResetsAt - e.VerifiedAt > TimeSpan.FromMinutes(q.DurationMinutes) ||
+                    e.StatusExpiresAt > q.ResetsAt || e.StatusExpiresAt - e.VerifiedAt > TimeSpan.FromSeconds(60))
+                    throw Invalid();
+            }
+            else if (funding == ExecutionFunding.Local
+                ? e.Enforcement != "contained-offline-v1" || location != InferenceLocation.InsideDeployment || e.MaximumUsd != 0
+                    || e.LocalMemoryMiB is not (>= 1 and <= 1048576)
+                : e.Enforcement != "bounded-charge-v1" || e.MaximumUsd <= 0 || e.MaximumUsd > decimal.MaxValue / 4 || decimal.Round(e.MaximumUsd, 6) != e.MaximumUsd)
+                throw Invalid();
+            if (e.Native is { } native)
+            {
+                native.Validate();
+                if (native.Id != e.Provider || native.Model != e.Model || native.FundingBasis != funding ||
+                    native.Authentication is not ("api-key" or "scoped-aws") || native.InputBytes != e.InputBytes ||
+                    native.OutputTokens != e.OutputTokens || native.TimeoutSeconds != 30 ||
+                    native.OutputSchema is { } schema && e.InputTokens <= schema.BudgetBytes + 256 ||
+                    location != InferenceLocation.OutsideDeployment || e.Endpoint == native.Endpoint.AbsoluteUri)
+                    throw Invalid();
+                using var authority = ECDsa.Create();
+                authority.ImportSubjectPublicKeyInfo(e.InstrumentPublicKey!, out int length);
+                if (length != e.InstrumentPublicKey!.Length || spki.AsSpan().SequenceEqual(e.InstrumentPublicKey) || authority.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
+                    throw Invalid();
+            }
+            if (e.TlsRootDer is { } der)
+            {
+                if (der.Length is < 1 or > 4096) throw Invalid();
+                using var root = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(der);
+                if (!der.AsSpan().SequenceEqual(root.RawData)) throw Invalid();
+            }
+            if (e.TransportPolicy == "hybrid-required")
+                _ = HybridCurlTransport.RequireConfigured();
+            return new(e, Convert.ToHexString(SHA256.HashData(envelope.Payload)), funding, location, endpoint, time)
+            { CredentialEpoch = credentialEpoch };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+            or CryptographicException or ArgumentException or InvalidOperationException or DllNotFoundException or
+            EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw Invalid();
+        }
+    }
+
+    public void Register(ProviderRegistry registry) => Register(registry, null);
+
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
+    {
+        if (!BaseCurrent) throw Invalid();
+        var yes = CapabilitySupport.Supported;
+        var no = CapabilitySupport.Unsupported;
+        var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);
+        var capabilities = new ProviderCapabilities(Route.ProviderId,
+            ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty.Add(ExecutionMode.PureInference, yes),
+            no, Funding == ExecutionFunding.Subscription ? yes : no, yes, monetary ? yes : no, no, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
+            ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty
+                .Add(ToolIsolationGuarantee.BlocksAllToolExecution, yes)
+                .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, yes)
+                .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, yes))
+        {
+            StructuredOutput = Evidence.Native?.OutputSchema == null ? CapabilitySupport.Unknown : yes,
+            Funding = Funding, InferenceLocation = Location, PolicyBoundExecution = yes,
+            PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
+            PerInvocationMonetaryLimit = monetary ? yes : no
+        };
+        registry.Register(capabilities, true, ct =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Current) throw Invalid();
+            return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities) { EpochCredentials = custody });
+        }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null);
+    }
+
+    internal static bool Identifier(string? value) => value is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(value[0])
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '/');
+
+    private static byte[] ReadTrustedFile(string path, int maximum)
+    {
+        if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path) throw Invalid();
+        var file = new FileInfo(path);
+        if (!file.Exists || file.LinkTarget != null || (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw Invalid();
+        for (var d = file.Directory; d != null; d = d.Parent)
+            if (d.LinkTarget != null || (d.Attributes & FileAttributes.ReparsePoint) != 0) throw Invalid();
+        using var stream = File.OpenRead(path);
+        if (stream.Length is < 1 || stream.Length > maximum) throw Invalid();
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw Invalid();
+        return bytes;
+    }
+
+    private static InvalidDataException Invalid() => new("Gateway qualification is absent, expired, malformed or untrusted.");
+}
+
+internal sealed class ModelQualificationUnavailableException : Exception;

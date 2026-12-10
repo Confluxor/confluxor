@@ -3,11 +3,11 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery, IWorkspaceRunHistoryPageReader
 {
@@ -120,7 +120,7 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
         await fixture.CheckClientViewsAsync();
         using var transport=new HistoryClientTransport();
         using var client=new HttpClient(transport);
-        var cli=new Orchestrix.Cli.EngineerClient(client,new Uri("https://fixture.invalid/"),TextWriter.Null);
+        var cli=new Confluxor.Cli.EngineerClient(client,new Uri("https://fixture.invalid/"),TextWriter.Null);
         cli.SignIn("synthetic");
         Check(await cli.SelectWorkspaceAsync(fixture.workspace),"headless history selects the authorized workspace");
         string[] command=["run","history",fixture.task.ToString("D"),fixture.run.ToString("D")];
@@ -213,7 +213,7 @@ internal sealed class PresentationChecks : IAtomicSchedulingStorage, IEngineerin
     public Task<WorkspaceRunPresentation?> ReadWorkspaceRunPresentationAsync(Guid w,Guid t,Guid who,Guid r,bool history,CancellationToken token)
     {
         if (!assigned || (w,t,who,r)!=(workspace,task,actor,run)) return Task.FromResult<WorkspaceRunPresentation?>(null);
-        if (historyCapacityExceeded) throw new Orchestrix.Core.Observability.OperationalQueryCapacityException();
+        if (historyCapacityExceeded) throw new Confluxor.Core.Observability.OperationalQueryCapacityException();
         var issue=new SourceIssue("1","key","https://fixture.invalid/item",now,now,"v1","private task",null,"open",[]);
         var item=new BacklogItem(task,new(workspace,Guid.Empty,"synthetic"),IssueAvailability.Visible,TaskOwnerState.Assigned,actor,null,sourceRevision,issue);
         var status=new WorkspaceRunEvidence(job with {Version=version},checkpoint.Inputs,item,false,false) {FreshUntil=now.AddHours(1)};

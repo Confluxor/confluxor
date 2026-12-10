@@ -27,7 +27,7 @@ sys.path.insert(0, str(PORTAL / "tools"))
 from candidate_identity import matches_integration
 from operations_evaluation_acceptance import OperationsEvaluation, OPERATIONS as EVALUATION_OPERATIONS, SCOPES as EVALUATION_SCOPES
 
-INTEGRATION = os.environ.get("ORCHESTRIX_V061_INTEGRATION_REVISION")
+INTEGRATION = os.environ.get("CONFLUXOR_V061_INTEGRATION_REVISION")
 fixture = ROOT / "tests/independent/engineering/test_installed_runtime.py"
 spec = importlib.util.spec_from_file_location("v061_installed", fixture)
 installed = importlib.util.module_from_spec(spec)
@@ -101,13 +101,13 @@ class BaselineBrowser(BaselineFixture):
                 os.fchmod(stream.fileno(),0o600)
                 stream.write(json.dumps({"version":1,"deployment":deployment,"grants":[{"principal":self.owner,"operation":op}
                     for op in ("installation.observability.read","installation.runtime.read")]}).encode())
-            selected=subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+            selected=subprocess.run([self.tools["dotnet"],str(self.root/"worker/Confluxor.Worker.dll"),"installation-grants",
                 "activate",str(grants),deployment,"uninitialized",hashlib.sha256(grants.read_bytes()).hexdigest()],
                 capture_output=True,timeout=20,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath})
             self.assertEqual(0,selected.returncode,"Workflow runtime installation activation failed")
             uuid.UUID(selected.stdout.decode("ascii").strip())
-            self.workflow_runtime={"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
-                "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
+            self.workflow_runtime={"CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
+                "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
             self.portal_scopes += " platform:observe"
         report = self.browser_journey("workflow", "cognito")
         if INTEGRATION:
@@ -278,7 +278,7 @@ class BaselineBrowser(BaselineFixture):
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(contents)
         revision = hashlib.sha256(active.read_bytes()).hexdigest()
-        worker = self.root / "worker/Orchestrix.Worker.dll"
+        worker = self.root / "worker/Confluxor.Worker.dll"
         activation = subprocess.run([self.tools["dotnet"], str(worker), "installation-grants", "activate",
             str(active), deployment, "uninitialized", revision], cwd=self.root, capture_output=True, timeout=20,
             env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
@@ -288,9 +288,9 @@ class BaselineBrowser(BaselineFixture):
                                   cwd=self.root, capture_output=True, timeout=20,
                                   env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"})
         self.assertEqual((0, receipt_id), (readback.returncode, readback.stdout.decode("ascii").strip()))
-        self.directory_environment = {"ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
-                                      "ORCHESTRIX_MANAGEMENT_FUNDING_CEILINGS":"managed",
-                                      "ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
+        self.directory_environment = {"CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE": str(active),
+                                      "CONFLUXOR_MANAGEMENT_FUNDING_CEILINGS":"managed",
+                                      "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID": deployment}
         self.directory_material = {"active": str(active), "withdrawn": str(withdrawn), "revision": revision,
                                    "nextRevision": hashlib.sha256(withdrawn.read_bytes()).hexdigest(),
                                    "dotnet":self.tools["dotnet"], "workerAssembly":str(worker), "deployment":deployment, "initialActivation":receipt_id,
@@ -308,8 +308,8 @@ class BaselineBrowser(BaselineFixture):
         self.directory_material["managedUsd"] = usd
         # The disposable catalog registers only offline rehearsal. Keep it eligible for
         # the workspace restriction journey while admitting and publishing no work.
-        self.directory_environment.update(ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY="offline-rehearsal",
-            ORCHESTRIX_MANAGEMENT_ADMISSION="disabled",ORCHESTRIX_MANAGEMENT_DISPATCH="enabled",ORCHESTRIX_MANAGEMENT_PUBLICATION="disabled")
+        self.directory_environment.update(CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY="offline-rehearsal",
+            CONFLUXOR_MANAGEMENT_ADMISSION="disabled",CONFLUXOR_MANAGEMENT_DISPATCH="enabled",CONFLUXOR_MANAGEMENT_PUBLICATION="disabled")
         self.assertEqual("0", self.sql("orchestrix_test", "SELECT count(*) FROM orchestration.scheduled_jobs").stdout.strip())
         before_attempts=self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip()
         report = self.browser_journey("directory", "cognito")
@@ -395,7 +395,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual(404, self.api("GET", f"/api/v1/workspaces/{self.workspace}/membership", subject="outsider")[0])
 
         # Exercise workspace-less CLI discovery with the same withdrawn canonical identity.
-        command = [self.tools["dotnet"], str(self.root / "cli/OrchestrixCli.dll"),
+        command = [self.tools["dotnet"], str(self.root / "cli/confluxor.dll"),
                    "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
                    "--token-stdin", "--json", "workspace", "list", "--limit", "1"]
         cli = subprocess.run(command, input=self.jwt("outsider") + "\n", capture_output=True, text=True,
@@ -548,12 +548,12 @@ class BaselineBrowser(BaselineFixture):
             telemetry = self.root / "observability.json"
             telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=5 if journey=="directory" else 1, historySamples=60 if journey=="directory" else 30,
                                                   traceCapacity=128, retentionDays=1, batchSize=16,
-                                                  deployment=(self.directory_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey.startswith("engineering-") else self.credential_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "credentials" else self.billing_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey in {"billing-recovery", "personal-evidence"} else self.workflow_runtime["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if INTEGRATION and journey == "workflow" else self.funding_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                  deployment=(self.directory_environment["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey == "directory" else self.generation_environment["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey.startswith("engineering-") else self.credential_environment["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey == "credentials" else self.billing_environment["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey in {"billing-recovery", "personal-evidence"} else self.workflow_runtime["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if INTEGRATION and journey == "workflow" else self.funding_environment["CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey.startswith("funding-") else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
@@ -562,17 +562,17 @@ class BaselineBrowser(BaselineFixture):
                 humans=[{"principal": self.owner, "human": True}],
                 grants=[{"principal": self.owner, "confirm": True}])
             reporting.write_text(json.dumps(report_config))
-            engineering = {"ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
-                           "ORCHESTRIX_MANAGEMENT_REPORTING_FILE": str(reporting)}
+            engineering = {"CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry),
+                           "CONFLUXOR_MANAGEMENT_REPORTING_FILE": str(reporting)}
             if INTEGRATION:
                 registration = self.root / "console-registration.json"
                 registration.write_text(json.dumps(dict(issuer=issuer, discovery=issuer + "/metadata",
                     authorizationEndpoint=issuer + "/authorize", tokenEndpoint=issuer + "/token", clientId="fixture-cli",
                     redirectUri=application_origin + "/console/callback", resourceParameter="resource",
                     resource=installed.RESOURCE, scope=self.portal_scopes)))
-                engineering.update(ORCHESTRIX_MANAGEMENT_PORTAL="operations",
-                    ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION=str(registration),
-                    ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
+                engineering.update(CONFLUXOR_MANAGEMENT_PORTAL="operations",
+                    CONFLUXOR_MANAGEMENT_CONSOLE_REGISTRATION=str(registration),
+                    CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
                 engineering.update(self.directory_environment, **self.operations_evaluation.settings)
                 self.directory_material["operationsEvaluation"] = self.operations_evaluation.browser_material(issuer)
@@ -587,7 +587,7 @@ class BaselineBrowser(BaselineFixture):
             if journey.startswith("engineering-"):
                 engineering.update(self.generation_environment)
             if recovery is not None:
-                engineering["ORCHESTRIX_MANAGEMENT_DISPATCH"] = "disabled"
+                engineering["CONFLUXOR_MANAGEMENT_DISPATCH"] = "disabled"
             if INTEGRATION and journey == "team":
                 label_policy = self.root / "workspace-names.json"
                 deployment = json.loads(telemetry.read_text())["deployment"]
@@ -595,12 +595,12 @@ class BaselineBrowser(BaselineFixture):
                     {"workspace":self.workspace,"ownership":"managed","displayName":None}]}
                 label_policy.write_text(json.dumps(payload))
                 label_policy.chmod(0o600)
-                engineering.update(ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID=deployment,
-                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_FILE=str(label_policy),
-                                   ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256=hashlib.sha256(label_policy.read_bytes()).hexdigest())
-                activation = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),
+                engineering.update(CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID=deployment,
+                                   CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_FILE=str(label_policy),
+                                   CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_SHA256=hashlib.sha256(label_policy.read_bytes()).hexdigest())
+                activation = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Confluxor.Worker.dll"),
                     "workspace-names","activate",str(label_policy),deployment,"uninitialized",
-                    engineering["ORCHESTRIX_MANAGEMENT_WORKSPACE_NAMES_SHA256"]],
+                    engineering["CONFLUXOR_MANAGEMENT_WORKSPACE_NAMES_SHA256"]],
                     cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1"},
                     capture_output=True,text=True,timeout=20)
                 self.assertEqual(0,activation.returncode,"Could not activate fixture workspace naming policy")
@@ -616,18 +616,18 @@ class BaselineBrowser(BaselineFixture):
                     self.assertFalse(any(value and value in serialized for value in
                                          (self.password, self.task, self.expected, self.workspace, self.owner)),
                                      "Installation projection disclosed protected fixture material")
-                model_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),
+                model_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),
                     "--loopback-ca",str(self.tls_cert),"--origin",application_origin,"--token-stdin","--json",
                     "platform","models","offline-rehearsal"],input=self.jwt("outsider")+"\n",text=True,capture_output=True,
                     cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,model_cli.returncode,"Explicit synthetic model catalog CLI read failed")
                 self.directory_material["cliModels"]=json.loads(model_cli.stdout)["data"]
-                infrastructure_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                infrastructure_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",str(self.tls_cert),
                     "--origin",application_origin,"--token-stdin","--json","platform","infrastructure"],input=self.jwt("outsider")+"\n",
                     text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,infrastructure_cli.returncode,"Headless installation infrastructure read failed")
                 self.directory_material["cliInfrastructure"]=json.loads(infrastructure_cli.stdout)["data"]
-                rules_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                rules_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",str(self.tls_cert),
                     "--origin",application_origin,"--token-stdin","--json","platform","governance-rules"],input=self.jwt("outsider")+"\n",
                     text=True,capture_output=True,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
                 self.assertEqual(0,rules_cli.returncode,"Headless foundational rules read failed")
@@ -645,7 +645,7 @@ class BaselineBrowser(BaselineFixture):
                     self.assertEqual(("awaiting-sample",[]),(runtime["state"],runtime["samples"]))
                     self.assertLess(time.monotonic(),deadline,"Runtime sampler did not produce its first observation")
                     time.sleep(0.2)
-                runtime_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",
+                runtime_cli=subprocess.run([self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",
                     str(self.tls_cert),"--origin",application_origin,"--token-stdin","--json","platform","runtime"],
                     input=self.jwt("outsider")+"\n",text=True,capture_output=True,cwd=self.root,
                     env={"HOME":str(self.root),"PATH":os.defpath},timeout=15)
@@ -659,7 +659,7 @@ class BaselineBrowser(BaselineFixture):
                 after = None
                 while True:
                     args = ["--limit", "1"] + (["--after", after] if after else [])
-                    result = subprocess.run([self.tools["dotnet"], str(self.root/"cli/OrchestrixCli.dll"),
+                    result = subprocess.run([self.tools["dotnet"], str(self.root/"cli/confluxor.dll"),
                         "--loopback-ca", str(self.tls_cert), "--origin", f"https://127.0.0.1:{self.web_port}",
                         "--token-stdin", "--json", "platform", "finance", *args], input=self.jwt("outsider")+"\n",
                         text=True, capture_output=True, timeout=15, cwd=self.root, env={"HOME":str(self.root),"PATH":os.defpath})
@@ -678,7 +678,7 @@ class BaselineBrowser(BaselineFixture):
                 usd=self.directory_material["managedUsd"]
                 op=str(uuid.uuid4())
                 self.directory_material["fundingOperation"]=op
-                cli_args=[self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+                cli_args=[self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",str(self.tls_cert),
                           "--origin",f"https://127.0.0.1:{self.web_port}","--token-stdin","--json","platform","ceiling",op,usd,"0","90"]
                 for _ in range(2):
                     result=subprocess.run(cli_args,input=self.jwt("outsider")+"\n",text=True,capture_output=True,timeout=15,cwd=self.root,
@@ -806,7 +806,7 @@ class BaselinePublication(BaselineBrowser):
         self.tools["dotnet"] = str(self.launcher)
         try:
             super().start_worker(*args, engineering_env={
-                "ORCHESTRIX_MANAGEMENT_PUBLICATION": "enabled", **(engineering_env or {})
+                "CONFLUXOR_MANAGEMENT_PUBLICATION": "enabled", **(engineering_env or {})
             }, **kwargs)
         finally:
             self.tools["dotnet"] = dotnet
@@ -907,7 +907,7 @@ class BaselineReceipt(BaselineBrowser):
                     "receipt":dispatch,"expectedVersion":version,"reason":"terminal-receipt"}
             billing="/api/v1/platform/billing/reconciliation"
             self.assertIn(self.api("POST",billing,intent,subject="outsider")[0],(403,404))
-            command=[self.tools["dotnet"],str(self.root/"cli/OrchestrixCli.dll"),"--loopback-ca",str(self.tls_cert),
+            command=[self.tools["dotnet"],str(self.root/"cli/confluxor.dll"),"--loopback-ca",str(self.tls_cert),
                 "--origin",f"https://127.0.0.1:{self.web_port}","--token-stdin","--json","platform","billing-reconcile",
                 self.workspace,job,dispatch,str(version)]
             cli=subprocess.run(command,input=self.jwt("owner")+"\n",text=True,capture_output=True,cwd=self.root,timeout=15,
@@ -933,14 +933,14 @@ class BaselineBillingReceipt(BaselineReceipt):
             os.fchmod(stream.fileno(),0o600)
             stream.write(json.dumps({"version":1,"deployment":deployment,"grants":[{"principal":self.owner,"operation":op}
                 for op in ("installation.finance.read","installation.finance.reconcile","installation.recovery.read")]}).encode())
-        result = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+        result = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Confluxor.Worker.dll"),"installation-grants",
             "activate",str(grants),deployment,"uninitialized",hashlib.sha256(grants.read_bytes()).hexdigest()],
             capture_output=True,timeout=20,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath})
         self.assertEqual(0,result.returncode,"Unable to activate disposable billing scope")
         activation = str(uuid.UUID(result.stdout.decode("ascii").strip()))
         self.portal_scopes += " platform:finance:read platform:finance:reconcile platform:recovery:read"
-        self.billing_environment={"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
-            "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
+        self.billing_environment={"CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
+            "CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
         self.test_operator_terminal_receipt()
         from personal_incident_acceptance import exercise
         exercise(self, grants, deployment, activation, *self.confirmed_recovery)
@@ -1005,7 +1005,7 @@ if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
     if any(name not in {"browser", "individual", "headless", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing"} for name in lane):
         raise SystemExit("Choose browser, individual, directory, bootstrap, managed, engineering, execution, credentials, billing, funding, routing or headless")
-    if any(chosen in lane for chosen in ("browser", "individual", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(chosen in lane for chosen in ("browser", "individual", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing")) and os.environ.get("CONFLUXOR_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()

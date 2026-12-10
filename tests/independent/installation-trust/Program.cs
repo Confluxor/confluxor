@@ -5,10 +5,10 @@ using Microsoft.AspNetCore.Connections.Features;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using Orchestrix.Cli;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Cli;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 var root = Directory.CreateTempSubdirectory("installation-trust-");
@@ -40,7 +40,7 @@ void Grant(params string[] grants)
 try
 {
     Grant(operation);
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantFile);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantFile);
     var actor = new Identity(principal, Guid.NewGuid());
     var policy = new ApiTokenPolicy(TimeSpan.FromMinutes(2), CryptoRequirement.Classical, CryptoRequirement.Classical);
     ManagementIdentity IdentityWith(ApiTokenPolicy selected) =>
@@ -196,7 +196,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(recursive: true);
 }
 Console.WriteLine($"Installation trust checks: {count} passed, 0 failed, 0 skipped.");

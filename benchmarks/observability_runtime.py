@@ -258,10 +258,10 @@ def run_arm(enabled, count, idle_seconds, progress):
         if receiver:
             profile["export"] = receiver.config
         path.write_text(json.dumps(profile))
-        env = {"ORCHESTRIX_MANAGEMENT_ENGINEERING_WORKERS": "2"}
+        env = {"CONFLUXOR_MANAGEMENT_ENGINEERING_WORKERS": "2"}
         if enabled:
-            env["ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE"] = str(path)
-            env["ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN"] = receiver.key
+            env["CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE"] = str(path)
+            env["CONFLUXOR_OBSERVABILITY_EXPORT_TOKEN"] = receiver.key
         startup = time.monotonic()
         case.start_worker(engineering_env=env)
         readiness_seconds = time.monotonic() - startup

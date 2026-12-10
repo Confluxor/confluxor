@@ -5,10 +5,10 @@ import { pathToFileURL } from "node:url";
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
 const db = new PGlite();
-const persistence = new URL("../../../src/Orchestrix.Persistence.PostgreSql/", import.meta.url);
+const persistence = new URL("../../../src/Confluxor.Persistence.PostgreSql/", import.meta.url);
 const source = await readFile(new URL("Migrations/PostgreSqlMigrationSession.cs", persistence), "utf8");
 const migration = await readFile(new URL("Migrations/Sql/19__draft_publication_continuations.sql", persistence), "utf8");
-const statement = source.match(/Command\("(SELECT pg_catalog\.set_config\('orchestrix\.runtime_role', \$1, true\))"\)/)?.[1];
+const statement = source.match(/Command\("(SELECT pg_catalog\.set_config\('confluxor\.runtime_role', \$1, true\))"\)/)?.[1];
 assert.ok(statement);
 
 try {

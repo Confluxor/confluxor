@@ -19,13 +19,13 @@ export const commands = {
   },
   pack: {
     title: "Pack the CLI from source",
-    code: "dotnet pack tools/OrchestrixCli/OrchestrixCli.csproj -o ./orchestrix-packages\ndotnet tool install Orchestrix.Engineer.Cli --add-source ./orchestrix-packages --tool-path ./orchestrix-tools\n./orchestrix-tools/orchestrix help",
+    code: "dotnet pack tools/ConfluxorCli/ConfluxorCli.csproj -o ./confluxor-packages\ndotnet tool install Confluxor.Engineer.Cli --add-source ./confluxor-packages --tool-path ./confluxor-tools\n./confluxor-tools/confluxor help",
     claim: "cli",
     where: "Repository root · Bash",
   },
   login: {
     title: "Open an interactive session",
-    code: "orchestrix login registration.json",
+    code: "confluxor login registration.json",
     claim: "cli",
     where: "Shell",
   },

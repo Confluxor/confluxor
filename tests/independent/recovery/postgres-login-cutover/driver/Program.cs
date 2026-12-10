@@ -1,6 +1,6 @@
 using Npgsql;
-using Orchestrix.Persistence.PostgreSql;
-using Orchestrix.Persistence.PostgreSql.Migrations;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
 using System.Security.Authentication;
 
 if (args is not [var action,var name,var portText,var root] || !int.TryParse(portText,out var port) ||
@@ -16,7 +16,7 @@ var options = new PostgreSqlConnectionOptions(purpose, PostgreSqlTlsMode.VerifyF
     Host = "127.0.0.1", Port = port, Database = identity.Test.Database,
     Username = action == "migrate" ? identity.Test.Migrator : identity.Test.Runtime,
     RootCertificateFile = root, TransportPolicy = PostgreSqlTransportPolicy.Tls13,
-    ApplicationName = action is "owned" or "standby" or "handshake" ? "Orchestrix fixture trust " + action : "Orchestrix fixture SQL"
+    ApplicationName = action is "owned" or "standby" or "handshake" ? "Confluxor fixture trust " + action : "Confluxor fixture SQL"
 };
 try
 {

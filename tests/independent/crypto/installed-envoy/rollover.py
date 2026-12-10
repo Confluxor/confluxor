@@ -36,14 +36,14 @@ def examine(options, receipt, stock):
             raise AssertionError(name)
         receipt["passed"].append(name)
 
-    with tempfile.TemporaryDirectory(prefix="orchestrix-ingress-rollover-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="confluxor-ingress-rollover-") as temporary:
         root = Path(temporary).resolve()
         envoy = stock.prepare_binary(options.envoy, root)
         openssl, dotnet = stock.tool("openssl"), stock.tool("dotnet")
         if b"X25519MLKEM768" not in stock.run([openssl, "list", "-tls-groups"]).stdout:
             raise stock.Missing("OpenSSL TLS client lacks X25519MLKEM768")
         stock.run([dotnet, "build", "-m:1", "--nologo", "-c", "Release", stock.HERE / "IngressReceiver.csproj"], cwd=stock.ROOT)
-        receiver = stock.HERE / "bin/Release/net10.0/Orchestrix.Workflows.Tests.dll"
+        receiver = stock.HERE / "bin/Release/net10.0/Confluxor.Workflows.Tests.dll"
         authority = root / "authority"
         state = root / "worker-state"
         versions = root / "trust-versions"
@@ -114,17 +114,17 @@ def examine(options, receipt, stock):
             with ExitStack() as owned:
                 ready = directory / "receiver.ready"
                 ready.unlink(missing_ok=True)
-                env = {**os.environ, "ORCHESTRIX_MANAGEMENT_INGRESS_VERSIONS": str(versions)}
-                env.pop("ORCHESTRIX_MANAGEMENT_INGRESS_ROOT_PEM", None)
-                env.pop("ORCHESTRIX_MANAGEMENT_INGRESS_CLIENT_SHA256", None)
+                env = {**os.environ, "CONFLUXOR_MANAGEMENT_INGRESS_VERSIONS": str(versions)}
+                env.pop("CONFLUXOR_MANAGEMENT_INGRESS_ROOT_PEM", None)
+                env.pop("CONFLUXOR_MANAGEMENT_INGRESS_CLIENT_SHA256", None)
                 process = subprocess.Popen([dotnet, receiver, directory, str(hop), str(service), state,
                                             active_marker, digest(active_marker.read_bytes())], cwd=directory, env=env,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 owned.callback(stock.stop, process)
                 wait_until(ready.is_file, process, "Epoch-backed Worker ingress did not start")
                 config = (stock.ROOT / "deploy/management/envoy-hybrid.yaml").read_text()
-                config = re.sub(r"/etc/orchestrix/ingress/|9443|8444|8443", lambda match: {
-                    "/etc/orchestrix/ingress/": str(directory) + "/", "9443": str(public), "8444": str(hop),
+                config = re.sub(r"/etc/confluxor/ingress/|9443|8444|8443", lambda match: {
+                    "/etc/confluxor/ingress/": str(directory) + "/", "9443": str(public), "8444": str(hop),
                     "8443": str(service)}[match[0]], config)
                 path = directory / "exact-envoy.yaml"
                 path.write_text(config)

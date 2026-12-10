@@ -1,4 +1,4 @@
-# Orchestrix portal third-party notices
+# Confluxor portal third-party notices
 
 The browser build incorporates these MIT-licensed packages. Redistribute the matching license texts in the `licenses/` directory with the assembled release.
 

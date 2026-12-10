@@ -1,4 +1,6 @@
-# Orchestrix project context
+# Confluxor project context
+
+V06 and V06.1 are accepted. V06.2 implements the Confluxor technical identity and prepares the private GitHub and website OIDC cutover. Existing acceptance receipts belong to their original commits. [Scope](implementation/milestone-v06-2.md) · [Owner procedure](deployment/v06.2-repository-migration.md)
 
 Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
@@ -174,7 +176,7 @@ the temporary T05-only stop are historical; this is the current handoff.
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for
-Orchestrix development through V1, ending immediately before public release.
+Confluxor development through V1, ending immediately before public release.
 This is persistent across sessions and agents, not a per-session exception.
 `governance/development-profile.json` selects `private-v1-autonomous`.
 This section supersedes conflicting repository-development approval and stop-on-test-
@@ -185,7 +187,7 @@ Agents may autonomously modify source, architecture, dependencies, project-local
 configuration, existing tests/fixtures/registrations and verification infrastructure;
 remove technically obsolete fixtures; investigate and repair failures; develop
 migrations; operate disposable test databases; update documentation; create branches,
-commit, push to the private Orchestrix repository, create PRs and integrate verified
+commit, push to the private Confluxor repository, create PRs and integrate verified
 changes into main without rewriting history; and proceed through V1 milestones.
 Do not ask for renewed routine development authorization. Preserve meaningful
 behavioral coverage, document justified contract changes, report every failure,
@@ -278,7 +280,7 @@ ADR change is required. Original subscription-first macOS defaults remain intact
 
 ## T04 integrated checkpoint
 
-T04 integrated through [PR #3](https://github.com/mmeshref/orchestrix/pull/3) at
+T04 integrated through [PR #3](https://github.com/mmeshref/confluxor/pull/3) at
 `a79cf54fadeba79cf8c22d04e87bd07a67970c72`. Its historical receipt records Release
 workflow, both-lineage queued-job recovery, macOS Docker containment and container
 removal after cancellation/crash on `22f2de0f48c2a45a2bbf491ccf7fd568981d48b5`.
@@ -473,7 +475,7 @@ all prior receipts remain preserved; local exact reconciliation exits 0. The tru
 App still fails before evaluation due to its empty client-ID input, and H retains
 that existing operator-only enforcement gate. No checker or baseline was weakened.
 
-[Private draft PR #2](https://github.com/mmeshref/orchestrix/pull/2) publishes
+[Private draft PR #2](https://github.com/mmeshref/confluxor/pull/2) publishes
 `milestone/b-accounting-scheduling-20261203` from verified P closure `bda2994`.
 Main and P remain unchanged and unmerged. The documentation-only closure tip must
 also pass its own hosted checks before the final B acceptance report. Its exact
@@ -511,7 +513,7 @@ P closure commit `bda2994d386031d83e3162023910827a366a06e2` passed its own
 [hosted run](https://github.com/mmeshref/orchestrix/actions/runs/47163642452):
 656 passed, zero failed, 12 scoped platform skips, all nine jobs successful.
 The test-merge parents and exact tree matched that closure candidate. The private
-[P draft PR](https://github.com/mmeshref/orchestrix/pull/1) remains unmerged; main
+[P draft PR](https://github.com/mmeshref/confluxor/pull/1) remains unmerged; main
 is unchanged. Included Actions capacity was verified before both P runs. The
 existing $0 paid budget was unchanged. Remote integrity App activation still fails
 before evaluation and remains H's previously documented operator gate.
@@ -560,7 +562,7 @@ its parents and tree exactly match the expected main/candidate combination and
 candidate tree. Nine solution projects built, zero compiler warnings/errors.
 
 Authenticated billing verified $12.00 included compute remaining and an existing
-$0 paid Actions budget before the run. [Private draft PR #1](https://github.com/mmeshref/orchestrix/pull/1)
+$0 paid Actions budget before the run. [Private draft PR #1](https://github.com/mmeshref/confluxor/pull/1)
 is unmerged. The trusted-integrity job failed before evaluation because its App
 client-ID input is unavailable; operator activation remains H's existing gate,
 not a local integrity PASS. No credentials or repository settings were changed.
@@ -619,26 +621,26 @@ reconciliation. ADRs 0015–0020 reviewed;
 no new architectural decision or ADR change. Historical verification records
 remain unchanged. Diagram labels were structurally reviewed, not rendered.
 
-<!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
+<!-- BEGIN CONFLUXOR PLATFORM ACCEPTANCE -->
 Platform acceptance: [current evidence](verification/platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
-<!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
+<!-- END CONFLUXOR PLATFORM ACCEPTANCE -->
 
-<!-- BEGIN ORCHESTRIX P LOCAL READINESS -->
+<!-- BEGIN CONFLUXOR P LOCAL READINESS -->
 
 ## Milestone P local integration review
 
 The local database, TLS, environment-isolation, mounted-secret, and migration fault-recovery checks have recorded acceptance evidence. The milestone integration batch consolidates those receipts and reruns the existing offline regression. See [Milestone P readiness](verification/milestone-p-readiness.md) for current counts, integrity status and the documented acceptance review. Earlier pending lists below must be read with this newer evidence. This does not declare every platform or external deployment verified.
 
-<!-- END ORCHESTRIX P LOCAL READINESS -->
+<!-- END CONFLUXOR P LOCAL READINESS -->
 
 
-<!-- BEGIN ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+<!-- BEGIN CONFLUXOR LOCAL ACCEPTANCE 20261203 -->
 
 ## Local acceptance update - 3 December 2026
 
 Default/custom portable PostgreSQL checks, Linux ARM64 application-container checks, and real mounted-secret connection/rotation checks now have scoped acceptance evidence. See [local portable acceptance](verification/local-portable-acceptance.md) for results, preserved failures and remaining gates. This updates earlier pending statements only for those verified scopes; full Milestone P acceptance remains incomplete.
 
-<!-- END ORCHESTRIX LOCAL ACCEPTANCE 20261203 -->
+<!-- END CONFLUXOR LOCAL ACCEPTANCE 20261203 -->
 
 
 Last reconciled: **2026-12-03**, against current working files at local HEAD
@@ -651,7 +653,7 @@ verification records retain their original scope. This record does not replace
 
 ## Agreed product and boundaries
 
-Orchestrix coordinates models, agents, context and resource use under security,
+Confluxor coordinates models, agents, context and resource use under security,
 financial constraints and deterministic quality gates. It is an Apache-2.0,
 provider-agnostic product targeting macOS, Linux and Windows on ARM64 and x64.
 .NET 10 and PostgreSQL 17 remain the repository baseline. The Mac mini is the
@@ -700,7 +702,7 @@ test/migration hashes remain unchanged; no post-quantum security claim is made.
 | Work | What exists and evidence | Remaining gate / next action |
 | --- | --- | --- |
 | Foundation and A | Registry, policy, budget preflight, coordinator and PostgreSQL repositories; A accepted on legacy test only on 2026-12-02. | Preserve accepted behaviour. Production remains unmigrated; clean-install, unattended credentials and ambiguous-commit recovery have separate limits. |
-| Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Orchestrix solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
+| Integrity → internal rebrand → onboarding | Local guardrails and approved mechanical rename are present, with current Confluxor solution/project paths and README onboarding. | Do not reset completed work. Retain historical and persisted compatibility names. Remote enforcement belongs to H. |
 | P and retrospective A audit | Recorded coupling audit; native fixture without mandatory agent fields; typed configuration, purpose-bound credentials, portable identity and container definitions. | Landed on main per the operator. Preserve the scope and provenance of the closure record above. |
 | P.2 recovery and final local governance | Four recovered files and approved runner/integrity/CI changes are present; isolated and later local offline logs exist. | Preserve evidence-reconstructed classification, immutable approval artifacts and missing final-integrity/exit-code evidence. Do not reapply or re-request granted approvals. |
 | B | Landed on main per the operator. Historical acceptance records 507 offline, 18 local database groups, 890 hosted passes and 12 scoped skips. | Monetary dispatch remains blocked. |
@@ -719,7 +721,7 @@ Historical P-era work order, superseded by the current status above:
    suite counts, modes and immutable hashes separately; do not infer integrity
    acceptance from passing tests or reverse-patch applicability.
 2. Finish P's separately authorised portable PostgreSQL acceptance on fresh
-   Orchestrix and custom identities, including runtime transactions, privilege
+   Confluxor and custom identities, including runtime transactions, privilege
    denial, replay/rollback/reconciliation and remote verified TLS/SCRAM.
 3. Validate ARM64/x64 container build/runtime and mounted-secret behaviour, the
    new .NET Keychain reader, and each native OS/architecture target. Existing
@@ -746,10 +748,10 @@ Read-only comparison during this reconciliation found:
 
 | Artifact | Current state |
 | --- | --- |
-| `tools/OrchestrixHost/DeploymentConfiguration.cs` | Matches EXACT_VERIFIED recovery SHA-256 `64319d644df9105077f7c23eba2d20451e65c736b5f5b752346551cbec2a16cf`. |
-| `tools/OrchestrixHost/HostComposition.cs` | Matches EXACT_VERIFIED recovery SHA-256 `2f1f87c65d230d051505cb6a7617bab3496024fda94458efd23fb29a3aa32924`. |
-| `tools/OrchestrixHost/DatabaseCredentials.cs` | Matches EXACT_VERIFIED recovery SHA-256 `ef7d3f909a45d68ab6134bd95e7f48e99f0e72cf147a3752e4e2b32aaba3d212`. |
-| `tools/OrchestrixHost/tests/MilestoneP2Checks.cs` | Matches EVIDENCE_RECONSTRUCTED SHA-256 `cb914e3f8d14f59b95702e5b7845626ceb2d01aa4e077cfa060261fef9259bce`. Matching the reconstruction does not independently prove the original final suite bytes. |
+| `tools/ConfluxorHost/DeploymentConfiguration.cs` | Matches EXACT_VERIFIED recovery SHA-256 `64319d644df9105077f7c23eba2d20451e65c736b5f5b752346551cbec2a16cf`. |
+| `tools/ConfluxorHost/HostComposition.cs` | Matches EXACT_VERIFIED recovery SHA-256 `2f1f87c65d230d051505cb6a7617bab3496024fda94458efd23fb29a3aa32924`. |
+| `tools/ConfluxorHost/DatabaseCredentials.cs` | Matches EXACT_VERIFIED recovery SHA-256 `ef7d3f909a45d68ab6134bd95e7f48e99f0e72cf147a3752e4e2b32aaba3d212`. |
+| `tools/ConfluxorHost/tests/MilestoneP2Checks.cs` | Matches EVIDENCE_RECONSTRUCTED SHA-256 `cb914e3f8d14f59b95702e5b7845626ceb2d01aa4e077cfa060261fef9259bce`. Matching the reconstruction does not independently prove the original final suite bytes. |
 | Runner patch | Approved patch SHA-256 `2760e71691206c63a3deaf7ce653d0f44640a795b70f58ad3111c2d112e0b0b1` matches; all eight current files matched manifest postimages before this documentation diff. |
 | Portable integrity patch | Approved SHA-256 `41b43a8c5c51d90567fac515e1c8b2092c40062dcfac62ff1f4a777b6173f486`; current evaluator blob `6bed444174c88c36451f895557ce440666e6e05b` matches the proposed identity; reverse applicability check exited 0. |
 | Portable CI patch | Approved SHA-256 `820a17f21dacb8e4ed21a68c664064b2887e13fc401039fac8e6e64d71bbdc4a`; current workflow blob `2b04f43182ecb56be3d786a46d56abf919ccc51f` matches the proposed identity; reverse applicability check exited 0. |
@@ -762,7 +764,7 @@ AGENTS.md and ROADMAP.md edits, zero unexpected changes. The earlier saved
 recovery summary reported its own unchanged starting-state comparison. These
 are historical snapshots, not a new whole-checkout integrity assertion.
 
-The correction uses `tools/OrchestrixHost/projects/PortableEntryPoint.csproj`
+The correction uses `tools/ConfluxorHost/projects/PortableEntryPoint.csproj`
 and disposable outputs for the two Python runners. Never recommend SDK
 conversion against checkout source. The earlier deletion mechanism was not
 independently confirmed. The separate database CLI and container publish path
@@ -774,7 +776,7 @@ does not certify those paths.
 | Evidence / provenance | Recorded result and scope |
 | --- | --- |
 | [Milestone A final](verification/milestone-a-final.md), 2026-12-02 | Nine solution projects, zero compiler warnings/errors; 392 offline passes. Operator live run: 48 security checks and 11 persistence groups passed, zero failures/skips, live/logging exit 0. Legacy test migrations 1 and 2 only; production metadata preserved. |
-| [Foundation](verification/orchestrix-foundation.md), 2026-12-03 | 392 existing plus 30 governance = 422 historical offline passes. Local integrity and Core checks passed at that checkpoint. Not a current recovered-tree baseline. |
+| [Foundation](verification/confluxor-foundation.md), 2026-12-03 | 392 existing plus 30 governance = 422 historical offline passes. Local integrity and Core checks passed at that checkpoint. Not a current recovered-tree baseline. |
 | [P](verification/milestone-p.md) and [P.2](verification/milestone-p2.md), 2026-12-03 | Historical offline results and exact commands remain in those records: P reported 447 passes; P.2 reported 447 existing plus 18 new. These preceded recovery and retain their original byte-provenance limitations. Static Compose validation did not run a container. |
 | Isolated recovery REVIEW.md | ARM64 macOS, SDK 10.0.404; seven final successful builds of four distinct SDK projects, zero warnings/errors; 43 cases (25 P, 15 P.2, 3 runner-safety), zero failures/skips and recorded exit 0. Disposable checkout only; no full-product or live acceptance claim. |
 | Later `diagnostics/recovery-acceptance-20261203-114042-*.log` captures | Offline-regression log reports nine solution build outputs, zero warnings/errors, 231 application, 87 persistence and 74 script passes, zero failures/skips, and both legacy migration hashes verified. Separate governance, P, P.2, schema and runner-safety logs report 30, 25, 15, 3 and 3 passes respectively. Architecture log reports the Core check passed. Four profile logs report static validation, including disabled reference Codex. |
@@ -791,7 +793,7 @@ security or 11 live persistence historical counts into a new baseline.
 | Apparent conflict | Resolution |
 | --- | --- |
 | Earlier subscription-first and Mac-only wording | ADRs 0015/0016 preserve those reference preferences while making providers, hardware and host adapters optional/configurable. Required security and financial controls still apply everywhere. |
-| Foundation reports say the source rename is pending | The recorded exact rebrand approval and commit `1365ce3` are newer. Solution/projects use Orchestrix. Historical commands and deliberate legacy identities remain; `EngineeringOrchestrator.DatabaseMigrator` is also still present in the CLI source and is not silently renamed by this docs task. |
+| Foundation reports say the source rename is pending | The recorded exact rebrand approval and commit `1365ce3` are newer. Solution/projects use Confluxor. Historical commands and deliberate legacy identities remain; `EngineeringOrchestrator.DatabaseMigrator` is also still present in the CLI source and is not silently renamed by this docs task. |
 | Original P record cannot activate alternative identities | ADR 0019 and P.2 implement explicit `portableV1` for fresh targets. Existing legacy deployments retain their own names, markers and migration history. Live portable acceptance is still missing. |
 | Recovery and P.2 reviews ask for approval | Later explicit approvals supersede those historical requests. Hash/postimage comparisons establish application. Keep protected evidence unchanged and link current status here. |
 | Local protection versus GitHub activation | Local integrity/CI patches are present. Hosted execution and publisher-bound remote merge enforcement are not established; H retains all release enforcement criteria. |
@@ -896,7 +898,7 @@ listed above, not silently treated as completed documentation.
 | `docs/architecture/providers.md` | U | Planned categories and explicit capability/accounting evidence. |
 | `docs/configuration.md` | U | Preserved typed schema; explicit future data and telemetry requirements. |
 | `docs/deployment/default-profile.md` | U | Preserved default plus planned resource measurements. |
-| `docs/deployment/orchestrix-identifier-transition.md` | U | Applied source rename; legacy compatibility and conditional folder move. |
+| `docs/deployment/confluxor-identifier-transition.md` | U | Applied source rename; legacy compatibility and conditional folder move. |
 | `docs/deployment/portable-hosting.md` | U | Applied CI integration and planned observability operations. |
 | `docs/deployment/portable-postgresql.md` | U | Open live gates and distinct database CLI build scope. |
 | `docs/getting-started.md` | U | Canonical status entry point. |
@@ -930,7 +932,7 @@ listed above, not silently treated as completed documentation.
 | `docs/verification/milestone-a.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
 | `docs/verification/milestone-p.md` | U | Historical runner scope and newer evidence reference. |
 | `docs/verification/milestone-p2.md` | U | Historical approvals/conversion versus current application. |
-| `docs/verification/orchestrix-foundation.md` | U | Rebrand supersession without rewriting evidence. |
+| `docs/verification/confluxor-foundation.md` | U | Rebrand supersession without rewriting evidence. |
 | `docs/verification/phase-04.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
 | `docs/verification/phase-06-discovery.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
 | `docs/verification/phase-07-final.md` | R | Historical counts, commands, failures and acceptance scope preserved. |
@@ -984,7 +986,7 @@ packages or execute commands found in diagnostics.
 | `diagnostics/milestone-p2/protected/portable-ci/review.md` | R · Exact approval/review evidence preserved. |
 | `diagnostics/milestone-p2/protected/portable-integrity/identities.md` | R · Exact approval/review evidence preserved. |
 | `diagnostics/milestone-p2/protected/portable-integrity/review.md` | R · Exact approval/review evidence preserved. |
-| `diagnostics/orchestrix-foundation.d8wQZd6D/REVIEW.md` | R · Historical checkpoint preserved. |
+| `diagnostics/confluxor-foundation.d8wQZd6D/REVIEW.md` | R · Historical checkpoint preserved. |
 | `diagnostics/overnight-foundation-20261203-004624-summary.md` | R · Historical checkpoint preserved. |
 | `diagnostics/persistence-acceptance-20261202-231203-summary.md` | R · Historical checkpoint preserved. |
 | `diagnostics/persistence-type-fix-20261202-232716-summary.md` | R · Historical checkpoint preserved. |
@@ -1078,7 +1080,7 @@ Cybersecurity Assurance, as a conditional milestone normally
 following public V1.
 
 ChatGPT recommended evaluating OpenAI Daybreak after authorised
-Orchestrix regression and security verification encountered a
+Confluxor regression and security verification encountered a
 Codex cybersecurity restriction.
 
 The application is postponed until the owner obtains the required

@@ -22,7 +22,7 @@ fields in its independently approved initialization document.
 }
 ```
 
-Set `ORCHESTRIX_MANAGEMENT_IDENTITY_VERSIONS` to the approved `versions`
+Set `CONFLUXOR_MANAGEMENT_IDENTITY_VERSIONS` to the approved `versions`
 directory. Stage each retained profile as `<versions>/<profile SHA-256>/identity.json`.
 Each profile refers to the exact configured `revocationFile` path. Retain each
 floor as `<revocationVersions>/<snapshot SHA-256>.json`, using the existing
@@ -30,7 +30,7 @@ version 1 revocation document. Use canonical paths, private directories and
 mode-0600 evidence, including witness and operator approval files. Set the
 existing epoch file and exact active marker pin. The managed floor supplies
 the snapshot for this profile, so the separate
-`ORCHESTRIX_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` option is unavailable here.
+`CONFLUXOR_MANAGEMENT_RECOVERY_REVOCATIONS_SHA256` option is unavailable here.
 Existing epoch lineages use their original independent procedure.
 
 The stock Worker checks that the live revocation file still includes the
@@ -80,7 +80,7 @@ owner or issuer administration authority.
    ```
 
    ```sh
-   dotnet Orchestrix.Worker.dll management-oidc-cutover \
+   dotnet Confluxor.Worker.dll management-oidc-cutover \
      "$epoch_root" "$observation_approval" "$approved_sha256" "$private_witness_file"
    ```
 

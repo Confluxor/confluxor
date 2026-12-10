@@ -1,6 +1,6 @@
 # Provider architecture
 
-Core owns shared execution and evidence contracts. Adapters own authentication, transport and protocol handling, model catalogue discovery, quota interpretation, usage reporting, error translation, execution controls and capability declarations. Trusted composition supplies enabled registrations and their factories. PostgreSQL persistence receives sanitised evidence through its own boundary. [Provider contracts](../../src/Orchestrix.Core/ProviderContracts.cs) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md)
+Core owns shared execution and evidence contracts. Adapters own authentication, transport and protocol handling, model catalogue discovery, quota interpretation, usage reporting, error translation, execution controls and capability declarations. Trusted composition supplies enabled registrations and their factories. PostgreSQL persistence receives sanitised evidence through its own boundary. [Provider contracts](../../src/Confluxor.Core/ProviderContracts.cs) · [ADR 0016](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 ## Registration and lifecycle
 

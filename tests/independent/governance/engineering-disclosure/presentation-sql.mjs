@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const {PGlite}=await import(pathToFileURL(resolve(process.argv[2])));
 const db=new PGlite();
-const base=new URL('../../../../src/Orchestrix.Persistence.PostgreSql/',import.meta.url);
+const base=new URL('../../../../src/Confluxor.Persistence.PostgreSql/',import.meta.url);
 const presentation=await readFile(new URL('PostgreSqlEngineeringPresentation.cs',base),'utf8');
 const scheduling=await readFile(new URL('PostgreSqlSchedulingStorage.cs',base),'utf8');
 function query(source,marker) {

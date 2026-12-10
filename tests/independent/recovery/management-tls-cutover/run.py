@@ -10,13 +10,13 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--full-worker", action="store_true")
 args = parser.parse_args()
 if args.full_worker:
-    directory = root / "src/Orchestrix.Worker"
-    project = directory / "Orchestrix.Worker.csproj"
-    assembly = "Orchestrix.Worker.dll"
+    directory = root / "src/Confluxor.Worker"
+    project = directory / "Confluxor.Worker.csproj"
+    assembly = "Confluxor.Worker.dll"
 else:
     directory = fixture
     project = directory / "Lease.csproj"
-    assembly = "Orchestrix.Workflows.Tests.dll"
+    assembly = "Confluxor.Workflows.Tests.dll"
 
 subprocess.run(["dotnet", "build", str(project), "-c", "Release", "-m:1", "--nologo"], cwd=root, check=True)
 command = [sys.executable, "-I", "-B", str(fixture / "check.py"), str(directory / "bin/Release/net10.0" / assembly)]

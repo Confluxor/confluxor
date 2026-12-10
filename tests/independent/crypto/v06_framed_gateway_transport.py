@@ -13,7 +13,7 @@ PROJECT = Path(__file__).with_name("GatewayTransport")
 
 class FramedGatewayTransport(unittest.TestCase):
     def test_authenticated_tls13_and_wrong_name(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-framed-gateway-") as directory:
+        with tempfile.TemporaryDirectory(prefix="confluxor-framed-gateway-") as directory:
             root = Path(directory).resolve()
             artifacts = root / "artifacts"
             self.command("dotnet", "build", PROJECT, "--artifacts-path", artifacts,

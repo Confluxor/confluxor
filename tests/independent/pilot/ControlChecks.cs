@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
-using Orchestrix.Core;
-using Orchestrix.Core.Persistence;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Persistence;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 var cases = new (string Name, Func<Task> Run)[]
 {

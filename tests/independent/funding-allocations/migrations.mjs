@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const source = new URL('../../../src/Orchestrix.Persistence.PostgreSql/', import.meta.url);
+const source = new URL('../../../src/Confluxor.Persistence.PostgreSql/', import.meta.url);
 const read = name => readFileSync(new URL(name, source), 'utf8');
 const shape = read('Migrations/PortableBoundarySql.cs').match(/AND \(to_regclass\('accounting.funding_allocation_events'\) IS NULL OR \([\s\S]+?(?=\s+AND \(to_regclass\('accounting.funding_wake_progress')/)[0];
 const accountRows = read('PostgreSqlSchedulingStorage.cs').match(/const string accountRows = """([\s\S]+?)""";/)[1];

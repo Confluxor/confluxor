@@ -38,7 +38,7 @@ def signed_catalogs(app, revision, ranked, build, fallback, seen, errors):
         return (now + timedelta(seconds=seconds)).isoformat()
 
     model = "fixture-model-v1"
-    env = {"ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor)}
+    env = {"CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor)}
     files, seals = [], {}
     for provider in (LEFT, RIGHT):
         endpoint, certificate = wire.start_recipient(app, provider.removeprefix("fixture-"), revision, seen, errors)
@@ -58,7 +58,7 @@ def signed_catalogs(app, revision, ranked, build, fallback, seen, errors):
         path.chmod(0o600)
         files.append(str(path))
         seals[provider] = wire.digest(payload)
-        binding = "ORCHESTRIX_GATEWAY_TOKEN_" + wire.digest((provider + "\n" + endpoint + "\n" + pin).encode())
+        binding = "CONFLUXOR_GATEWAY_TOKEN_" + wire.digest((provider + "\n" + endpoint + "\n" + pin).encode())
         env[binding] = json.dumps(dict(provider=provider, endpoint=endpoint, certificateSha256=pin,
                                       token="token-" + provider))
 
@@ -111,8 +111,8 @@ def exercise(app):
     app.generation_environment, material = prepare(app, routing=catalogs)
     # Stock selection checks the dispatch policy at admission. Every admitted run stops at
     # its unanswered clarification, and both enrolled recipients are zero-cost loopback fixtures.
-    app.generation_environment.update(gateway_env, ORCHESTRIX_MANAGEMENT_ADMISSION="enabled",
-                                      ORCHESTRIX_MANAGEMENT_DISPATCH="enabled")
+    app.generation_environment.update(gateway_env, CONFLUXOR_MANAGEMENT_ADMISSION="enabled",
+                                      CONFLUXOR_MANAGEMENT_DISPATCH="enabled")
     app.generation_material = material
     app.portal_scopes += " platform:routing:read platform:routing:manage"
     identity = app.root / "identity.json"

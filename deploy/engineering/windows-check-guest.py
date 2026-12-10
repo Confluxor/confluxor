@@ -13,7 +13,7 @@ import sys
 import tempfile
 import uuid
 
-LABEL = "org.orchestrix.windows-check."
+LABEL = "org.confluxor.windows-check."
 HEX = r"[0-9a-f]{64}"
 NONCE = r"[0-9a-f]{32}"
 IMAGE = r"[a-z0-9][a-z0-9._:/-]{0,254}@sha256:" + HEX
@@ -120,7 +120,7 @@ class Guest:
         require((legacy or record.keys() == {"engine", "nonce", "run", "policy", "operation"} and matches(HEX, operation)) and
                 record["engine"] == self.policy["engineId"] and matches(NONCE, record["nonce"]) and
                 matches(NONCE, record["run"]) and matches(HEX, record["policy"]))
-        name = "orchestrix-win-" + record["nonce"]
+        name = "confluxor-win-" + record["nonce"]
         try:
             acknowledged = self.read_id()
         except FileNotFoundError:
@@ -226,7 +226,7 @@ class Guest:
             if prior is not None:
                 return prior
             nonce = uuid.uuid4().hex
-            name = "orchestrix-win-" + nonce
+            name = "confluxor-win-" + nonce
             record = {"engine": self.policy["engineId"], "nonce": nonce, "run": run, "policy": self.digest,
                       "operation": operation}
             durable_receipt(self.directory, "attempt.json", json.dumps(record).encode("ascii"), directory_fd)
@@ -241,7 +241,7 @@ class Guest:
             args += ["--label=" + LABEL + key + "=" + record[key] for key in ("nonce", "run", "policy", "operation")]
             try:
                 identity = self.docker(*args, image, "--signal=KILL", f"{seconds}s", "/bin/sh", "-ec",
-                                       BOOTSTRAP, "orchestrix-check", *command).strip().decode("ascii")
+                                       BOOTSTRAP, "confluxor-check", *command).strip().decode("ascii")
                 require(matches(HEX, identity))
                 inspection, = unique_json(self.docker("container", "inspect", identity))
                 labels = inspection["Config"]["Labels"]

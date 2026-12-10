@@ -1,6 +1,6 @@
 # Builvero release pilot - Step 2
 
-One Orchestrix backend, optional clients. This is the target architecture, not a statement of current implementation or release readiness.
+One Confluxor backend, optional clients. This is the target architecture, not a statement of current implementation or release readiness.
 
 ```mermaid
 flowchart TB
@@ -9,7 +9,7 @@ flowchart TB
     CLI["Standalone engineer CLI (optional)<br/>Tasks, runs, review and draft PRs"]
     Direct["Direct API clients<br/>Scripts and automation"]
 
-    subgraph Engine["Orchestrix · standalone service on EC2 for the pilot"]
+    subgraph Engine["Confluxor · standalone service on EC2 for the pilot"]
         API["Shared management API<br/>One API access token per signed-in client"]
         Auth["Shared authentication and identity<br/>Validate token · resolve canonical user<br/>Workspace roles and crypto policy"]
         API -->|Validate and resolve| Auth
@@ -43,16 +43,16 @@ flowchart TB
     Publish -->|Publish approved draft| GitHub
 ```
 
-The portal owns presentation and user interaction. It uses the same API as customer clients. It does not create a second policy engine, ledger, task store, worker, integration backend, or model config. Where a shared capability already exists, reuse it. Where it is missing, add it to Orchestrix or to an optional Orchestrix integration. The pilot's one-off $50 grants and manual top-ups use the existing accounting boundary, extended for membership only where necessary. The diagram does not imply that all target API routes, connectors or paid execution are already enabled.
+The portal owns presentation and user interaction. It uses the same API as customer clients. It does not create a second policy engine, ledger, task store, worker, integration backend, or model config. Where a shared capability already exists, reuse it. Where it is missing, add it to Confluxor or to an optional Confluxor integration. The pilot's one-off $50 grants and manual top-ups use the existing accounting boundary, extended for membership only where necessary. The diagram does not imply that all target API routes, connectors or paid execution are already enabled.
 
 
 ## Engineer CLI
 
 The CLI is a separately installable client. It runs without the bundled
-portal, authenticates the engineer against Orchestrix, and inherits their
+portal, authenticates the engineer against Confluxor, and inherits their
 workspace permissions. It stores local client preferences such as the
-Orchestrix endpoint and workspace selection. Workflow rules, task state,
-quotas, model configuration and provider access stay in Orchestrix.
+Confluxor endpoint and workspace selection. Workflow rules, task state,
+quotas, model configuration and provider access stay in Confluxor.
 
 Engineer parity covers listing and inspecting assigned work, running Analyze,
 Build and Assist, checking run status and history, viewing credit and usage,
@@ -64,25 +64,25 @@ outside the engineer CLI scope.
 
 ## Shared authentication and identity
 
-Orchestrix owns the authentication boundary. Cognito is the default and Auth0
+Confluxor owns the authentication boundary. Cognito is the default and Auth0
 ships as a supported alternative. Start with a common standards-based adapter
 contract for issuer and endpoint discovery, token validation and verified
 identity claims. Both built-in integrations use that contract. Other providers
 and in-house identity systems can implement it; providers using a different
-credential format can exchange at the trusted boundary for an Orchestrix API
+credential format can exchange at the trusted boundary for an Confluxor API
 access token. Never accept arbitrary credentials through the public API.
 
 The portal, CLI and third-party clients sign in through a configured provider
 and use one short-lived, scoped access token per signed-in client session for
-the Orchestrix API. No second portal identity or separate portal bearer token
+the Confluxor API. No second portal identity or separate portal bearer token
 is required. Browser and CLI sign-ins may use separate sessions and tokens for
 the same user. Validate signature, trusted issuer, expiry, token type and the
 required audience, client binding and scopes as applicable to the provider.
 ID tokens are for sign-in, not API authorisation.
 
-Orchestrix maps each verified issuer and subject pair to one stable internal
+Confluxor maps each verified issuer and subject pair to one stable internal
 Principal ID. Link multiple providers for a single user only through a verified
-process. Never link by email alone. Orchestrix authorises workspace operations,
+process. Never link by email alone. Confluxor authorises workspace operations,
 including credits and draft publication, from its membership and policy
 records. Background runs keep the canonical Principal ID and audit references;
 workers and vendor integrations use scoped service credentials without
@@ -104,7 +104,7 @@ before either is marked compliant with a strict policy.
 
 ## Mandatory execution rule: no guessing
 
-Orchestrix owns this rule for Analyze, Build and Assist, regardless of client.
+Confluxor owns this rule for Analyze, Build and Assist, regardless of client.
 Use authorised sources to resolve gaps first. Before starting any dependent step,
 and whenever new information appears, check that the requirements, acceptance
 criteria, scope, constraints and evidence needed for that specific step are

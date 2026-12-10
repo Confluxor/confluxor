@@ -2,7 +2,7 @@
 
 The approved product checkpoint is `2e747525b7b4f45e4e1a2d73ad8a4699477485c3` with Git tree `d005525459388fb043a863682012d961281cc29f`. It descends directly from `7147a5350d130d268366f1c48bc1b2ce024b3d5e`. The verification handoff is a frontend-only descendant of the approved checkpoint. Obtain the expected bundle SHA-256, target commit and tree from the corresponding delivery manifest.
 
-Use a clean checkout of `feature/v06-1-production-frontend` in the private Orchestrix repository. If the checkout starts at `7147a535…`, import the unified product bundle first. If it already contains the exact product checkpoint, import the verification bundle directly. For each import:
+Use a clean checkout of `feature/v06-1-production-frontend` in the private Confluxor repository. If the checkout starts at `7147a535…`, import the unified product bundle first. If it already contains the exact product checkpoint, import the verification bundle directly. For each import:
 
 ```sh
 branch=feature/v06-1-production-frontend
@@ -25,7 +25,7 @@ shasum -a 256 canonical-tree.manifest
 
 Confirm the product checkpoint is an ancestor of the verification commit with `git merge-base --is-ancestor 2e747525b7b4f45e4e1a2d73ad8a4699477485c3 "$candidate"`. Compare frontend-only file scope and run the [owner-native verifier](verification.md). The approved product archive has SHA-256 `4b751c35c0223956d01e3b0f0268a4a5bfdcd4e75fad194ed353e6ae63509053`.
 
-Before pushing, verify that `origin` is the private Orchestrix repository and both tracked workflows `offline-regression.yml` and `test-integrity.yml` are disabled in GitHub. For example, run `gh repo view --json nameWithOwner,isPrivate` and `gh api "repos/$repo/actions/workflows/$workflow" --jq .state` for each workflow using the verified repository name. Inspect the dedicated branch using `git ls-remote --exit-code --heads origin "refs/heads/$branch"`. If it exists, fetch only that ref and require its fetched tip to be an ancestor of the candidate. Exit 2 with no ref means the branch is absent. Resolve any other failure before publishing.
+Before pushing, verify that `origin` is the private Confluxor repository and both tracked workflows `offline-regression.yml` and `test-integrity.yml` are disabled in GitHub. For example, run `gh repo view --json nameWithOwner,isPrivate` and `gh api "repos/$repo/actions/workflows/$workflow" --jq .state` for each workflow using the verified repository name. Inspect the dedicated branch using `git ls-remote --exit-code --heads origin "refs/heads/$branch"`. If it exists, fetch only that ref and require its fetched tip to be an ancestor of the candidate. Exit 2 with no ref means the branch is absent. Resolve any other failure before publishing.
 
 ```sh
 git push origin "$candidate:refs/heads/feature/v06-1-production-frontend"

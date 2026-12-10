@@ -1,5 +1,5 @@
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 var clock = new ManualClock();
 var databaseTime = DateTimeOffset.Parse("2030-01-01T12:00:00Z");

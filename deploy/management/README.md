@@ -9,7 +9,7 @@ Use a new private staging directory. Publish for the native architecture under t
 ```sh
 umask 077
 stage=$(mktemp -d)
-dotnet publish src/Orchestrix.Worker/Orchestrix.Worker.csproj \
+dotnet publish src/Confluxor.Worker/Confluxor.Worker.csproj \
   -c Release --no-self-contained -o "$stage"
 cp LICENSE NOTICE COPYRIGHT THIRD-PARTY-NOTICES.md "$stage/"
 docker build --network=none --build-arg "ASPNET_BASE=$approved_base_digest" \
@@ -19,9 +19,9 @@ docker build --network=none --build-arg "ASPNET_BASE=$approved_base_digest" \
 Record the resulting image ID and verify the local tag against it before service startup. The volume names must identify existing service-owned volumes. An authorized supervisor stages the two grant lines in `management.frames`, the certificate in `management.pem`, its private key in `management-key.pem`, and the public readiness trust anchor in `ca.pem`. Use mode 0600 files and mode 0700 volume roots owned by the configured non-root image UID. The readiness check uses the loopback IP identity in the certificate SAN. The trust anchor and certificate chain must be correct for that IP. Secret values belong only in the protected delivery channel.
 
 ```sh
-export ORCHESTRIX_MANAGEMENT_IMAGE="$private_image_tag"
-export ORCHESTRIX_MANAGEMENT_STATE_VOLUME="$private_state_volume"
-export ORCHESTRIX_MANAGEMENT_CREDENTIAL_VOLUME="$private_credential_volume"
+export CONFLUXOR_MANAGEMENT_IMAGE="$private_image_tag"
+export CONFLUXOR_MANAGEMENT_STATE_VOLUME="$private_state_volume"
+export CONFLUXOR_MANAGEMENT_CREDENTIAL_VOLUME="$private_credential_volume"
 docker compose -f deploy/management/compose.yaml --profile management config --quiet
 docker compose -f deploy/management/compose.yaml --profile management up -d --wait
 ```

@@ -1,5 +1,9 @@
 # Changelog
 
+## V06.2 technical identity
+
+- Rename current .NET, CLI, portal, environment, deployment and telemetry identities to Confluxor. Retain database migration identities, persisted compatibility and original qualification receipts. [V06.2 scope](docs/implementation/milestone-v06-2.md)
+
 ## Private V06 and V06.1 integration
 
 - Keep run graph resources in stable lease and account order. Attribute refused POSIX Git executables to the process adapter before launch. [P39 verification](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)

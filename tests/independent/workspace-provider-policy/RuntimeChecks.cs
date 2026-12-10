@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
-using Orchestrix.Core;
-using Orchestrix.Core.Context;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 internal static class RuntimeChecks
 {
@@ -61,7 +61,7 @@ internal static class RuntimeChecks
         var envelope = WorkspaceProviderPolicyApi.FromInstallation(registry, new string('a', 64), configuration, null);
         check(envelope.Eligible.SequenceEqual(["alternate", "catalog:team/fixture", "primary"]) && factories == 0,
             "installed namespaced provider joins the policy envelope without invoking an adapter");
-        var stopped = ManagementOperationalConfiguration.Read(key => key == "ORCHESTRIX_MANAGEMENT_DISABLED_PROVIDERS"
+        var stopped = ManagementOperationalConfiguration.Read(key => key == "CONFLUXOR_MANAGEMENT_DISABLED_PROVIDERS"
             ? "catalog:team/fixture,_legacy" : null);
         var controls = new EngineeringOperationalControls();
         stopped.Apply(controls);

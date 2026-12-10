@@ -34,9 +34,9 @@ def private_json(path, value):
 
 def prepare(cls):
     cls.create_database("orchestrix_test", "orchestrix_test_owner", "orchestrix_test_migrator", "orchestrix_test")
-    for name, project in (("worker", "src/Orchestrix.Worker/Orchestrix.Worker.csproj"),
-                          ("cli", "tools/OrchestrixCli/OrchestrixCli.csproj"),
-                          ("db", "tools/OrchestrixHost/DatabaseOperations.cs")):
+    for name, project in (("worker", "src/Confluxor.Worker/Confluxor.Worker.csproj"),
+                          ("cli", "tools/ConfluxorCli/ConfluxorCli.csproj"),
+                          ("db", "tools/ConfluxorHost/DatabaseOperations.cs")):
         # The .NET file-based publisher rejects the MSBuild-only worker-count switch.
         workers = [] if project.endswith(".cs") else ["-m:1"]
         cls.command("dotnet", "publish", str(ROOT / project), "-c", "Release", "--no-self-contained", "--disable-build-servers",
@@ -46,7 +46,7 @@ def prepare(cls):
         connection["port"] = cls.port
     path = private_json(cls.root / "db-config.json", config)
     cls.command("dotnet", str(cls.root / "db/DatabaseOperations.dll"), "migrate", path, "apply",
-                "--environment", "test", "--allow-migration", env={**cls.env, "ORCHESTRIX_SECRET_TEST_MIGRATION": cls.password})
+                "--environment", "test", "--allow-migration", env={**cls.env, "CONFLUXOR_SECRET_TEST_MIGRATION": cls.password})
     cls.owner, cls.outsider = (str(uuid.uuid4()) for _ in range(2))
     # Stock test storage requires an explicit rehearsal catalog. Keep its source local
     # and leave the database without a workspace, enrolled source, or runnable job.
@@ -169,7 +169,7 @@ def exercise(app, installed, startup_unavailable, managed=False):
             return result.status, json.loads(body) if body else None
 
     def cli(token, *parts):
-        command = [app.tools["dotnet"], str(app.root/"cli/OrchestrixCli.dll"), "--loopback-ca", str(app.tls_cert),
+        command = [app.tools["dotnet"], str(app.root/"cli/confluxor.dll"), "--loopback-ca", str(app.tls_cert),
                    "--origin", app_origin, "--token-stdin", "--json", *parts]
         result = subprocess.run(command, input=token+"\n", text=True, capture_output=True, timeout=15, cwd=app.root,
                                 env={"HOME":str(app.root), "PATH":os.defpath})
@@ -206,14 +206,14 @@ def exercise(app, installed, startup_unavailable, managed=False):
                 dict(principal=app.owner,operation="installation.configuration."+action) for action in ("read","stage","activate","rollback")]))
             settings.update(STOP_POLICY_OWNER="managed",GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=grants)
         env = {"HOME":str(app.root), "PATH":os.defpath,"DOTNET_CLI_TELEMETRY_OPTOUT":"1",
-               **{"ORCHESTRIX_MANAGEMENT_"+key:value for key,value in settings.items()}}
-        activation = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),
+               **{"CONFLUXOR_MANAGEMENT_"+key:value for key,value in settings.items()}}
+        activation = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Confluxor.Worker.dll"),
                                      "owner-revocations","activate",settings["IDENTITY_FILE"],"uninitialized",
                                      hashlib.sha256(Path(manifest["RevocationFile"]).read_bytes()).hexdigest()],
                                     cwd=app.root,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=15)
         app.assertEqual(0,activation.returncode,"Fresh owner revocations were not activated")
         if managed:
-            pin = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
+            pin = subprocess.run([app.tools["dotnet"],str(app.root/"worker/Confluxor.Worker.dll"),"installation-grants",
                                   "activate",grants,deployment,"uninitialized",hashlib.sha256(Path(grants).read_bytes()).hexdigest()],
                                   cwd=app.root,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=15)
             app.assertEqual(0,pin.returncode,"Synthetic installation grant activation failed")
@@ -222,7 +222,7 @@ def exercise(app, installed, startup_unavailable, managed=False):
         def start_worker():
             app.worker_log = (app.root/"worker.log").open("ab")
             app.addCleanup(app.worker_log.close)
-            app.worker = subprocess.Popen([app.tools["dotnet"],str(app.root/"worker/Orchestrix.Worker.dll"),"manage"],
+            app.worker = subprocess.Popen([app.tools["dotnet"],str(app.root/"worker/Confluxor.Worker.dll"),"manage"],
                                           cwd=app.root,env=env,stdin=subprocess.DEVNULL,stdout=app.worker_log,stderr=subprocess.STDOUT)
             app.owned_workers.append(app.worker)
             app.addCleanup(app.stop)

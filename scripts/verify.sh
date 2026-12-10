@@ -3,7 +3,7 @@ set -u
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
 cd -- "$repo_root" || exit 1
-solution=Orchestrix.slnx
+solution=Confluxor.slnx
 if ! command -v awk >/dev/null 2>&1; then
   printf '%s\n' 'Verification requires awk to confirm offline test execution.' >&2
   exit 1

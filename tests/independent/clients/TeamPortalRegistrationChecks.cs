@@ -1,4 +1,4 @@
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 var valid = new TeamPortalRegistration("https://issuer.invalid", "https://issuer.invalid/discovery",
     "https://issuer.invalid/authorize", "https://issuer.invalid/token", "public-client",

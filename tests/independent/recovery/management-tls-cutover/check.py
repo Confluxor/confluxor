@@ -120,11 +120,11 @@ def rehearsal(root, dll, full_worker):
 
     def worker():
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("ORCHESTRIX_", "ASPNETCORE_", "ConnectionStrings__"))}
+               if not key.startswith(("CONFLUXOR_", "ASPNETCORE_", "ConnectionStrings__"))}
         config = {"PORT": port, "STATE_DIR": state_dir, "CREDENTIAL_BACKEND": "environment",
                   "READ_TOKEN": "a" * 64, "SUBMIT_TOKEN": "b" * 64, "TLS_VERSIONS": versions,
                   "CREDENTIAL_EPOCH_FILE": state, "CREDENTIAL_EPOCH_SHA256": digest(state.read_bytes())}
-        env.update({"ORCHESTRIX_MANAGEMENT_" + key: str(value) for key, value in config.items()})
+        env.update({"CONFLUXOR_MANAGEMENT_" + key: str(value) for key, value in config.items()})
         command = ["dotnet", dll, "manage"] if full_worker else ["dotnet", dll]
         return subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)

@@ -2,9 +2,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Core;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
 
 if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("POSIX custody fixture required.");
 var root = Directory.CreateTempSubdirectory("provider-epoch-");

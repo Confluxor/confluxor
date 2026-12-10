@@ -49,11 +49,11 @@ class ProviderEvidence:
         self.catalogue_file, catalogue_pin = private("model-catalogue.json", self.catalogue)
         self.qualification_file, qualification_pin = private("model-qualifications.json", self.qualification)
         self.settings = {
-            "ORCHESTRIX_MANAGEMENT_MODEL_DISCOVERY": self.provider,
-            "ORCHESTRIX_MANAGEMENT_MODEL_CATALOGUE_FILE": str(self.catalogue_file),
-            "ORCHESTRIX_MANAGEMENT_MODEL_CATALOGUE_SHA256": catalogue_pin,
-            "ORCHESTRIX_MANAGEMENT_MODEL_QUALIFICATIONS_FILE": str(self.qualification_file),
-            "ORCHESTRIX_MANAGEMENT_MODEL_QUALIFICATIONS_SHA256": qualification_pin,
+            "CONFLUXOR_MANAGEMENT_MODEL_DISCOVERY": self.provider,
+            "CONFLUXOR_MANAGEMENT_MODEL_CATALOGUE_FILE": str(self.catalogue_file),
+            "CONFLUXOR_MANAGEMENT_MODEL_CATALOGUE_SHA256": catalogue_pin,
+            "CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_FILE": str(self.qualification_file),
+            "CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_SHA256": qualification_pin,
         }
         self.discovery_path = f"/api/v1/platform/providers/{self.provider}/models/receipt"
         self.qualification_path = f"/api/v1/platform/providers/model-qualification?provider={self.provider}"

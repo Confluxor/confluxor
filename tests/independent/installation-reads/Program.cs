@@ -1,13 +1,13 @@
 using System.Collections.Immutable;
 using System.Reflection;
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 var admin = Guid.NewGuid();
 var other = Guid.NewGuid();
@@ -32,7 +32,7 @@ int Operator(string expected, string approved)
 try
 {
     var revision = WriteGrants();
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grantPath);
     var config = ManagementOperationalConfiguration.Read(name => name.EndsWith("DEPLOYMENT_ID", StringComparison.Ordinal) ? deployment.ToString("D") : null);
     var identity = new ManagementIdentity(new(new Links(admin, other), new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
         CryptoRequirement.Classical), TimeProvider.System), [new FixtureIssuer()], "management");
@@ -41,7 +41,7 @@ try
     builder.Services.AddRouting();
     builder.WebHost.UseKestrel();
     await using var app = builder.Build();
-    var type = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.InstallationManagementApi", throwOnError: true)!;
+    var type = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.InstallationManagementApi", throwOnError: true)!;
     var map = type.GetMethod("Map", BindingFlags.NonPublic | BindingFlags.Static)!;
     Func<CancellationToken,Task<bool>> ready = _ => Task.FromResult(true);
     Func<HttpContext,CryptoEvidence> transport = _ => CryptoEvidence.VerifiedClassical;
@@ -143,7 +143,7 @@ try
     await writing;
     if (journal.Decisions[^1].Outcome != GovernanceOutcome.Resolved) throw new InvalidDataException("Server delivery lacked outcome.");
     count++;
-    var leaseType = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.InstallationGrantActivation", true)!;
+    var leaseType = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.InstallationGrantActivation", true)!;
     var hold = leaseType.GetMethod("Hold", BindingFlags.Static | BindingFlags.NonPublic)!;
     using ((IDisposable)hold.Invoke(null, [grantPath, false])!)
     {
@@ -167,7 +167,7 @@ try
 }
 finally
 {
-    Environment.SetEnvironmentVariable("ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", null);
     root.Delete(true);
 }
 string WriteGrants(bool enabled = true, string operation = "installation.observability.read")

@@ -3,15 +3,15 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Orchestrix.Core.Observability;
-using Orchestrix.Worker.Management;
+using Confluxor.Core.Observability;
+using Confluxor.Worker.Management;
 
 var workspace=Guid.NewGuid();
 var destination=Guid.NewGuid();
 var cfg=new RuntimeTelemetryConfiguration(1,1,4,16,1,4,Guid.NewGuid(),
     new(workspace,destination,new Uri("https://synthetic.invalid/")));
 var root=Directory.CreateTempSubdirectory("private-export-check-");
-const string credential="ORCHESTRIX_OBSERVABILITY_EXPORT_TOKEN";
+const string credential="CONFLUXOR_OBSERVABILITY_EXPORT_TOKEN";
 var old=Environment.GetEnvironmentVariable(credential);
 try
 {

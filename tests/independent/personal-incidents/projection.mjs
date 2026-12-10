@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const source = await readFile(new URL('../../../src/Orchestrix.Persistence.PostgreSql/PostgreSqlPersonalIncidents.cs', import.meta.url), 'utf8');
+const source = await readFile(new URL('../../../src/Confluxor.Persistence.PostgreSql/PostgreSqlPersonalIncidents.cs', import.meta.url), 'utf8');
 const sql = source.match(/db\.Command\("""\s+([\s\S]*?)\s+"""/)[1];
 const db = new PGlite();
 const id = number => '10000000-0000-0000-0000-' + String(number).padStart(12, '0');

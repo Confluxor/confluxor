@@ -1,6 +1,6 @@
-using Orchestrix.Core;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Observability;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Observability;
 using System.Text.Json;
 
 internal static class SchedulerFunding

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const { PGlite } = await import(pathToFileURL(process.argv[2]));
-const persistence = new URL("../../../src/Orchestrix.Persistence.PostgreSql/", import.meta.url);
+const persistence = new URL("../../../src/Confluxor.Persistence.PostgreSql/", import.meta.url);
 const read = name => readFile(new URL(name, persistence), "utf8");
 const migrations = name => read("Migrations/Sql/" + name);
 const statement = (content, first) => {

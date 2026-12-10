@@ -2,7 +2,7 @@
 # Replace @DOTNET_ABSOLUTE_PATH@ and @WORKER_SHA256@ only after verifying artifacts.
 # Starts the existing loopback management API. No production workflow catalog is composed.
 [Unit]
-Description=Orchestrix private pilot loopback management
+Description=Confluxor private pilot loopback management
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=300
@@ -10,19 +10,19 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-User=orchestrix-api
-Group=orchestrix-api
-WorkingDirectory=/opt/orchestrix/releases/@WORKER_SHA256@
-ExecStart=@DOTNET_ABSOLUTE_PATH@ /opt/orchestrix/releases/@WORKER_SHA256@/Orchestrix.Worker.dll manage
-EnvironmentFile=/etc/orchestrix/pilot/management-public.env
-Environment=ORCHESTRIX_MANAGEMENT_CREDENTIAL_BACKEND=stdin
+User=confluxor-api
+Group=confluxor-api
+WorkingDirectory=/opt/confluxor/releases/@WORKER_SHA256@
+ExecStart=@DOTNET_ABSOLUTE_PATH@ /opt/confluxor/releases/@WORKER_SHA256@/Confluxor.Worker.dll manage
+EnvironmentFile=/etc/confluxor/pilot/management-public.env
+Environment=CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND=stdin
 # Exactly two separately generated 64-hex management grant lines; this is a
 # supervisor-provided private file, not a repository fixture or CLI argument.
-StandardInput=file:/run/orchestrix/api/management.frames
+StandardInput=file:/run/confluxor/api/management.frames
 StandardOutput=journal
 StandardError=journal
 UMask=0077
-StateDirectory=orchestrix-pilot-api
+StateDirectory=confluxor-pilot-api
 StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=15
@@ -45,7 +45,7 @@ IPAddressDeny=any
 IPAddressAllow=localhost
 # No Docker socket, worker job directory or publisher credential mount.
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
-ReadWritePaths=/var/lib/orchestrix-pilot-api
+ReadWritePaths=/var/lib/confluxor-pilot-api
 
 # Deliberately no [Install] target. Target-host validation and explicit live
 # authorization are required before an operator installs/enables a reviewed unit.

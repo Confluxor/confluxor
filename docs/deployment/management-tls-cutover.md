@@ -17,8 +17,8 @@ object to the independently approved version 1 initialization document.
 ```
 
 The artifact map requires `management-tls`. Configure the Worker with
-`ORCHESTRIX_MANAGEMENT_TLS_VERSIONS`, `ORCHESTRIX_MANAGEMENT_PORT` and
-`ORCHESTRIX_MANAGEMENT_MIN_TLS` matching the approval, and use the direct
+`CONFLUXOR_MANAGEMENT_TLS_VERSIONS`, `CONFLUXOR_MANAGEMENT_PORT` and
+`CONFLUXOR_MANAGEMENT_MIN_TLS` matching the approval, and use the direct
 listener without a forwarding listener. Set the existing epoch file and pin
 to the approved active marker. Enrolment applies to the new coordinator
 lineage from initialization. Existing epoch lineages retain their original

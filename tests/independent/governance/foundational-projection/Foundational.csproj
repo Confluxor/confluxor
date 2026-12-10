@@ -3,10 +3,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>Orchestrix.Workflows.Tests</AssemblyName>
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj" />
-    <ProjectReference Include="../../../../tools/OrchestrixCli/OrchestrixCli.csproj" />
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+    <ProjectReference Include="../../../../tools/ConfluxorCli/ConfluxorCli.csproj" />
   </ItemGroup>
 </Project>

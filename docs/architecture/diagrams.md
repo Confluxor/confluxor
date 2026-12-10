@@ -130,8 +130,8 @@ flowchart LR
 
 ## Planned end state
 
-[Rendered team-platform overview](../team-platform/assets/orchestrix-target.png) ·
-[Editable overview](../team-platform/assets/orchestrix-target.md) ·
+[Rendered team-platform overview](../team-platform/assets/confluxor-target.png) ·
+[Editable overview](../team-platform/assets/confluxor-target.md) ·
 [Pilot integration PNG](../team-platform/assets/team-integration.png) ·
 [Editable pilot integration](../team-platform/assets/team-integration.md)
 
@@ -335,7 +335,7 @@ sequenceDiagram
 
 ## PostgreSQL persistence
 
-Legacy migrations 1 and 2 and portable migrations 1001 and 1002 create the same application schemas and eight tables below. The migrator bootstraps `metadata.schema_migrations` separately. The restricted `public` schema holds no application tables. Edges between tables depict foreign-key references from child to parent. An execution has at most one attempt, completion record and consumption record. Quota observations can be independent or linked by execution and provider ID. [Migration 1](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/1__initial_schemas.sql) · [Migration 2](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/2__execution_persistence.sql) · [Migration history bootstrap](../../src/Orchestrix.Persistence.PostgreSql/Migrations/MigrationHistorySql.cs)
+Legacy migrations 1 and 2 and portable migrations 1001 and 1002 create the same application schemas and eight tables below. The migrator bootstraps `metadata.schema_migrations` separately. The restricted `public` schema holds no application tables. Edges between tables depict foreign-key references from child to parent. An execution has at most one attempt, completion record and consumption record. Quota observations can be independent or linked by execution and provider ID. [Migration 1](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/1__initial_schemas.sql) · [Migration 2](../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/2__execution_persistence.sql) · [Migration history bootstrap](../../src/Confluxor.Persistence.PostgreSql/Migrations/MigrationHistorySql.cs)
 
 ```mermaid
 flowchart TB

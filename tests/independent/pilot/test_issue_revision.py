@@ -13,8 +13,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Worker.WorkSources;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.WorkSources;
 var issue = new SourceIssue("7", "42", "https://example.invalid/42",
     new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), new(2026, 2, 3, 4, 5, 6, TimeSpan.FromHours(2)),
     "", "quote\" <>&+' é 😀\n\t", null, "open", ["9", "2"]);
@@ -26,7 +26,7 @@ if (args[0] == "reference") {
 }
 if (JsonSerializer.IsReflectionEnabledByDefault) throw new Exception("Reflection enabled");
 var expected = File.ReadAllBytes(args[1]);
-var contextType = typeof(HttpIssueSource).Assembly.GetType("Orchestrix.Worker.WorkSources.IssueSourceJsonContext")!;
+var contextType = typeof(HttpIssueSource).Assembly.GetType("Confluxor.Worker.WorkSources.IssueSourceJsonContext")!;
 var context = (JsonSerializerContext)contextType.GetProperty("Default")!.GetValue(null)!;
 var actual = JsonSerializer.SerializeToUtf8Bytes(issue, context.GetTypeInfo(typeof(SourceIssue))!);
 if (!actual.SequenceEqual(expected)) throw new Exception("Historical JSON bytes changed");
@@ -43,10 +43,10 @@ sealed class Probe() : HttpIssueSource(new HttpClient(), new AuthenticationHeade
 
 class IssueRevisionCompatibility(unittest.TestCase):
     def test_historical_source_revision(self):
-        with tempfile.TemporaryDirectory(prefix="orchestrix-source-revision-") as folder:
+        with tempfile.TemporaryDirectory(prefix="confluxor-source-revision-") as folder:
             path = pathlib.Path(folder).resolve()
             (path / "Program.cs").write_text(SOURCE)
-            worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
+            worker = escape(str(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj"))
             project = path / "Revision.csproj"
             project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>

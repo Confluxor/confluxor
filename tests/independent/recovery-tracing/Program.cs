@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Orchestrix.Core;
-using Orchestrix.Core.Observability;
-using Orchestrix.Core.Scheduling;
-using Orchestrix.Core.Workflows;
-using Orchestrix.Worker.Management;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 var cases = new (string Title, Func<RuntimeTelemetry, Task> Run)[]
 {
@@ -131,8 +131,8 @@ static RuntimeSpan[] Correlated(RuntimeTelemetry telemetry, Activity parent)
 {
     var spans = telemetry.History().Spans.Where(s => s.Operation == nameof(EngineOperation.Recovery)).ToArray();
     Require(spans.All(s => s.Parent == parent.SpanId.ToString() && s.Trace == parent.TraceId.ToString() &&
-        s.Job == (Guid?)parent.GetTagItem("orchestrix.job") && s.Workspace == (Guid?)parent.GetTagItem("orchestrix.workspace") &&
-        s.Task == (Guid?)parent.GetTagItem("orchestrix.task")), "Recovery lost correlation.");
+        s.Job == (Guid?)parent.GetTagItem("confluxor.job") && s.Workspace == (Guid?)parent.GetTagItem("confluxor.workspace") &&
+        s.Task == (Guid?)parent.GetTagItem("confluxor.task")), "Recovery lost correlation.");
     return spans;
 }
 

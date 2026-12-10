@@ -1,0 +1,449 @@
+#:property PublishAot=false
+#:property PackAsTool=false
+#:property PackageLicenseExpression=Apache-2.0
+#:include ../DeploymentConfiguration.cs
+#:include ../HostComposition.cs
+#:include ../DatabaseCredentials.cs
+#:project ../../../src/Confluxor.Core/Confluxor.Core.csproj
+#:project ../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj
+#:project ../../../src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj
+#:project ../../../src/Confluxor.Providers.OpenAICompatible/Confluxor.Providers.OpenAICompatible.csproj
+
+using System.Diagnostics;
+using Confluxor.Host;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
+using static Confluxor.Persistence.PostgreSql.PostgreSqlConnectionPurpose;
+using static Confluxor.Persistence.PostgreSql.PostgreSqlMigrationLineage;
+using static Confluxor.Persistence.PostgreSql.PostgreSqlTlsMode;
+
+(string Name, Func<Task> Run)[] cases =
+[
+    (nameof(AlternateIdentityActivatesOnlyThroughExplicitLineage), AlternateIdentityActivatesOnlyThroughExplicitLineage),
+    (nameof(PurposeAndIdentifierValidationRejectsCrossovers), PurposeAndIdentifierValidationRejectsCrossovers),
+    (nameof(CatalogAndConnectionLineageMustMatchBeforeOpening), CatalogAndConnectionLineageMustMatchBeforeOpening),
+    (nameof(PortablePlanRejectsUnknownLegacyAndChangedRows), PortablePlanRejectsUnknownLegacyAndChangedRows),
+    (nameof(PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime), PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime),
+    (nameof(PortableApplyRecordsRealResourcesInTheSameTransaction), PortableApplyRecordsRealResourcesInTheSameTransaction),
+    (nameof(PortableApplyRollsBackUnrecordedMigration), PortableApplyRollsBackUnrecordedMigration),
+    (nameof(PortableCommitUncertaintyIsNotReportedAsApplied), PortableCommitUncertaintyIsNotReportedAsApplied),
+    (nameof(PortableApplyRejectsUnverifiedInfrastructure), PortableApplyRejectsUnverifiedInfrastructure),
+    (nameof(MountedBackendRequiresExplicitPlatformAndPurposeReferences), MountedBackendRequiresExplicitPlatformAndPurposeReferences),
+    (nameof(MountedBackendReadsOnlySyntheticCredentialForSelectedPurpose), MountedBackendReadsOnlySyntheticCredentialForSelectedPurpose),
+    (nameof(MountedBackendRejectsSymlinkAtAnyPathComponent), MountedBackendRejectsSymlinkAtAnyPathComponent),
+    (nameof(MountedBackendRejectsUnexpectedPermissionsAndFiles), MountedBackendRejectsUnexpectedPermissionsAndFiles),
+    (nameof(MountedBackendRejectsMacAclGrants), MountedBackendRejectsMacAclGrants),
+    (nameof(MountedBackendRejectsInvalidOrOversizedContentWithoutDisclosure), MountedBackendRejectsInvalidOrOversizedContentWithoutDisclosure)
+];
+
+var failed = 0;
+var skipped = 0;
+foreach (var test in cases)
+{
+    try
+    {
+        await test.Run();
+        Console.WriteLine($"P2 PASS {test.Name}");
+    }
+    catch (PlatformNotSupportedException)
+    {
+        skipped++;
+        Console.WriteLine($"P2 SKIP {test.Name} (platform-specific case)");
+    }
+    catch (Exception error)
+    {
+        failed++;
+        Console.Error.WriteLine($"P2 FAIL {test.Name}: {error.GetType().Name}: {error.Message}");
+    }
+}
+Console.WriteLine($"Milestone P.2 independent .NET tests: {cases.Length - failed - skipped} passed, {failed} failed, {skipped} skipped.");
+return failed == 0 ? 0 : 1;
+
+static async Task AlternateIdentityActivatesOnlyThroughExplicitLineage()
+{
+    var example = DeploymentConfiguration.Load("docs/deployment/examples/portable-postgresql-test.json", _ => null);
+    var database = example.Database!;
+    Check(database.OptionsFor(database.Connections[0]).Lineage == PortableV1);
+    var custom = new PostgreSqlDeploymentIdentity(
+        new("customer_main", "customer_owner", "customer_migrate", "customer_runtime"),
+        new("customer_trial", "trial_owner", "trial_migrate", "trial_runtime"));
+    foreach (var purpose in Enum.GetValues<PostgreSqlConnectionPurpose>())
+    {
+        var options = Options(purpose, custom, PortableV1);
+        options.ValidateSettings();
+    }
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestMigration, custom, Legacy)));
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestMigration, PostgreSqlDeploymentIdentity.Legacy, PortableV1)));
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestMigration, custom, (PostgreSqlMigrationLineage)99)));
+}
+
+static async Task PurposeAndIdentifierValidationRejectsCrossovers()
+{
+    var map = PostgreSqlDeploymentIdentity.Orchestrix;
+    var options = Options(TestRuntime, map, PortableV1);
+    await Throws<ArgumentException>(() => Validate(options with { Username = map.Production.Runtime }));
+    await Throws<ArgumentException>(() => Validate(options with { Database = map.Production.Database }));
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestRuntime,
+        map with { Test = map.Test with { Owner = "unsafe\"name" } }, PortableV1)));
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestRuntime,
+        map with { Test = map.Test with { Owner = map.Production.Migrator } }, PortableV1)));
+    await Throws<ArgumentException>(() => Task.FromResult(Options(TestRuntime,
+        map with { Test = map.Test with { Database = PostgreSqlDeploymentIdentity.Legacy.Test.Database } }, PortableV1)));
+    var remote = new PostgreSqlConnectionOptions(TestRuntime, DisableOnLoopback, map, PortableV1)
+        { Host = "database.invalid", Database = map.Test.Database, Username = map.Test.Runtime };
+    await Throws<ArgumentException>(() => Validate(remote));
+
+    static Task Validate(PostgreSqlConnectionOptions settings)
+    {
+        settings.ValidateSettings();
+        return Task.CompletedTask;
+    }
+}
+
+static async Task CatalogAndConnectionLineageMustMatchBeforeOpening()
+{
+    await using var source = new PostgreSqlConnectionSource(Options(TestMigration, PostgreSqlDeploymentIdentity.Orchestrix, PortableV1), "test-fixture");
+    var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded());
+    var result = await runner.RunAsync(source, new(MigrationAction.Plan));
+    Check(result.Error == MigrationError.InvalidCatalog);
+    var forbidden = await runner.RunAsync(source, new(MigrationAction.Apply));
+    Check(forbidden.Error == MigrationError.MissingMigrationAuthorisation);
+    await Throws<InvalidOperationException>(() => source.OpenConnectionAsync().AsTask());
+}
+
+static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
+{
+    var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
+    var first = Row(catalog.Migrations[0]);
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
+    foreach (var row in new[]
+    {
+        Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
+        first with { Checksum = new string('0', 64) },
+        first with { Name = "unrelated" },
+        Row(catalog.Migrations[1])
+    })
+    {
+        var failure = await Throws<MigrationValidationException>(() => Task.FromResult(MigrationPlan.Create(catalog, [row])));
+        Check(failure.Error == MigrationError.Drift);
+    }
+}
+
+static Task PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime()
+{
+    Check(MigrationHistorySql.PortableBootstrap.Contains(MigrationHistorySql.PortableMarker) &&
+          MigrationHistorySql.PortableBootstrap.Contains(MigrationHistorySql.PortableTableMarker));
+    Check(!MigrationHistorySql.Inspect.Contains(MigrationHistorySql.PortableMarker) &&
+          !MigrationHistorySql.PortableInspect.Contains("engineering-orchestrator"));
+    foreach (var migration in MigrationCatalog.LoadEmbedded(PortableV1).Migrations)
+    {
+        Check(!migration.Sql.Contains("engineering_orchestrator"));
+        if (migration.Id is 1021 or 1028)
+        {
+            var checksum = migration.Id == 1021
+                ? "f17b98dffc744bfec8b957bd6de11dad286fb455b98300524d70b1422915c2d4"
+                : "81ffbbd5bc17d24bb644686213974beecd654b9894e117cb36c79cf5b8ffdcda";
+            var indexes = migration.Sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Check(migration.Checksum == checksum && indexes.Length == (migration.Id == 1021 ? 1 : 2) &&
+                indexes.All(sql => sql.StartsWith("CREATE INDEX ", StringComparison.Ordinal)));
+            continue;
+        }
+        if (migration.Id == 1035)
+        {
+            // This constraint-only change updates both copies of the security decision.
+            Check(migration.Checksum == "4313ffeefb7d3eda4d4b27d06617f366280f5dbb122aa11a78d9226e0db07f18");
+            Check(!migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
+            continue;
+        }
+        if (migration.Id is 1017 or 1018)
+        {
+            Check(migration.Checksum == (migration.Id == 1017
+                ? "1ae76fd1bbd25883db7f428e6d4214c86875ab24e3352290f534c350c0b4f3fe"
+                : "57cf926d5b917c46fcad2b209a8719dd4b639d39f36f78d784a43912b6bce29b"));
+            Check(!migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
+            continue;
+        }
+        if (migration.Id is not (1013 or 1014))
+        {
+            Check(migration.Sql.Contains("current_setting('orchestrix.runtime_role')") && migration.Sql.Contains("%I"));
+            continue;
+        }
+        // Pin the entire accepted SQL, including constraint predicates and index definitions.
+        // Grant-bearing migrations must continue to name the deployment-bound runtime role.
+        var statements = string.Join('\n', migration.Sql.Split('\n').Where(line => !line.StartsWith("--")))
+            .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (migration.Id == 1013)
+        {
+            Check(migration.Checksum == "2a733ed6d7d17df460340a3659bd851507d44fa56dbc50d69bdfc7d17602897f" &&
+                statements.Length == 5 && statements[0].StartsWith("ALTER TABLE observability.operational_events DROP CONSTRAINT operational_events_kind_check,") &&
+                statements[1].StartsWith("CREATE INDEX work_sources_task_identity ON orchestration.work_sources ") &&
+                statements[2].StartsWith("CREATE INDEX member_credit_workspace_principal ON accounting.member_credit_events") &&
+                statements[3].StartsWith("CREATE INDEX resource_reservations_by_account ON accounting.resource_reservations ") &&
+                statements[4].StartsWith("CREATE INDEX scheduled_jobs_expiring_lease ON orchestration.scheduled_jobs "));
+        }
+        else
+        {
+            Check(statements.SequenceEqual([
+                "CREATE INDEX scheduled_jobs_work_reference ON orchestration.scheduled_jobs USING btree (work_reference COLLATE \"C\")",
+                "CREATE INDEX clarification_fallback_from ON orchestration.clarification_events ((payload #>> '{Inputs,FallbackFrom}'))\n" +
+                "    WHERE (payload #>> '{Inputs,FallbackFrom}') IS NOT NULL"
+            ]));
+        }
+    }
+    var map = PostgreSqlDeploymentIdentity.Orchestrix;
+    var keyword = map with { Test = map.Test with { Owner = "select" } };
+    Check(new PortableDatabaseBoundary(Options(TestMigration, keyword, PortableV1)).AssumeRole == "SET LOCAL ROLE \"select\"");
+    return Task.CompletedTask;
+}
+
+static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
+{
+    var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
+    var result = await Run(session);
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
+    Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
+        "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
+        "write", "sql:1003", "record:1003", "commit", "write", "sql:1004", "record:1004", "commit",
+        "write", "sql:1005", "record:1005", "commit",
+        "write", "sql:1006", "record:1006", "commit",
+        "write", "sql:1007", "record:1007", "commit",
+        "write", "sql:1008", "record:1008", "commit",
+        "write", "sql:1009", "record:1009", "commit",
+        "write", "sql:1010", "record:1010", "commit",
+        "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "write", "sql:1014", "record:1014", "commit", "write", "sql:1015", "record:1015", "commit", "write", "sql:1016", "record:1016", "commit",
+        "write", "sql:1017", "record:1017", "commit", "write", "sql:1018", "record:1018", "commit", "write", "sql:1019", "record:1019", "commit", "write", "sql:1020", "record:1020", "commit", "write", "sql:1021", "record:1021", "commit", "write", "sql:1022", "record:1022", "commit", "write", "sql:1023", "record:1023", "commit", "write", "sql:1024", "record:1024", "commit", "write", "sql:1025", "record:1025", "commit", "write", "sql:1026", "record:1026", "commit", "write", "sql:1027", "record:1027", "commit", "write", "sql:1028", "record:1028", "commit", "write", "sql:1029", "record:1029", "commit", "write", "sql:1030", "record:1030", "commit", "write", "sql:1031", "record:1031", "commit", "write", "sql:1032", "record:1032", "commit", "write", "sql:1033", "record:1033", "commit", "write", "sql:1034", "record:1034", "commit", "write", "sql:1035", "record:1035", "commit", "unlock"]));
+}
+
+static async Task PortableApplyRollsBackUnrecordedMigration()
+{
+    var session = new FixtureSession(MigrationInfrastructure.Empty) { FailRecord = true };
+    var result = await Run(session);
+    Check(result.Error == MigrationError.ExecutionFailure && result.FailedMigrationId == 1001 && result.Committed.IsEmpty);
+    Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "sql:1001", "record:1001", "rollback", "unlock"]));
+}
+
+static async Task PortableCommitUncertaintyIsNotReportedAsApplied()
+{
+    var session = new FixtureSession(MigrationInfrastructure.Empty) { FailCommit = true };
+    var result = await Run(session);
+    Check(result.Error == MigrationError.UncertainCommit && result.FailedMigrationId == 1001 && result.Committed.IsEmpty);
+    Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "sql:1001", "record:1001", "commit", "discard"]));
+}
+
+static async Task PortableApplyRejectsUnverifiedInfrastructure()
+{
+    var session = new FixtureSession(MigrationInfrastructure.Unexpected);
+    var result = await Run(session);
+    Check(result.Error == MigrationError.UnexpectedInfrastructure && session.Events.SequenceEqual(["lock", "read", "rollback", "unlock"]));
+}
+
+static async Task MountedBackendRequiresExplicitPlatformAndPurposeReferences()
+{
+    var database = new DatabaseConfiguration
+    {
+        Identity = DatabaseIdentityName.Orchestrix, Lineage = PortableV1, Credentials = CredentialBackend.MountedSecret,
+        MountedSecretDirectory = "/run/confluxor-secrets",
+        Connections = [new(TestRuntime, "database.invalid", 5432, VerifyFull, "test-runtime")]
+    };
+    await Throws<ConfigurationException>(() => Validate(database, HostPlatform.Windows));
+    await Throws<ConfigurationException>(() => Validate(database with { MountedSecretDirectory = "/run/../secrets" }, HostPlatform.Linux));
+    await Throws<ConfigurationException>(() => Validate(database with
+    {
+        Connections = database.Connections.Add(new(ProductionRuntime, "database.invalid", 5432, VerifyFull, "test-runtime"))
+    }, HostPlatform.Linux));
+    await Throws<ConfigurationException>(() => Validate(database with
+    {
+        Connections = [database.Connections[0] with { CredentialReference = "../unsafe" }]
+    }, HostPlatform.Linux));
+    await Validate(database, HostPlatform.Linux);
+
+    static Task Validate(DatabaseConfiguration configuration, HostPlatform host)
+    {
+        configuration.Validate(host, DeploymentKind.Container);
+        return Task.CompletedTask;
+    }
+}
+
+static async Task MountedBackendReadsOnlySyntheticCredentialForSelectedPurpose()
+{
+    using var fixture = new SecretFixture();
+    fixture.Write("test-runtime", "synthetic-credential\r\n"u8);
+    var reader = fixture.Reader;
+    Check(await reader.ReadAsync(TestRuntime, default) == "synthetic-credential");
+    await Throws<ConfigurationException>(() => reader.ReadAsync(ProductionRuntime, default).AsTask());
+    await Throws<ConfigurationException>(() => reader.ReadAsync(TestMigration, default).AsTask());
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    await Throws<OperationCanceledException>(() => reader.ReadAsync(TestRuntime, cancelled.Token).AsTask());
+}
+
+static async Task MountedBackendRejectsSymlinkAtAnyPathComponent()
+{
+    using var fixture = new SecretFixture();
+    fixture.Write("safe-target", "synthetic"u8);
+    File.CreateSymbolicLink(Path.Combine(fixture.Root, "test-runtime"), "safe-target");
+    await Throws<ConfigurationException>(() => fixture.Reader.ReadAsync(TestRuntime, default).AsTask());
+    var alias = Path.Combine(fixture.Root, "alias");
+    Directory.CreateSymbolicLink(alias, fixture.Root);
+    await Throws<ConfigurationException>(() => SecretFixture.CreateReader(alias).ReadAsync(TestRuntime, default).AsTask());
+}
+
+static async Task MountedBackendRejectsUnexpectedPermissionsAndFiles()
+{
+    using var fixture = new SecretFixture();
+    if (OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException();
+    fixture.Write("test-runtime", "synthetic"u8, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+    await Throws<ConfigurationException>(() => fixture.Reader.ReadAsync(TestRuntime, default).AsTask());
+    File.Delete(Path.Combine(fixture.Root, "test-runtime"));
+    Directory.CreateDirectory(Path.Combine(fixture.Root, "test-runtime"));
+    await Throws<ConfigurationException>(() => fixture.Reader.ReadAsync(TestRuntime, default).AsTask());
+    Directory.Delete(Path.Combine(fixture.Root, "test-runtime"));
+    fixture.Write("test-runtime", "synthetic"u8);
+    File.SetUnixFileMode(fixture.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite);
+    await Throws<ConfigurationException>(() => fixture.Reader.ReadAsync(TestRuntime, default).AsTask());
+}
+
+static async Task MountedBackendRejectsMacAclGrants()
+{
+    if (!OperatingSystem.IsMacOS())
+        throw new PlatformNotSupportedException();
+    using var fixture = new SecretFixture();
+    fixture.Write("test-runtime", "synthetic"u8);
+    var reader = fixture.Reader;
+    Check(await reader.ReadAsync(TestRuntime, default) == "synthetic");
+    var chmod = new ProcessStartInfo("/bin/chmod")
+    {
+        UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+    };
+    foreach (var argument in new[] { "+a", "everyone allow read", Path.Combine(fixture.Root, "test-runtime") })
+        chmod.ArgumentList.Add(argument);
+    using var process = Process.Start(chmod) ?? throw new InvalidOperationException("Could not create a synthetic ACL.");
+    await process.WaitForExitAsync();
+    Check(process.ExitCode == 0);
+    await Throws<ConfigurationException>(() => reader.ReadAsync(TestRuntime, default).AsTask());
+}
+
+static async Task MountedBackendRejectsInvalidOrOversizedContentWithoutDisclosure()
+{
+    using var fixture = new SecretFixture();
+    foreach (var invalid in new byte[][] { "sensitive-marker\nextra"u8.ToArray(), [0xff], new byte[4097], [] })
+    {
+        fixture.Write("test-runtime", invalid);
+        var error = await Throws<ConfigurationException>(() => fixture.Reader.ReadAsync(TestRuntime, default).AsTask());
+        Check(error.InnerException is null && !error.Message.Contains("sensitive-marker") && !error.Message.Contains(fixture.Root));
+    }
+}
+
+static Task<MigrationResult> Run(FixtureSession session) =>
+    new MigrationRunner(MigrationCatalog.LoadEmbedded(PortableV1)).RunAsync(TestMigration,
+        new(MigrationAction.Apply, AllowMigration: true), _ => ValueTask.FromResult<IMigrationSession>(session), default);
+
+static AppliedMigration Row(MigrationDefinition migration) =>
+    new(migration.Id, migration.Name, migration.Checksum, DateTimeOffset.UnixEpoch, 0);
+
+static PostgreSqlConnectionOptions Options(PostgreSqlConnectionPurpose purpose, PostgreSqlDeploymentIdentity map,
+    PostgreSqlMigrationLineage lineage)
+{
+    var (database, login) = map.GetConnectionIdentity(purpose);
+    return new(purpose, VerifyFull, map, lineage) { Database = database, Username = login, Host = "database.invalid" };
+}
+
+static void Check(bool condition)
+{
+    if (!condition)
+        throw new InvalidOperationException("Expected condition failed.");
+}
+
+static async Task<T> Throws<T>(Func<Task> action) where T : Exception
+{
+    try { await action(); }
+    catch (T expected) { return expected; }
+    throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+internal sealed class SecretFixture : IDisposable
+{
+    internal string Root { get; }
+    internal MountedSecretCredentials Reader => CreateReader(Root);
+
+    internal SecretFixture()
+    {
+        if (!MountedSecretCredentials.Supports(HostPlatformDetection.Current) || OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException();
+        var temporary = OperatingSystem.IsMacOS()
+            ? Path.GetTempPath()
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (OperatingSystem.IsMacOS() && temporary.StartsWith("/var/folders/", StringComparison.Ordinal))
+            temporary = "/private" + temporary;
+        Root = Path.Combine(temporary, "confluxor-p2-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    internal static MountedSecretCredentials CreateReader(string path) => new(path,
+        [new(TestRuntime, "database.invalid", 5432, VerifyFull, "test-runtime")]);
+
+    internal void Write(string name, ReadOnlySpan<byte> bytes, UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite)
+    {
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException();
+        var path = Path.Combine(Root, name);
+        File.Delete(path);
+        using var stream = new FileStream(path, new FileStreamOptions()
+            { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode });
+        stream.Write(bytes);
+        File.SetUnixFileMode(path, mode);
+    }
+
+    public void Dispose() => Directory.Delete(Root, recursive: true);
+}
+
+internal sealed class FixtureSession(MigrationInfrastructure infrastructure) : IMigrationSession
+{
+    internal List<string> Events { get; } = [];
+    internal bool FailRecord { get; init; }
+    internal bool FailCommit { get; init; }
+
+    public Task<bool> VerifyIdentityAsync(CancellationToken token) => Task.FromResult(true);
+    public Task<bool> TryLockAsync(CancellationToken token) { Events.Add("lock"); return Task.FromResult(true); }
+    public Task<bool> UnlockAsync(CancellationToken token) { Events.Add("unlock"); return Task.FromResult(true); }
+    public Task<IMigrationTransaction> BeginAsync(CancellationToken token) => Task.FromResult<IMigrationTransaction>(new Transaction(this, infrastructure));
+    public void Discard() => Events.Add("discard");
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private sealed class Transaction(FixtureSession session, MigrationInfrastructure state) : IMigrationTransaction
+    {
+        private MigrationDefinition? statement;
+
+        public Task ConfigureAsync(bool readOnly, CancellationToken token) => Event(readOnly ? "read" : "write");
+        public Task<MigrationHistory> ReadHistoryAsync(CancellationToken token) => Task.FromResult(new MigrationHistory(state, []));
+        public Task BootstrapAsync(CancellationToken token) { state = MigrationInfrastructure.Empty; return Event("bootstrap"); }
+        public Task ExecuteSqlAsync(MigrationDefinition migration, CancellationToken token)
+        {
+            statement = migration;
+            return Event($"sql:{migration.Id}");
+        }
+
+        public async Task<AppliedMigration> RecordAsync(MigrationDefinition migration, long durationMs, CancellationToken token)
+        {
+            if (statement != migration)
+                throw new InvalidOperationException("The migration was not executed in this transaction.");
+            await Event($"record:{migration.Id}");
+            if (session.FailRecord)
+                throw new IOException("Synthetic trace.");
+            return new(migration.Id, migration.Name, migration.Checksum, DateTimeOffset.UnixEpoch, durationMs);
+        }
+
+        public async Task CommitAsync(CancellationToken token)
+        {
+            await Event("commit");
+            if (session.FailCommit)
+                throw new IOException("Synthetic trace.");
+        }
+
+        public Task RollbackAsync(CancellationToken token) => Event("rollback");
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        private Task Event(string name) { session.Events.Add(name); return Task.CompletedTask; }
+    }
+}

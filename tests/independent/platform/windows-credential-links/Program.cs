@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 if (!OperatingSystem.IsWindows() || args is not [var parent] || !Path.IsPathFullyQualified(parent))
 {
@@ -8,7 +8,7 @@ if (!OperatingSystem.IsWindows() || args is not [var parent] || !Path.IsPathFull
     return 2;
 }
 
-var storage = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WindowsManagementStorage", true)!;
+var storage = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.WindowsManagementStorage", true)!;
 const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
 storage.GetMethod("VerifyDirectory", flags)!.Invoke(null, [new DirectoryInfo(parent)]);
 var read = storage.GetMethod("LoadDatabasePassword", flags)!.CreateDelegate<Func<string, bool, string>>();

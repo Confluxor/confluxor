@@ -16,7 +16,7 @@ done
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd -- "$repo_root"
-[[ -f global.json && -f Orchestrix.slnx ]] || fail 'An existing repository checkout is required.'
+[[ -f global.json && -f Confluxor.slnx ]] || fail 'An existing repository checkout is required.'
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] ||
   fail 'Automatic installation supports native Apple Silicon macOS. See docs/installation.md.'
 git --version >/dev/null 2>&1 ||

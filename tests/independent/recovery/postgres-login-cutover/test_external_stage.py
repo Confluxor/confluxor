@@ -32,7 +32,7 @@ class ExternalStaging(unittest.TestCase):
         self.assertIn("WHERE NOT enabled AND (has_previous OR has_replacement)", replace)
         self.assertIn("NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid", replace)
         self.assertIn("SELECT has_replacement AS replacement_observed", replace)
-        self.assertIn("ORCHESTRIX_LOGIN_REPLACEMENT_PENDING", replace)
+        self.assertIn("CONFLUXOR_LOGIN_REPLACEMENT_PENDING", replace)
 
     def test_pending_replacement_cannot_advance_or_release_the_epoch(self):
         db = self.fixture.db
@@ -99,8 +99,8 @@ except BlockingIOError:
         tool = self.fixture.root / "psql"
         tool.write_bytes(b"synthetic, never executed")
         plan["psqlSha256"] = fixture.hashlib.sha256(tool.read_bytes()).hexdigest()
-        for status, marker, expected in [(0, b"ORCHESTRIX_LOGIN_REPLACEMENT_PENDING", cutover.ReplacementPending),
-                                         (1, b"ORCHESTRIX_LOGIN_REPLACEMENT_PENDING", ValueError),
+        for status, marker, expected in [(0, b"CONFLUXOR_LOGIN_REPLACEMENT_PENDING", cutover.ReplacementPending),
+                                         (1, b"CONFLUXOR_LOGIN_REPLACEMENT_PENDING", ValueError),
                                          (0, b"unknown", ValueError)]:
             with self.subTest(status=status, marker=marker):
                 process = subprocess.CompletedProcess([], status, marker + b"\n", b"")

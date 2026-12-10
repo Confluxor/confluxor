@@ -4,8 +4,8 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Workflows;
 
 const string argumentProbe = "path with spaces\\and a quote\"\\";
 if (!OperatingSystem.IsWindows()) return 2;
@@ -42,7 +42,8 @@ static async Task<int> RunAsync(string parent, string executable)
         File.WriteAllText(Path.Combine(source, "config"), "[core]\n\tbare = true\n");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var token = deadline.Token;
-        using (var repository = await IsolatedGitRepository.OpenAsync(executable, source, 40, token, scratch))
+        var operation = new GitOperation(Guid.NewGuid(), Guid.NewGuid(), "inspect-review", new string('a', 64));
+        using (var repository = await IsolatedGitRepository.OpenAsync(executable, source, 40, token, operation, scratch))
         {
             Require(await repository.SourceIsBareAsync(token), "bare source");
             var sourceEntries = Directory.GetFileSystemEntries(objects).Length;
@@ -54,7 +55,7 @@ static async Task<int> RunAsync(string parent, string executable)
             Require(Directory.GetFileSystemEntries(objects).Length == sourceEntries, "source objects unchanged");
         }
         Require(!Directory.EnumerateFileSystemEntries(scratch).Any(), "attempt scratch cleaned");
-        await RefuseAsync(() => IsolatedGitRepository.OpenAsync(executable, source, 40, token), "missing scratch root");
+        await RefuseAsync(() => IsolatedGitRepository.OpenAsync(executable, source, 40, token, operation), "missing scratch root");
 
         var exposed = new FileInfo(Path.Combine(objects, "exposed"));
         File.WriteAllText(exposed.FullName, "synthetic");
@@ -62,7 +63,7 @@ static async Task<int> RunAsync(string parent, string executable)
         acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
             FileSystemRights.ReadData, AccessControlType.Allow));
         exposed.SetAccessControl(acl);
-        await RefuseAsync(() => IsolatedGitRepository.OpenAsync(executable, source, 40, token, scratch),
+        await RefuseAsync(() => IsolatedGitRepository.OpenAsync(executable, source, 40, token, operation, scratch),
             "exposed object leaf");
         Require(!Directory.EnumerateFileSystemEntries(scratch).Any(), "refusal leaves scratch empty");
         var leasePath = Path.Combine(root, "descendant lease");

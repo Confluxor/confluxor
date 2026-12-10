@@ -54,13 +54,13 @@ def main():
         work = Path(tmp).resolve()
         name = "v06-ws-" + uuid.uuid4().hex
         pg = name + "-postgres"
-        image = "orchestrix-v06-management:" + name
+        image = "confluxor-v06-management:" + name
         docker("network", "create", "--internal", name, stdout=subprocess.DEVNULL)
         cleanup.callback(docker, "network", "rm", name, stdout=subprocess.DEVNULL)
 
         def staged(label, files, uid):
             volume = name + "-" + label
-            docker("volume", "create", "--label", "orchestrix.fixture=" + name, volume, stdout=subprocess.DEVNULL)
+            docker("volume", "create", "--label", "confluxor.fixture=" + name, volume, stdout=subprocess.DEVNULL)
             cleanup.callback(docker, "volume", "rm", volume, stdout=subprocess.DEVNULL)
             payload = io.BytesIO()
             with tarfile.open(fileobj=payload, mode="w") as archive:
@@ -160,7 +160,7 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
             subprocess.run(["dotnet", "publish", project, "-c", "Release", "--no-self-contained",
                             "--disable-build-servers", "-m:1", "-o", dest], check=True)
         worker_dist, client_dist = work / "worker", work / "client"
-        publish(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj", worker_dist)
+        publish(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj", worker_dist)
         publish(ROOT / "tests/independent/deployment/WorkspaceCompose/WorkspaceCompose.csproj", client_dist)
         for doc in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
             shutil.copyfile(ROOT / doc, worker_dist / doc)
@@ -174,15 +174,15 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
                    "--security-opt=no-new-privileges", "-v", client + ":/fixture:ro", "--entrypoint=dotnet",
                    args.base, "/fixture/WorkspaceCompose.dll", *arguments, input=data)
         probe("migrate", data=(migrator + "\n").encode())
-        env = {**os.environ, "ORCHESTRIX_MANAGEMENT_IMAGE": image, "ORCHESTRIX_MANAGEMENT_STATE_VOLUME": state,
-               "ORCHESTRIX_MANAGEMENT_CREDENTIAL_VOLUME": credentials, "ORCHESTRIX_PRIVATE_NETWORK": name,
-               "ORCHESTRIX_POSTGRES_TLS_NAME": "postgres.workspace.internal", "ORCHESTRIX_POSTGRES_TRANSPORT_POLICY": "tls13",
-               "ORCHESTRIX_POLICY_VOLUME": policy_volume, "ORCHESTRIX_DB_RUNTIME_VOLUME": db_runtime,
-               "ORCHESTRIX_PRIVATE_INGRESS_IMAGE": args.ingress, "ORCHESTRIX_PRIVATE_INGRESS_TLS_VOLUME": ingress_tls}
+        env = {**os.environ, "CONFLUXOR_MANAGEMENT_IMAGE": image, "CONFLUXOR_MANAGEMENT_STATE_VOLUME": state,
+               "CONFLUXOR_MANAGEMENT_CREDENTIAL_VOLUME": credentials, "CONFLUXOR_PRIVATE_NETWORK": name,
+               "CONFLUXOR_POSTGRES_TLS_NAME": "postgres.workspace.internal", "CONFLUXOR_POSTGRES_TRANSPORT_POLICY": "tls13",
+               "CONFLUXOR_POLICY_VOLUME": policy_volume, "CONFLUXOR_DB_RUNTIME_VOLUME": db_runtime,
+               "CONFLUXOR_PRIVATE_INGRESS_IMAGE": args.ingress, "CONFLUXOR_PRIVATE_INGRESS_TLS_VOLUME": ingress_tls}
         bootstrap_overlay = work / "bootstrap.yaml"
         bootstrap_overlay.write_text("services:\n  management:\n    environment:\n"
-            f"      ORCHESTRIX_MANAGEMENT_BOOTSTRAP_WORKSPACE: {workspace}\n"
-            f"      ORCHESTRIX_MANAGEMENT_BOOTSTRAP_ADMIN: {owner}\n")
+            f"      CONFLUXOR_MANAGEMENT_BOOTSTRAP_WORKSPACE: {workspace}\n"
+            f"      CONFLUXOR_MANAGEMENT_BOOTSTRAP_ADMIN: {owner}\n")
         def compose(*argv):
             files = [DEPLOY / f for f in ("compose.yaml", "compose.private-workspace.yaml", "compose.private-ingress.yaml")]
             docker("compose", *(item for path in [*files, bootstrap_overlay] for item in ("-f", path)),
@@ -191,7 +191,7 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         compose("config", "--quiet")
         compose("up", "-d", "--wait", "--wait-timeout", "60", "management")
         compose("run", "--rm", "--no-deps", "--entrypoint", "nginx", "ingress",
-                "-t", "-c", "/run/orchestrix-ingress/nginx.conf")
+                "-t", "-c", "/run/confluxor-ingress/nginx.conf")
         compose("up", "-d", "--wait", "--wait-timeout", "60")
         if any(out("port", container) for container in out("ps", "-q").splitlines()):
             raise RuntimeError("A private fixture service published a host port.")
@@ -240,7 +240,7 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         docker("start", pg, stdout=subprocess.DEVNULL)
         wait_database()
         probe("ready", workspace, data=token("owner") + token("outsider"))
-        env["ORCHESTRIX_PRIVATE_INGRESS_TLS_VOLUME"] = bad_ingress_tls
+        env["CONFLUXOR_PRIVATE_INGRESS_TLS_VOLUME"] = bad_ingress_tls
         compose("up", "-d", "--no-deps", "--force-recreate", "ingress")
         probe("bad-backend", workspace)
     if out("ps", "-aq"):

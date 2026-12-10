@@ -1,6 +1,6 @@
 # Managed operational stop policy
 
-`ORCHESTRIX_MANAGEMENT_STOP_POLICY_OWNER` defaults to `deployment`. The existing
+`CONFLUXOR_MANAGEMENT_STOP_POLICY_OWNER` defaults to `deployment`. The existing
 admission, dispatch, publication and disabled-provider settings remain the
 operator's outer limits. Set the owner to `managed` to enable an additional
 versioned policy in the existing durable Worker database. Configure the normal

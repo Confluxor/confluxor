@@ -148,13 +148,13 @@ def stock_gateway(dll, root, marker, manifest):
 def exercise(root, runtime, worker, issuer, certificate, old, replacement):
     marker = root / "credential-epoch.json"
     endpoint = f"https://127.0.0.1:{issuer.server_port}/v1/dispatch"
-    policy = "hybrid-required" if os.environ.get("ORCHESTRIX_HYBRID_CURL_LIBRARY") else "tls13"
+    policy = "hybrid-required" if os.environ.get("CONFLUXOR_HYBRID_CURL_LIBRARY") else "tls13"
     qualification = ["dotnet", str(runtime), "qualify", str(root), endpoint, certificate, str(root / "root.der"), policy]
     subprocess.run(qualification, check=True, capture_output=True, timeout=15)
 
     def stage(secret, provider="fixture"):
         version = str(uuid.uuid4())
-        selected_binding = "ORCHESTRIX_GATEWAY_TOKEN_" + digest(f"{provider}\n{endpoint}\n{certificate}".encode()).upper()
+        selected_binding = "CONFLUXOR_GATEWAY_TOKEN_" + digest(f"{provider}\n{endpoint}\n{certificate}".encode()).upper()
         result = subprocess.run(["dotnet", str(worker), "provider-credential-version", "stage", str(root), version],
                                 input=encoded({"endpoint": endpoint, "certificateSha256": certificate,
                                                "provider": provider, "token": secret}),

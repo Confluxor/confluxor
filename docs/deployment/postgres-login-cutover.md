@@ -6,7 +6,7 @@ The optional POSIX operator command coordinates a PostgreSQL 17 runtime role wit
 
 Each version uses a distinct nonsecret 32-character lowercase hexadecimal identifier. Store the runtime credential under `<private mounted root>/<version>/production-runtime` or `test-runtime` using the existing private credential file format. The corresponding Windows credential backend uses the same directory layout and its existing ACL checks. The environment-password option cannot select a versioned login.
 
-Set `ORCHESTRIX_MANAGEMENT_DB_LOGIN_REFERENCE` to the absolute path of a file with these exact four ASCII lines, including the final newline. This example uses synthetic public identifiers.
+Set `CONFLUXOR_MANAGEMENT_DB_LOGIN_REFERENCE` to the absolute path of a file with these exact four ASCII lines, including the final newline. This example uses synthetic public identifiers.
 
 ```text
 orchestrix-postgres-login-v1

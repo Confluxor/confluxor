@@ -85,7 +85,7 @@ def handshake(root, openssl, target_port, authority_port, group, ca, headers, cl
 
 
 def evidence(nonce):
-    return [f"x-orchestrix-ingress-{key}: {value}" for key, value in (
+    return [f"x-confluxor-ingress-{key}: {value}" for key, value in (
         ("version", "1"), ("group", "X25519MLKEM768"), ("time", str(int(time.time()))), ("nonce", nonce),
         ("method", "GET"), ("target", TARGET))]
 
@@ -129,7 +129,7 @@ def examine(options, receipt):
             raise RuntimeError("Distinct fixture ports unavailable")
         certificate_material(root, openssl)
         run([dotnet, "build", "-m:1", "--nologo", "-c", "Release", HERE/"IngressReceiver.csproj"], cwd=ROOT)
-        receiver = HERE/"bin/Release/net10.0/Orchestrix.Workflows.Tests.dll"
+        receiver = HERE/"bin/Release/net10.0/Confluxor.Workflows.Tests.dll"
         child = subprocess.Popen([dotnet, receiver, root, str(hop), str(authority)], cwd=root,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         owned.callback(stop, child)
@@ -155,7 +155,7 @@ def examine(options, receipt):
         if options.receiver_only:
             return
         config = (ROOT/"deploy/management/envoy-hybrid.yaml").read_text()
-        for old, new in (("/etc/orchestrix/ingress/", str(root)+"/"), ("9443", str(public)),
+        for old, new in (("/etc/confluxor/ingress/", str(root)+"/"), ("9443", str(public)),
                          ("8444", str(hop)), ("8443", str(authority))):
             config = config.replace(old,new)
         path = root/"ingress.yaml"

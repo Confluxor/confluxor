@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using Orchestrix.Worker.Management;
+using Confluxor.Worker.Management;
 
 if (!OperatingSystem.IsWindows() || args.Length != 1 || !Path.IsPathFullyQualified(args[0]))
 {
@@ -9,7 +9,7 @@ if (!OperatingSystem.IsWindows() || args.Length != 1 || !Path.IsPathFullyQualifi
     return 2;
 }
 
-var storage = typeof(ManagementHost).Assembly.GetType("Orchestrix.Worker.Management.WindowsManagementStorage", true)!;
+var storage = typeof(ManagementHost).Assembly.GetType("Confluxor.Worker.Management.WindowsManagementStorage", true)!;
 var flags = BindingFlags.NonPublic | BindingFlags.Static;
 var parent = new DirectoryInfo(args[0]);
 storage.GetMethod("VerifyDirectory", flags)!.Invoke(null, [parent]);

@@ -1,7 +1,7 @@
 **
 !/*.dll
-!/Orchestrix.Worker.deps.json
-!/Orchestrix.Worker.runtimeconfig.json
+!/Confluxor.Worker.deps.json
+!/Confluxor.Worker.runtimeconfig.json
 !/LICENSE
 !/NOTICE
 !/COPYRIGHT

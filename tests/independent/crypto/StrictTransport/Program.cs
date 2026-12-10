@@ -1,9 +1,9 @@
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
-using Orchestrix.Worker.Inference;
-using Orchestrix.Worker.Management;
-using Orchestrix.Worker.Transport;
-using Orchestrix.Worker.Workflows;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
+using Confluxor.Worker.Workflows;
 
 if (args is ["--native-exception", var phase, var lineage, var port, var registry])
 {
