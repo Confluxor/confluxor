@@ -14,7 +14,9 @@ class EffectAttribution(pilot.IntegratedPilot):
         workspace = f"/api/v1/workspaces/{self.workspace}"
         source = f"{workspace}/work-sources/{self.pilot_connection}"
         query = "?container=team/release"
-        self.assertEqual(200, self.api("POST", source + "/sync" + query, subject="admin")[0])
+        status, _ = self.api("POST", source + "/sync" + query, subject="admin")
+        if status != 200:
+            raise self.http_failure("source-sync", 200, status)
         version = self.api("GET", source + query, subject="admin")[1]["version"]
         self.assertEqual(204, self.api("PUT", source + "/mapping" + query +
                                       f"&account=17&verifiedPrincipal={self.owner}&version={version}", subject="admin")[0])
@@ -23,11 +25,23 @@ class EffectAttribution(pilot.IntegratedPilot):
         self.stop()
         clients.IntegratedClients.test_shared_run_across_restart(self)
         review_path = self.build + "/candidate/publication"
-        review = self.api("GET", review_path)[1]
+        try:
+            review = self.api("GET", review_path)[1]
+        except TimeoutError:
+            raise TimeoutError("Publication manifest response timed out.") from None
         path = review_path + "/" + review["digest"]
-        self.assertEqual(503, self.api("POST", path + "/publish")[0])
+        try:
+            publication_status = self.api("POST", path + "/publish")[0]
+        except TimeoutError:
+            raise TimeoutError("Publication attempt response timed out.") from None
+        self.assertEqual(503, publication_status)
         self.stop()
         self.start_worker()
+        try:
+            reconciliation_status = self.api("POST", path + "/reconcile")[0]
+        except TimeoutError:
+            raise TimeoutError("Publication reconciliation response timed out.") from None
+        self.assertEqual(200, reconciliation_status)
         self.assertEqual(200, self.api("POST", path + "/reconcile")[0])
 
         run = self.build.rsplit("/", 1)[-1]
@@ -40,14 +54,22 @@ class EffectAttribution(pilot.IntegratedPilot):
             self.assertEqual((row["actor"], row["artifactDigest"], row["policyDigest"]),
                              (self.owner, review["digest"], review["manifest"]["policyDigest"]))
 
-        def request(stage, rule):
-            (event,) = [event for event in events if event["stage"] == stage and event["attribution"]["rule"] == rule]
-            return event["attribution"]["request"]
+        def request(stage, rule, outcome):
+            matching = [event for event in events if event["stage"] == stage
+                        and event["attribution"]["rule"] == rule]
+            self.assertEqual(1, len(matching),
+                             f"Expected one governance row for stage {stage}, rule {rule}.")
+            self.assertEqual(outcome, matching[0]["attribution"]["outcome"])
+            return matching[0]["attribution"]["request"]
 
-        self.assertEqual(request(10, 5), request(None, 5))  # Publication request and atomic claim.
-        self.assertEqual(request(10, 5), request(4, 5))    # Unknown acknowledgement for that request.
-        self.assertEqual(request(5, 6), request(7, 6))     # Reconciliation request and outcome.
-        self.assertNotEqual(request(10, 5), request(5, 6))
+        publication = request(10, 5, 1)
+        self.assertEqual(publication, request(None, 5, 1))  # Atomic claim.
+        self.assertEqual(publication, request(4, 5, 4))     # Unknown acknowledgement.
+        reconciliation = request(5, 6, 1)
+        self.assertEqual(reconciliation, request(None, 6, 5))  # Atomic resolution with the receipt.
+        self.assertNotEqual(publication, reconciliation)
+        replay = request(7, 6, 7)  # Existing receipt, with an independent request identity.
+        self.assertNotIn(replay, (publication, reconciliation))
 
 
 def load_tests(loader, tests, pattern):

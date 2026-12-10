@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shlex
 import shutil
@@ -36,6 +37,8 @@ def b64(value):
 
 
 class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.TestCase):
+    comparison_failure = staticmethod(helpers.diag.FixtureComparisonFailure)
+    graph_comparison_failure = staticmethod(helpers.diag.graph_comparison_failure)
     log_directory = "v02/engineering-postgresql"
 
     @classmethod
@@ -163,13 +166,15 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
             self.startup_failures.append("worker-spawn-failed")
             raise
         self.addCleanup(self.stop)
+        readiness_status = None
         for _ in range(160):
             if self.worker.poll() is not None:
                 launch.update(outcome="early-exit", exitCode=self.worker.returncode)
                 self.startup_failures.append("worker-exited-before-readiness")
                 self.fail(f"stock worker exited before readiness: {self.worker.returncode}")
             try:
-                if self.api("GET","/health/ready",subject=None)[0] == 200:
+                readiness_status = self.api("GET","/health/ready",subject=None)[0]
+                if readiness_status == 200:
                     launch["outcome"] = "ready"
                     return
             except (OSError,http.client.HTTPException):
@@ -177,7 +182,7 @@ class InstalledEngineeringWorker(helpers.DisposablePostgreSqlFixture, unittest.T
             time.sleep(0.1)
         launch["outcome"] = "readiness-timeout"
         self.startup_failures.append("worker-readiness-timeout")
-        self.fail("stock worker did not become ready")
+        raise self.http_failure("worker-readiness", 200, readiness_status)
 
     def stop(self):
         if self.worker is not None:
@@ -265,6 +270,10 @@ END; $barrier$;
             response=conn.getresponse()
             raw=response.read(131073)
             self.assertLess(len(raw),131073)
+            if method == "GET" and response.status == 409 and re.fullmatch(
+                r"/api/v1/workspaces/[0-9a-f-]{36}/backlog/[0-9a-f-]{36}/runs/[0-9a-f-]{36}", path
+            ):
+                self.assertEqual(b"", raw, "A changed run projection must withhold every byte")
             return response.status,json.loads(raw) if raw else None
         finally:
             conn.close()
@@ -363,11 +372,16 @@ END; $barrier$;
             self.assertIn(self.api("POST",answer_path,answer)[0],(404,409))
             for _ in range(100):
                 status,job=self.api("GET",path)
+                if status == 409:
+                    self.assertIsNone(job)
+                    time.sleep(.1)
+                    continue
                 self.assertEqual(200,status)
                 if job["state"]=="Completed": break
                 if job["state"] in ("Failed","Interrupted","Cancelled"): self.fail(f"{mode} terminated: {job['state']}, {job['reason']}")
                 time.sleep(.1)
             else:
+                self.assertIsNotNone(job, "Run did not provide a stable, authorized terminal observation")
                 rows=self.sql("orchestrix_test",f"SELECT state,reason,claims FROM orchestration.scheduled_jobs WHERE job_id='{run}' OR work_reference LIKE 'v02-stage:{uuid.UUID(run).hex}:%' ORDER BY enqueued_at").stdout.strip()
                 self.fail(f"{mode} worker did not complete: {job['state']}, {job['reason']}, durable rows={rows}")
             durable = self.state(run)
@@ -447,9 +461,15 @@ END; $barrier$;
         self.assertEqual(204,self.api("POST",f"/api/v1/runs/{failed_run}/clarification/answer",answer)[0])
         for _ in range(150):
             status,job=self.api("GET",path)
+            if status == 409:
+                self.assertIsNone(job)
+                time.sleep(.1)
+                continue
             self.assertEqual(200,status)
             if job["state"]=="Failed": break
             time.sleep(.1)
+        else:
+            self.fail("Build verification did not expose a stable failed terminal state")
         self.assertEqual(("Failed","VerificationFailed"),(job["state"],job["reason"]))
         durable=self.state(failed_run)
         self.assertIn("failedVerification=1",durable)
@@ -497,7 +517,8 @@ END; $barrier$;
         self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer", answer)[0])
         for _ in range(150):
             status, job = self.api("GET", path)
-            self.assertEqual(200, status)
+            if status != 200:
+                raise self.http_failure("source-proposal-run-poll", 200, status)
             if job["state"] in ("Completed", "Failed", "Interrupted", "Cancelled"):
                 break
             time.sleep(.1)

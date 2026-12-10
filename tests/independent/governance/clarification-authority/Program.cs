@@ -11,6 +11,7 @@ using Orchestrix.Worker.Management;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
 using Orchestrix.Core.Observability;
+using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Persistence.PostgreSql;
@@ -56,7 +57,11 @@ async Task<(ClarificationDecision Decision,long Version)> Prepare(ClarificationC
 {
     var run=Guid.NewGuid();var task=Guid.NewGuid();
     var scope=new StepInputScope(workspace.ToString("D"),task.ToString("D"),"fixture-v1");
-    var work=new ScheduledWork(run,provider,scope.Task,null,"fixture-question",scope.Revision,ExecutionFunding.Local,[],DateTimeOffset.UtcNow);
+    var now = DateTimeOffset.UtcNow;
+    if (storage is PostgreSqlOrchestrationPersistence relational &&
+        await relational.RegisterTaskAsync(new(scope.Task, null, now), default) != PersistenceWriteResult.Applied)
+        throw new InvalidDataException("Fixture task registration failed.");
+    var work=new ScheduledWork(run,provider,scope.Task,null,"fixture-question",scope.Revision,ExecutionFunding.Local,[],now);
     var definition=new StepInputDefinition(1,"v1","investigate",WorkflowMode.Analyze,[WorkflowBoundary.Enqueue,WorkflowBoundary.Resume],
         [new("approve","Approve?",TimeSpan.FromHours(1),[new(ContextOrigin.OwnerDecision,"question-answer")],["yes"])]);
     var result=await scheduler.EnqueueWorkspaceAsync(work,new(definition,new(scope,owner,owner,[]),"fixture-v1",[]));

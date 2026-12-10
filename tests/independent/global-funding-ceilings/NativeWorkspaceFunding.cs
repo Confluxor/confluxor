@@ -38,7 +38,7 @@ internal static class NativeWorkspaceFunding
 
         await using var reader = await source.OpenConnectionAsync();
         await using var audit = new NpgsqlCommand("""
-            SELECT COUNT(*) FILTER (WHERE workspace_id IS NULL AND governance->>'outcome'=$2),
+            SELECT COUNT(*) FILTER (WHERE workspace_id=$6 AND governance->>'workspace' IS NULL AND governance->>'outcome'=$2),
                    COUNT(*) FILTER (WHERE workspace_id=$3 AND governance->>'outcome'=$4),
                    COUNT(*)
             FROM observability.operational_events
@@ -49,6 +49,7 @@ internal static class NativeWorkspaceFunding
         audit.Parameters.AddWithValue(workspace);
         audit.Parameters.AddWithValue(((int)GovernanceOutcome.Allowed).ToString());
         audit.Parameters.AddWithValue(((int)GovernanceRule.FinancialAuthority).ToString());
+        audit.Parameters.AddWithValue(Guid.Empty);
         await using var rows = await audit.ExecuteReaderAsync();
         check(await rows.ReadAsync() && rows.GetInt64(0) == 3 && rows.GetInt64(1) == 1 && rows.GetInt64(2) == 4,
             "independent journal reader sees three private denials and only one committed allowance");

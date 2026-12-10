@@ -144,7 +144,8 @@ class PrepaidHttps(installed.InstalledEngineeringWorker):
                         dict(version=question["version"], scope=question["scope"], values=dict(acceptance="regression")))[0])
         for _ in range(150):
             status, job = self.api("GET", path)
-            self.assertEqual(200, status)
+            if status != 200:
+                raise self.http_failure("prepaid-run-poll", 200, status)
             if job["state"] in ("Completed", "Failed", "Interrupted", "Cancelled"):
                 break
             time.sleep(0.1)

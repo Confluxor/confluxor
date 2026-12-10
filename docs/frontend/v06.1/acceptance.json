@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "statusMeaning": {
     "bound": "Implemented client code mapped to baseline routes. Native Worker and browser execution evidence is tracked separately.",
+    "qualification-pending": "Supported operations are mapped to registered child capabilities. Exact child cases and any identified missing fixtures determine qualification.",
     "bound-unmapped": "Implementation maps to a baseline API and full functional acceptance needs additional tests",
     "backend-blocked": "The canonical backend contract is missing, incomplete, or uses machine-only credentials.",
     "api-only": "Intentionally retained API/CLI or needs separate operator authority",
@@ -35,10 +36,16 @@
       "environmentB": "postgresql-wasm-mechanism",
       "environmentC": "pending-final-candidate",
       "caseRefs": {
+        "registeredNative": [
+          "integrated-installed-incidents-native"
+        ],
         "unit": [
           "tests/installation-evaluation.unit.tsx :: renders enrolled quality and withheld drift without inferring zero",
           "tests/installation-evaluation.unit.tsx :: rejects cross-scope, substituted metric, stale value and fabricated cohort evidence",
           "tests/installation-evaluation.unit.tsx :: checks drift evidence classification and preserves explicit insufficient coverage"
+        ],
+        "baseline": [
+          "test_integrated_directory_onboarding_and_withdrawal"
         ]
       }
     },
@@ -68,6 +75,9 @@
       "environmentB": "focused-http-cli-sql-passed-native-required",
       "environmentC": "pending-final-candidate",
       "caseRefs": {
+        "registeredNative": [
+          "integrated-installed-incidents-native"
+        ],
         "unit": [
           "tests/telemetry-profiles.unit.tsx :: withholds invalid telemetry authority, provenance and sampling configurations",
           "tests/telemetry-profiles.unit.tsx :: uses the exact CLI-compatible stage, activation and rollback versions while showing running sampling",
@@ -98,8 +108,8 @@
         "negative": "Wrong authority, units, foreign workspace, ceiling and unknown exposure deny",
         "failureRecovery": "Exact replay and one winner for a concurrent expected version"
       },
-      "automatedTest": "tests/independent/funding-allocations and funding-allocations.unit.tsx",
-      "testClassification": "isolated Kestrel/CLI, PostgreSQL WASM and components",
+      "automatedTest": "tests/independent/funding-allocations, funding-allocations.unit.tsx and test_integrated_funding_allocation_lifecycle",
+      "testClassification": "isolated Kestrel/CLI, PostgreSQL WASM, components and an installed Worker, CLI, portal and database journey",
       "status": "implemented",
       "environmentA": "components-and-Kestrel-CLI",
       "environmentB": "PostgreSQL-WASM-mechanism",
@@ -111,6 +121,9 @@
           "tests/funding-allocations.unit.tsx :: rejects a substituted allocation receipt",
           "tests/funding-allocations.unit.tsx :: retries an unconfirmed reversal with the exact operation and version",
           "tests/funding-allocations.unit.tsx :: changes instrument without presenting mutation controls to a reader"
+        ],
+        "baseline": [
+          "test_integrated_funding_allocation_lifecycle"
         ]
       }
     },
@@ -476,7 +489,19 @@
       },
       "automatedTest": "headless operations API and retained instance projection",
       "testClassification": "headless-api-or-retained-component",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-providers",
+          "platform.model-qualification",
+          "platform.model-discovery",
+          "platform.runtime",
+          "platform.installation-health"
+        ],
+        "scope": "Admin reads the exact configured gateway qualification and sanctioned catalogue receipt. Provider registration, retained observation and readiness have separate meanings. The original operations route remains machine-only under platform.runtime-machine.",
+        "boundary": "No machine credential or raw shared provider metric becomes a human grant. Missing samples remain unknown.",
+        "missingFixtures": []
+      },
       "environmentA": "authoritative-contract-pending",
       "environmentB": "backend-contract-pending",
       "environmentC": "pending-final-candidate"
@@ -785,6 +810,9 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: continuing and cancelling a run update the exact current execution"
+        ],
+        "unit": [
+          "tests/run-status-retry.unit.tsx :: restores run detail after a withheld snapshot without displaying stale execution evidence"
         ]
       }
     },
@@ -1007,6 +1035,10 @@
       "caseRefs": {
         "browser": [
           "chromium :: journeys.browser.ts :: financial and weekly charts preserve units, exact values and partial coverage"
+        ],
+        "unit": [
+          "tests/personal-credit-refresh.unit.tsx :: withholds cached credit in Usage before a successful refresh",
+          "tests/personal-credit-refresh.unit.tsx :: withholds cached credit in Usage before a unavailable refresh"
         ]
       }
     },
@@ -1647,6 +1679,9 @@
         "unit": [
           "tests/engineering-routing.unit.tsx :: rejects malformed or duplicate approved variants and withholds private input",
           "tests/engineering-routing.unit.tsx :: binds portal routing activation to the exact declaration and preserves the running view until restart"
+        ],
+        "baseline": [
+          "test_integrated_routing_profile_parity"
         ]
       },
       "focusedEvidence": [
@@ -1752,6 +1787,9 @@
         "unit": [
           "tests/recovery-receipt.unit.tsx :: retrieves the exact terminal receipt without enabling settlement",
           "tests/recovery-receipt.unit.tsx :: withholds a mismatched or withdrawn recovery receipt"
+        ],
+        "baseline": [
+          "test_integrated_terminal_billing_reconciliation"
         ]
       },
       "focusedEvidence": [
@@ -1788,6 +1826,9 @@
         "unit": [
           "tests/personal-incidents.unit.tsx :: binds retained incident evidence to the exact workspace run and displays coverage",
           "tests/personal-incidents.unit.tsx :: withholds incident evidence returned for a different run"
+        ],
+        "baseline": [
+          "test_integrated_terminal_billing_reconciliation"
         ]
       },
       "focusedEvidence": [
@@ -1932,7 +1973,19 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-providers",
+          "platform.provider-registration",
+          "platform.provider-configuration",
+          "platform.model-qualification",
+          "platform.engineering-generations"
+        ],
+        "scope": "Signed operator enrollment plus exact scoped registration, disable, re-enable, or plan/stage/activate/rollback selections against the existing stock registry.",
+        "boundary": "Arbitrary endpoint, recipient, adapter executable and unenrolled registration changes stay in deployment custody; newly invented browser enrollment is outside agreed scope.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -1958,7 +2011,19 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.provider-configuration",
+          "platform.provider-registration",
+          "platform.model-discovery",
+          "platform.model-qualification",
+          "platform.engineering-routing"
+        ],
+        "scope": "Approved signed model/revision envelopes plus a versioned catalogue discovery receipt and actual current model qualification in Admin and CLI.",
+        "boundary": "Dynamic unenrolled revision or token-limit edits stay with signed deployment enrollment. Catalogue metadata cannot qualify or fund execution.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -1984,7 +2049,17 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.credential-references",
+          "platform.model-qualification",
+          "platform.trust"
+        ],
+        "scope": "Admin independently verifies exact reference/version/receipt under the custody grant. Supported subscription sign-in and operator credential staging, cutover and retirement use host/CLI/deployment authority.",
+        "boundary": "Upstream provider validity and revocation stay with that provider. Local withdrawal must deny subsequent starts and reconcile in-flight or uncertain effects without claiming upstream removal.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2010,7 +2085,22 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-finance",
+          "platform.finance-ceiling",
+          "platform.funding-allocations",
+          "workspace.funds",
+          "workspace.credit",
+          "workspace.billing-reconciliation",
+          "platform.recovery-receipt",
+          "workspace.delegated-policies"
+        ],
+        "scope": "Exact current global metered/prepaid USD ceilings, workspace allocations and member/workspace controls precede actual reservation. Terminal receipt settlement uses the original durable dispatch with exact replay and retained unknown exposure.",
+        "boundary": "External invoicing/payment/exchange and cross-tenant detail are outside the approved operations. Numeric ceilings stay with the distinct finance authority.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2036,7 +2126,21 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.engineering-routing",
+          "platform.engineering-execution",
+          "platform.engineering-generations",
+          "platform.provider-configuration",
+          "platform.installation-infrastructure",
+          "workspace.provider-eligibility",
+          "workspace.delegated-policies"
+        ],
+        "scope": "Exact signed routing/role/order and execution partition variants activate only in stock resolution after restart. Existing provider/model/funding authority, workspace intersections and explicit fallback rules remain independently mandatory.",
+        "boundary": "Arbitrary cross-run ordered fallback, host provisioning and generic browser containment editors are outside the agreed configuration surface; supported containment proof is still required.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2062,7 +2166,28 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "auth.pkce",
+          "auth.session",
+          "auth.mode-switch",
+          "platform.access",
+          "workspace.select",
+          "workspace.accept",
+          "workspace.personal-setup",
+          "platform.team-workspace-create",
+          "workspace.name-managed",
+          "workspace.assignment",
+          "workspace.members",
+          "workspace.member-invitation",
+          "workspace.member-role",
+          "workspace.member-disabled"
+        ],
+        "scope": "Canonical linked user, atomic personal bootstrap/named team creation, directory, invitations, roles and assignment are installed; OIDC/link custody, grant activation and issuer/certificate rotation use existing host and operator mechanisms.",
+        "boundary": "Provider/IdP-side account administration and general browser issuer/link editing are not required under the owner amendment. Exact owner challenge where an eligible exception exists remains mandatory.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2088,7 +2213,21 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-governance",
+          "platform.exception-eligibility",
+          "platform.incidents",
+          "platform.trust",
+          "platform.managed-configuration-lifecycle",
+          "platform.recovery-receipt",
+          "workspace.delegated-policies"
+        ],
+        "scope": "Configured rule inventory, decision journal, bounded alerts and trust, exact managed policy revisions and recovery exist. Stock eligible exceptions remain zero; configured synthetic owner exception authority is distinct.",
+        "boundary": "A browser override or arbitrary stock exception conveys no authority. Independent owner proof, exact receipt, restoration and immutable disclosure remain binding for eligible installed mechanisms.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2114,7 +2253,21 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-infrastructure",
+          "platform.installation-health",
+          "platform.runtime",
+          "platform.engineering-execution",
+          "platform.managed-configuration-lifecycle",
+          "platform.recovery-receipt",
+          "workspace.recovery"
+        ],
+        "scope": "Installation exposes safe measured CPU/OS/topology/readiness and approved execution variant state. Backup, restoration, host/container/guest configuration and physical containment use existing operator paths.",
+        "boundary": "Unrestricted live deployment or host/guest mutation is outside Admin scope. Operator custody and agreed platform qualification still apply, including restoration and capacity limits.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2140,7 +2293,24 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-health",
+          "platform.runtime",
+          "platform.queue",
+          "platform.trust",
+          "platform.incidents",
+          "platform.installation-evaluation",
+          "platform.telemetry-deliveries",
+          "platform.telemetry-profiles",
+          "platform.installation-finance",
+          "platform.installation-governance"
+        ],
+        "scope": "Purpose-bound installed runtime, queue, trust, incident, financial and governance observations coexist with enrolled operations quality/drift and durable export-consumer observations. Existing opt-in signed sampling selection is retained.",
+        "boundary": "Retention, alerts and notification/export destinations are installation-owned validated settings. Browser mutations and finer telemetry controls are deferred; delivery authorization, fail-closed export and suppression remain required.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2200,7 +2370,21 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "workspace.delegated-policies",
+          "workspace.policy",
+          "workspace.incidents",
+          "workspace.provider-delegation",
+          "workspace.members",
+          "workspace.quality",
+          "engineer.personal-governance"
+        ],
+        "scope": "Scoped versioned governance evidence, reviewed baseline evaluation and exact incident transition delegation use current workspace/grant/rule/version authority. Ordinary workspace permission and member rules remain available.",
+        "boundary": "Generic policy or baseline editing beyond typed current operations and unrestricted descendant permission grants are deferred. Foundational policy remains mandatory.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2226,7 +2410,21 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "workspace.provider-eligibility",
+          "workspace.provider-delegation",
+          "workspace.delegated-policies",
+          "workspace.provider",
+          "platform.engineering-routing",
+          "workspace.funds",
+          "workspace.credit"
+        ],
+        "scope": "Current workspace role, expiring provider-read delegation, approved exact model revisions, routing/fallback policies and separate workspace spending limits intersect installation authority at admission and invocation.",
+        "boundary": "Broader delegated customization, installation grant replication and unconstrained new adapters are outside owner scope.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2252,7 +2450,23 @@
       },
       "automatedTest": null,
       "testClassification": "unassigned",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "engineer.personal-incidents",
+          "engineer.personal-provider-evidence",
+          "engineer.personal-governance",
+          "engineer.personal-unresolved",
+          "platform.recovery-receipt",
+          "workspace.recovery",
+          "workspace.billing-reconciliation",
+          "engineer.runs",
+          "engineer.stage-evidence"
+        ],
+        "scope": "Current exact run and recipient own Build-incident, provider, governance and unresolved views. Receipt recovery is exact workspace/job/dispatch/version and uses separate installation read plus current workspace-administrator custody.",
+        "boundary": "Do not infer a recipient from aggregate telemetry. Unknown or unattributable personal fields cannot be disclosed, and this view gives no mutation or broader receipt-discovery authority.",
+        "missingFixtures": []
+      },
       "environmentA": "unmapped",
       "environmentB": "blocked-prerequisite",
       "environmentC": "pending-final-candidate"
@@ -2511,7 +2725,28 @@
       },
       "automatedTest": "cross-client-configuration",
       "testClassification": "future-integrated",
-      "status": "backend-blocked",
+      "status": "qualification-pending",
+      "qualification": {
+        "children": [
+          "platform.installation-configuration",
+          "platform.configuration-plan",
+          "platform.managed-configuration-lifecycle",
+          "platform.engineering-generations",
+          "platform.provider-configuration",
+          "platform.provider-registration",
+          "platform.engineering-routing",
+          "platform.engineering-execution",
+          "platform.telemetry-profiles",
+          "platform.finance-ceiling",
+          "platform.funding-allocations",
+          "workspace.provider-eligibility",
+          "workspace.delegated-policies",
+          "workspace.name-managed"
+        ],
+        "scope": "Each supported typed operation has canonical scope, version, effective runtime and receipt across its supported API/CLI/Admin interfaces. Validated locally owned deployment settings remain under the operator workflow.",
+        "boundary": "The generic universal configuration API and arbitrary live/custom nested editing were proposals. Owner scope requires parity of supported effects and read results rather than duplicate APIs.",
+        "missingFixtures": []
+      },
       "environmentA": "backend-contract-pending",
       "environmentB": "backend-contract-pending",
       "environmentC": "pending-final-candidate"
@@ -3140,7 +3375,19 @@
           "tests/provider-models.unit.tsx :: allows an explicit metadata-only operation and discards a previous page before any retry",
           "tests/provider-models.unit.tsx :: rejects replaced grant revisions before discovery even if both operation names still match",
           "tests/provider-evidence.unit.tsx :: makes one bodyless scoped receipt request and rejects a response with mismatched page bytes",
-          "tests/provider-evidence.unit.tsx :: labels the typed adapter observation without claiming an upstream expiry"
+          "tests/provider-evidence.unit.tsx :: labels the typed adapter observation without claiming an upstream expiry",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 0",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 1",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 2",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 3",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 4",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 5",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 6",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 7",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 8",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 9",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 10",
+          "tests/provider-evidence.unit.tsx :: rejects malformed or overclaimed page evidence 11"
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request",
@@ -3148,7 +3395,8 @@
           "webkit :: journeys.browser.ts :: @critical @responsive enrolled provider metadata requires an explicit catalog request"
         ],
         "baseline": [
-          "test_integrated_directory_onboarding_and_withdrawal"
+          "test_integrated_directory_onboarding_and_withdrawal",
+          "test_integrated_credential_reference_custody"
         ]
       }
     },
@@ -3220,7 +3468,14 @@
         "unit": [
           "tests/credential-references.unit.tsx :: loads public metadata explicitly and only validates after separate consent, then clears on authority loss",
           "tests/provider-evidence.unit.tsx :: requires exact provider and credential read grants for private custody at one activation",
-          "tests/provider-evidence.unit.tsx :: invokes only the exact separately granted local custody operation and clears success on refusal"
+          "tests/provider-evidence.unit.tsx :: invokes only the exact separately granted local custody operation and clears success on refusal",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 0",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 1",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 2",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 3",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 4",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 5",
+          "tests/provider-evidence.unit.tsx :: rejects a custody receipt for a different purpose or selection 6"
         ],
         "browser": [
           "chromium :: journeys.browser.ts :: @critical @responsive public credential selection separates route qualification from unknown credential validity",
@@ -3439,9 +3694,13 @@
       "environmentB": "PG17 WASM mechanism",
       "environmentC": "pending-final-candidate",
       "caseRefs": {
+        "registeredNative": [
+          "integrated-workspace-delegation-native"
+        ],
         "unit": [
           "tests/workspace-delegated-policies.unit.tsx :: submits exact model and funding restrictions with the bounded fallback setting",
           "tests/workspace-delegated-policies.unit.tsx :: confirms a delegation only for the exact current rule, principal and activation",
+          "tests/workspace-delegated-policies.unit.tsx :: retries a withdrawal with the same operation when the returned grant revision is stale",
           "tests/workspace-delegated-policies.unit.tsx :: clears the delegated evidence when the target changes and rejects a mismatched response"
         ]
       }
@@ -3475,7 +3734,21 @@
         "unit": [
           "tests/provider-evidence.unit.tsx :: requests qualification separately for the exact running model and removes prior success on refusal",
           "tests/provider-evidence.unit.tsx :: withholds a late qualification response after installation access ends",
-          "tests/provider-evidence.unit.tsx :: refuses to compose a path from an invalid provider or unknown model"
+          "tests/provider-evidence.unit.tsx :: refuses to compose a path from an invalid provider or unknown model",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 0",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 1",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 2",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 3",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 4",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 5",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 6",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 7",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 8",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 9",
+          "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 10"
+        ],
+        "baseline": [
+          "test_integrated_credential_reference_custody"
         ]
       }
     }

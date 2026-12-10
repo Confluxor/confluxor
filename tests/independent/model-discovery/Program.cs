@@ -149,6 +149,22 @@ try
     }
     finally { release.TrySetResult(); }
     Check((await first).Status == 200, "Original catalogue request completes after the competing refusal");
+    var beforeDenial = evidence.Records.Count;
+    var beforeRequests = requests;
+    evidence.AfterAppend = logged =>
+    {
+        if (logged.Outcome == GovernanceOutcome.Unconfirmed) issuer.Revoked = true;
+    };
+    var deniedBeforeEffect = await Send();
+    evidence.AfterAppend = null;
+    issuer.Revoked = false;
+    var recorded = evidence.Records.Skip(beforeDenial).ToArray();
+    Check(deniedBeforeEffect == ("",403) && requests == beforeRequests &&
+        recorded.Length >= 2 && recorded[^2].Outcome == GovernanceOutcome.Unconfirmed &&
+        recorded[^1].Outcome == GovernanceOutcome.Denied && recorded[^2].Request == recorded[^1].Request &&
+        recorded[^1].Actor == actor && recorded[^1].Deployment == deployment &&
+        recorded[^1] == (recorded[^2] with { Outcome = GovernanceOutcome.Denied }),
+        "A withdrawal during the intent append records an exact pre-dispatch denial and sends no adapter request");
     mode = "withdraw";
     Check(await Send() == ("",403) && evidence.Records[^1].Outcome == GovernanceOutcome.Denied,
         "Withdrawal during metadata fetch withholds all response bytes");
@@ -182,12 +198,14 @@ sealed class FixtureIssuer : IApiIssuerAdapter
 }
 sealed class Journal : IGovernanceDecisionJournal
 {
+    public Action<GovernanceAttribution>? AfterAppend { get; set; }
     public bool Unavailable { get; set; }
     public List<GovernanceAttribution> Records { get; } = [];
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision,SecurityDecision classification,CancellationToken token)
     {
         if (Unavailable) throw new IOException("Synthetic journal outage.");
         Records.Add(decision);
+        AfterAppend?.Invoke(decision);
         return Task.CompletedTask;
     }
 }

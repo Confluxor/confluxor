@@ -25,7 +25,7 @@ class ExceptionNative(DisposablePostgreSqlFixture, unittest.TestCase):
     @classmethod
     def invoke(cls, phase, lineage):
         return cls.command("dotnet", str(cls.dll), "--native-exception", phase, lineage, str(cls.port),
-                           str(cls.root / (lineage + "-registry.json")), data=cls.password + "\n")
+                           str(cls.root / (lineage + "-registry.json")), data=cls.password + "\n", lineage=lineage)
 
     def test_legacy(self):
         self.exercise("legacy", "engineering_orchestrator_test", "orchestrator_test")

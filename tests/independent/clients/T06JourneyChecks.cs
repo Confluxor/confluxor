@@ -17,6 +17,8 @@ using Orchestrix.Worker.Management;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
 using Orchestrix.Core.Scheduling;
+using Orchestrix.Core.Observability;
+using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Worker.Workflows;
 
@@ -50,9 +52,9 @@ try
     var candidateRef = "refs/orchestrix/candidates/" + run.ToString("N");
     Git("--git-dir", mirror, "fetch", "-q", working, "HEAD:" + candidateRef);
 
-    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }));
+    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 }));
     Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
-        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018 }));
+        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035 }));
     var store = new FixtureStore { Now = DateTimeOffset.UtcNow };
     var scheduler = new DurableScheduling(store);
     var workspace = Guid.NewGuid();
@@ -132,7 +134,7 @@ try
         [tokens], "fixture-api");
     var managementAssembly = typeof(ManagementHost).Assembly;
     managementAssembly.GetType("Orchestrix.Worker.Management.EngineeringWorkflowApi")!.GetMethod("Map")!
-        .Invoke(null, [app, workflow, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
+        .Invoke(null, [app, workflow, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical), CancellationToken.None]);
     managementAssembly.GetType("Orchestrix.Worker.Management.WorkspaceApi")!.GetMethod("Map", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
         .Invoke(null, [app, store, identity, (Func<HttpContext, CryptoEvidence>)(_ => CryptoEvidence.VerifiedClassical)]);
     WorkspaceClientApi.Map(app, store, identity, _ => CryptoEvidence.VerifiedClassical);
@@ -261,15 +263,175 @@ sealed class FixtureEstimate : IEngineeringWorkflowEstimate
 
 enum PublicationFault { None, AfterClaimCommit, BeforeReceiptCommit, AfterReceiptCommit }
 
-sealed class FixtureStore : IAtomicSchedulingStorage
+sealed class FixtureStore : IAtomicSchedulingStorage, IReconciliationDecisionStore, IWorkspaceResponseDelivery, IEngineeringPresentationReader, IWorkspaceRunPresentationReader, IWorkspaceResourceObservations
 {
+    private readonly SemaphoreSlim authority = new(1);
+    private long schedulerVersion;
+    private readonly List<OperationalEvent> decisions = [];
+    private readonly List<(Guid Request, Guid Actor, string Digest, GovernanceOutcome Outcome)> disclosures = [];
+
+    private long presentationVersion;
+    private EngineeringPresentationRows? Presentation(Guid workspace, Guid task, Guid actor, Guid run, EngineeringPresentationKind kind)
+    {
+        var transaction = new SchedulingTransaction(Snapshot, Now);
+        var current = transaction.ResolveBacklogAuthority(workspace, task, actor);
+        var job = Snapshot.Jobs.SingleOrDefault(item => item.Work.Id == run);
+        var checkpoint = Snapshot.Clarifications.LastOrDefault(item => item.JobId == run);
+        var accepted = Snapshot.Settlements.Where(item => item.Evidence.JobId == run && item.Evidence.TerminalConfirmed &&
+            item.Evidence.EvidenceReference.StartsWith("t04-candidate:", StringComparison.Ordinal)).Take(2).ToArray();
+        if (kind != EngineeringPresentationKind.Graph && accepted.Length != 1) return null;
+        var binding = EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,presentationVersion,current,
+            job,checkpoint,transaction.FindMembership(workspace,actor),accepted.FirstOrDefault()?.Evidence.EvidenceReference,Now);
+        return binding == null || current == null ? null : new(binding,current,Snapshot);
+    }
+
+    public async Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid workspace,Guid task,Guid actor,Guid run,
+        EngineeringPresentationKind kind,CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try { return Presentation(workspace,task,actor,run,kind); }
+        finally { authority.Release(); }
+    }
+
+    private WorkspaceRunPresentation? ReadClientRun(Guid workspace, Guid task, Guid actor, Guid run, bool history)
+    {
+        var tx = new SchedulingTransaction(Snapshot, Now);
+        if (!tx.IsActiveMember(workspace,actor) || tx.ReadBacklogItem(workspace,actor,task) is not {Issue:not null} item)
+            return null;
+        var job = Snapshot.Jobs.SingleOrDefault(j => j.Work.Id==run);
+        var source = Snapshot.WorkSources.Single(s=>s.Registration.Key==item.Source);
+        if (job is not {Governed:true} || job.Work.WorkReference.StartsWith("v02-stage:",StringComparison.Ordinal)) return null;
+        var events = Snapshot.Clarifications.Where(e=>e.JobId==run).OrderBy(e=>e.Version).ToArray();
+        if (events.Length==0) return null;
+        var settlements = Snapshot.Settlements.Where(s=>s.Evidence.JobId==run).Select(s=>s.Evidence.EvidenceReference).ToArray();
+        var status = new WorkspaceRunEvidence(job,events[0].Inputs,item,
+            job.State==ScheduledState.Completed && settlements.Any(s=>s.StartsWith("v02-invalid-output:",StringComparison.Ordinal)),
+            job.State==ScheduledState.Completed && job.Reason==SchedulingReason.WorkUnavailable &&
+            settlements.Any(s=>s.StartsWith("v02-verification-failed:",StringComparison.Ordinal))) {FreshUntil=source.Checkpoint.FreshUntil};
+        var grant = WorkspaceRunObservation.Bind(workspace,task,actor,run,status,history ? events[^1].Version : null);
+        return grant==null ? null : new(grant,status,history ?
+            [.. events.Select(e=>new WorkspaceRunHistoryEvent(e.Id,e.Version,e.Kind,e.RecordedAt,e.Actor,e.Inputs.Authority.Scope.Revision))] : []);
+    }
+
+    public async Task<WorkspaceRunPresentation?> ReadWorkspaceRunPresentationAsync(Guid workspace, Guid task, Guid actor, Guid run,
+        bool history, CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try { return ReadClientRun(workspace,task,actor,run,history); }
+        finally { authority.Release(); }
+    }
+
+    public async Task<ReconciliationDecisionResult> DecideReconciliationAsync(ReconciliationDecision decision, ExecutionRecord? receipt,
+        Func<bool> currentIdentity, CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try
+        {
+            var transaction = new SchedulingTransaction(Snapshot, Now);
+            var result = decision.Evaluate(transaction, currentIdentity(), receipt);
+            if (result.MembershipRevision.HasValue && !currentIdentity())
+            {
+                result = new(new(SchedulingStatus.NotFound));
+            }
+            else
+            {
+                Snapshot = transaction.Snapshot;
+            }
+            decisions.Add(decision.Evidence(result, Now));
+            return result;
+        }
+        finally { authority.Release(); }
+    }
+
+    public async Task<WorkspaceResourceObservation<T>> ObserveWorkspaceResourceAsync<T>(
+        Func<SchedulingTransaction, WorkspaceResourceValue<T>?> project, CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try { return new(schedulerVersion, project(new SchedulingTransaction(Snapshot, Now))); }
+        finally { authority.Release(); }
+    }
+
+    public async Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection,
+        ReadOnlyMemory<byte> bytes, Func<bool> currentIdentity, Func<CancellationToken, Task> write, CancellationToken token)
+    {
+        var request = Guid.NewGuid();
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.Span));
+        await authority.WaitAsync(token);
+        try
+        {
+            void Record(GovernanceOutcome outcome) => disclosures.Add((request,actor,digest,outcome));
+            Record(GovernanceOutcome.Unconfirmed);
+            var transaction = new SchedulingTransaction(Snapshot, Now);
+            var status = SchedulingStatus.Denied;
+            switch (projection)
+            {
+                case WorkspaceProjection.SchedulerResource or WorkspaceProjection.Finance:
+                    status = T06WorkspaceProjection.Validate(transaction, actor, projection, schedulerVersion);
+                    break;
+                case WorkspaceProjection.RegisteredRun registered:
+                    var view=registered.View;
+                    var currentRun=ReadClientRun(view.Workspace,view.TaskId,actor,view.Run,view.HistoryVersion.HasValue);
+                    if (currentRun!=null) status=currentRun.Grant==view ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                    break;
+                case WorkspaceProjection.EngineeringRead read:
+                    var expected = read.Binding;
+                    var presented = Presentation(expected.Workspace,expected.TaskId,actor,expected.Run,expected.Kind);
+                    if (presented != null)
+                        status = presented.Binding == expected ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                    break;
+                case WorkspaceProjection.Membership self:
+                    var membership = transaction.FindMembership(self.View.Workspace,actor);
+                    if (self.View.Principal == actor && membership is {Status:MembershipStatus.Active or MembershipStatus.Invited})
+                        status = membership == self.View ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                    break;
+                case WorkspaceProjection.ReconciliationPage page:
+                    var listing = new ReconciliationDecision(request,page.Workspace,actor,Guid.Empty,Guid.Empty,0,
+                        ReconciliationPhase.CaseDisclosure,page.After,page.Limit).Evaluate(transaction,currentIdentity(),null);
+                    if (listing.Cases is { } rows)
+                        status = rows.SequenceEqual(page.Rows) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                    break;
+                case WorkspaceProjection.ReconciliationReceipt resolved:
+                    var terminal = new ReconciliationDecision(request,resolved.Workspace,actor,resolved.Job,resolved.Dispatch,
+                        resolved.Version,ReconciliationPhase.ResultDisclosure).Evaluate(transaction,currentIdentity(),null);
+                    if (terminal.Resolution.Status == SchedulingStatus.AlreadyApplied)
+                        status = terminal.Resolution.State == resolved.State ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+                    break;
+            }
+            if (!currentIdentity()) status = SchedulingStatus.Denied;
+            if (status != SchedulingStatus.Applied)
+            {
+                Record(status == SchedulingStatus.Conflict ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied);
+                return status;
+            }
+            Record(GovernanceOutcome.Allowed);
+            await write(token);
+            Record(GovernanceOutcome.Resolved);
+            return SchedulingStatus.Applied;
+        }
+        finally { authority.Release(); }
+    }
+
+
     public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     public PublicationFault Fault { get; set; }
-    public SchedulingSnapshot Snapshot { get; set; } = SchedulingSnapshot.Empty;
-    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+    private SchedulingSnapshot snapshot = SchedulingSnapshot.Empty;
+    public SchedulingSnapshot Snapshot
     {
-        token.ThrowIfCancellationRequested();
-        lock (this)
+        get => snapshot;
+        set
+        {
+            if (!snapshot.Jobs.SequenceEqual(value.Jobs) || !snapshot.Reservations.SequenceEqual(value.Reservations) ||
+                !snapshot.Accounts.SequenceEqual(value.Accounts) || !snapshot.Settlements.SequenceEqual(value.Settlements) ||
+                !snapshot.Clarifications.SequenceEqual(value.Clarifications) || !snapshot.WorkSources.SequenceEqual(value.WorkSources) ||
+                !snapshot.MembershipEvents.SequenceEqual(value.MembershipEvents)) presentationVersion++;
+            if (snapshot != value) schedulerVersion++;
+            snapshot = value;
+        }
+    }
+    public async Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+    {
+        await authority.WaitAsync(token);
+        try
         {
             var transaction = new SchedulingTransaction(Snapshot, Now);
             var result = transition(transaction);
@@ -283,8 +445,9 @@ sealed class FixtureStore : IAtomicSchedulingStorage
                 throw new IOException("Synthetic publication commit interruption.");
             }
             Snapshot = next;
-            return Task.FromResult(result);
+            return result;
         }
+        finally { authority.Release(); }
     }
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(Snapshot);
 }

@@ -1,6 +1,8 @@
 #:include ../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs
 #:include ../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs
 #:include ../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs
+#:include ../../../src/Orchestrix.Worker/Management/ManagementAccess.cs
+#:include ../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs
 
 using Orchestrix.Worker.Management;
 using System.Security.Cryptography;

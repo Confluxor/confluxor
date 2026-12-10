@@ -180,7 +180,7 @@ class Ownership(unittest.TestCase):
         return attempt, self.owner / ("docker-result-" + operation)
 
     def test_known_result_replays_after_restart(self):
-        self.select("lost-start-response")
+        self.select("normal")
         self.assertEqual("passed", self.execute())
         self.assertEqual("ready", self.execute("reconcile"))
         self.assertEqual("passed", self.execute())
@@ -231,8 +231,25 @@ class Ownership(unittest.TestCase):
         attempt, outcome = self.stage("exited", started=True)
         self.assertEqual("ready", self.execute("reconcile"))
         self.assertFalse(attempt.exists())
+        self.assertEqual("unknown", outcome.read_text())
+        self.assertEqual(["remove"], self.calls())
+
+    def test_interrupted_after_complete_attachment_recovers_exact_exit(self):
+        attempt, outcome = self.stage("exited", started=True)
+        attachment = attempt / "attachment"
+        attachment.write_text(IDENTITY + "\n0")
+        attachment.chmod(0o600)
+        self.assertEqual("ready", self.execute("reconcile"))
+        self.assertFalse(attempt.exists())
         self.assertEqual("0", outcome.read_text())
         self.assertEqual(["remove"], self.calls())
+
+    def test_lost_attachment_response_cannot_inherit_zero_engine_exit(self):
+        self.select("lost-start-response")
+        self.assertEqual("unresolved", self.execute())
+        self.assertEqual("ready", self.execute("reconcile"))
+        self.assertEqual("unresolved", self.execute())
+        self.assertEqual(["create", "start", "remove"], self.calls())
 
     def test_confirmed_result_waits_for_reconciled_ownership(self):
         self.select("cleanup-unconfirmed")

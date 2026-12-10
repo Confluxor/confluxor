@@ -6,7 +6,7 @@ import subprocess
 import uuid
 
 
-def prepare(app, *, execution=False):
+def prepare(app, *, execution=False, routing=None):
     deployment, primary, alternate = [str(uuid.uuid4()) for _ in range(3)]
     root = app.root / "engineering-authority"
     root.mkdir(mode=0o700)
@@ -18,17 +18,39 @@ def prepare(app, *, execution=False):
             stream.write(json.dumps(obj).encode("utf-8"))
         return value, hashlib.sha256(value.read_bytes()).hexdigest()
 
-    catalog = json.loads((app.root / "engineering.json").read_bytes())
-    catalog["version"] = 2
+    catalog = json.loads((app.root / "engineering.json").read_bytes()) if routing is None else routing[0]
     if execution:
-        catalog["readPaths"] = [*catalog["readPaths"], app.source_path]
-        catalog["writablePaths"] = [*catalog["writablePaths"], app.source_path]
-    variant = {**catalog, **({"parallelAuthorPaths": [app.source_path]} if execution else {"profile": "subscription-first"})}
+        # Use an exact v2 source verifier over two actual source paths in this fixture.
+        # Only the alternate generation selects the smaller parallel-author partition.
+        second_source = "src/bounds.py"
+        (app.working / second_source).write_text("LOWER_BOUND = 0\n")
+        app.git("-C", str(app.working), "add", second_source)
+        app.git("-C", str(app.working), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "execution profile source")
+        bare = root / "execution-source.git"
+        app.git("clone", "--bare", "--no-local", str(app.working), str(bare))
+        paths = [app.source_path, second_source]
+        for field in ("jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected"):
+            catalog.pop(field, None)
+        catalog.update(version=2, bareRepository=str(bare),
+            baseRevision=app.git("--git-dir", str(bare), "rev-parse", "HEAD"),
+            readPaths=paths, writablePaths=paths, checks=["source-sha256"],
+            expectedSourceSha256={path:hashlib.sha256((app.working / path).read_bytes()).hexdigest()
+                                  for path in paths})
+    variant = routing[1] if routing is not None else {
+        **catalog, **({"parallelAuthorPaths": [app.source_path]} if execution else {"profile": "subscription-first"})}
     default, first = private(uuid.UUID(primary).hex+".json", catalog)
     _, second = private(uuid.UUID(alternate).hex+".json", variant)
-    inventory, revision = private("inventory.json", dict(version=1,deployment=deployment,default=primary,
-        generations=[dict(id=primary,revision=first),dict(id=alternate,revision=second)]))
-    operations = (["installation.execution.read", "installation.execution.manage"] if execution else
+    generations = [dict(id=primary, revision=first), dict(id=alternate, revision=second)]
+    substituted = None
+    if routing is not None:
+        substituted = str(uuid.uuid4())
+        _, inadmissible = private(uuid.UUID(substituted).hex+".json", routing[2])
+        generations.append(dict(id=substituted, revision=inadmissible))
+    inventory, revision = private("inventory.json", dict(version=1, deployment=deployment, default=primary,
+        generations=generations))
+    operations = (["installation.routing.read", "installation.routing.manage"] if routing is not None else
+                  ["installation.execution.read", "installation.execution.manage"] if execution else
                   ["installation.engineering." + action for action in ("read", "stage", "activate", "rollback")])
     grants, grant_revision = private("grants.json", dict(version=1,deployment=deployment,grants=[
         dict(principal=app.owner,operation=operation) for operation in operations]))
@@ -39,7 +61,11 @@ def prepare(app, *, execution=False):
     uuid.UUID(activation.stdout.decode("ascii").strip())
     env = {"ORCHESTRIX_MANAGEMENT_"+k:v for k,v in dict(GOVERNANCE_DEPLOYMENT_ID=deployment,INSTALLATION_GRANTS_FILE=str(grants),
         ADMISSION="disabled",DISPATCH="disabled",PUBLICATION="disabled",ENGINEERING_FILE=str(default),ENGINEERING_GENERATIONS_FILE=str(inventory),ENGINEERING_GENERATIONS_SHA256=revision).items()}
-    return env, dict(deployment=deployment,primary=primary,alternate=alternate,primaryRevision=first,alternateRevision=second,inventory=revision)
+    material = dict(deployment=deployment,primary=primary,alternate=alternate,primaryRevision=first,
+                    alternateRevision=second,inventory=revision)
+    if substituted is not None:
+        material["substituted"] = substituted
+    return env, material
 
 
 def exercise(app):

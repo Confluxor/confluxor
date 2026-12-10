@@ -42,9 +42,9 @@ try
     var candidateRef = "refs/orchestrix/candidates/" + run.ToString("N");
     Git("--git-dir", mirror, "fetch", "-q", working, "HEAD:" + candidateRef);
 
-    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }));
+    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 }));
     Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
-        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018 }));
+        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035 }));
     var store = new FixtureStore();
     var scheduler = new DurableScheduling(store);
     var workspace = Guid.NewGuid();

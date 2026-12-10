@@ -2,6 +2,8 @@
 #:include ../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs
 #:include ../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs
 #:include ../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs
+#:include ../../../src/Orchestrix.Worker/Management/ManagementAccess.cs
+#:include ../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs
 #:include ../../WorkspaceSignIn/PublicClientSignIn.cs
 
 using Orchestrix.Clients;

@@ -24,7 +24,8 @@ class NativeFundingCeilings(DisposablePostgreSqlFixture, unittest.TestCase):
         result = subprocess.run([self.tools["dotnet"], "run", "--no-build", "--project", str(self.project),
                                  "--", "native", lineage, str(self.port)],
                                 input=self.password + "\n", env=self.env, text=True, capture_output=True, timeout=900)
-        self.assertEqual(0, result.returncode, f"{lineage} driver failed after {result.stdout.count('PASS ')} checks")
+        if result.returncode != 0:
+            raise self.native_driver_failure(result, lineage)
         self.assertIn("Native funding driver checks: 16 passed, 0 failed, 0 skipped.", result.stdout)
 
     def test_legacy_funding(self):

@@ -41,7 +41,7 @@ internal static class NativeFinanceDelivery
         await using var peer = Connect(PostgreSqlConnectionPurpose.TestRuntime);
         var store = new PostgreSqlOrchestrationPersistence(connection);
         var peerStore = new PostgreSqlOrchestrationPersistence(peer);
-        await using var fixture = await FinanceFixture.Start(store, token);
+        await using var fixture = await FinanceFixture.Start(store, token, store);
         var workspace = fixture.Workspace;
         var actor = fixture.Identity.Manager;
         var member = fixture.Identity.Member;
@@ -75,9 +75,6 @@ internal static class NativeFinanceDelivery
             await Revision(), [new(dispatch, null)]);
         var work = fixture.Job.Work;
         var now = DateTimeOffset.UtcNow;
-        if (work.ProjectId is { } project)
-            await store.RegisterProjectAsync(new(project, now), token);
-        await store.RegisterTaskAsync(new(work.TaskId, work.ProjectId, now), token);
         var execution = new ExecutionRecord(dispatch, work.TaskId, work.ProjectId, work.ProviderId,
             ExecutionMode.PureInference, now);
         Check(await Deliver(activity, onHandoff: async ct =>
@@ -129,10 +126,11 @@ internal static class NativeFinanceDelivery
         await using var auditRole = new NpgsqlCommand(
             "SET TRANSACTION READ ONLY; SET LOCAL ROLE " + identifiers.QuoteIdentifier(identity.Test.Owner), auditObserver, auditRead);
         await auditRole.ExecuteNonQueryAsync(token);
+        // Terminal transfer evidence belongs to the system journal, with exact scope in its attribution.
         await using var receiptAudit = new NpgsqlCommand("""
             SELECT EXISTS (
                 SELECT FROM observability.governance_archive
-                WHERE workspace_id=$1 AND kind='security-decision' AND governance->>'workspace'=$1::uuid::text
+                WHERE workspace_id=$6 AND kind='security-decision' AND governance->>'workspace'=$1::uuid::text
                   AND governance->>'request'=$2::uuid::text AND governance->>'actor'=$3::uuid::text
                   AND governance->>'recipient'=$3::uuid::text AND governance->>'rule'=$4::integer::text
                   AND governance->>'outcome'=$5::integer::text)
@@ -142,6 +140,7 @@ internal static class NativeFinanceDelivery
         receiptAudit.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = actor });
         receiptAudit.Parameters.Add(new NpgsqlParameter<int> { TypedValue = (int)GovernanceRule.FinancialAuthority });
         receiptAudit.Parameters.Add(new NpgsqlParameter<int> { TypedValue = (int)GovernanceOutcome.Resolved });
+        receiptAudit.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = Guid.Empty });
         Check(await receiptAudit.ExecuteScalarAsync(token) is true, "durable successful receipt journals the exact operation and recipient");
         Console.WriteLine($"Native financial delivery {chain}: {count} passed, 0 failed, 0 skipped.");
 

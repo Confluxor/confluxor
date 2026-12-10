@@ -13,10 +13,10 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 
 var passed = 0; var failed = 0;
-await Test("BothLineagesHaveTwelveOrderedImmutableMigrations", () =>
+await Test("BothLineagesHaveNineteenOrderedImmutableMigrations", () =>
 {
-    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L]));
-    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L]));
+    Check(MigrationCatalog.LoadEmbedded().Migrations.Select(x => x.Id).SequenceEqual([1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L, 20L, 21L, 22L, 23L, 24L, 25L, 26L, 27L, 28L, 29L, 30L, 31L, 32L, 33L, 34L, 35L]));
+    Check(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1).Migrations.Select(x => x.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
     return Task.CompletedTask;
 });
 await Test("SchedulingDdlIsIdenticalAcrossIdentityAdapters", () =>
@@ -51,13 +51,18 @@ if (args.Length != 0)
         await Test(prefix + "FreshMigrationReplayAndChecksumValidation", async () =>
         {
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
+            var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 35)
+                .Select(id => (long)id).ToArray();
             var plan = await runner.RunAsync(migrationSource, new(MigrationAction.Plan));
-            Check(plan.Error == MigrationError.None && plan.Plan!.Pending.Length == 18);
+            Check(plan.Error == MigrationError.None && plan.Plan!.Applied.IsEmpty &&
+                plan.Plan.Pending.Select(row => row.Id).SequenceEqual(expected));
             var apply = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
             if (apply.Error != MigrationError.None) throw new InvalidOperationException($"Migration {apply.Error} at {apply.FailedMigrationId}");
-            Check(apply.Committed.Length == 16);
+            Check(apply.Committed.Select(row => row.Id).SequenceEqual(expected));
+            Check(apply.Plan!.Pending.IsEmpty && apply.Plan.Applied.SequenceEqual(apply.Committed));
             var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Applied.Length == 18);
+            Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty && replay.Plan!.Pending.IsEmpty &&
+                replay.Plan.Applied.SequenceEqual(apply.Committed));
         });
         if (failed != 0) break;
         var at = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);

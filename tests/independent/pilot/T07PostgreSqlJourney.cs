@@ -14,6 +14,24 @@ using Orchestrix.Persistence.PostgreSql;
 using Orchestrix.Persistence.PostgreSql.Migrations;
 using Orchestrix.Worker.Workflows;
 
+if (args is ["prepare-archive-expectation", var expectationRoot])
+{
+    try
+    {
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+            throw new InvalidDataException("Archive expectations require the generated serializers.");
+        PrepareArchiveExpectation(expectationRoot);
+        Console.WriteLine("PASS prepare-archive-expectation");
+    }
+    catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or JsonException
+        or InvalidOperationException or FormatException or ArgumentException)
+    {
+        Console.Error.WriteLine("Archive expectation refused.");
+        Environment.ExitCode = 2;
+    }
+    return;
+}
+
 var phase = args[0];
 var port = int.Parse(args[1]);
 var root = args[2];
@@ -33,7 +51,7 @@ if (phase == "initial")
     await using var migration = new PostgreSqlConnectionSource(Options(PostgreSqlConnectionPurpose.TestMigration), password);
     var applied = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    Check(applied.Error == MigrationError.None && applied.Committed.Length == 16, "portable migrations applied");
+    Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 35).Select(id => (long)id)), "portable migrations applied");
 }
 await using var connection = new PostgreSqlConnectionSource(Options(PostgreSqlConnectionPurpose.TestRuntime), password);
 var store = new PostgreSqlOrchestrationPersistence(connection);
@@ -177,11 +195,33 @@ else if (phase == "resumed")
         "local checks release verified allowance; no inference charge fabricated");
     File.WriteAllText(Path.Combine(root, "completed.sha256"), Fingerprint(await store.ReadAsync()));
 }
-else if (phase == "restored")
+else if (phase is "restored" or "restored-cross-version")
 {
     var snapshot = await store.ReadAsync();
-    Check(Fingerprint(snapshot) == File.ReadAllText(Path.Combine(root, "completed.sha256")),
-        "actual database restore preserved full scheduler ledger, ownership, decisions and claim");
+    if (phase == "restored-cross-version")
+    {
+        if (args.Length != 6) throw new InvalidDataException("Expected both pre-backup evidence digests.");
+        var legacy = ReadArchiveEvidence(root, "source-legacy.json");
+        var expected = ReadArchiveEvidence(root, "source-current.json");
+        Check(Digest(legacy) == args[4] && Digest(expected) == args[5],
+            "restore uses only the independently sealed pre-backup snapshots");
+        byte[] actual = Encode(snapshot);
+        using var before = JsonDocument.Parse(expected);
+        using var after = JsonDocument.Parse(actual);
+        var originalFields = before.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+        var restoredFields = after.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+        var fields = originalFields.Keys.Union(restoredFields.Keys).Order(StringComparer.Ordinal).ToArray();
+        var changed = fields.Where(field => !originalFields.TryGetValue(field, out var left) ||
+            !restoredFields.TryGetValue(field, out var right) || !JsonElement.DeepEquals(left, right)).ToArray();
+        Console.WriteLine("Snapshot fields verified: " + string.Join(", ", fields.Except(changed)));
+        Check(changed.Length == 0, "cross-version restore preserved all snapshot fields; differing fields: " + string.Join(", ", changed));
+        Check(Fingerprint(snapshot) == Convert.ToHexString(SHA256.HashData(expected)),
+            "actual database restore preserved full scheduler ledger, ownership, decisions and claim");
+        Check(snapshot.DraftContinuations.IsEmpty, "upgrade did not create continuation authority for a historical claim");
+    }
+    else
+        Check(Fingerprint(snapshot) == File.ReadAllText(Path.Combine(root, "completed.sha256")),
+            "actual database restore preserved full scheduler ledger, ownership, decisions and claim");
     Check(snapshot.Clarifications.Any(e => e.Id.ToString("D") == File.ReadAllText(Path.Combine(root, "question.txt"))) &&
         snapshot.Clarifications.Any(e => e.Kind == ClarificationEventKind.Answered) && snapshot.Jobs.Length == 1,
         "restored question identity, answer and deduplication retained");
@@ -212,8 +252,67 @@ else throw new Exception("Unknown rehearsal phase");
 Console.WriteLine($"PASS {phase}: {checks} assertions, 0 failed, 0 skipped");
 
 void Check(bool okay, string label) { if (!okay) throw new Exception("T07 rehearsal: " + label); checks++; }
-string Fingerprint(SchedulingSnapshot snapshot) => Convert.ToHexString(SHA256.HashData(
-    JsonSerializer.SerializeToUtf8Bytes(new SchedulingTransaction(snapshot, now).Snapshot, RehearsalJson.Default.SchedulingSnapshot)));
+string Fingerprint(SchedulingSnapshot snapshot) => Convert.ToHexString(SHA256.HashData(Encode(snapshot)));
+byte[] Encode(SchedulingSnapshot snapshot) => EncodeSnapshot(snapshot, now);
+static byte[] EncodeSnapshot(SchedulingSnapshot snapshot, DateTimeOffset clock) => JsonSerializer.SerializeToUtf8Bytes(
+    new SchedulingTransaction(snapshot, clock).Snapshot, RehearsalJson.Default.SchedulingSnapshot);
+
+static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+static byte[] ReadArchiveEvidence(string fixtureRoot, string file)
+{
+    using var evidence = File.OpenRead(Path.Combine(fixtureRoot, "archive-evidence", file));
+    if (evidence.Length is < 1 or > 4 * 1024 * 1024)
+        throw new InvalidDataException("Unexpected archive evidence size.");
+    var bytes = new byte[(int)evidence.Length];
+    evidence.ReadExactly(bytes);
+    if (evidence.ReadByte() != -1) throw new InvalidDataException("Archive evidence changed during read.");
+    return bytes;
+}
+
+static void PrepareArchiveExpectation(string fixtureRoot)
+{
+    var legacy = ReadArchiveEvidence(fixtureRoot, "source-legacy.json");
+    if (Convert.ToHexString(SHA256.HashData(legacy)) != File.ReadAllText(Path.Combine(fixtureRoot, "completed.sha256")))
+        throw new InvalidDataException("Historical bytes differ from the pinned completion fingerprint.");
+    using var historical = JsonDocument.Parse(legacy, new JsonDocumentOptions { AllowDuplicateProperties = false });
+    if (historical.RootElement.ValueKind != JsonValueKind.Object)
+        throw new InvalidDataException("Invalid historical snapshot.");
+    var historicalFields = historical.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+    string[] expectedFields = ["Accounts", "Jobs", "Reservations", "Settlements", "Clarifications", "MembershipEvents",
+        "WorkSources", "DraftEvents", "DraftIntents", "MemberCreditEvents"];
+    if (historicalFields.Count != expectedFields.Length ||
+        expectedFields.Any(name => !historicalFields.TryGetValue(name, out var value) || value.ValueKind != JsonValueKind.Array))
+        throw new InvalidDataException("Historical snapshot shape differs from the pinned format.");
+
+    var snapshot = JsonSerializer.Deserialize(legacy, RehearsalJson.Default.SchedulingSnapshot) ??
+        throw new InvalidDataException("Missing historical snapshot.");
+    if (!snapshot.DraftContinuations.IsDefaultOrEmpty || !snapshot.ProviderPolicies.IsDefaultOrEmpty ||
+        snapshot.Accounts.Any(account => account.ManagedCeiling is not null) ||
+        snapshot.Clarifications.Any(clarification => clarification.ProviderDispatch is not null))
+        throw new InvalidDataException("Historical source cannot provide authority from later migrations.");
+
+    var clock = DateTimeOffset.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "anchor.txt")));
+    var expected = EncodeSnapshot(snapshot with { DraftContinuations = [], ProviderPolicies = [] }, clock);
+    using var current = JsonDocument.Parse(expected, new JsonDocumentOptions { AllowDuplicateProperties = false });
+    var currentFields = current.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+    if (currentFields.Count != expectedFields.Length + 2 ||
+        expectedFields.Any(name => !currentFields.TryGetValue(name, out var value) ||
+            !JsonElement.DeepEquals(historicalFields[name], value)) ||
+        !EmptyArray("DraftContinuations") || !EmptyArray("ProviderPolicies"))
+        throw new InvalidDataException("Cross-version projection did not preserve the complete historical state.");
+
+    using var evidence = new FileStream(Path.Combine(fixtureRoot, "archive-evidence", "source-current.json"), new FileStreamOptions
+    {
+        Mode = FileMode.CreateNew, Access = FileAccess.Write,
+        UnixCreateMode = OperatingSystem.IsWindows() ? null : UnixFileMode.UserRead | UnixFileMode.UserWrite
+    });
+    evidence.Write(expected);
+    evidence.Flush(flushToDisk: true);
+
+    bool EmptyArray(string name) => currentFields.TryGetValue(name, out var value) &&
+        value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 0;
+}
 static ImmutableHashSet<string> Set(params string[] values) => values.ToImmutableHashSet(StringComparer.Ordinal);
 ProviderRegistry Registry(bool enabled)
 {

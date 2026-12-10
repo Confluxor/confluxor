@@ -48,7 +48,7 @@ const stages = [
 
 function reset() {
   return { login, runtimeHistory:false, billingReconcile:false, credentialReferences:false, discoverModels:false, manageNames:false, workspaceName:null, labelRevision:0, managedLifecycle:false, financeManaged:false, financialVersion:0, usdCeiling:"100", engineeringGenerations:false, engineeringEvents:[], policyEvents:[], installationGrant:false, revoked:false, expires:900, mode:'normal', codes:new Map(), telemetryRequests:0,
-    calls:[], approval:false, published:0, credit:5, creditVersion:2, questions:true,
+    calls:[], faviconRequests:0, approval:false, published:0, credit:5, creditVersion:2, questions:true,
     members: { [USER]:{ role:0, status:1, revision:1 }, [ADMIN]:{ role:1, status:1, revision:1 } },
     mappingVersion:1, mapping:USER, incident:'Open', incidentRevision:1, policy, recordedReceipt:false,
     reviewed:[], runs:[], runTransitions:{}, checks:new Map(), assignment:null, funding:[], sourceSync:0 };
@@ -105,6 +105,7 @@ async function serve(request, response) {
   const url = new URL(request.url, origin);
   const { pathname, searchParams } = url;
   const method = request.method;
+  if (pathname === '/favicon.ico') state.faviconRequests++;
   if (pathname === '/__fixture/control' && method === 'POST') {
     const changes = JSON.parse(await read(request));
     if (changes.reset) state = reset();
@@ -261,29 +262,12 @@ async function serve(request, response) {
       return json(response,{version:1,owner:'deployment',current,proposed:{...current,...input.proposed,
         revision:changedFields.length ? 'd'.repeat(64) : current.revision},changedFields,requiresRestart:changedFields.length > 0});
     }
-    if (method !== 'GET') return fail(response,404);
-    if(pathname==='/api/v1/platform/infrastructure')return json(response,{version:1,owner:'deployment',revision:'b'.repeat(64),
-      execution:{state:'configured',mechanism:'declarative',parallelAuthor:false,workerSlots:2,source:'deployment',topology:'worker',
-        requiredHostOs:null,guestOs:null,containment:'declarative-checks',hostLocation:null,memoryLimitBytes:null},
-      observed:{operatingSystem:'linux',processArchitecture:'Arm64',osArchitecture:'Arm64',logicalProcessors:6,process64Bit:true,observedAtUtc:stamp},
-      readiness:{state:'unverified',maintenanceEvidence:null}});
-    if (pathname === '/api/v1/platform/governance/rules') return json(response,{policyVersion:1,
-      rules:'tenant-isolation credential-isolation financial-integrity containment test-integrity publication-authorization audit-integrity privileged-exception-integrity'.split(' ').map(rule=>({rule,version:1,exceptionEligible:false,consequence:'Synthetic protection for '+rule}))});
-    if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
-      observedAtUtc:stamp,policyDigest:'b'.repeat(64),artifactDigest:null}],hasMore:false,source:'retained-operational-events'});
-    if (pathname === '/api/v1/platform/finance') return json(response,{accounts:[{id:CONNECTION,resource:'MonetarySpend',currency:'EUR',
-      quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null,declaredCeiling:'987654321098765432.125',version:0,managed:false},
-      ...(state.financeManaged?[{id:W,resource:'PrepaidDebit',currency:'USD',quotaWindow:null,ceiling:state.usdCeiling,declaredCeiling:'100',
-        consumed:'10',reserved:'0',startsAt:null,endsAt:null,version:state.financialVersion,managed:true}]:[])].sort((a,b)=>a.id.localeCompare(b.id)),nextAfter:null,observedAtUtc:stamp});
     if(pathname==='/api/v1/platform/billing/reconciliation' && method==='POST' && state.billingReconcile){
       const requestBody=JSON.parse(await read(request));
       if(requestBody.workspace!==W || requestBody.job!==R || requestBody.receipt!==DISPATCH || requestBody.operation!==DISPATCH ||
          requestBody.expectedVersion!==4 || requestBody.reason!=='terminal-receipt')return json(response,{},409);
       return json(response,{status:'Applied',state:'ReconciliationRequired'});
     }
-    if(pathname==='/api/v1/platform/runtime' && method==='GET' && state.runtimeHistory)return json(response,{
-      state:'retained',sampleIntervalSeconds:5,timings:[{operation:'Routing',samples:2,minMs:0.5,maxMs:4.25,sumMs:4.75,p50Ms:0.5,p95Ms:4.25,p99Ms:4.25,coverage:'Retained completed spans',smallSample:true}],samples:[{observedAtUtc:'2026-12-09T10:05:00Z',cpuCores:null,residentBytes:1024,queued:0,running:1,reconciliation:null},
-        {observedAtUtc:'2026-12-09T10:05:05Z',cpuCores:0.125,residentBytes:2048,queued:2,running:0,reconciliation:1}]});
     const refs='/api/v1/platform/credential-references';
     if(pathname.startsWith(refs) && state.credentialReferences){
       const item={ref:'a'.repeat(64),provider:'fixture-custody',mechanism:'gateway-bearer',purposes:['gateway-inference'],recipient:'b'.repeat(64),
@@ -302,6 +286,23 @@ async function serve(request, response) {
       if((await read(request)).length) return fail(response,400);
       return json(response,{provider:'synthetic-registration',models:[{id:'fixture/model',model:'fixture-v1'}],hasMore:false});
     }
+    if (method !== 'GET') return fail(response,404);
+    if(pathname==='/api/v1/platform/infrastructure')return json(response,{version:1,owner:'deployment',revision:'b'.repeat(64),
+      execution:{state:'configured',mechanism:'declarative',parallelAuthor:false,workerSlots:2,source:'deployment',topology:'worker',
+        requiredHostOs:null,guestOs:null,containment:'declarative-checks',hostLocation:null,memoryLimitBytes:null},
+      observed:{operatingSystem:'linux',processArchitecture:'Arm64',osArchitecture:'Arm64',logicalProcessors:6,process64Bit:true,observedAtUtc:stamp},
+      readiness:{state:'unverified',maintenanceEvidence:null}});
+    if (pathname === '/api/v1/platform/governance/rules') return json(response,{policyVersion:1,
+      rules:'tenant-isolation credential-isolation financial-integrity containment test-integrity publication-authorization audit-integrity privileged-exception-integrity'.split(' ').map(rule=>({rule,version:1,exceptionEligible:false,consequence:'Synthetic protection for '+rule}))});
+    if (pathname === '/api/v1/platform/governance') return json(response,{decisions:[{request:R,rule:'DeploymentControls',outcome:'Allowed',
+      observedAtUtc:stamp,policyDigest:'b'.repeat(64),artifactDigest:null}],hasMore:false,source:'retained-operational-events'});
+    if (pathname === '/api/v1/platform/finance') return json(response,{accounts:[{id:CONNECTION,resource:'MonetarySpend',currency:'EUR',
+      quotaWindow:null,ceiling:'987654321098765432.125',consumed:'21.09',reserved:'0.10',startsAt:null,endsAt:null,declaredCeiling:'987654321098765432.125',version:0,managed:false},
+      ...(state.financeManaged?[{id:W,resource:'PrepaidDebit',currency:'USD',quotaWindow:null,ceiling:state.usdCeiling,declaredCeiling:'100',
+        consumed:'10',reserved:'0',startsAt:null,endsAt:null,version:state.financialVersion,managed:true}]:[])].sort((a,b)=>a.id.localeCompare(b.id)),nextAfter:null,observedAtUtc:stamp});
+    if(pathname==='/api/v1/platform/runtime' && method==='GET' && state.runtimeHistory)return json(response,{
+      state:'retained',sampleIntervalSeconds:5,timings:[{operation:'Routing',samples:2,minMs:0.5,maxMs:4.25,sumMs:4.75,p50Ms:0.5,p95Ms:4.25,p99Ms:4.25,coverage:'Retained completed spans',smallSample:true}],samples:[{observedAtUtc:'2026-12-09T10:05:00Z',cpuCores:null,residentBytes:1024,queued:0,running:1,reconciliation:null},
+        {observedAtUtc:'2026-12-09T10:05:05Z',cpuCores:0.125,residentBytes:2048,queued:2,running:0,reconciliation:1}]});
     if (pathname === '/api/v1/platform/providers') return json(response,{providers:[{id:'synthetic-registration', enabled:true,
       configuredModel:null, discoveryEnabled:state.discoverModels, modelDiscovery:state.discoverModels?'Supported':'Unsupported', funding:'Local', location:'InsideDeployment'}]});
     if (pathname === '/api/v1/platform/configuration') return json(response,current);

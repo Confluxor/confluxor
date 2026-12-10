@@ -25,7 +25,8 @@ class NativeTeamWorkspace(DisposablePostgreSqlFixture, unittest.TestCase):
                               "--project", str(self.project), "--", "native", lineage, str(self.port)],
                              input=self.password + "\n", capture_output=True, text=True, env=self.env, timeout=180)
         labels = [line for line in run.stdout.splitlines() if line.startswith("PASS ")]
-        self.assertEqual(0, run.returncode, f"{lineage} exited {run.returncode} after {len(labels)} checks")
+        if run.returncode != 0:
+            raise self.native_driver_failure(run, lineage)
         self.assertIn("PASS simultaneous exact commands create once", labels)
         self.assertIn("PASS withdrawal after staging rolls back owner, name, receipt and effect evidence", labels)
         self.assertIn("PASS a new persistence instance replays the original committed receipt", labels)

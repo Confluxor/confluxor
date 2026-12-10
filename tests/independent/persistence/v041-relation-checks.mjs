@@ -68,7 +68,7 @@ const owner = 'fixture_owner';
 const runtime = 'fixture_runtime';
 const migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'fixture_other', 'postgres', 10];
-async function securityFixture(migrationCount = 12) {
+async function securityFixture(migrationCount = 35) {
     const db = new PGlite();
     try {
         await db.exec(`
@@ -86,6 +86,7 @@ async function securityFixture(migrationCount = 12) {
         `);
         await db.exec(bootstrap);
         const stages = readdirSync(migrations + 'Sql').filter(name => name.startsWith('portable.')).sort();
+        assert.equal(stages.length, 35);
         for (const stage of stages.slice(0, migrationCount)) {
             await db.exec(readFileSync(migrations + 'Sql/' + stage, 'utf8'));
         }
@@ -104,7 +105,8 @@ async function boundaryDecision(db, expected = identity, change) {
         const sessionRows = await rows(db, session, expected);
         if (sessionRows.length !== 1 || sessionRows[0][0] !== true) return false;
         const result = await rows(db, schema, [owner, runtime, true, true, true, scheduling, scheduling,
-            scheduling, work, work, intents, events, reporting, operational, incidents]);
+            scheduling, work, work, intents, events, reporting, operational, incidents,
+            null, null, null, null, null, null, null]);
         return result.length === 1 && result[0][0] === true;
     } finally { await db.exec('ROLLBACK'); }
 }
@@ -144,7 +146,7 @@ await test('fully migrated portable runtime identity, privileges and missing rel
 await test('portable runtime preserves earlier stage decisions', async t => {
     // Scheduling selects clarification and membership together; work sources select member credits.
     for (const [stage, expected] of [[2, true], [3, false], [4, false], [5, true], [6, false],
-                                      [7, true], [8, true], [9, true], [10, true], [11, true]]) {
+                                      [7, true], [8, true], [9, true], [10, true], [11, true], [12, true]]) {
         await t.test('migration ' + (1000 + stage), async () => {
             const db = await securityFixture(stage);
             try { assert.equal(await boundaryDecision(db), expected); }

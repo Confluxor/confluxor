@@ -145,7 +145,8 @@ sealed class FinanceFixture(WebApplication app, HttpClient client, FinanceIdenti
     internal DateTimeOffset To { get; } = now.AddDays(1);
     internal string Window => $"?fromUtc={Uri.EscapeDataString(From.ToString("O"))}&toUtc={Uri.EscapeDataString(To.ToString("O"))}";
 
-    internal static async Task<FinanceFixture> Start(IAtomicSchedulingStorage storage, CancellationToken token)
+    internal static async Task<FinanceFixture> Start(IAtomicSchedulingStorage storage, CancellationToken token,
+        IOrchestrationPersistence? relationalTaskRegistration = null)
     {
         var workspace = Guid.NewGuid();
         var issuer = new FinanceIdentity();
@@ -167,6 +168,14 @@ sealed class FinanceFixture(WebApplication app, HttpClient client, FinanceIdenti
             var task = tx.ReadBacklog(workspace, issuer.Member, Guid.Empty, 10)!.Value.Single();
             return tx.ResolveBacklogAuthority(workspace, task.Id, issuer.Member)!;
         }, token);
+        if (relationalTaskRegistration is not null)
+        {
+            var project = authorities.Scope.Workspace;
+            if (await relationalTaskRegistration.RegisterProjectAsync(new(project, now), token) != PersistenceWriteResult.Applied ||
+                await relationalTaskRegistration.RegisterTaskAsync(new(authorities.Scope.Task, project, now), token) !=
+                    PersistenceWriteResult.Applied)
+                throw new InvalidOperationException("Synthetic finance task metadata registration did not commit.");
+        }
         var inputs = new ScheduledStepInputs(new(1, "v1", "analyze", WorkflowMode.Analyze,
             Enum.GetValues<WorkflowBoundary>().ToImmutableArray(), [new("ready", "Ready?", TimeSpan.FromHours(1),
                 [new(ContextOrigin.Repository, "fixture")], ["yes"])]), authorities, "fixture",

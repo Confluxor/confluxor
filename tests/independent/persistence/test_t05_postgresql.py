@@ -123,18 +123,27 @@ class DisposablePostgreSqlFixture:
         cls.start()
 
     @classmethod
-    def command(cls, tool, *arguments, data=None, env=None, expected=0):
+    def command(cls, tool, *arguments, data=None, env=None, expected=0, lineage=None, driver_step=None):
         result = subprocess.run([cls.tools[tool], *arguments], input=data, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env or cls.env, timeout=120)
         # A successful query can return synthetic credentials, row identities or protocol data.
         # Callers receive their result in memory; only a fixed tool exit and safe failures go to disk.
         cls.record(f"{tool}: exit {result.returncode}", "")
         if expected is not None and result.returncode != expected:
-            error = diag.FixtureCommandFailure(tool, expected, result.returncode, result.stdout)
+            error = diag.FixtureCommandFailure(tool, expected, result.returncode, result.stdout,
+                                               lineage=lineage, driver_step=driver_step)
             if len(cls.failure_details) < 64:
                 cls.failure_details.append({"phase": cls.lifecycle_phase, **error.evidence})
             raise error
         return result
+
+    @staticmethod
+    def native_driver_failure(result, lineage):
+        completed = sum(line.startswith("PASS ") for line in result.stdout.splitlines())
+        return diag.FixtureCommandFailure("dotnet", 0, result.returncode,
+            result.stdout + "\n" + result.stderr, lineage=lineage, completed_checks=completed)
+
+    http_failure = staticmethod(diag.FixtureHttpFailure)
 
     @classmethod
     def sql(cls, database, query, runtime=None, expected=0):
@@ -209,7 +218,8 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
 
     @classmethod
     def probe(cls, lineage, action):
-        result = cls.command('dotnet', str(cls.dll), lineage, action, str(cls.port), data=cls.password + '\n')
+        result = cls.command('dotnet', str(cls.dll), lineage, action, str(cls.port), data=cls.password + '\n',
+                             lineage=lineage, driver_step=action)
         print(result.stdout.strip())
 
     @classmethod
@@ -401,13 +411,15 @@ if (action == "apply")
         { Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator };
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
+    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 35)
+        .Select(id => (long)id).ToArray();
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
-    Check(applied.Error == MigrationError.None && applied.Committed.Length == 16, "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
+    Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(expected), "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
     var replay = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty, "Migration replay failed");
     var check = await runner.RunAsync(migrationSource, new(MigrationAction.Validate));
-    Check(check.Error == MigrationError.None && check.Plan?.Applied.Length == 16, "Migration checksum validation failed");
-    Console.WriteLine($"PASS {args[0]} 16 migrations applied; replay and checksum validation");
+    Check(check.Error == MigrationError.None && check.Plan!.Pending.IsEmpty && check.Plan.Applied.SequenceEqual(applied.Committed), "Migration checksum validation failed");
+    Console.WriteLine($"PASS {args[0]} 35 migrations applied; replay and checksum validation");
     return;
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
@@ -516,8 +528,9 @@ if (action == "seed")
 else if (action == "claim")
 {
     // SQL fixture data is not a reviewed workflow: the application must not grant publication.
-    var claimMethod = typeof(SchedulingTransaction).GetMethod("ClaimDraftCreate", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    Check(!await store.TransactAsync(tx => (bool)claimMethod.Invoke(tx, [digest])!),
+    var claimMethod = typeof(SchedulingTransaction).GetMethod("ClaimDraftCreate",
+        BindingFlags.Instance | BindingFlags.NonPublic, [typeof(string), typeof(bool)])!;
+    Check(!await store.TransactAsync(tx => (bool)claimMethod.Invoke(tx, [digest, false])!),
         "Incomplete fixture workflow unexpectedly acquired publication authority");
     async Task<bool> Claim()
     {
@@ -538,8 +551,9 @@ else if (action == "receipt")
     var snapshot = await store.ReadAsync();
     Check(snapshot.DraftIntents.Single().Manifest.Seal() == digest && snapshot.DraftEvents.Single().Receipt is null,
         "Claim-only restart recovery failed");
-    var record = typeof(SchedulingTransaction).GetMethod("RecordDraftReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    Task<bool> Save(PublishedDraft value) => store.TransactAsync(tx => (bool)record.Invoke(tx, [digest, value])!);
+    var record = typeof(SchedulingTransaction).GetMethod("RecordDraftReceipt",
+        BindingFlags.Instance | BindingFlags.NonPublic, [typeof(Guid), typeof(string), typeof(PublishedDraft)])!;
+    Task<bool> Save(PublishedDraft value) => store.TransactAsync(tx => (bool)record.Invoke(tx, [run, digest, value])!);
     Check(await Save(receipt), "Scheduler receipt persistence failed");
     Check(await Save(receipt), "Receipt replay should succeed");
     Check(!await Save(receipt with { Id = 18 }), "Conflicting receipt was accepted");

@@ -16,6 +16,8 @@ HOST_CATEGORIES = frozenset(("missing-dependency", "unsupported-platform", "host
     "sandbox-restriction", "inspection-failure", "initialization-failure", "cleanup-failure"))
 WORKER_CATEGORIES = ("persistence", "authorization", "tls", "configuration", "io", "timeout",
                      "cancelled", "invalid-state", "unexpected")
+WORKER_STARTUP_STAGES = ("runtime-configuration", "identity", "database", "engineering",
+                         "console", "observability", "management-routes", "listener")
 VERIFICATION_STAGES = frozenset(("IPC before fixture", "IPC before initdb", "IPC after initdb",
     "IPC after fixture", "initdb failure", "initdb", "PostgreSQL startup failure"))
 POSTGRES_SIGNALS = ("database system is ready to accept connections", "database system is shut down",
@@ -40,6 +42,21 @@ GROWTH_INVARIANTS = frozenset(("settlement count", "active holds", "settlement r
     "cross-workspace admission", "history cardinality", "workspace bootstrap", "terminal settlement",
     "accounted attempts", "acquisition", "dispatch", "enqueue", "active dispatch denied",
     "job checkpoint or capacity mismatch", "empty worker iteration", "fresh portable migrations"))
+HTTP_CHECKS = frozenset(("source-sync", "source-reconcile", "provider-registry",
+    "installation-queue", "workspace-financial", "clarification-answer", "worker-readiness",
+    "source-proposal-run-poll", "prepaid-run-poll"))
+GRAPH_FIELDS = ("version", "run", "revision", "state")
+GRAPH_STAGE_FIELDS = ("role", "prerequisites", "provider", "model", "state", "job", "dispatch", "reason",
+    "inputDigest", "funding", "maximumUsd", "resources", "context", "plannedFunding", "routingEvidence",
+    "fallbackFrom", "claims", "settlement", "settledAt", "terminalConfirmed")
+GRAPH_DIFFERENCES = frozenset(("graph-shape", "stage-shape", "other")
+    + tuple("graph-" + field for field in GRAPH_FIELDS)
+    + tuple("stage-" + field for field in GRAPH_STAGE_FIELDS))
+DRIVER_STEPS = frozenset(("apply", "seed", "claim", "receipt", "verify", "reject-extra", "read",
+    "outbox-write", "outbox-reopen", "outbox-rollback", "outbox-retention",
+    "initial", "resumed", "restored"))
+DOTNET_FAILURES = {"Exception": "unexpected", "InvalidOperationException": "invalid-state",
+    "TimeoutException": "timeout", "OperationCanceledException": "cancelled", "IO.IOException": "io"}
 
 
 @lru_cache(maxsize=1)
@@ -66,11 +83,15 @@ def safe_envelope(line):
         value = json.loads(line[len("OX_DIAGNOSTIC "):])
     except (ValueError, RecursionError):
         return None
+    return safe_detail(value, nested=True)
+
+
+def safe_detail(value, *, nested=False):
     if not isinstance(value, dict):
         return None
     category = value.get("category")
     if not isinstance(category, str) or category not in CATEGORIES | {
-            "child-exit", "invalid-input", "interrupted", "fixture-prerequisite"}:
+            "child-exit", "invalid-input", "interrupted", "fixture-prerequisite", "http-check", "fixture-comparison"}:
         return None
     clean = {"category": category}
     location = value.get("fixtureLocation")
@@ -78,6 +99,41 @@ def safe_envelope(line):
         bounded = source_location(SOURCE / location["source"], location["line"])
         if bounded:
             clean["fixtureLocation"] = bounded
+    if isinstance(value.get("source"), str) and type(value.get("line")) is int:
+        frame = source_location(SOURCE / value["source"], value["line"])
+        if frame:
+            clean.update(frame)
+    if category == "http-check":
+        check = value.get("check")
+        if isinstance(check, str) and check in HTTP_CHECKS:
+            clean["check"] = check
+            for key in ("expectedStatus", "observedStatus"):
+                if type(value.get(key)) is int and 100 <= value[key] <= 599:
+                    clean[key] = value[key]
+            if check == "worker-readiness" and value.get("response") == "no-response":
+                clean["response"] = "no-response"
+            if check == "source-reconcile" and clean.get("observedStatus") == 200:
+                for key in ("more", "unavailable"):
+                    if type(value.get(key)) is bool:
+                        clean[key] = value[key]
+    if category == "fixture-comparison":
+        check = value.get("check")
+        if check == "restart-graph":
+            clean["check"] = check
+            fields = value.get("fields")
+            if isinstance(fields, list):
+                clean["fields"] = sorted({item for item in fields[:32]
+                    if isinstance(item, str) and item in GRAPH_DIFFERENCES})
+            if type(value.get("resourceOrderOnly")) is bool:
+                clean["resourceOrderOnly"] = value["resourceOrderOnly"]
+        elif check == "adapter-refusal":
+            clean["check"] = check
+            if type(value.get("actorMatches")) is bool:
+                clean["actorMatches"] = value["actorMatches"]
+            for key, maximum in (("expectedAdapter", 5), ("observedAdapter", 5),
+                                 ("expectedOutcome", 8), ("observedOutcome", 8)):
+                if type(value.get(key)) is int and 1 <= value[key] <= maximum:
+                    clean[key] = value[key]
     if isinstance(value.get("sqlState"), str) and value["sqlState"] in SQL_STATES:
         clean["sqlState"] = value["sqlState"]
     if isinstance(value.get("tool"), str) and value["tool"] in {"dotnet", "psql", "pg_dump", "pg_restore", "other"}:
@@ -85,10 +141,22 @@ def safe_envelope(line):
         for key in ("expectedExit", "observedExit"):
             if type(value.get(key)) is int and -255 <= value[key] <= 255:
                 clean[key] = value[key]
+        if value.get("lineage") in ("legacy", "portable"):
+            clean["lineage"] = value["lineage"]
+        if isinstance(value.get("driverStep"), str) and value["driverStep"] in DRIVER_STEPS:
+            clean["driverStep"] = value["driverStep"]
+        if type(value.get("completedChecks")) is int and 0 <= value["completedChecks"] <= 10000:
+            clean["completedChecks"] = value["completedChecks"]
+    if nested and isinstance(value.get("failures"), list):
+        failures = [item for entry in value["failures"][:8] if (item := safe_detail(entry))]
+        if failures:
+            clean["failures"] = failures
+    if category == "persistence" and type(value.get("commitUnconfirmed")) is bool:
+        clean["commitUnconfirmed"] = value["commitUnconfirmed"]
     events = value.get("invariants")
     if isinstance(events, list):
         projected = []
-        for item in events[:64]:
+        for item in events[:64 if nested else 4]:
             if not isinstance(item, dict):
                 continue
             kind, label = item.get("category"), item.get("invariant")
@@ -113,7 +181,7 @@ def child_failure(output):
     assertions = []
     failures = []
     for line in output.splitlines():
-        if line.startswith("OX_DIAGNOSTIC ") and len(failures) < 64:
+        if line.startswith("OX_DIAGNOSTIC ") and len(failures) < 8:
             detail = safe_envelope(line)
             if detail:
                 failures.append(detail)
@@ -134,6 +202,14 @@ def child_failure(output):
         code = re.match(r"^(?:ERROR: +|FATAL: +|(?:.*?---> |Unhandled exception\. )?Npgsql\.PostgresException(?: \(0x[0-9a-fA-F]+\))?: )([A-Z0-9]{5}):", line)
         if code and code[1] in SQL_STATES:
             evidence.update(category="postgres", sqlState=code[1])
+        persistence = re.fullmatch(
+            r"(?:Unhandled exception\. | ---> )Orchestrix\.Persistence\.PostgreSql\.PostgreSqlPersistenceException: "
+            r"The PostgreSQL persistence (operation failed|commit was not confirmed)\.", line)
+        if persistence:
+            evidence.update(category="persistence", commitUnconfirmed=persistence[1] == "commit was not confirmed")
+        failure = re.match(r"^Unhandled exception\. System\.([a-zA-Z.]+):", line)
+        if failure and failure[1] in DOTNET_FAILURES and evidence["category"] == "child-exit":
+            evidence["category"] = DOTNET_FAILURES[failure[1]]
         label = re.fullmatch(r"(?:Unhandled exception\. | ---> )System\.InvalidOperationException: ([a-z -]+)", line)
         if label and label[1] in GROWTH_INVARIANTS:
             evidence.update(category="assertion", invariant=label[1], expected=True, observed=False)
@@ -153,15 +229,61 @@ def child_failure(output):
 
 
 class FixtureCommandFailure(AssertionError):
-    def __init__(self, tool, expected, observed, output):
+    def __init__(self, tool, expected, observed, output, *, lineage=None, driver_step=None, completed_checks=None):
         self.evidence = child_failure(output)
         self.evidence.update(tool=tool if tool in {"dotnet", "psql", "pg_dump", "pg_restore"} else "other",
                              expectedExit=expected, observedExit=observed)
+        if lineage in ("legacy", "portable"):
+            self.evidence["lineage"] = lineage
+        if driver_step in DRIVER_STEPS:
+            self.evidence["driverStep"] = driver_step
+        if type(completed_checks) is int and 0 <= completed_checks <= 10000:
+            self.evidence["completedChecks"] = completed_checks
         super().__init__(json.dumps(self.evidence, sort_keys=True))
 
 
+class FixtureHttpFailure(AssertionError):
+    def __init__(self, check, expected, observed, *, more=None, unavailable=None):
+        self.evidence = safe_detail(dict(category="http-check", check=check,
+            expectedStatus=expected, observedStatus=observed, more=more, unavailable=unavailable,
+            response="no-response" if observed is None else None))
+        super().__init__(json.dumps(self.evidence, sort_keys=True))
+
+
+class FixtureComparisonFailure(AssertionError):
+    def __init__(self, check, **observations):
+        self.evidence = safe_detail(dict(category="fixture-comparison", check=check, **observations))
+        super().__init__(json.dumps(self.evidence, sort_keys=True))
+
+
+def graph_comparison_failure(before, after):
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return FixtureComparisonFailure("restart-graph", fields=["graph-shape"])
+    missing = object()
+    changed = {field for field in before.keys() | after.keys() if before.get(field, missing) != after.get(field, missing)}
+    fields = {"graph-" + field if field in GRAPH_FIELDS else "other" for field in changed - {"stages"}}
+    left, right = before.get("stages", missing), after.get("stages", missing)
+    reordered = []
+    if left != right:
+        if (not isinstance(left, list) or not isinstance(right, list) or len(left) != len(right)
+                or any(not isinstance(stage, dict) for stage in left + right)):
+            fields.add("stage-shape")
+        else:
+            for old, new in zip(left, right):
+                differences = {field for field in old.keys() | new.keys()
+                               if old.get(field, missing) != new.get(field, missing)}
+                fields.update("stage-" + field if field in GRAPH_STAGE_FIELDS else "other" for field in differences)
+                a, b = old.get("resources", missing), new.get("resources", missing)
+                if a != b:
+                    reordered.append(isinstance(a, list) and isinstance(b, list)
+                        and sorted(json.dumps(row, sort_keys=True) for row in a)
+                            == sorted(json.dumps(row, sort_keys=True) for row in b))
+    return FixtureComparisonFailure("restart-graph", fields=sorted(fields or {"other"}),
+        resourceOrderOnly=fields == {"stage-resources"} and bool(reordered) and all(reordered))
+
+
 def exception_failure(error):
-    if isinstance(error, FixtureCommandFailure):
+    if isinstance(error, (FixtureCommandFailure, FixtureHttpFailure, FixtureComparisonFailure)):
         evidence = dict(error.evidence)
     else:
         category = next((label for kind, label in (
@@ -199,6 +321,9 @@ def safe_events(line, name):
         for category in WORKER_CATEGORIES:
             if line == f"Management service startup or shutdown failed [{category}].":
                 return [f"Management failure: {category}"]
+        for stage in WORKER_STARTUP_STAGES:
+            if line == f"Management startup stage [{stage}].":
+                return [f"Management startup stage: {stage}"]
         if line == "Management service startup or shutdown failed.":
             return ["Management failure: unspecified"]
         return []

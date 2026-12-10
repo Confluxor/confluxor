@@ -106,7 +106,13 @@ def main():
     directory, pattern = sys.argv[1:3]
     out = Observations()
     with suppress_child_stdio(), redirect_stdout(out), redirect_stderr(out):
-        loaded = unittest.defaultTestLoader.discover(directory, pattern=pattern)
+        # Discovery ignores filenames containing a hyphen, even for an exact filename.
+        source = Path(directory) / pattern
+        if source.name == pattern and source.is_file() and source.suffix == ".py" and "-" in source.stem:
+            sys.path.insert(0, str(source.parent.resolve()))
+            loaded = unittest.defaultTestLoader.loadTestsFromName(source.stem)
+        else:
+            loaded = unittest.defaultTestLoader.discover(directory, pattern=pattern)
         if len(sys.argv) == 4:
             loaded = unittest.TestSuite(case for case in flatten(loaded)
                                         if type(case).__name__ == sys.argv[3] or case.id().endswith("." + sys.argv[3]))

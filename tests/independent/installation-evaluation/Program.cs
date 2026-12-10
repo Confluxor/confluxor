@@ -63,7 +63,11 @@ try
     await using var app = builder.Build();
     app.Use(async (context, next) =>
     {
-        context.Response.OnStarting(() => { journal.OnStart?.Invoke(); return Task.CompletedTask; });
+        context.Response.OnStarting(() => {
+            journal.OnStart?.Invoke();
+            if (context.Response.StatusCode == 200 && context.Response.ContentLength > 0) journal.OnPayloadStart?.Invoke();
+            return Task.CompletedTask;
+        });
         await next(context);
     });
     InstallationManagementApi.MapWithInfrastructure(app, auth, journal, config, telemetry, _ => Task.FromResult(true),
@@ -115,11 +119,31 @@ try
     cli.SignIn("fixture-operator-bearer");
     Check(await cli.ExecuteAsync(["platform", "drift"], true, true, cancellationToken:ct) == 0 &&
         output.ToString().Contains("PossibleDrift", StringComparison.Ordinal), "headless CLI reads the same drift projection");
+    var existingRequests = journal.Records.Select(row => row.Request).ToHashSet();
+    var responseStarts = 0;
+    journal.BeforeDeliver = () => epoch = false;
+    journal.OnPayloadStart = () => responseStarts++;
+    var rejectedBeforeStart = await Call();
+    Check(rejectedBeforeStart.Status == 403 && rejectedBeforeStart.Body.Length == 0, "pre-start withdrawal returns empty 403");
+    journal.BeforeDeliver = null;
+    journal.OnPayloadStart = null;
+    epoch = true;
+    var preStart = journal.Records.Where(row => !existingRequests.Contains(row.Request)).ToArray();
+    Check(responseStarts == 0 && preStart.Length == 3 &&
+          preStart[0].Request == preStart[1].Request && preStart[0].Outcome == GovernanceOutcome.Allowed &&
+          preStart[1].Outcome == GovernanceOutcome.Unconfirmed && preStart[1].Recipient == principal &&
+          preStart[2] == (preStart[1] with { Outcome = GovernanceOutcome.Denied }),
+          "pre-start authority withdrawal writes exact terminal denial without a payload start");
+    var beforeUncertain = journal.Records.Select(row => row.Request).ToHashSet();
     journal.OnStart = () => epoch = false;
     try { Check((await Call()).Body.Length == 0, "credential epoch withdrawal during handoff prevents bytes"); }
     catch (HttpRequestException) { Check(true, "credential epoch withdrawal aborts handoff"); }
     journal.OnStart = null;
     epoch = true;
+    var uncertain = journal.Records.Where(row => !beforeUncertain.Contains(row.Request)).ToArray();
+    Check(uncertain.Length == 2 && uncertain[0].Request == uncertain[1].Request &&
+          uncertain[1].Outcome == GovernanceOutcome.Unconfirmed,
+          "withdrawal after response start retains a potentially partial disclosure");
     Write(enrollment, new { version = 1, workspace = Guid.NewGuid() });
     Check((await Call()).Status == 403, "changing approved enrollment bytes withdraws disclosure");
 }
@@ -158,6 +182,8 @@ sealed class Journal(Guid workspace, Guid actor, Guid policy, string pin) : IGov
     public bool Available { get; set; } = true;
     public Action? OnIntent { get; set; }
     public Action? OnStart { get; set; }
+    public Action? BeforeDeliver { get; set; }
+    public Action? OnPayloadStart { get; set; }
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution row, SecurityDecision decision, CancellationToken token)
     {
         Records.Enqueue(row);
@@ -182,6 +208,7 @@ sealed class Journal(Guid workspace, Guid actor, Guid policy, string pin) : IGov
         InstallationEvaluationPage expected, Func<Func<bool>, CancellationToken, Task> deliver, CancellationToken token)
     {
         if (!Member) return false;
+        BeforeDeliver?.Invoke();
         await deliver(() => Member, token);
         return true;
     }

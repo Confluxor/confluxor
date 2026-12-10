@@ -91,7 +91,8 @@ class InstalledProviderConfiguration(fixture.InstalledEngineeringWorker):
 
         def registry():
             status, body = self.api("GET", "/api/v1/platform/providers")
-            self.assertEqual(200, status)
+            if status != 200:
+                raise self.http_failure("provider-registry", 200, status)
             return {entry["id"]: entry for entry in body["providers"]}
 
         def cli(*args):

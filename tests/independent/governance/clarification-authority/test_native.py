@@ -24,7 +24,8 @@ class NativeClarificationAuthority(DisposablePostgreSqlFixture, unittest.TestCas
         run = subprocess.run([self.tools["dotnet"], "run", "--no-build", "--project", str(self.project),
                               "--", "native", lineage, str(self.port)], input=self.password+"\n",
                              env=self.env, capture_output=True, text=True, timeout=600)
-        self.assertEqual(run.returncode, 0, f"{lineage} failed after {run.stdout.count('PASS ')} completed checks")
+        if run.returncode != 0:
+            raise self.native_driver_failure(run, lineage)
         self.assertIn("Clarification authority checks: 17 passed, 0 failed, 0 skipped.", run.stdout)
 
     def test_legacy(self):

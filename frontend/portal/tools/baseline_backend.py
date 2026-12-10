@@ -4,7 +4,7 @@ from decimal import Decimal
 import hashlib
 import importlib.util
 import math
-from contextlib import closing
+from contextlib import ExitStack, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -25,6 +25,7 @@ ROOT = PORTAL.parents[1]
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 sys.path.insert(0, str(PORTAL / "tools"))
 from candidate_identity import matches_integration
+from operations_evaluation_acceptance import OperationsEvaluation, OPERATIONS as EVALUATION_OPERATIONS, SCOPES as EVALUATION_SCOPES
 
 INTEGRATION = os.environ.get("ORCHESTRIX_V061_INTEGRATION_REVISION")
 fixture = ROOT / "tests/independent/engineering/test_installed_runtime.py"
@@ -252,10 +253,11 @@ class BaselineBrowser(BaselineFixture):
 
     def test_integrated_directory_onboarding_and_withdrawal(self):
         self.portal_scopes = PID_SCOPE + " platform:workspaces:create platform:observe platform:configuration:read platform:configuration:plan platform:providers:read platform:providers:discover platform:finance:read platform:finance:manage platform:governance:read platform:infrastructure:read platform:workspace-providers:manage"
-        self.portal_scopes += " workspace:delegations:manage workspace:providers:read"
+        self.portal_scopes += " workspace:delegations:manage workspace:providers:read" + EVALUATION_SCOPES
         deployment = str(uuid.uuid4())
         authority_root = self.root / "installation-authority"
         authority_root.mkdir(mode=0o700)
+        self.operations_evaluation = OperationsEvaluation(self, authority_root, deployment)
         active = authority_root / "directory-grants.json"
         withdrawn = authority_root / "withdrawn-directory-grants.json"
         for path, operations in ((active, ["installation.configuration.read", "installation.configuration.plan", "installation.finance.read", "installation.finance.manage", "installation.governance.read", "installation.infrastructure.read", "installation.observability.read", "installation.runtime.read", "installation.providers.read", "installation.providers.discover"]), (withdrawn, [])):
@@ -264,7 +266,9 @@ class BaselineBrowser(BaselineFixture):
                 stream.write(json.dumps({"version": 1, "deployment": deployment, "grants": [
                     {"principal": self.outsider, "operation": operation} for operation in operations
                 ]+([{"principal":self.owner,"workspace":self.workspace,"operation":"installation.workspace-providers.manage"},
-                    {"principal":self.owner,"operation":"installation.workspaces.create"}] if operations else [])}).encode())
+                    {"principal":self.owner,"operation":"installation.workspaces.create"}] + [
+                    {"principal": self.owner, "operation": operation} for operation in EVALUATION_OPERATIONS
+                ] if operations else [])}).encode())
         recipient_outer = authority_root / "workspace-provider-delegation-grant.json"
         revoked_after_delegation = authority_root / "withdrawn-after-delegation.json"
         for filename, contents in ((recipient_outer, json.dumps({"version": 1, "deployment": deployment, "grants": [
@@ -293,14 +297,14 @@ class BaselineBrowser(BaselineFixture):
                                    "recipientOuter": str(recipient_outer), "recipientOuterRevision": hashlib.sha256(recipient_outer.read_bytes()).hexdigest(),
                                    "revokedAfterDelegation": str(revoked_after_delegation)}
         # Fixture prerequisites are opening balances on isolated empty accounts. No reservations or ledger events are fabricated.
-        spend, quota, scoped, usd = (str(uuid.uuid4()) for _ in range(4))
+        spend, credits, scoped, usd = (str(uuid.uuid4()) for _ in range(4))
         self.sql("orchestrix_test", f"""INSERT INTO accounting.capacity_accounts
             (account_id,scope,scope_id,resource_kind,currency,quota_window,capacity,initial_consumed,consumed,reserved) VALUES
             ('{spend}',0,NULL,0,'EUR',NULL,987654321098765432.1234,2.001,2.001,0),
-            ('{quota}',0,NULL,3,NULL,'fixture-window',90,1.25,1.25,0),
+            ('{credits}',0,NULL,2,NULL,NULL,90,1.25,1.25,0),
             ('{usd}',0,NULL,1,'USD',NULL,100,10,10,0),
             ('{scoped}',1,'fixture-provider',0,'EUR',NULL,12345,0,0,0)""")
-        self.directory_material["fundingIds"] = sorted([spend, quota, usd])
+        self.directory_material["fundingIds"] = sorted([spend, credits, usd])
         self.directory_material["managedUsd"] = usd
         # The disposable catalog registers only offline rehearsal. Keep it eligible for
         # the workspace restriction journey while admitting and publishing no work.
@@ -309,6 +313,7 @@ class BaselineBrowser(BaselineFixture):
         self.assertEqual("0", self.sql("orchestrix_test", "SELECT count(*) FROM orchestration.scheduled_jobs").stdout.strip())
         before_attempts=self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip()
         report = self.browser_journey("directory", "cognito")
+        self.operations_evaluation.verify_archive(report["operationsEvaluationDigests"])
         self.assertEqual(before_attempts,self.sql("orchestrix_test","SELECT count(*) FROM orchestration.execution_attempts").stdout.strip())
         team = report["createdTeam"]
         team_id = str(uuid.UUID(team["workspace"]))
@@ -322,7 +327,9 @@ class BaselineBrowser(BaselineFixture):
         directory = self.cli("workspace", "list")["entries"]
         self.assertTrue(any(item["id"]==team_id and item["relation"]=="active" and
                             item["displayName"]=="Portal team qualification" for item in directory))
-        self.assertEqual(report["modelMetadata"],self.directory_material["cliModels"])
+        # The browser verifies the receipt envelope. The CLI models command returns its catalogue page.
+        browser_page = {key: report["modelMetadata"][key] for key in ("provider", "models", "hasMore")}
+        self.assertEqual(self.directory_material["cliModels"], browser_page)
         self.assertIn(self.directory_material["cliRuntime"],report["runtimeSamples"])
         restriction=report["workspaceRestriction"]
         operation=str(uuid.UUID(restriction["operation"]))
@@ -362,7 +369,7 @@ class BaselineBrowser(BaselineFixture):
             FROM accounting.capacity_accounts WHERE scope=0 AND scope_id IS NULL AND task_project_id IS NULL
             AND resource_kind IN (0,1,2,3) ORDER BY account_id""").stdout.splitlines()
         independent = [line.split("|") for line in durable]
-        self.assertEqual(sorted([spend,quota,usd]),[row[0] for row in independent])
+        self.assertEqual(sorted([spend,credits,usd]),[row[0] for row in independent])
         resource_names = ["MonetarySpend","PrepaidDebit","UsageCredits","SubscriptionPercent"]
         self.assertEqual([dict(id=key,resource=resource_names[int(kind)],currency=currency or None,quotaWindow=window or None,
                                ceiling=("80.123456" if key==usd else ceiling),declaredCeiling=ceiling,version=(2 if key==usd else 0),managed=(key==usd),
@@ -414,10 +421,9 @@ class BaselineBrowser(BaselineFixture):
         # Both the browser issuers and the separately invoked CLI map into the same fixture principals.
         identity_path = self.root / "identity.json"
         identity_bytes = identity_path.read_bytes()
-        self.addCleanup(identity_path.write_bytes, identity_bytes)
         identity = json.loads(identity_bytes)
-        cli_spec = identity["Issuers"][0]
-        cli_links = list(identity["Links"])
+        cli_spec = next(spec for spec in identity["Issuers"] if spec["Issuer"] == installed.ISSUER)
+        cli_links = [link for link in identity["Links"] if link["Issuer"] == installed.ISSUER]
         original_jwt = self.jwt
         self.jwt = self.signed
         self.addCleanup(setattr, self, "jwt", original_jwt)
@@ -463,6 +469,8 @@ class BaselineBrowser(BaselineFixture):
                     return self.reply(400)
                 issuer = origin + "/issuer"
                 callback = application_origin + "/console/callback"
+                if journey == "directory" and path.path == "/issuer/operations-evaluation-fixture":
+                    return app.operations_evaluation.control(self)
                 if INTEGRATION and not path.path.startswith("/issuer/"):
                     return self.reply(404)
                 if path.path == "/console/registration":
@@ -526,7 +534,7 @@ class BaselineBrowser(BaselineFixture):
             do_POST = handle_route
             do_PUT = handle_route
 
-        with ThreadingHTTPServer(("127.0.0.1", 0), Bridge) as bridge:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Bridge) as bridge, ExitStack() as identity_cleanup:
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(str(self.tls_cert), str(self.tls_key))
             bridge.socket = tls.wrap_socket(bridge.socket, server_side=True)
@@ -535,6 +543,7 @@ class BaselineBrowser(BaselineFixture):
             issuer = origin + "/issuer"
             identity["Issuers"].append(dict(cli_spec, Issuer=issuer, Provider=adapter))
             identity["Links"].extend(dict(link, Issuer=issuer) for link in cli_links)
+            identity_cleanup.callback(identity_path.write_bytes, identity_bytes)
             identity_path.write_text(json.dumps(identity))
             telemetry = self.root / "observability.json"
             telemetry.write_text(json.dumps(dict(version=1, sampleSeconds=5 if journey=="directory" else 1, historySamples=60 if journey=="directory" else 30,
@@ -543,8 +552,9 @@ class BaselineBrowser(BaselineFixture):
                                                               if journey == "directory" else self.generation_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey.startswith("engineering-") else self.credential_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
                                                               if journey == "credentials" else self.billing_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if journey == "billing-recovery" else self.workflow_runtime["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
-                                                              if INTEGRATION and journey == "workflow" else str(uuid.uuid4())), export=None,
+                                                              if journey in {"billing-recovery", "personal-evidence"} else self.workflow_runtime["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if INTEGRATION and journey == "workflow" else self.funding_environment["ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"]
+                                                              if journey.startswith("funding-") else str(uuid.uuid4())), export=None,
                                                   operationsWorkspace=self.workspace)))
             reporting = self.root / "reporting.json"
             report_config = json.loads((ROOT / "deploy/reporting/public-settings.example.json").read_text())
@@ -564,13 +574,16 @@ class BaselineBrowser(BaselineFixture):
                     ORCHESTRIX_MANAGEMENT_CONSOLE_REGISTRATION=str(registration),
                     ORCHESTRIX_MANAGEMENT_CONSOLE_ASSETS=str(PORTAL / "dist"))
             if journey == "directory":
-                engineering.update(self.directory_environment)
+                engineering.update(self.directory_environment, **self.operations_evaluation.settings)
+                self.directory_material["operationsEvaluation"] = self.operations_evaluation.browser_material(issuer)
             if INTEGRATION and journey == "workflow":
                 engineering.update(self.workflow_runtime)
             if journey == "credentials":
                 engineering.update(self.credential_environment)
-            if journey == "billing-recovery":
+            if journey in {"billing-recovery", "personal-evidence"}:
                 engineering.update(self.billing_environment)
+            if journey.startswith("funding-"):
+                engineering.update(self.funding_environment)
             if journey.startswith("engineering-"):
                 engineering.update(self.generation_environment)
             if recovery is not None:
@@ -683,14 +696,17 @@ class BaselineBrowser(BaselineFixture):
                     reply = upstream.getresponse()
                     self.assertEqual(200, reply.status)
                     grants = json.loads(reply.read(32_768))["installationGrants"]
-                    self.assertEqual(["installation.observability.read"], [grant["operation"] for grant in grants])
+                    # Both grants were explicitly enrolled and require the same platform:observe claim.
+                    self.assertCountEqual(["installation.observability.read", "installation.runtime.read"],
+                                          [grant["operation"] for grant in grants])
                     upstream.request("GET", "/api/v1/platform/configuration", headers={"Authorization": "Bearer " + token})
                     reply = upstream.getresponse()
                     self.assertEqual(401, reply.status)
                     reply.read()
             if journey.startswith("engineering-"):
                 engineering.update(self.generation_environment)
-            if recovery is not None:
+            # Personal evidence reads the already settled receipt at its confirmed version.
+            if recovery is not None and journey != "personal-evidence":
                 run = recovery["job"]
                 path = f"{base}/backlog/{self.task}/runs/{run}"
                 self.assertEqual(202, self.api("POST", path + "/cancel")[0])
@@ -729,6 +745,7 @@ class BaselineBrowser(BaselineFixture):
                             journey=journey, recovery=recovery,
                             integrated=bool(INTEGRATION), directoryMaterial=self.directory_material if journey == "directory" else None,
                             generationMaterial=self.generation_material if journey.startswith("engineering-") else None,
+                            fundingMaterial=self.funding_material if journey.startswith("funding-") else None,
                             spki=base64.b64encode(hashlib.sha256(der).digest()).decode())
                 result = subprocess.run(["node", str(PORTAL / "tools/baseline-journey.mjs")],
                                         input=json.dumps(data), text=True, capture_output=True, timeout=220)
@@ -900,6 +917,8 @@ class BaselineReceipt(BaselineBrowser):
             count=self.sql(db,f"SELECT count(*) FROM observability.governance_archive WHERE kind='settlement' AND job_id='{job}'").stdout.strip()
             self.assertEqual("1",count)
         self.assertIn("dispatches=1", self.state(job))
+        if getattr(self, "billing_environment", None):
+            self.confirmed_recovery = {"job": job, "dispatch": dispatch, "version": version}, state
 
 
 class BaselineBillingReceipt(BaselineReceipt):
@@ -913,16 +932,18 @@ class BaselineBillingReceipt(BaselineReceipt):
         with grants.open("xb") as stream:
             os.fchmod(stream.fileno(),0o600)
             stream.write(json.dumps({"version":1,"deployment":deployment,"grants":[{"principal":self.owner,"operation":op}
-                for op in ("installation.finance.read","installation.finance.reconcile")]}).encode())
+                for op in ("installation.finance.read","installation.finance.reconcile","installation.recovery.read")]}).encode())
         result = subprocess.run([self.tools["dotnet"],str(self.root/"worker/Orchestrix.Worker.dll"),"installation-grants",
             "activate",str(grants),deployment,"uninitialized",hashlib.sha256(grants.read_bytes()).hexdigest()],
             capture_output=True,timeout=20,cwd=self.root,env={"HOME":str(self.root),"PATH":os.defpath})
         self.assertEqual(0,result.returncode,"Unable to activate disposable billing scope")
-        uuid.UUID(result.stdout.decode("ascii").strip())
-        self.portal_scopes += " platform:finance:read platform:finance:reconcile"
+        activation = str(uuid.UUID(result.stdout.decode("ascii").strip()))
+        self.portal_scopes += " platform:finance:read platform:finance:reconcile platform:recovery:read"
         self.billing_environment={"ORCHESTRIX_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID":deployment,
             "ORCHESTRIX_MANAGEMENT_INSTALLATION_GRANTS_FILE":str(grants)}
         self.test_operator_terminal_receipt()
+        from personal_incident_acceptance import exercise
+        exercise(self, grants, deployment, activation, *self.confirmed_recovery)
 
 
 class BaselineCredentials(BaselineBrowser):
@@ -949,6 +970,22 @@ class BaselineExecution(BaselineBrowser):
         exercise(self)
 
 
+class BaselineFundingAllocations(BaselineBrowser):
+    log_directory = "v06-1/funding-allocations"
+
+    def test_integrated_funding_allocation_lifecycle(self):
+        from funding_allocation_acceptance import exercise
+        exercise(self)
+
+
+class BaselineRouting(BaselineBrowser):
+    log_directory = "v06-1/routing-profile"
+
+    def test_integrated_routing_profile_parity(self):
+        from engineering_routing_acceptance import exercise
+        exercise(self)
+
+
 class BaselineHeadless(BaselineFixture):
     def test_headless_with_cli(self):
         self.start_worker()
@@ -966,20 +1003,22 @@ class BaselineHeadless(BaselineFixture):
 
 if __name__ == "__main__":
     lane = sys.argv[1:] or ["headless"]
-    if any(name not in {"browser", "headless", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing"} for name in lane):
-        raise SystemExit("Choose browser, directory, bootstrap, managed, engineering, execution, credentials, billing or headless")
-    if any(chosen in lane for chosen in ("browser", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
+    if any(name not in {"browser", "individual", "headless", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing"} for name in lane):
+        raise SystemExit("Choose browser, individual, directory, bootstrap, managed, engineering, execution, credentials, billing, funding, routing or headless")
+    if any(chosen in lane for chosen in ("browser", "individual", "directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing")) and os.environ.get("ORCHESTRIX_V061_OWNER_NATIVE") != "1":
         raise SystemExit("Run browser journeys through verify-owner-native.sh in a normal terminal.")
     if INTEGRATION is None:
         require_baseline()
     elif not matches_integration(ROOT, INTEGRATION):
         raise SystemExit("Integrated journeys require the exact clean product with all three source histories.")
     cases = []
+    if "individual" in lane and "browser" not in lane:
+        cases.append(BaselineBrowser("test_individual_workflow"))
     if "browser" in lane:
         cases.extend(BaselineBrowser(name) for name in ("test_individual_workflow", "test_team_expansion"))
         cases.append(BaselinePublication("test_draft_publication_and_recovery"))
         cases.append(BaselineReceipt("test_operator_terminal_receipt"))
-    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing")) and INTEGRATION is None:
+    if any(chosen in lane for chosen in ("directory", "bootstrap", "managed", "engineering", "execution", "credentials", "billing", "funding", "routing")) and INTEGRATION is None:
         raise SystemExit("These journeys require an integrated Worker.")
     if INTEGRATION and ("browser" in lane or "directory" in lane):
         cases.append(BaselineBrowser("test_integrated_directory_onboarding_and_withdrawal"))
@@ -995,6 +1034,10 @@ if __name__ == "__main__":
         cases.append(BaselineCredentials("test_integrated_credential_reference_custody"))
     if INTEGRATION and ("browser" in lane or "billing" in lane):
         cases.append(BaselineBillingReceipt("test_integrated_terminal_billing_reconciliation"))
+    if INTEGRATION and ("browser" in lane or "funding" in lane):
+        cases.append(BaselineFundingAllocations("test_integrated_funding_allocation_lifecycle"))
+    if INTEGRATION and ("browser" in lane or "routing" in lane):
+        cases.append(BaselineRouting("test_integrated_routing_profile_parity"))
     if "headless" in lane:
         cases.append(BaselineHeadless("test_headless_with_cli"))
     result = unittest.TextTestRunner(verbosity=2, resultclass=NativeTestResult).run(unittest.TestSuite(cases))

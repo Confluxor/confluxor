@@ -92,6 +92,8 @@ internal static class NativeDelegations
         audit.Parameters.AddWithValue((int)GovernanceOutcome.Changed);
         Check(await audit.ExecuteScalarAsync(token) is true, "native journal binds the exact mutation and Administrator");
 
+        await NativeScopedWorkspace.Run(connection, Check, token);
+
         Task<WorkspaceProviderDelegationOutcome> Change(WorkspaceProviderDelegationRequest input, Func<bool>? current = null) =>
             store.ChangeProviderDelegationAsync(deployment, workspace, actor, recipient, activation, revision, null,
                 input, current ?? (() => true), token);

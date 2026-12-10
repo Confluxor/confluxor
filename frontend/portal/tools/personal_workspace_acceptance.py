@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import closing
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -47,6 +48,25 @@ def prepare(cls):
     cls.command("dotnet", str(cls.root / "db/DatabaseOperations.dll"), "migrate", path, "apply",
                 "--environment", "test", "--allow-migration", env={**cls.env, "ORCHESTRIX_SECRET_TEST_MIGRATION": cls.password})
     cls.owner, cls.outsider = (str(uuid.uuid4()) for _ in range(2))
+    # Stock test storage requires an explicit rehearsal catalog. Keep its source local
+    # and leave the database without a workspace, enrolled source, or runnable job.
+    git_executable = shutil.which("git")
+    if git_executable is None:
+        raise RuntimeError("The offline rehearsal catalog requires Git.")
+    cls.git_env = {"HOME":str(cls.root),"PATH":os.defpath,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull}
+    working, bare, output = (cls.root / name for name in ("fresh-source", "fresh-source.git", "fresh-output"))
+    cls.git("init", "-q", "-b", "main", str(working))
+    cls.git("-C", str(working), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--allow-empty", "-qm", "empty rehearsal")
+    cls.git("clone", "--bare", "--no-local", str(working), str(bare))
+    output.mkdir(mode=0o700)
+    catalog = json.loads((ROOT / "deploy/engineering/catalog.example.json").read_text())
+    for field in ("jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected"):
+        catalog.pop(field)
+    catalog.update(workspace=str(uuid.uuid4()), connection=str(uuid.uuid4()), bareRepository=str(bare),
+                   gitExecutable=git_executable, baseRevision=cls.git("--git-dir", str(bare), "rev-parse", "HEAD"),
+                   outputDirectory=str(output), checks=[], writablePaths=[])
+    cls.engineering_catalog = private_json(cls.root / "engineering.json", catalog)
     cls.tls_cert, cls.tls_key, cls.signer = (cls.root / name for name in ("tls.pem", "tls.key", "issuer.key"))
     cls.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
                 "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(cls.tls_key), "-out", str(cls.tls_cert))
@@ -149,8 +169,8 @@ def exercise(app, installed, startup_unavailable, managed=False):
             return result.status, json.loads(body) if body else None
 
     def cli(token, *parts):
-        command = [app.tools["dotnet"], str(app.root/"cli/OrchestrixCli.dll"), "--origin", app_origin,
-                   "--loopback-ca", str(app.tls_cert), "--token-stdin", "--json", *parts]
+        command = [app.tools["dotnet"], str(app.root/"cli/OrchestrixCli.dll"), "--loopback-ca", str(app.tls_cert),
+                   "--origin", app_origin, "--token-stdin", "--json", *parts]
         result = subprocess.run(command, input=token+"\n", text=True, capture_output=True, timeout=15, cwd=app.root,
                                 env={"HOME":str(app.root), "PATH":os.defpath})
         app.assertEqual(0, result.returncode, "Private headless client refused the authorized operation")
@@ -173,7 +193,7 @@ def exercise(app, installed, startup_unavailable, managed=False):
                         Owner=dict(Principal=app.owner, Issuer=issuer, Client=OWNER_CLIENT, Resource=OWNER_RESOURCE,
                                    AuthenticationContext=CONTEXT, MaximumAgeSeconds=60))
         settings = dict(CREDENTIAL_BACKEND="environment",READ_TOKEN=secrets.token_hex(32),SUBMIT_TOKEN=secrets.token_hex(32),
-                        IDENTITY_FILE=private_json(app.root/"identity.json", manifest),
+                        IDENTITY_FILE=private_json(app.root/"identity.json", manifest), ENGINEERING_FILE=app.engineering_catalog,
                         CLARIFICATION_DB="portable-test-loopback",DB_HOST="127.0.0.1",DB_PORT=str(app.port),DB_PASSWORD=app.password,
                         PORT=str(app.web_port),WORKSPACES="enabled",PORTAL="operations",CERT_PEM=str(app.tls_cert),
                         KEY_PEM=str(app.tls_key),STATE_DIR=str(app.root/"state"),PUBLICATION="disabled",

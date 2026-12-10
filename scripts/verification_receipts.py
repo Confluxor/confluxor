@@ -52,6 +52,12 @@ FOCUSED_RECEIPT = re.compile(
 FOCUSED_OBSERVATION = re.compile(
     r"installed-artifact (?:worker|cli) sha256=[0-9a-f]{64}"
     r"|clarification-http invariant=installed-answer expected=204 observed=[1-5][0-9]{2}"
+    r"|publication-fault case=(?:claim|receipt) phase=(?:startup|awaiting-response|response-received|assertions-passed)"
+    r" status=(?:none|[1-5][0-9]{2}) begins=[0-9]{1,4} binds=[0-9]{1,4} inserts=[0-9]{1,4}"
+    r" commits=[0-9]{1,4} idle=[0-9]{1,4} drops=[0-9]{1,4}"
+    r"|installed-seed-poll phase=(?:provider-profile|reviewed-author-feedback) poll=(?:[1-9][0-9]?|100)"
+    r" status=[1-5][0-9]{2} last-state=(?:unknown|Queued|Deferred|Leased|Dispatching|ReconciliationRequired"
+    r"|Completed|Cancelled|Rejected|AwaitingClarification|Failed|Interrupted)"
     r"|guardrail-native (?:phase=(?:restore|restart|journal-refusal|expiry) "
     r"(?:outcome=passed|category=invalid-state|category=persistence "
     r"sqlstate=(?:23514|42501|40001|40P01|unreported) commit=(?:uncertain|rollback))"

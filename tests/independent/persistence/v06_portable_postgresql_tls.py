@@ -40,7 +40,7 @@ class PortableDatabaseTls(PostgreSqlTransport):
                                      "ORCHESTRIX_SECRET_TEST_RUNTIME": self.password})
 
         applied = invoke("migrate", "apply", "--environment", "test", "--allow-migration")
-        self.assertEqual(list(range(1001, 1019)), [row["Id"] for row in json.loads(applied.stdout)["committed"]])
+        self.assertEqual(list(range(1001, 1036)), [row["Id"] for row in json.loads(applied.stdout)["committed"]])
         invoke("check-test-runtime")
         runtime["rootCertificateFile"] = str(self.root / "unrelated.pem")
         invoke("check-test-runtime", expected=1)

@@ -9,6 +9,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from provider_evidence_acceptance import GRANTS, SCOPES, ProviderEvidence
+
 
 def exercise(app):
     module = Path(__file__).resolve().parents[3] / "tests/independent/engineering/qualified_runtime.py"
@@ -74,7 +76,8 @@ def exercise(app):
     with (root/"rotation.lock").open("xb") as gate:
         os.fchmod(gate.fileno(),0o600)
     epoch, epoch_pin = private("credential-epoch.json",dict(version=1,generation=1,phase="active",artifacts={"provider":digest}))
-    operations = ["installation.providers.read","installation.credentials.read","installation.credentials.validate"]
+    provider_evidence = ProviderEvidence(private, deployment, evidence, payload)
+    operations = ["installation.providers.read","installation.credentials.read","installation.credentials.validate", *GRANTS]
     grants, grant_pin = private("grants.json",dict(version=1,deployment=deployment,
         grants=[dict(principal=app.owner,operation=action) for action in operations]))
     activation = str(uuid.UUID(operator("installation-grants","activate",str(grants),deployment,"uninitialized",grant_pin)))
@@ -83,7 +86,8 @@ def exercise(app):
         CREDENTIAL_EPOCH_FILE=str(epoch),CREDENTIAL_EPOCH_SHA256=epoch_pin,PROVIDER_CREDENTIAL_VERSIONS=str(manifest),
         PROVIDER_CREDENTIAL_DIRECTORY=str(root),ADMISSION="disabled",DISPATCH="disabled",PUBLICATION="disabled").items()}
     app.credential_environment["ORCHESTRIX_ENGINEERING_GATEWAY_TRUST_KEY"]=str(anchor)
-    app.portal_scopes += " platform:providers:read platform:credentials:read platform:credentials:validate"
+    app.credential_environment.update(provider_evidence.settings)
+    app.portal_scopes += " platform:providers:read platform:credentials:read platform:credentials:validate " + " ".join(SCOPES)
     observed = app.browser_journey("credentials","auth0")
     digest_text = lambda s: hashlib.sha256(s.encode()).hexdigest()
     ref = digest_text("provider-reference-v1\n"+deployment+"\n"+provider)
@@ -110,9 +114,12 @@ def exercise(app):
         WHERE governance->>'deployment'='{deployment}' AND governance->>'request'='{operation}'
           AND governance->>'actor'='{app.owner}' AND governance->>'outcome'='5'""").stdout.strip()
     app.assertGreaterEqual(int(verified),1,"Missing authoritative completed disclosure")
+    provider_evidence.check(app, cli, detail, observed,
+        (binding, secret, commitment, endpoint, pin, digest, wire.digest(payload), str(root), str(key)))
     empty, empty_hash = private("withdrawn.json",dict(version=1,deployment=deployment,grants=[]))
     os.replace(empty,grants)
     uuid.UUID(operator("installation-grants","activate",str(grants),deployment,activation,empty_hash))
     app.assertEqual(403,app.api("GET","/api/v1/platform/credential-references/"+ref)[0])
+    provider_evidence.check_withdrawn_grant(app)
     app.assertEqual([],calls)
     app.assertEqual([],errors)

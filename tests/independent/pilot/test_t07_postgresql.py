@@ -39,7 +39,8 @@ class PilotPostgreSqlRehearsal(HELPERS.DisposablePostgreSqlFixture, unittest.Tes
 
     @classmethod
     def phase(cls, name):
-        result = cls.command("dotnet", str(cls.dll), name, str(cls.port), str(cls.root), str(cls.artifacts), data=cls.password + "\n")
+        result = cls.command("dotnet", str(cls.dll), name, str(cls.port), str(cls.root), str(cls.artifacts),
+                             data=cls.password + "\n", lineage="portable", driver_step=name)
         print(result.stdout.strip())
         return result.stdout
 

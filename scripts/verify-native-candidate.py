@@ -22,8 +22,14 @@ BASE = "008cf2482a19a285f591667ead21a1d1c29afc4f"
 V06_BASE = "c4088d84b8ce9f28846b138abba3ae5d2a51d727"
 
 
+INTEGRATION = "integration/v06-v061-website"
+INTEGRATED_DELIVERIES = ("2e9cc28f9087017b27dd37c8bc963bb6c141721f",
+                        "bb3f4f8ba80e1968b194ba75872d033d492f8575",
+                        "6687fd87755467e93aa91f1662fe0e7c5c52df90")
+
+
 def milestone_base(branch):
-    return V06_BASE if branch == "milestone/v06" else BASE
+    return V06_BASE if branch in ("milestone/v06", INTEGRATION) else BASE
 
 
 TARGETS = {"throughput","idleCpu","idleRss","loadRss","eventVisibility","queryLatency","eventDelivery","healthyOptionalDelivery"}
@@ -41,10 +47,13 @@ def git(*args):
 def check_revision(branch, revision, retired=False):
     require(re.fullmatch("[0-9a-f]{40}", revision), "Expected full candidate commit")
     current = git("branch", "--show-current")
-    require((current == branch or (retired and current == "main")) and git("rev-parse","HEAD") == revision,
+    require((current == branch or (retired and branch != INTEGRATION and current == "main")) and git("rev-parse","HEAD") == revision,
             "Checkout or candidate revision differs")
     require(not git("status","--porcelain=v1","--untracked-files=all"), "Checkout contains changes")
     git("merge-base","--is-ancestor",milestone_base(branch),revision)
+    if branch == INTEGRATION:
+        for delivery in INTEGRATED_DELIVERIES:
+            git("merge-base","--is-ancestor",delivery,revision)
 
 
 def fresh(pattern, before):
@@ -135,7 +144,7 @@ def safe_artifact(relative):
 
 
 def uses_reference_v1(branch):
-    return branch == "milestone/v06"
+    return branch in ("milestone/v06", INTEGRATION)
 
 
 def registered_command(mode, reference_v1):
@@ -195,7 +204,7 @@ def child_evidence(branch, revision, run):
                 and measured["passed"] is True and measured["historySizes"] == [0, 100, 1000, 10000]
                 and [a["seededTerminalJobs"] for a in measured["arms"]] == measured["historySizes"],
                 "Missing historical scalability acceptance")
-    if branch in ("candidate/v05", "milestone/v06"):
+    if branch in ("candidate/v05", "milestone/v06", INTEGRATION):
         faults = [p for p in paths if p.parent.parent == ROOT / "diagnostics/v05"]
         details["faultEvidence"] = verify_fault_receipt(ROOT, faults, run, revision)
     return details
@@ -209,7 +218,7 @@ def migrations(base=BASE):
 
 
 def verify_milestone_migrations(branch):
-    if branch == "milestone/v06":
+    if branch in ("milestone/v06", INTEGRATION):
         migrations(V06_BASE)
     else:
         migrations()
@@ -308,7 +317,7 @@ def verify(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05", "milestone/v06"))
+    parser.add_argument("branch", choices=("milestone/v04.1", "candidate/v05", "milestone/v06", INTEGRATION))
     parser.add_argument("revision")
     parser.add_argument("--check", action="store_true", help="Revalidate retained evidence, including after branch retirement")
     parser.add_argument("--postgres-bin", type=Path, default=os.environ.get("ORCHESTRIX_POSTGRES_BIN",

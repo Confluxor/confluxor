@@ -60,13 +60,13 @@ try {
     $release = Join-Path $pack 'release.zip'
     [IO.File]::WriteAllText($release, 'synthetic release placeholder')
     $description = Join-Path $root 'description.json'
-    $migration = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/portable.1018__governance_attribution.sql'
+    $migration = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/portable.1035__authority_allowed_evidence.sql'
     @{
         version = 1
         revision = $revision
         cutoffUtc = [DateTimeOffset]::UtcNow.ToString('o')
         lineage = 'portableV1'
-        latestMigration = 1018
+        latestMigration = 1035
         migrationSha256 = (Digest $migration)
         releaseSha256 = (Digest $release)
     } | ConvertTo-Json -Compress | Set-Content -LiteralPath $description -Encoding utf8NoBOM

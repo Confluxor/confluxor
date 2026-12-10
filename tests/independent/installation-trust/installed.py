@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 import unittest
 import uuid
@@ -79,14 +80,16 @@ class InstalledTrust(fixture.InstalledEngineeringWorker):
         private(sampler, {"version": 1, "sampleSeconds": 1, "historySamples": 8, "traceCapacity": 16,
             "retentionDays": 1, "batchSize": 1, "deployment": deployment, "export": None})
         activate([self.owner])
+        # .NET 10 supports the native macOS TLS 1.3 client, while Kestrel uses the classical server listener.
+        expected_protocol = "TLS 1.2" if sys.platform == "darwin" else "TLS 1.3"
         settings = {"INSTALLATION_GRANTS_FILE": str(grants), "GOVERNANCE_DEPLOYMENT_ID": deployment,
-            "OBSERVABILITY_FILE": str(sampler), "ADMISSION": "disabled", "DISPATCH": "disabled", "MIN_TLS": "1.3"}
+            "OBSERVABILITY_FILE": str(sampler), "ADMISSION": "disabled", "DISPATCH": "disabled", "MIN_TLS": expected_protocol.rsplit(" ", 1)[1]}
         self.start_worker(engineering_env={"ORCHESTRIX_MANAGEMENT_" + key: value for key, value in settings.items()})
         operator = self.jwt("owner")
         status, raw, protocol = self.fetch("/health/identity-crypto")
         self.assertEqual(200, status)
         profile = json.loads(raw)
-        self.assertEqual("TLS 1.3", protocol)
+        self.assertEqual(expected_protocol, protocol)
         self.assertEqual("Unverified", profile["tokenSignature"])
 
         self.assertEqual(401, self.fetch(ROUTE, self.jwt("owner", trust=False))[0])

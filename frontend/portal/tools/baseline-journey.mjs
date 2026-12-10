@@ -1,5 +1,6 @@
 import { readFileSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ if (process.env.ORCHESTRIX_V061_OWNER_NATIVE !== '1') {
   process.exit(2);
 }
 
-const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial, generationMaterial, integrated } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, workspace, task, outsider, journey, spki, recovery, directoryMaterial, generationMaterial, fundingMaterial, integrated } = JSON.parse(readFileSync(0, 'utf8'));
 const root = '/api/v1/workspaces/' + workspace;
 let step = 'Chromium launch';
 let browser;
@@ -17,23 +18,27 @@ let browser;
 const button = (page, name) => page.getByRole('button', { name, exact:true });
 const link = (page, name) => page.getByRole('link', { name, exact:true });
 const heading = (page, name) => page.getByRole('heading', { name, exact:true });
-const assertStatus = (page, method, path, expected, action) => {
+const matchingResponse = async (page, method, path, action) => {
   const wait = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.origin === origin && url.pathname === path && response.request().method() === method;
   });
-  return Promise.all([wait, action()]).then(([response]) => {
-    assert.equal(response.status(), expected);
-    return response;
-  });
+  const [response] = await Promise.all([wait, action()]);
+  return response;
+};
+const assertStatus = async (page, method, path, expected, action) => {
+  const response = await matchingResponse(page, method, path, action);
+  assert.equal(response.status(), expected);
+  return response;
 };
 
-async function signIn(subject, mode, path) {
+async function signIn(subject, mode, path, observePage) {
   const context = await browser.newContext();
   await context.addCookies([{ url:origin, name:'v061-fixture-user', value:subject, secure:true, httpOnly:true, sameSite:'Strict' }]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.name));
+  observePage?.(page);
   await page.goto(origin + '/console/' + mode + (path === undefined ? '' : '/' + workspace + '/' + path));
   const popup = page.waitForEvent('popup');
   await button(page, 'Sign in').click();
@@ -83,12 +88,30 @@ async function workflow() {
     await link(form, 'Open run').click();
     const execution = page.getByRole('region', { name:'Current execution', exact:true });
     const path = root + '/backlog/' + task + '/runs/' + run;
-    step = mode + ' execution, terminal status and journal projection';
+    step = mode + ' terminal status';
     await expect.poll(async () => {
-      const response = await assertStatus(page, 'GET', path, 200, () => button(execution, 'Refresh status').click());
-      return (await response.json()).state;
+      step = mode + ' refresh current execution status';
+      const response = await matchingResponse(page, 'GET', path, () => button(execution, 'Refresh status').click());
+      // A concurrent run update can withhold an outdated snapshot at the response handoff.
+      if (response.status() === 409) {
+        step = mode + ' read withheld run detail body from the browser';
+        const body = await response.body().catch(error => {
+          step += /Network\.getResponseBody/.test(error.message) ? ' (browser protocol error)' : ' (response read error)';
+          throw error;
+        });
+        step = mode + ' verify zero bytes on conflicted run detail';
+        assert.equal(body.length, 0, 'Conflicted run detail must withhold its body');
+        step = mode + ' recover after a withheld run detail';
+        return undefined;
+      }
+      step = mode + ' decode current execution status';
+      assert.equal(response.status(), 200);
+      const state = (await response.json()).state;
+      step = mode + ' reach completed execution';
+      return state;
     }, { timeout:30_000 }).toBe('Completed');
     if (mode === 'Analyze' && integrated) {
+      step = 'show paged history for the completed Analyze run';
       await button(page,'Run history').click();
       const pageRead=page.waitForResponse(response=>response.url()===origin+path+'/history?afterVersion=0&limit=50');
       await button(page,'Read history in pages').click();
@@ -97,6 +120,7 @@ async function workflow() {
       history=await checkpoints.json();
       assert.ok(history.some(row=>row.kind==='Answered') && history.some(row=>row.kind==='Dispatched'));
       await expect(page.getByRole('region',{name:'Run history'}).locator('details')).toHaveCount(history.length);
+      step = 'verify provider evidence for the completed Analyze run';
       const providerReply=await assertStatus(page,'GET',root+'/self/provider-evidence',200,()=>button(page,'Provider evidence').click());
       providerEvidence=await providerReply.json();
       assert.equal(providerEvidence.run,run);
@@ -107,6 +131,7 @@ async function workflow() {
         await expect(visible).toContainText(row.job);
         for(const value of [row.provider,row.model,row.modelRevision,row.providerOutcome])await expect(visible).toContainText(value??'Unknown');
       }
+      step = 'verify governance evidence for the completed Analyze run';
       const reply = await assertStatus(page,'GET',root+'/self/governance',200,() => button(page,'Governance evidence').click());
       governance = await reply.json();
       assert.equal(governance.workspace,workspace);
@@ -120,21 +145,41 @@ async function workflow() {
       await page.getByRole('region', { name:'Engineering output', exact:true }).getByRole('term').first().waitFor();
       await link(page, 'Open source task').click();
     } else {
-      step = 'exact review and distinct approval, refused publication and reconciliation';
+      step = 'open the candidate and publication panel';
       await button(page, 'Candidate & publication').click();
+      step = 'load the exact candidate manifest';
       const manifest = await assertStatus(page, 'GET', path + '/candidate/publication', 200,
         () => button(page, 'Load candidate and manifest').click());
       digest = (await manifest.json()).digest;
       assert.match(digest, /^[a-f0-9]{64}$/i);
+      step = 'show the exact changed file and require explicit review';
       await page.getByText('src/settings.json', { exact:true }).waitFor();
       await expect(button(page, 'Approve exact manifest')).toBeDisabled();
       await expect(button(page, 'Publish approved draft')).toBeDisabled();
       await page.getByRole('checkbox', { name:/I reviewed this exact manifest/ }).check();
+      step = 'approve the exact manifest';
       const effect = path + '/candidate/publication/' + digest;
       await assertStatus(page, 'POST', effect + '/approve', 202, () => button(page, 'Approve exact manifest').click());
       await page.getByText('Exact manifest approved.', { exact:false }).waitFor();
-      await assertStatus(page, 'POST', effect + '/publish', 503, () => confirm(page, 'Publish approved draft'));
+      const publishPath = effect + '/publish';
+      step = 'open the separate publication confirmation';
+      await button(page, 'Publish approved draft').click();
+      const dialog = page.getByRole('dialog', { name:'Publish approved draft', exact:true });
+      const markPublishRequest = request => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname === publishPath && request.method() === 'POST')
+          step = 'receive the separate publication refusal from the Worker';
+      };
+      page.on('request', markPublishRequest);
+      try {
+        step = 'confirm publication and pass the exact manifest recheck';
+        await assertStatus(page, 'POST', publishPath, 503, () => button(dialog, 'Confirm').click());
+      } finally {
+        page.off('request', markPublishRequest);
+      }
+      step = 'show that publication may be unresolved after Worker refusal';
       await page.getByText('Publication may be unresolved.', { exact:false }).waitFor();
+      step = 'reconcile the exact publication receipt';
       const reconciliation = page.waitForResponse(response => new URL(response.url()).pathname === effect + '/reconcile');
       await button(page, 'Check for existing draft').press('Enter');
       const result = await reconciliation;
@@ -217,13 +262,14 @@ async function team() {
   const row = page.getByRole('row').filter({ hasText:outsider });
   const manage = row.getByRole('button', { name:/Manage member/ });
   await manage.click();
-  step = 'workspace member credit adjustment and personal balance';
+  step = 'apply the versioned workspace member credit adjustment';
   await page.getByLabel('Credit operation').selectOption({ label:'Enrol pilot credit' });
   await page.getByLabel('Amount in USD').fill('20');
   await page.getByLabel('Reason', { exact:true }).fill('Disposable synthetic team allowance');
   const receipt = await assertStatus(page, 'POST', member + '/credit-adjustments', 200,
     () => confirm(page, 'Apply versioned credit change'));
   assert.equal((await receipt.json()).after.availableUsd, 20);
+  step = 'read the enrolled member balance in the existing invitee session';
   const balance = await assertStatus(invitee.page, 'GET', root + '/balance', 200,
     () => link(invitee.page, 'Usage & credits').click());
   assert.equal((await balance.json()).balance.availableUsd, 20);
@@ -263,27 +309,33 @@ async function team() {
   assert.equal((await funding).status(), 204);
   if(integrated)assert.equal((await funding).url(),droppedAllowance);
   await page.getByText('Workspace funding allowance recorded.', { exact:true }).waitFor();
-  step = 'versioned operational rule and real incident acknowledgement';
+  step = 'prepare a versioned reconciliation backlog rule';
   await link(page, 'Policies & audit').click();
-  await page.getByLabel('Metric').selectOption('ReconciliationBacklog');
+  await page.getByRole('combobox', { name:'Metric', exact:true }).selectOption('ReconciliationBacklog');
   await page.getByLabel('Threshold in metric units').fill('0');
   await button(page, 'Review rule version').click();
+  step = 'record the workspace incident rule revision';
   const policy = page.waitForResponse(response => response.request().method() === 'POST' &&
     new URL(response.url()).pathname.startsWith(root + '/observability/policies/'));
   await confirm(page, 'Record policy version');
   const policyResult = await policy;
   assert.equal(policyResult.status(), 204);
   const rule = new URL(policyResult.url()).pathname.split('/').at(-1);
+  step = 'observe the evaluated workspace incident';
   await link(page, 'Incidents').click();
   const inspect = page.getByRole('button', { name:'Inspect incident ' + rule.slice(0,8), exact:true });
   await expect.poll(async () => {
     await button(page, 'Refresh incidents').click();
     return inspect.count();
   }, { timeout:18_000 }).toBe(1);
+  step = 'open the observed workspace incident';
   await inspect.click();
+  step = 'acknowledge the exact observed workspace incident revision';
   await assertStatus(page, 'POST', root + '/observability/incidents/' + rule + '/ack', 204,
     () => confirm(page, 'Acknowledge incident'));
+  step = 'read back the acknowledged workspace incident';
   await expect(page.getByRole('table', { name:'Workspace incidents', exact:true })).toContainText('Acknowledged');
+  step = 'verify the workspace system settings remain available';
   await link(page, 'System settings').click();
   await heading(page, 'System settings').waitFor();
   await expect(page.getByRole('table', { name:'Platform configuration availability' })).toContainText('Deployment configuration');
@@ -293,22 +345,99 @@ async function team() {
 }
 
 async function credentialReferences(){
-  step='read and validate public credential selection';
-  const {context,page,errors}=await signIn('owner','admin');
-  const select=page.getByLabel('Enrolled provider');
-  await select.selectOption({label:'fixture-local'});
-  await expect(page.getByText(/Upstream credential validity, qualification and expiry are unknown/)).toBeVisible();
-  const ref=await select.inputValue();
-  const reply=await assertStatus(page,'POST','/api/v1/platform/credential-references/'+ref+'/operations',200,
-    ()=>button(page,'Validate selected credential metadata').click());
-  const submitted=reply.request().postDataJSON();
-  const receipt=await reply.json();
-  assert.equal(receipt.operation,submitted.operation);assert.equal(receipt.state,'selection-validated');
-  await page.getByText('Selected public version and receipt verified.').waitFor();
-  const facts=page.getByRole('region',{name:'Selected credential reference for fixture-local'});
-  const recipient=await facts.locator('dt').filter({hasText:/^recipient$/i}).locator('+ dd').innerText();
-  assert.match(recipient,/^[0-9a-f]{64}$/);assert.deepEqual(errors,[]);
-  await context.close();return {...receipt,recipient};
+  const provider = 'fixture-local';
+  const model = 'fixture-model-v1';
+  const qualificationPath = '/api/v1/platform/providers/model-qualification';
+  const cataloguePath = '/api/v1/platform/providers/' + provider + '/models';
+  const referencePath = '/api/v1/platform/credential-references/';
+  const effects = [];
+  const fact = (region, label) => region.locator('dt').filter({ hasText:label }).locator('+ dd');
+  const providerEvidenceDigests = {};
+  const bounded = async (name, reply, keys) => {
+    assert.equal(reply.headers()['cache-control'], 'no-store');
+    const bytes = await reply.body();
+    const evidence = JSON.parse(bytes.toString('utf8'));
+    assert.deepEqual(Object.keys(evidence).sort(), [...keys].sort());
+    providerEvidenceDigests[name] = createHash('sha256').update(bytes).digest('hex');
+    return evidence;
+  };
+  step = 'read and validate public credential selection';
+  const { context, page, errors } = await signIn('owner', 'admin', undefined, observed => observed.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin !== origin) return;
+    if (url.pathname === qualificationPath || url.pathname === cataloguePath || url.pathname === cataloguePath + '/receipt' ||
+        url.pathname.startsWith(referencePath) && url.pathname.endsWith('/custody-verification')) effects.push(url.pathname);
+  }));
+  const select = page.getByLabel('Enrolled provider');
+  await select.selectOption({ label:provider });
+  const facts = page.getByRole('region', { name:'Selected credential reference for ' + provider });
+  const upstreamUnknown = facts.getByText(/Upstream credential validity, qualification and expiry are unknown/);
+  await expect(upstreamUnknown).toBeVisible();
+  const ref = await select.inputValue();
+  const reply = await assertStatus(page, 'POST', referencePath + ref + '/operations', 200,
+    () => button(facts, 'Validate selected credential metadata').click());
+  const submitted = reply.request().postDataJSON();
+  const receipt = await reply.json();
+  assert.equal(receipt.operation, submitted.operation);
+  assert.equal(receipt.state, 'selection-validated');
+  await expect(facts.getByText('Selected public version and receipt verified.', { exact:true })).toBeVisible();
+  step = 'read the exact selected credential recipient digest';
+  const recipient = await fact(facts, /^recipient$/i).locator('code').innerText();
+  assert.match(recipient, /^[0-9a-f]{64}$/);
+
+  step = 'Admin checks signed model qualification on demand';
+  const qualificationPanel = page.getByRole('region', { name:'Model qualification for ' + provider });
+  const qualificationAction = button(qualificationPanel, 'Check model qualification for ' + provider);
+  const cataloguePanel = page.getByRole('region', { name:'Model catalog for ' + provider });
+  const catalogueAction = button(cataloguePanel, 'Discover models for ' + provider);
+  const custodyAction = button(facts, 'Verify local credential custody');
+  for (const action of [qualificationAction, catalogueAction, custodyAction]) await expect(action).toBeEnabled();
+  assert.deepEqual(effects, []);
+  const qualificationReply = await assertStatus(page, 'GET', qualificationPath, 200, () => qualificationAction.click());
+  assert.deepEqual([...new URL(qualificationReply.url()).searchParams], [['provider', provider]]);
+  const modelQualification = await bounded('modelQualification', qualificationReply,
+    ['version','provider','model','modelRevision','requirement','status','observedAtUtc','routeStatusExpiresAtUtc']);
+  assert.deepEqual([modelQualification.version, modelQualification.provider, modelQualification.model, modelQualification.modelRevision,
+    modelQualification.requirement, modelQualification.status], [1, provider, model, 'synthetic-revision', 'independent-review', 'current']);
+  assert.ok(Date.parse(modelQualification.observedAtUtc) < Date.parse(modelQualification.routeStatusExpiresAtUtc));
+  await expect(fact(qualificationPanel, /^Model$/)).toHaveText(model);
+  await expect(fact(qualificationPanel, /^Model revision$/)).toHaveText(modelQualification.modelRevision);
+  await expect(fact(qualificationPanel, /^Required qualification$/)).toHaveText('Independent review');
+  await expect(fact(qualificationPanel, /^Qualification when checked$/)).toHaveText('Current');
+  assert.deepEqual(effects, [qualificationPath]);
+
+  step = 'Admin discovers one exact versioned catalogue receipt';
+  const catalogueReply = await assertStatus(page, 'POST', cataloguePath + '/receipt', 200, () => catalogueAction.click());
+  assert.equal(catalogueReply.request().postData(), null);
+  const discoveryReceipt = await bounded('discoveryReceipt', catalogueReply,
+    ['version','provider','models','hasMore','source','observedAtUtc','expiresAtUtc','sourceRevision','pageSha256','receipt']);
+  assert.deepEqual([discoveryReceipt.version, discoveryReceipt.provider, discoveryReceipt.models, discoveryReceipt.hasMore,
+    discoveryReceipt.source], [1, provider, [{ id:model, model }], false, 'approved-catalogue']);
+  const publicPage = { provider, models:discoveryReceipt.models, hasMore:false };
+  assert.equal(discoveryReceipt.pageSha256, createHash('sha256').update(JSON.stringify(publicPage)).digest('hex'));
+  assert.match(discoveryReceipt.receipt, /^[0-9a-f]{64}$/);
+  assert.ok(Date.parse(discoveryReceipt.observedAtUtc) < Date.parse(discoveryReceipt.expiresAtUtc));
+  await expect(cataloguePanel.getByRole('cell', { name:model, exact:true })).toHaveCount(2);
+  await expect(fact(cataloguePanel, /^Catalogue receipt$/).locator('code')).toHaveText(discoveryReceipt.receipt);
+  await expect(fact(cataloguePanel, /^Source$/)).toHaveText('Approved catalogue');
+  assert.deepEqual(effects, [qualificationPath, cataloguePath + '/receipt']);
+
+  step = 'Admin verifies custody of the exact selected private version';
+  const custodyPath = referencePath + ref + '/custody-verification';
+  const custodyReply = await assertStatus(page, 'POST', custodyPath, 200, () => custodyAction.click());
+  const custodyRequest = custodyReply.request().postDataJSON();
+  const custodyVerification = await bounded('custodyVerification', custodyReply, ['operation','ref','version','receipt','state','upstreamValidity']);
+  assert.notEqual(custodyRequest.operation, submitted.operation);
+  assert.deepEqual(custodyRequest, { operation:custodyVerification.operation, action:'validate-custody',
+    expectedVersion:receipt.version, expectedReceipt:receipt.receipt });
+  assert.deepEqual([custodyVerification.ref, custodyVerification.version, custodyVerification.receipt, custodyVerification.state,
+    custodyVerification.upstreamValidity], [ref, receipt.version, receipt.receipt, 'custody-verified', 'unknown']);
+  await expect(facts.getByText('Local custody verified for this version.', { exact:true })).toBeVisible();
+  await expect(upstreamUnknown).toBeVisible();
+  assert.deepEqual(effects, [qualificationPath, cataloguePath + '/receipt', custodyPath]);
+  assert.deepEqual(errors, []);
+  await context.close();
+  return { ...receipt, recipient, modelQualification, discoveryReceipt, custodyVerification, providerEvidenceDigests };
 }
 
 async function directoryOnboarding() {
@@ -318,33 +447,62 @@ async function directoryOnboarding() {
   await heading(owner.page, 'Your workspaces').waitFor();
   const refresh = async page => (await (await assertStatus(page, 'GET', directory, 200,
     () => button(page, 'Refresh directory').click())).json()).entries;
-  const ownerEntries = await refresh(owner.page);
-  assert.ok(ownerEntries.some(row => row.id === workspace && row.relation === 'active'));
+  const { observeOperationsEvaluation, expectOperationsEvaluationWithdrawn } = await import('./operations-evaluation-journey.mjs');
+  const operationsEvaluationDigests = await observeOperationsEvaluation(owner.page, origin, directoryMaterial.operationsEvaluation,
+    stage => { step = stage; });
+  step = 'refresh and verify the exact personal workspace membership';
+  const initialOwnerEntries = await refresh(owner.page);
+  assert.ok(initialOwnerEntries.some(row => row.id === workspace && row.relation === 'active'));
+  step = 'submit team workspace creation and receive its 201 receipt';
   const create = owner.page.getByRole('region', {name:'Create a team workspace'});
   await create.getByLabel('Workspace name').fill('Portal team qualification');
   const created = await assertStatus(owner.page, 'POST', '/api/v1/platform/workspaces/changes', 201,
     () => create.getByRole('button',{name:'Create workspace',exact:true}).click());
+  step = 'bind the team workspace receipt to the submitted operation and first revision';
   const createdTeam = await created.json();
   assert.equal(createdTeam.operation, created.request().postDataJSON().operation);
   assert.equal(createdTeam.revision, 1);
+  step = 'render the created team workspace identifier';
   await expect(create).toContainText(createdTeam.workspace);
-  assert.ok((await refresh(owner.page)).some(row => row.id === createdTeam.workspace &&
+  step = 'refresh the directory and verify the exact created team name and active membership';
+  const ownerEntries = await refresh(owner.page);
+  assert.ok(ownerEntries.some(row => row.id === createdTeam.workspace &&
     row.displayName === 'Portal team qualification' && row.relation === 'active'));
+  step = 'open the original workspace overview';
   await button(owner.page, workspace).click();
   await heading(owner.page, 'Workspace overview').waitFor();
-  step = 'read and verify the installed delegated workspace provider policy';
   const delegated='/api/v1/configuration/workspaces/'+workspace+'/providers/eligibility';
+  step = 'read the installed delegated workspace provider policy';
   const initial=await (await assertStatus(owner.page,'GET',delegated,200,()=>button(owner.page,'View provider policy').click())).json();
+  step = 'match the exact headless policy and verify initial inherited eligibility';
   assert.deepEqual(initial,directoryMaterial.cliWorkspacePolicy);
   assert.equal(initial.revision,0);assert.equal(initial.allowedProviderRefs,null);
   assert.ok(initial.eligibleProviderRefs.includes('offline-rehearsal'));
-  const restrictionPanel=owner.page.getByRole('region',{name:'Delegated provider eligibility'});
+  step = 'submit the explicit empty provider restriction and receive its 200 receipt';
+  const restrictionPanel=owner.page.getByRole('region',{name:'Delegated provider eligibility',exact:true});
   for(const provider of initial.eligibleProviderRefs)await restrictionPanel.getByLabel(provider,{exact:true}).uncheck();
-  const changed=await assertStatus(owner.page,'POST',delegated,200,()=>confirm(owner.page,'Save provider restriction'));
-  const workspaceRestriction=await changed.json();
-  assert.deepEqual(workspaceRestriction.allowedProviderRefs,[]);assert.equal(workspaceRestriction.revision,1);
-  assert.equal(workspaceRestriction.operation,changed.request().postDataJSON().operation);
-  await expect(restrictionPanel).toContainText('Effective providers: No providers. Policy revision 1.');
+  let policyReadStatus;
+  const observePolicyRead = response => {
+    if (response.url() === origin + delegated && response.request().method() === 'GET')
+      policyReadStatus = response.status();
+  };
+  owner.page.on('response', observePolicyRead);
+  let workspaceRestriction;
+  try {
+    const changed=await assertStatus(owner.page,'POST',delegated,200,()=>confirm(owner.page,'Save provider restriction'));
+    step = 'bind the provider restriction receipt to the exact empty selection and operation';
+    workspaceRestriction=await changed.json();
+    assert.deepEqual(workspaceRestriction.allowedProviderRefs,[]);assert.equal(workspaceRestriction.revision,1);
+    assert.equal(workspaceRestriction.operation,changed.request().postDataJSON().operation);
+    step = 'render the exact restricted workspace provider policy';
+    await expect(restrictionPanel).toContainText('Effective providers: No providers. Policy revision 1.').catch(error => {
+      step += ' (automatic policy GET status: ' + (policyReadStatus ?? 'response not observed') + ')';
+      throw error;
+    });
+  } finally {
+    owner.page.off('response', observePolicyRead);
+  }
+  step = 'verify an unrelated user has no workspace directory entries';
   await link(owner.page, 'Members & access').click();
   const outsiderSession = await signIn('outsider', 'user');
   const visitor = outsiderSession.page;
@@ -436,17 +594,49 @@ async function directoryOnboarding() {
   const {providers} = await providersResponse.json();
   assert.ok(providers.length > 0);
   for (const provider of providers) {
-    assert.deepEqual(Object.keys(provider).sort(), ['configuredModel','discoveryEnabled','enabled','funding','id','location','modelDiscovery']);
+    const fields = ['configuredModel','discoveryEnabled','enabled','funding','id','location','modelDiscovery'];
+    if (Object.hasOwn(provider, 'discoveryReceiptVersion')) {
+      assert.equal(provider.discoveryEnabled, true);
+      assert.equal(provider.discoveryReceiptVersion, 1);
+      fields.push('discoveryReceiptVersion');
+    }
+    assert.deepEqual(Object.keys(provider).sort(), fields.sort());
     await expect(visitor.getByRole('table',{name:'Registered providers'})).toContainText(provider.id);
   }
-  const metadataPath='/api/v1/platform/providers/offline-rehearsal/models';
-  const modelMetadata=await (await assertStatus(visitor,'POST',metadataPath,200,
-    ()=>button(visitor,'Discover models for offline-rehearsal').click())).json();
+  const discovery = providers.find(provider => provider.id === 'offline-rehearsal');
+  assert.equal(discovery.discoveryEnabled, true);
+  const versioned = discovery.discoveryReceiptVersion === 1;
+  const metadataPath='/api/v1/platform/providers/offline-rehearsal/models' + (versioned ? '/receipt' : '');
+  const metadataResponse=await assertStatus(visitor,'POST',metadataPath,200,
+    ()=>button(visitor,'Discover models for offline-rehearsal').click());
+  assert.equal(metadataResponse.request().postData(),null);
+  const modelMetadata=await metadataResponse.json();
   assert.equal(modelMetadata.provider,'offline-rehearsal');
   assert.equal(modelMetadata.hasMore,false);
   assert.equal(modelMetadata.models.length,1);
   assert.equal(modelMetadata.models[0].model,'deterministic-rehearsal-v1');
   assert.deepEqual(Object.keys(modelMetadata.models[0]).sort(),['id','model']);
+  const pageFields = ['provider','models','hasMore'];
+  if (versioned) {
+    assert.equal(modelMetadata.version,1);
+    assert.equal(modelMetadata.source,'registered-adapter');
+    assert.equal(modelMetadata.expiresAtUtc,null);
+    assert.equal(modelMetadata.sourceRevision,null);
+    const observed = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,7}))?(?:Z|\+00:00)$/.exec(modelMetadata.observedAtUtc);
+    assert.ok(observed && Number.isFinite(Date.parse(modelMetadata.observedAtUtc)));
+    const sha256 = async value => Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))).toString('hex');
+    const page = {provider:modelMetadata.provider,models:modelMetadata.models.map(({id,model})=>({id,model})),hasMore:modelMetadata.hasMore};
+    const pageHash = await sha256(JSON.stringify(page));
+    assert.equal(modelMetadata.pageSha256,pageHash);
+    const roundtrip = observed[1] + '.' + (observed[2] ?? '').padEnd(7,'0') + '+00:00';
+    assert.equal(modelMetadata.receipt,await sha256([
+      'model-discovery-v1',directoryMaterial.deployment,'registered-adapter','',roundtrip,'',pageHash
+    ].join('\n')));
+    const catalogue = visitor.getByRole('region',{name:'Model catalog for offline-rehearsal',exact:true});
+    await expect(catalogue.locator('code').filter({hasText:modelMetadata.receipt})).toBeVisible();
+    pageFields.push('version','source','observedAtUtc','expiresAtUtc','sourceRevision','pageSha256','receipt');
+  }
+  assert.deepEqual(Object.keys(modelMetadata).sort(),pageFields.sort());
   await expect(visitor.getByRole('table',{name:'Discovered models for offline-rehearsal'})).toContainText('deterministic-rehearsal-v1');
   assert.deepEqual(Object.keys(config).sort(), ['admissionEnabled','disabledProviders','dispatchEnabled','owner','publicationEnabled','restartRequired','revision']);
   assert.equal(config.owner,'deployment');
@@ -505,6 +695,16 @@ async function directoryOnboarding() {
   await expect(visitor.getByRole('region',{name:'Recent installation governance decisions'})).toHaveCount(0);
   await expect(safeguards).toHaveCount(0);
   await expect(inventory).toHaveCount(0);
+  step = 'same browser installation session hides the withdrawn operations panels';
+  await owner.page.bringToFront();
+  await assertStatus(owner.page, 'GET', capabilities, 200,
+    () => owner.page.evaluate(() => window.dispatchEvent(new Event('focus'))));
+  await link(owner.page, 'Switch workspace').click();
+  await expectOperationsEvaluationWithdrawn(owner.page);
+  await button(owner.page, workspace).click();
+  await heading(owner.page, 'Workspace overview').waitFor();
+  await link(owner.page, 'Members & access').click();
+  await visitor.bringToFront();
   await link(visitor,'User mode').click();
   step = 'invitation alters directory but engineering content requires acceptance';
   await owner.page.getByLabel('Verified principal ID').fill(outsider);
@@ -580,7 +780,7 @@ async function directoryOnboarding() {
   await expect(link(visitor, 'My work')).toHaveCount(0);
   assert.deepEqual(owner.errors, []);
   assert.deepEqual(outsiderSession.errors, []);
-  return { ownerEntries, createdTeam, workspaceRestriction, recipientDelegation, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation };
+  return { ownerEntries, createdTeam, workspaceRestriction, recipientDelegation, globalAccounts, auditRequests, modelMetadata, runtimeSamples:runtime.samples, ceilingOperation:receipt.operation, operationsEvaluationDigests };
 }
 
 async function personalBootstrap() {
@@ -684,6 +884,37 @@ async function engineeringGeneration() {
   assert.deepEqual(errors,[]);return staged;
 }
 
+async function engineeringRouting() {
+  step = 'read authoritative routing and named roles in the installed Admin';
+  const {page, errors} = await signIn('owner', 'admin');
+  const panel = page.getByRole('region', {name:'Engineering routing', exact:true});
+  const endpoint = '/api/v1/configuration/installation/routing/engineering';
+  const state = await (await assertStatus(page, 'GET', endpoint, 200, () => button(panel, 'Refresh routing').click())).json();
+  step = 'verify the installed preferred provider and named role bindings';
+  const preference = panel.locator('dl > div').filter({has:page.getByText('Preferred Provider', {exact:true})});
+  await expect(preference.locator('dd')).toHaveText(state.routeOrder.preferredProvider);
+  const roles = panel.getByRole('table', {name:'Running role bindings', exact:true});
+  for (const role of ['author', 'review']) {
+    const bindings = state.roleBindings.filter(binding => binding.role === role);
+    assert.equal(bindings.length, 1);
+    const row = roles.getByRole('row').filter({has:page.getByRole('cell', {name:role, exact:true})});
+    await expect(row.getByRole('cell').nth(1)).toHaveText(bindings[0].provider);
+  }
+  assert.deepEqual(errors, []);
+  if (journey === 'engineering-routing-restored') return state;
+  step = 'select the exact approved routing variant in Admin';
+  const target = journey === 'engineering-routing-declare' ? generationMaterial.alternate : generationMaterial.primary;
+  assert.deepEqual(state.choices.map(choice => choice.generation), [target]);
+  await panel.getByRole('combobox', { name:'Approved routing variant', exact:true }).selectOption(target);
+  step = 'submit and read the approved routing declaration';
+  const receipt = await (await assertStatus(page, 'POST', endpoint + '/declare', 201,
+    () => confirm(page, 'Declare routing variant'))).json();
+  step = 'show activation after the exact routing declaration';
+  await button(panel, 'Activate routing variant').waitFor();
+  assert.deepEqual(errors, []);
+  return journey === 'engineering-routing-declare' ? receipt : {running:state, declaration:receipt};
+}
+
 async function terminalReceipt() {
   step = 'resolve the exact held execution receipt in Admin';
   const personal= integrated ? await signIn('owner','user','runs/'+task+'/'+recovery.job) : null;
@@ -719,6 +950,72 @@ async function terminalReceipt() {
   return { version, state:result.state };
 }
 
+async function fundingAllocations() {
+  step = 'read enrolled metered allocations in Admin';
+  const { first, second } = fundingMaterial;
+  const { page, errors } = await signIn('owner', 'admin');
+  const panel = page.getByRole('region', {name:'Workspace funding allocations', exact:true});
+  const table = panel.getByRole('table', {name:'Current workspace allocations in USD', exact:true});
+  const path = '/api/v1/configuration/installation/funding/metered';
+  const balances = workspace => table.getByRole('row').filter({
+    has:page.locator('code').filter({hasText:new RegExp('^' + workspace + '$')})
+  });
+  const submit = async () => {
+    const response = await assertStatus(page, 'POST', path, 201, () => confirm(page, 'Apply funding allocation'));
+    return {command:response.request().postDataJSON(), receipt:await response.json()};
+  };
+  const checkRow = async (workspace, ceiling, held) => {
+    const row = balances(workspace);
+    await expect(row.getByRole('cell').nth(1)).toHaveText(ceiling);
+    await expect(row.getByRole('cell').nth(2)).toHaveText('0');
+    await expect(row.getByRole('cell').nth(3)).toHaveText(held);
+  };
+
+  if (journey === 'funding-create') {
+    step = 'create the first exact enrolled allocation';
+    await panel.getByLabel('Destination workspace').selectOption(first);
+    await panel.getByLabel('Amount in USD').fill('60');
+    const source = await submit();
+    step = 'verify the first committed workspace allocation row';
+    await checkRow(first, '60', '0');
+    step = 'create the second enrolled allocation from the updated version';
+    await panel.getByLabel('Destination workspace').selectOption(second);
+    await panel.getByLabel('Amount in USD').fill('30');
+    const destination = await submit();
+    step = 'verify the second committed workspace allocation row';
+    await checkRow(second, '30', '0');
+    assert.deepEqual(errors, []);
+    return [source, destination];
+  }
+  await checkRow(first, '60', '55');
+  await checkRow(second, '30', '0');
+  if (journey === 'funding-restarted') {
+    step = 'read restored caps and retained holds after restart';
+    assert.deepEqual(errors, []);
+    return await Promise.all([first, second].map(async workspace => {
+      const cells = balances(workspace).getByRole('cell');
+      await expect(cells).toHaveCount(4);
+      return [await cells.first().locator('code').textContent(),
+        ...await Promise.all([1, 2, 3].map(index => cells.nth(index).textContent()))];
+    }));
+  }
+  step = 'transfer exact USD without reducing established held exposure';
+  await panel.getByLabel('Allocation action').selectOption('transfer');
+  await panel.getByLabel('Source workspace').selectOption(first);
+  await panel.getByLabel('Destination workspace').selectOption(second);
+  await panel.getByLabel('Amount in USD').fill('1.125001');
+  const moved = await submit();
+  await checkRow(first, '58.874999', '55');
+  await checkRow(second, '31.125001', '0');
+  step = 'reverse the exact latest transfer with retained exposure';
+  await panel.getByLabel('Allocation action').selectOption('reverse');
+  const reversed = await submit();
+  await checkRow(first, '60', '55');
+  await checkRow(second, '30', '0');
+  assert.deepEqual(errors, []);
+  return [moved, reversed];
+}
+
 const stop = async () => {
   await browser?.close().catch(() => undefined);
   process.exit(130);
@@ -729,6 +1026,13 @@ process.once('SIGTERM', stop);
 try {
   browser = await chromium.launch({ args:['--ignore-certificate-errors-spki-list=' + spki], timeout:15_000 });
   const journeys = { workflow, team, credentials:credentialReferences, 'billing-recovery':terminalReceipt, publication:workflow, recovery:terminalReceipt, directory:directoryOnboarding, bootstrap:personalBootstrap, 'managed-stage':managedLifecycle, 'managed-loaded':managedLifecycle, 'engineering-execution-declare':executionProfile, 'engineering-execution-loaded':executionProfile, 'engineering-stage':engineeringGeneration, 'engineering-loaded':engineeringGeneration, 'engineering-restored':engineeringGeneration };
+  journeys['personal-evidence'] = async () => {
+    step = 'same-run personal incident and separately reconciled receipt';
+    const { inspectPersonalEvidence } = await import('./personal-incident-journey.mjs');
+    return inspectPersonalEvidence({ signIn, assertStatus, button, expect, assert, workspace, task, recovery });
+  };
+  for (const phase of ['create', 'transfer', 'restarted']) journeys['funding-' + phase] = fundingAllocations;
+  for (const phase of ['declare', 'reverse', 'restored']) journeys['engineering-routing-' + phase] = engineeringRouting;
   step = 'journey selection';
   assert.ok(Object.hasOwn(journeys, journey));
   const result = await journeys[journey]();

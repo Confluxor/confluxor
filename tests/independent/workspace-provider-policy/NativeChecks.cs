@@ -69,8 +69,11 @@ internal static class NativeChecks
         check(replay is { Status: 200, Policy.Revision: 1 } && replay.Policy.Operation == operation &&
             replay.Policy.AllowedProviderRefs.SequenceEqual(["primary"]), "exact retry returns prior receipt after another revision");
         var assertions = 0;
-        check((await Set(Guid.NewGuid(), 2, ["primary"], () => ++assertions == 1)).Status == 404 &&
+        var refusedProviderOperation = Guid.NewGuid();
+        check((await Set(refusedProviderOperation, 2, ["primary"], () => ++assertions == 1)).Status == 404 &&
             (await Read(store, workspace, delegated)).Policy?.Revision == 2, "effect-time identity withdrawal rolls back the appended revision");
+        await NativeGovernanceChecks.RunAsync(store, identity.Test, port, password, workspace, owner, delegated,
+            deployment, revision, grant, refusedProviderOperation, check);
         await using var newConnection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
         var reopened = new PostgreSqlOrchestrationPersistence(newConnection);
         check(await Read(reopened, workspace, delegated) is { Status: 200, Policy.Revision: 2 } &&

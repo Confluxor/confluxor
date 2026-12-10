@@ -94,7 +94,8 @@ class InstalledQueue(fixture.InstalledEngineeringWorker):
 
         def observation():
             status, raw = self.fetch("GET", ROUTE, self.jwt("owner"))
-            self.assertEqual(200, status)
+            if status != 200:
+                raise self.http_failure("installation-queue", 200, status)
             body = json.loads(raw)
             self.assertEqual({"version", "observedAtUtc", "ready", "capacity", "queuedChecks", "completedChecks"}, set(body))
             self.assertEqual((1, True, 2), (body["version"], body["ready"], body["capacity"]))

@@ -28,7 +28,10 @@ class AdapterRefusals(installed.InstalledEngineeringWorker):
             rows = self.sql("orchestrix_test", f"""SELECT governance::text FROM observability.governance_archive
                 WHERE job_id='{job}' AND kind='security-decision' AND governance->>'rule'='17'""").stdout
             (decision,) = map(json.loads, rows.splitlines())
-            self.assertEqual((self.owner, adapter, outcome), (decision["actor"], decision["adapter"], decision["outcome"]))
+            if (self.owner, adapter, outcome) != (decision["actor"], decision["adapter"], decision["outcome"]):
+                raise self.comparison_failure("adapter-refusal", actorMatches=self.owner == decision["actor"],
+                    expectedAdapter=adapter, observedAdapter=decision["adapter"],
+                    expectedOutcome=outcome, observedOutcome=decision["outcome"])
             uuid.UUID(decision["request"])
             self.assertEqual("0", self.sql("orchestrix_test", f"""SELECT count(*)
                 FROM orchestration.scheduled_jobs WHERE job_id='{job}'""").stdout.strip())

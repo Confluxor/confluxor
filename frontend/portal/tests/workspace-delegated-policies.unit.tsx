@@ -87,3 +87,35 @@ it('clears the delegated evidence when the target changes and rejects a mismatch
   await screen.findByRole('alert');
   expect(screen.queryByText('Opened')).toBeNull();
 });
+
+it('retries a withdrawal with the same operation when the returned grant revision is stale', async () => {
+  const initial = { workspace, principal: recipient, rule, revision: 7, policyVersion: 2, policyDigest,
+    grantRevision: grant, state: 'active', expiresAtUtc: timestamp, operation: null };
+  const commands: { operation: string; state: string; expectedRevision: number; expiresAtUtc: string | null }[] = [];
+  let committed: object = initial;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    if (init?.method !== 'POST') return answer(committed);
+    const command = JSON.parse(String(init.body));
+    commands.push(command);
+    committed = { ...initial, operation: command.operation, revision: 8, state: 'withdrawn', expiresAtUtc: null };
+    return answer(commands.length === 1 ? { ...committed, grantRevision: 'd'.repeat(64) } : committed);
+  });
+  show(true);
+  fireEvent.change(screen.getByLabelText('Recipient principal ID'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Rule ID', { exact: true }), { target: { value: rule } });
+  fireEvent.click(screen.getByRole('button', { name: 'Load governance delegation' }));
+  async function withdraw() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw governance evidence read' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }));
+  }
+  await withdraw();
+  await screen.findByRole('alert');
+  expect(screen.queryByText('withdrawn')).toBeNull();
+  await withdraw();
+  await screen.findByText('withdrawn');
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toMatchObject({ state: 'withdrawn', expectedRevision: 7, expectedGrantRevision: grant,
+    policyDigest, policyVersion: 2, expiresAtUtc: null });
+  expect(commands[1]).toEqual(commands[0]);
+  expect(screen.queryByRole('button', { name: 'Withdraw governance evidence read' })).toBeNull();
+});

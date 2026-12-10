@@ -23,7 +23,9 @@ internal static class NativeCheckouts
                 Options(PostgreSqlConnectionPurpose.TestMigration, identity.Test.Migrator), password);
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
             var applied = await runner.RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-            if (applied.Error != MigrationError.None || applied.Committed.Length != 12)
+            var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 35)
+                .Select(id => (long)id);
+            if (applied.Error != MigrationError.None || !applied.Committed.Select(row => row.Id).SequenceEqual(expected))
                 throw new InvalidOperationException("Fixture migration failed.");
 
             await using var source = new PostgreSqlConnectionSource(

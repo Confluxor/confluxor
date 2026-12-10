@@ -24,7 +24,7 @@ foreach (var lineage in new[] { PostgreSqlMigrationLineage.Legacy, PostgreSqlMig
     var migrated = await new MigrationRunner(catalog).RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
     if (migrated.Error != MigrationError.None ||
         !migrated.Committed.Select(row => row.Id).SequenceEqual(
-            Enumerable.Range(lineage == PostgreSqlMigrationLineage.PortableV1 ? 1001 : 1, 18).Select(i => (long)i)))
+            Enumerable.Range(lineage == PostgreSqlMigrationLineage.PortableV1 ? 1001 : 1, 35).Select(i => (long)i)))
         throw new InvalidOperationException("Fixture did not reach the required migration boundary.");
 
     await using var pool = new PostgreSqlConnectionSource(

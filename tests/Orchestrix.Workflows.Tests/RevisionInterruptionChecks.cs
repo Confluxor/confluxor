@@ -124,7 +124,7 @@ internal static class RevisionInterruptionChecks
         public Task<string?> ReadAsync(Guid dispatch, CancellationToken ct) => inner.ReadAsync(dispatch, ct);
     }
 
-    private sealed class InterruptedCommit(FixtureStore inner, Func<ScheduledJob, bool> select, Boundary boundary) : IAtomicSchedulingStorage
+    private sealed class InterruptedCommit(FixtureStore inner, Func<ScheduledJob, bool> select, Boundary boundary) : IAtomicSchedulingStorage, IDispatchHandoffStorage
     {
         public async Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken ct)
         {
@@ -134,6 +134,10 @@ internal static class RevisionInterruptionChecks
                 throw new Interrupted();
             return result;
         }
+
+        public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+            Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+            inner.BeginDispatchHandoffAsync(lease, dispatch, begin, token);
 
         public Task<SchedulingSnapshot> ReadAsync(CancellationToken ct) => inner.ReadAsync(ct);
     }

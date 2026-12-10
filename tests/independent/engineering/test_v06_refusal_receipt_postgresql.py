@@ -39,8 +39,10 @@ class RefusalAndReceipt(installed.InstalledEngineeringWorker):
         self.sql(db, f"""ALTER TABLE observability.governance_archive ADD CONSTRAINT {constraint}
             CHECK (job_id <> '{run}' OR kind <> 'settlement')""")
         try:
-            self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer",
-                {"version": question["version"], "scope": question["scope"], "values": {"acceptance": "regression"}})[0])
+            status, _ = self.api("POST", f"/api/v1/runs/{run}/clarification/answer",
+                {"version": question["version"], "scope": question["scope"], "values": {"acceptance": "regression"}})
+            if status != 204:
+                raise self.http_failure("clarification-answer", 204, status)
             deadline = time.monotonic() + 35
             while time.monotonic() < deadline:
                 receipt = self.sql(db, f"""SELECT j.dispatch_id FROM orchestration.scheduled_jobs j
@@ -74,8 +76,24 @@ class RefusalAndReceipt(installed.InstalledEngineeringWorker):
                          tuple(completion[field] for field in ("actor", "rule", "outcome", "before", "after")))
         requests = self.sql(db, f"""SELECT count(*) FROM observability.governance_archive
             WHERE kind='security-decision' AND governance->>'request'='{completion["request"]}'
-              AND governance->>'actor'='{self.admin}' AND governance->>'outcome'='1'""")
+              AND governance->>'actor'='{self.admin}' AND governance->>'outcome'='1'
+              AND governance->>'rule'='13' AND governance->>'after'='2'
+              AND governance->>'recipient' IS NULL AND job_id='{run}'""")
         self.assertEqual("1", requests.stdout.strip())
+        # Response bytes can reach the client before the final handoff event commits.
+        deadline = time.monotonic() + 5
+        while True:
+            handoff = self.sql(db, f"""SELECT governance->>'outcome' FROM observability.governance_archive
+                WHERE kind='security-decision' AND governance->>'request'='{completion["request"]}'
+                  AND governance->>'actor'='{self.admin}' AND governance->>'recipient'='{self.admin}'
+                  AND governance->>'rule'='13' ORDER BY governance->>'outcome'""").stdout.splitlines()
+            if handoff == ["1", "4", "5"] or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        self.assertIn("4", handoff, "The initial response decision must record uncertainty.")
+        self.assertIn("1", handoff, "The scoped response must record recipient authorization.")
+        self.assertIn("5", handoff, "The completed response must record the handoff outcome.")
+        self.assertEqual(["1", "4", "5"], handoff)
         self.assertEqual(200, self.api("POST", reconcile, subject="admin")[0])
         self.assertEqual("1", self.sql(db, f"""SELECT count(*) FROM observability.governance_archive
             WHERE kind='settlement' AND job_id='{run}'""").stdout.strip())

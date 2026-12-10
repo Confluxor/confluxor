@@ -36,12 +36,13 @@ def generate(root, name):
     certificate, key, leaf, leaf_key, request = (root / (name + suffix) for suffix in
                                                 ("-ca.pem", "-ca.key", "-leaf.pem", "-leaf.key", ".csr"))
     extensions = root / "extensions"
-    extensions.write_text("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+    extensions.write_text("authorityKeyIdentifier=keyid,issuer\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
     openssl = shutil.which("openssl")
     assert openssl
     calls = [
         ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", certificate,
-         "-days", "2", "-subj", "/CN=" + name, "-addext", "basicConstraints=critical,CA:TRUE"],
+         "-days", "2", "-subj", "/CN=" + name, "-addext", "basicConstraints=critical,CA:TRUE",
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash"],
         ["req", "-newkey", "rsa:2048", "-nodes", "-keyout", leaf_key, "-out", request, "-subj", "/CN=fixture"],
         ["x509", "-req", "-in", request, "-CA", certificate, "-CAkey", key, "-set_serial", "1",
          "-days", "2", "-extfile", extensions, "-out", leaf],

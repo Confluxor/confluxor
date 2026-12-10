@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Orchestrix.Core;
 using Orchestrix.Core.Context;
 using Orchestrix.Core.Observability;
+using Orchestrix.Core.Persistence;
 using Orchestrix.Core.Scheduling;
 using Orchestrix.Core.Workflows;
 using Orchestrix.Persistence.PostgreSql;
@@ -89,7 +90,11 @@ async Task<(Guid Job, StepInputScope Scope, long Version)> PrepareQuestion(strin
 {
     var input = new StepInputScope(scope, Guid.NewGuid().ToString("D"), "question-revision");
     var job = Guid.NewGuid();
-    var work = new ScheduledWork(job, provider, input.Task, null, "fixture-read", input.Revision, ExecutionFunding.Local, [], DateTimeOffset.UtcNow);
+    var now = DateTimeOffset.UtcNow;
+    if (raw is PostgreSqlOrchestrationPersistence relational &&
+        await relational.RegisterTaskAsync(new(input.Task, null, now), ct) != PersistenceWriteResult.Applied)
+        throw new InvalidDataException("Fixture task registration failed.");
+    var work = new ScheduledWork(job, provider, input.Task, null, "fixture-read", input.Revision, ExecutionFunding.Local, [], now);
     var definition = new StepInputDefinition(1, "question-policy", "investigate", WorkflowMode.Analyze,
         [WorkflowBoundary.Enqueue, WorkflowBoundary.Resume],
         [new("approve", privateQuestion, TimeSpan.FromHours(1), [new(ContextOrigin.OwnerDecision, "question-answer")], ["yes"])]);

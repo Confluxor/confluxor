@@ -35,8 +35,9 @@ const inspect = rawLiteral(boundary, 'internal static string Schema')
 // Prepare the SQL exercised by the production adapter, including its positional parameter types.
 const adapter = readFileSync('src/Orchestrix.Persistence.PostgreSql/PostgreSqlOperationalEvents.cs', 'utf8');
 const statements = [...adapter.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(m => m[1].trim());
-function statement(prefix) {
-    const matches = statements.filter(sql => sql.startsWith(prefix));
+function statement(prefix, parameterCount) {
+    const matches = statements.filter(sql => sql.startsWith(prefix) && (parameterCount === undefined ||
+        Math.max(...[...sql.matchAll(/\$(\d+)\b/g)].map(match => Number(match[1]))) === parameterCount));
     assert.equal(matches.length, 1, 'Ambiguous or missing adapter statement ' + prefix);
     return matches[0];
 }
@@ -47,7 +48,7 @@ async function deliverySql(db) {
     const cases = [
         ['allocate', 'uuid,bigint', 'INSERT INTO observability.operational_streams'],
         ['append', 'uuid,bigint,text,uuid,uuid,uuid,bigint,uuid,uuid,bigint,int,int,timestamptz,text,text,numeric,numeric,numeric',
-            'INSERT INTO observability.operational_events'],
+            'INSERT INTO observability.operational_events', 18],
         ['caught_up', 'uuid,uuid', 'SELECT c.cursor_value, c.expired'],
         ['register_consumer', 'uuid,uuid', 'INSERT INTO observability.operational_consumers'],
         ['lock_consumer', 'uuid,uuid', 'SELECT cursor_value, expired'],
@@ -56,7 +57,8 @@ async function deliverySql(db) {
         ['acknowledge', 'uuid,uuid,bigint,bigint', 'UPDATE observability.operational_consumers SET cursor_value='],
         ['prune', 'timestamptz,int', 'WITH candidate AS']
     ];
-    for (const [name, types, prefix] of cases) await db.exec('PREPARE ' + name + '(' + types + ') AS ' + statement(prefix));
+    for (const [name, types, prefix, parameterCount] of cases)
+        await db.exec('PREPARE ' + name + '(' + types + ') AS ' + statement(prefix, parameterCount));
     const scope = "'" + workspace + "'";
     const key = scope + ",'" + destination + "'";
     const exec = async (name, values) => (await db.exec('EXECUTE ' + name + '(' + values + ')'))[0];
@@ -240,7 +242,7 @@ async function healthAndReviewSql(db) {
 }
 
 const stages = readdirSync(directory + '/Sql').filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 16);
+assert.equal(stages.length, 35);
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;
@@ -248,13 +250,55 @@ try {
     await db.exec("CREATE ROLE fixture_runtime; SET orchestrix.runtime_role='fixture_runtime'; REVOKE ALL ON SCHEMA public FROM PUBLIC;");
     await db.exec(bootstrap);
     async function inspectStage(migrations) {
-        const parameters = ['postgres','fixture_runtime',true,...stages.map((_, index) => index < migrations)];
-        return Object.values((await db.query(inspect, parameters)).rows[0])[0];
+        const parameters = ['postgres','fixture_runtime',true,...stages.slice(0,19).map((_, index) => index < migrations)];
+        const stageObjects = await db.query(`SELECT (to_regclass('orchestration.personal_workspace') IS NOT NULL) = $1
+               AND (to_regclass('orchestration.membership_directory_by_principal') IS NOT NULL) = $2
+               AND (to_regclass('orchestration.installation_stop_policy') IS NOT NULL) = $3
+               AND (to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL) = $4
+               AND (to_regclass('orchestration.engineering_generation') IS NOT NULL) = $5
+               AND (to_regclass('accounting.global_funding_ceilings') IS NOT NULL) = $6
+               AND (to_regclass('accounting.funding_wake_progress') IS NOT NULL) = $7
+               AND (to_regclass('orchestration.workspace_name_events') IS NOT NULL) = $8
+               AND (to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL) = $9
+               AND (to_regclass('orchestration.team_workspace_creation') IS NOT NULL) = $10
+               AND (to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL) = $11
+               AND (to_regclass('orchestration.telemetry_profiles') IS NOT NULL) = $12
+               AND (to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL) = $13
+               AND (to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL) = $13`, [migrations >= 20, migrations >= 21, migrations >= 22, migrations >= 23, migrations >= 24, migrations >= 25, migrations >= 26, migrations >= 27, migrations >= 29, migrations >= 30, migrations >= 31, migrations >= 32, migrations >= 33]);
+        const personalIndexes = await db.query(`SELECT (to_regclass('observability.personal_governance_actor_seek') IS NOT NULL)=$1
+               AND (to_regclass('observability.personal_governance_request_head') IS NOT NULL)=$1`, [migrations >= 28]);
+        const allocationStage = await db.query(`SELECT (to_regclass('accounting.funding_allocation_events') IS NOT NULL) = $1
+               AND (to_regclass('accounting.funding_allocation_positions') IS NOT NULL) = $1`, [migrations >= 34]);
+        const securityStage = await db.query(`SELECT (SELECT count(*) FROM pg_constraint c
+                WHERE c.conrelid IN (to_regclass('observability.operational_events'), to_regclass('observability.governance_archive'))
+                  AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
+                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))') = CASE WHEN $1 THEN 2 ELSE 0 END`, [migrations >= 35]);
+        return Object.values(stageObjects.rows[0])[0] === true && Object.values(personalIndexes.rows[0])[0] === true && Object.values(allocationStage.rows[0])[0] === true && Object.values(securityStage.rows[0])[0] === true &&
+            Object.values((await db.query(inspect, parameters)).rows[0])[0];
     }
+    const securityStream = 'ee000000-0000-4000-a000-000000000013';
+    const securityRow = `INSERT INTO observability.operational_events
+        (workspace_id,sequence,schema_version,kind,state,source_id,observed_at)
+        VALUES($1,$2,1,'security-decision',$3,$4,now())`;
     const historicalAccount = 'fefaffd2-e55d-4bc5-916e-f272aa1dccdb';
     for (let i = 0; i <= stages.length; i++) {
         if (i > 0) await db.exec(readFileSync(directory + '/Sql/' + stages[i - 1], 'utf8'));
         assert.equal(await inspectStage(i), true, 'Portable boundary rejected stage ' + i);
+        if (i === 19 || i === 34) {
+            // Retain the V05 rejection and verify it still holds immediately before 1035.
+            await db.exec('BEGIN; SET LOCAL ROLE fixture_runtime;');
+            try {
+                await db.query('INSERT INTO observability.operational_streams VALUES($1,2)', [securityStream]);
+                await db.query(securityRow,[securityStream,1,7,null]);
+                for (const [kind,source] of [[0,null],[13,null],[7,securityStream],[null,null]]) {
+                    await db.exec('SAVEPOINT rejected_security_row');
+                    await assert.rejects(db.query(securityRow,[securityStream,2,kind,source]), e => e.code === '23514');
+                    await db.exec('ROLLBACK TO SAVEPOINT rejected_security_row; RELEASE SAVEPOINT rejected_security_row');
+                }
+            } finally {
+                await db.exec('ROLLBACK');
+            }
+        }
         if (i === 10) {
             // Insert at the exact V03 schema version to exercise a populated additive upgrade.
             await db.query(`INSERT INTO accounting.capacity_accounts
@@ -268,31 +312,27 @@ try {
     assert.equal(Number(historical.reserved), 1.50);
     assert.equal((await db.query('SELECT count(*) FROM observability.operational_events')).rows[0].count, 0);
     await db.exec('ALTER INDEX orchestration.scheduled_jobs_work_reference RENAME TO fixture_saved_index');
-    assert.equal(await inspectStage(16), false, 'Missing stage index accepted');
+    assert.equal(await inspectStage(35), false, 'Missing stage index accepted');
     await db.exec('CREATE UNIQUE INDEX scheduled_jobs_work_reference ON orchestration.scheduled_jobs(work_reference)');
-    assert.equal(await inspectStage(16), false, 'Unique replacement stage index accepted');
+    assert.equal(await inspectStage(35), false, 'Unique replacement stage index accepted');
     await db.exec('DROP INDEX orchestration.scheduled_jobs_work_reference; ALTER INDEX orchestration.fixture_saved_index RENAME TO scheduled_jobs_work_reference');
-    assert.equal(await inspectStage(16), true, 'Restored stage index rejected');
+    assert.equal(await inspectStage(35), true, 'Restored stage index rejected');
     await db.exec('ALTER INDEX orchestration.clarification_fallback_from RENAME TO fixture_fallback');
-    assert.equal(await inspectStage(16), false, 'Missing fallback index accepted');
+    assert.equal(await inspectStage(35), false, 'Missing fallback index accepted');
     await db.exec("CREATE INDEX clarification_fallback_from ON orchestration.clarification_events ((payload->>'Other'))");
-    assert.equal(await inspectStage(16), false, 'Wrong fallback expression accepted');
+    assert.equal(await inspectStage(35), false, 'Wrong fallback expression accepted');
     await db.exec('DROP INDEX orchestration.clarification_fallback_from; ALTER INDEX orchestration.fixture_fallback RENAME TO clarification_fallback_from');
-    assert.equal(await inspectStage(16), true, 'Restored fallback index rejected');
+    assert.equal(await inspectStage(35), true, 'Restored fallback index rejected');
     await db.exec('GRANT UPDATE ON observability.operational_events TO fixture_runtime');
-    assert.equal(await inspectStage(16), false, 'Unauthorised update grant accepted');
+    assert.equal(await inspectStage(35), false, 'Unauthorised update grant accepted');
     await db.exec('REVOKE UPDATE ON observability.operational_events FROM fixture_runtime; SET ROLE fixture_runtime;');
     await db.exec(readFileSync('tests/independent/persistence/v04_operational_schema.sql','utf8'));
-    // Runtime can append only the classified V05 vocabulary. Scope and payload restrictions
-    // hold for both new installations and the populated progressive upgrade above.
-    const securityStream = 'ee000000-0000-4000-a000-000000000013';
+    // The latest vocabulary adds AuthorityAllowed while retaining all other V05 row restrictions.
     await db.query('INSERT INTO observability.operational_streams VALUES($1,2)', [securityStream]);
-    const securityRow = `INSERT INTO observability.operational_events
-        (workspace_id,sequence,schema_version,kind,state,source_id,observed_at)
-        VALUES($1,$2,1,'security-decision',$3,$4,now())`;
     await db.query(securityRow,[securityStream,1,7,null]);
-    for (const [kind,source] of [[0,null],[13,null],[7,securityStream],[null,null]])
+    for (const [kind,source] of [[0,null],[14,null],[7,securityStream],[13,securityStream],[null,null]])
         await assert.rejects(db.query(securityRow,[securityStream,2,kind,source]), e => e.code === '23514');
+    await db.query(securityRow,[securityStream,2,13,null]);
     if (process.argv[3]) {
         // Pipe the real Core settlement replay and adapter decision into the production append and
         // paged read SQL. The independently selected parent/task/workspace are the query inputs.
@@ -300,7 +340,7 @@ try {
         await db.exec('BEGIN');
         try {
             await db.query(statement('INSERT INTO observability.operational_streams'), [row.workspace, 1]);
-            await db.query(statement('INSERT INTO observability.operational_events'), [row.workspace,1,row.kind,
+            await db.query(statement('INSERT INTO observability.operational_events', 18), [row.workspace,1,row.kind,
                 row.task,row.eventRun,row.eventJob,1,null,null,null,row.state,null,row.recorded,null,null,null,null,null]);
             const page = statement('SELECT sequence,schema_version');
             // Parameter types match the typed Npgsql command, including its three nullable filters.
@@ -325,7 +365,7 @@ try {
     await healthAndReviewSql(db);
     await checkOperationalQuerySql(db);
     await measureOutboxSql(db);
-    console.log('SQL-only PostgreSQL ' + version + ' passed 17 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
+    console.log('SQL-only PostgreSQL ' + version + ' passed 36 migration boundary states, privilege drift rejection and runtime schema, replay, acknowledgement, expiry, scheduler health, review bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.');
 } finally {
     await db.close();
 }

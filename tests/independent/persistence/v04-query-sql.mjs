@@ -26,7 +26,14 @@ export async function checkOperationalQuerySql(db) {
     const list = source.match(/OperationalRelations = \[([\s\S]*?)\];/);
     assert.ok(list);
     const tables = [...list[1].matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map(match=>match[1]);
-    assert.equal(tables.length,11);
+    assert.deepEqual(tables, [
+        'accounting.capacity_accounts', 'accounting.global_funding_ceilings',
+        'orchestration.scheduled_jobs', 'accounting.resource_reservations',
+        'accounting.settlement_events', 'orchestration.clarification_events',
+        'orchestration.workspace_membership_events', 'orchestration.work_sources',
+        'accounting.member_credit_events', 'orchestration.draft_publication_events',
+        'orchestration.draft_publication_intents', 'orchestration.tasks'
+    ]);
     const union=tables.map(table=>'SELECT 1 FROM '+table).join(' UNION ALL ');
     const countTemplate=source.match(/db\.ScalarAsync\(\$"(SELECT count\(\*\) FROM [^"]+)"/)[1];
     const sizeTemplate=source.match(/db\.ScalarAsync\(\$"(SELECT coalesce\(sum\(octet_length[^"]+)"/)[1];

@@ -2,6 +2,8 @@
 #:sdk Microsoft.NET.Sdk.Web
 #:property PublishAot=false
 #:include ../../../src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs
+#:include ../../../src/Orchestrix.Worker/Management/WorkspaceResponse.cs
+#:include ../../../src/Orchestrix.Worker/Management/BoundedResponseHandoff.cs
 #:project ../../../src/Orchestrix.Worker/Orchestrix.Worker.csproj
 #:include ../../../tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs
 
@@ -48,9 +50,9 @@ try
     var candidateRef = "refs/orchestrix/candidates/" + run.ToString("N");
     Git("--git-dir", mirror, "fetch", "-q", working, "HEAD:" + candidateRef);
 
-    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }));
+    Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded().Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 }));
     Check(Orchestrix.Persistence.PostgreSql.Migrations.MigrationCatalog.LoadEmbedded(
-        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(11).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018 }));
+        Orchestrix.Persistence.PostgreSql.PostgreSqlMigrationLineage.PortableV1).Migrations.TakeLast(28).Select(m => m.Id).SequenceEqual(new long[] { 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035 }));
     var store = new FixtureStore();
     var scheduler = new DurableScheduling(store);
     var workspace = Guid.NewGuid();
@@ -275,22 +277,77 @@ sealed class FixtureEstimate : IEngineeringWorkflowEstimate
     public MemberUsageQuote? Find(ScheduledWork work) => Quote;
 }
 
-sealed class FixtureStore : IAtomicSchedulingStorage
+sealed class FixtureStore : IAtomicSchedulingStorage, IEngineeringPresentationReader, IWorkspaceResponseDelivery
 {
+    private readonly SemaphoreSlim authority = new(1);
+    private readonly List<(Guid Request, Guid Actor, string Digest, string Outcome)> disclosures = [];
     public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     public SchedulingSnapshot Snapshot { get; set; } = SchedulingSnapshot.Empty;
-    public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+    public async Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
     {
-        token.ThrowIfCancellationRequested();
-        lock (this)
+        await authority.WaitAsync(token);
+        try
         {
             var transaction = new SchedulingTransaction(Snapshot, Now);
             var result = transition(transaction);
             Snapshot = transaction.Snapshot;
-            return Task.FromResult(result);
+            return result;
         }
+        finally { authority.Release(); }
     }
+
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(Snapshot);
+
+    private EngineeringPresentationRows? Presentation(Guid workspace, Guid task, Guid actor, Guid run, EngineeringPresentationKind kind)
+    {
+        var transaction = new SchedulingTransaction(Snapshot, Now);
+        var current = transaction.ResolveBacklogAuthority(workspace, task, actor);
+        var job = Snapshot.Jobs.SingleOrDefault(item => item.Work.Id == run);
+        var checkpoint = Snapshot.Clarifications.LastOrDefault(item => item.JobId == run);
+        var receipts = Snapshot.Settlements.Where(item => item.Evidence.JobId == run && item.Evidence.TerminalConfirmed &&
+            item.Evidence.EvidenceReference.StartsWith("t04-candidate:", StringComparison.Ordinal)).Take(2).ToArray();
+        if (kind is not (EngineeringPresentationKind.Candidate or EngineeringPresentationKind.PublicationManifest or EngineeringPresentationKind.Review) ||
+            receipts.Length != 1 || job == null || current == null) return null;
+        var source = Snapshot.WorkSources.SingleOrDefault(item => item.Registration.Key == transaction.ReadBacklogItem(workspace,actor,task)?.Source);
+        if (source?.Checkpoint.FreshUntil is not { } expiry || expiry <= Now) return null;
+        var binding = EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,job.Version,current,job,checkpoint,
+            transaction.FindMembership(workspace,actor),receipts[0].Evidence.EvidenceReference,Now,expiry);
+        return binding == null ? null : new(binding,current,Snapshot);
+    }
+
+    public async Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid workspace, Guid task, Guid actor, Guid run,
+        EngineeringPresentationKind kind, CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try { return Presentation(workspace,task,actor,run,kind); }
+        finally { authority.Release(); }
+    }
+
+    public async Task<SchedulingStatus> DeliverCheckedResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> bytes,
+        Func<bool> currentIdentity, Func<Func<bool>,CancellationToken,Task> write, CancellationToken token)
+    {
+        await authority.WaitAsync(token);
+        try
+        {
+            var request = Guid.NewGuid();
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.Span));
+            void Record(string outcome) => disclosures.Add((request,actor,digest,outcome));
+            Record("Unconfirmed");
+            bool Current() => currentIdentity() && projection is WorkspaceProjection.EngineeringRead read &&
+                Presentation(read.Binding.Workspace,read.Binding.TaskId,actor,read.Binding.Run,read.Binding.Kind)?.Binding == read.Binding &&
+                projection.WithinValidity(Now,TimeSpan.Zero);
+            if (!Current()) { Record("Denied"); return SchedulingStatus.Denied; }
+            Record("Allowed");
+            await write(Current,token);
+            Record("Resolved");
+            return SchedulingStatus.Applied;
+        }
+        finally { authority.Release(); }
+    }
+
+    public Task<SchedulingStatus> DeliverWorkspaceResponseAsync(Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> bytes,
+        Func<bool> currentIdentity, Func<CancellationToken,Task> write, CancellationToken token) =>
+        DeliverCheckedResponseAsync(actor,projection,bytes,currentIdentity,(_,ct)=>write(ct),token);
 }
 
 sealed class FixtureBuildBackend : IEngineeringBuildBackend

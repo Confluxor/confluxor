@@ -25,7 +25,8 @@ class NativeWorkspaceResourceDelivery(DisposablePostgreSqlFixture, unittest.Test
         run = subprocess.run([self.tools["dotnet"], "run", "--no-build", "--project", str(self.project),
                               "--", "native", lineage, str(self.port)], input=self.password + "\n", env=self.env,
                              capture_output=True, text=True, timeout=120)
-        self.assertEqual(0, run.returncode, f"{lineage} failed after {run.stdout.count('PASS ')} checks")
+        if run.returncode != 0:
+            raise self.native_driver_failure(run, lineage)
         self.assertIn("Clarification and backlog delivery checks: 17 passed, 0 failed, 0 skipped.", run.stdout)
         digests = re.findall(r"^FIXTURE_RESPONSE_SHA256 ([0-9a-f]{64})$", run.stdout, re.MULTILINE)
         self.assertEqual(1, len(digests), "fixture did not seal the positive clarification response")

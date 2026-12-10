@@ -18,7 +18,7 @@
     <Compile Include="../DeploymentConfiguration.cs;../HostComposition.cs;../DatabaseCredentials.cs" />
     <Compile Include="../verification/NativeInferenceFixture.cs"
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
-    <Compile Include="../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs;../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs;../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs"
+    <Compile Include="../../../src/Orchestrix.Worker/Management/ScopedApiIdentity.cs;../../../src/Orchestrix.Worker/Management/OfflineApiIssuers.cs;../../../src/Orchestrix.Worker/Management/ManagementIdentity.cs;../../../src/Orchestrix.Worker/Management/ManagementAccess.cs;../../../src/Orchestrix.Worker/Management/WindowsManagementStorage.cs"
              Condition="'$(PortableEntryPoint)' == 'tests/CoreApiIdentityChecks.cs' Or '$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
     <Compile Include="../../WorkspaceSignIn/PublicClientSignIn.cs"
              Condition="'$(PortableEntryPoint)' == 'tests/T01IdentityChecks.cs'" />
@@ -31,7 +31,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(PortableEntryPoint)' == 'tests/T05ExactApprovalChecks.cs'">
-    <Compile Include="../../../src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs" />
+    <Compile Include="../../../src/Orchestrix.Worker/Management/EngineeringWorkflowApi.cs;../../../src/Orchestrix.Worker/Management/WorkspaceResponse.cs;../../../src/Orchestrix.Worker/Management/BoundedResponseHandoff.cs" />
     <Compile Include="../../../tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

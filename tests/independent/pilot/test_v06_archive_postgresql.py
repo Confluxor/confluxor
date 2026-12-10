@@ -45,19 +45,27 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
     journey_source = "tests/independent/pilot/T07PostgreSqlJourney.cs"
 
     @classmethod
-    def build_journey(cls, source_root, driver, label):
+    def build_journey(cls, source_root, driver, label, *sources):
         driver.mkdir(mode=0o700)
         project = driver / "Journey.csproj"
         worker = source_root / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+        if not sources:
+            sources = (source_root / cls.fixture_source, source_root / cls.journey_source)
+        source_items = "".join(f'<Compile Include="{escape(str(path))}" />' for path in sources)
         project.write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 </PropertyGroup><ItemGroup><ProjectReference Include="{escape(str(worker))}" />
-<Compile Include="{escape(str(source_root / cls.fixture_source))}" /><Compile Include="{escape(str(source_root / cls.journey_source))}" />
+{source_items}
 </ItemGroup></Project>''')
         cls.build_artifact(label, "build", str(project), "--disable-build-servers", "-m:1")
-        return driver / "bin/Debug/net10.0/Journey.dll"
+        result = driver / "bin/Debug/net10.0/Journey.dll"
+        for path in (*sources, result,
+                     result.with_name("Orchestrix.Core.dll"), result.with_name("Orchestrix.Persistence.PostgreSql.dll"),
+                     result.with_name("Orchestrix.Worker.dll"), result.with_suffix(".runtimeconfig.json")):
+            print(f"{label} {path.name} SHA-256 {archive.digest(path)}", flush=True)
+        return result
 
     @classmethod
     def prepare_databases(cls):
@@ -75,6 +83,16 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         with tarfile.open(source, "r") as tar:
             tar.extractall(previous, filter="data")
         cls.prior_dll = cls.build_journey(previous, cls.root / "prior-driver", "pinned V05 journey")
+        serializer = previous / "HistoricalRehearsalJson.cs"
+        context = ("[JsonSerializable(typeof(SchedulingSnapshot))]\n"
+                   "internal partial class RehearsalJson : JsonSerializerContext;")
+        historical_journey = (previous / cls.journey_source).read_text()
+        if historical_journey.count(context) != 1:
+            raise ValueError("Could not extract the exact pinned historical snapshot serializer.")
+        serializer.write_text("using System.Text.Json.Serialization;\nusing Orchestrix.Core.Scheduling;\n" + context + "\n")
+        capture_source = pilot.ROOT / "tests/independent/pilot/T07HistoricalSnapshot.cs"
+        cls.historical_dll = cls.build_journey(previous, cls.root / "historical-reader",
+                                               "pinned V05 historical snapshot", capture_source, serializer)
         operations = cls.root / "database-operations"
         cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/OrchestrixHost/DatabaseOperations.cs"),
                     "-c", "Release", "--no-self-contained", "--disable-build-servers",
@@ -104,7 +122,7 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         runtime_env = {**self.env, "ORCHESTRIX_SECRET_TEST_RUNTIME": self.password}
         applied = self.command("dotnet", str(self.database_operations), "migrate", str(config), "apply",
                                "--environment", "test", "--allow-migration", env=migration_env)
-        self.assertEqual([1015, 1016, 1017, 1018], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
+        self.assertEqual([1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
         verified = self.command("dotnet", str(self.database_operations), "check-test-runtime", str(config),
                                 env=runtime_env)
         self.assertIn("Portable test runtime identity", verified.stdout)
@@ -115,6 +133,22 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         cls.stop_database()
         cls.start()
         self.prior_phase("resumed")
+        legacy_fingerprint = (self.root / "completed.sha256").read_bytes()
+        evidence = self.root / "archive-evidence"
+        evidence.mkdir(mode=0o700)
+        snapshot = self.command("dotnet", str(self.historical_dll), str(self.port), str(self.root),
+                                data=self.password + "\n")
+        self.assertIn("PASS capture-historical-fingerprint", snapshot.stdout)
+        historical, expected = evidence / "source-legacy.json", evidence / "source-current.json"
+        historical_digest = archive.digest(historical)
+        self.assertEqual(legacy_fingerprint.decode("ascii").lower(), historical_digest)
+        preparation = self.command("dotnet", str(self.dll), "prepare-archive-expectation", str(self.root))
+        self.assertIn("PASS prepare-archive-expectation", preparation.stdout)
+        expected_digest = archive.digest(expected)
+        for path in (historical, expected):
+            path.chmod(0o400)
+        self.assertEqual(legacy_fingerprint, (self.root / "completed.sha256").read_bytes())
+        print(f"Historical source SHA-256 {historical_digest}. Expected current snapshot SHA-256 {expected_digest}.", flush=True)
         cert, key = archive.key_pair(self.root / "custody")
         pin = archive.digest(cert)
         dump, assets = self.root / "source.dump", self.root / "source.tar"
@@ -167,7 +201,15 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         wrong_purpose = self.sql("t07_pilot_test", "SELECT 1", runtime="t07_pilot_migrator", expected=2)
         self.assertIn("password authentication failed", wrong_purpose.stdout)
         self.upgrade(new_migrator)
-        self.assertIn("PASS restored", self.phase("restored"))
+        self.assertEqual(historical_digest, archive.digest(historical))
+        self.assertEqual(expected_digest, archive.digest(expected))
+        restored = self.command("dotnet", str(self.dll), "restored-cross-version", str(self.port), str(self.root),
+                                str(cls.artifacts), historical_digest, expected_digest, data=self.password + "\n")
+        print(restored.stdout.strip(), flush=True)
+        self.assertIn("PASS restored-cross-version", restored.stdout)
+        self.assertEqual(historical_digest, archive.digest(historical))
+        self.assertEqual(expected_digest, archive.digest(expected))
+        self.assertEqual(legacy_fingerprint, (self.root / "completed.sha256").read_bytes())
         self.assertEqual(self.hashes, {p: archive.digest(p) for p in self.hashes})
         print(f"Isolated cluster creation, upgrade, restore and verification took {time.monotonic()-started:.3f}s")
 
@@ -185,6 +227,9 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
             tar.extractall(rollback, filter="data")
         cls.artifacts = rollback / "artifacts"
         self.prior_phase("restored")
+        self.assertEqual(historical_digest, archive.digest(historical))
+        self.assertEqual(expected_digest, archive.digest(expected))
+        self.assertEqual(legacy_fingerprint, (self.root / "completed.sha256").read_bytes())
 
 
 if __name__ == "__main__":

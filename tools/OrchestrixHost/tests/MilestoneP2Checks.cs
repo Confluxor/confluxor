@@ -115,8 +115,8 @@ static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
 {
     var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
     var first = Row(catalog.Migrations[0]);
-    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L]));
-    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L]));
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
     foreach (var row in new[]
     {
         Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
@@ -139,6 +139,23 @@ static Task PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime()
     foreach (var migration in MigrationCatalog.LoadEmbedded(PortableV1).Migrations)
     {
         Check(!migration.Sql.Contains("engineering_orchestrator"));
+        if (migration.Id is 1021 or 1028)
+        {
+            var checksum = migration.Id == 1021
+                ? "f17b98dffc744bfec8b957bd6de11dad286fb455b98300524d70b1422915c2d4"
+                : "81ffbbd5bc17d24bb644686213974beecd654b9894e117cb36c79cf5b8ffdcda";
+            var indexes = migration.Sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Check(migration.Checksum == checksum && indexes.Length == (migration.Id == 1021 ? 1 : 2) &&
+                indexes.All(sql => sql.StartsWith("CREATE INDEX ", StringComparison.Ordinal)));
+            continue;
+        }
+        if (migration.Id == 1035)
+        {
+            // This constraint-only change updates both copies of the security decision.
+            Check(migration.Checksum == "4313ffeefb7d3eda4d4b27d06617f366280f5dbb122aa11a78d9226e0db07f18");
+            Check(!migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
+            continue;
+        }
         if (migration.Id is 1017 or 1018)
         {
             Check(migration.Checksum == (migration.Id == 1017
@@ -184,7 +201,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
 {
     var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
     var result = await Run(session);
-    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L]));
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L]));
     Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
         "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
         "write", "sql:1003", "record:1003", "commit", "write", "sql:1004", "record:1004", "commit",
@@ -195,7 +212,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
         "write", "sql:1009", "record:1009", "commit",
         "write", "sql:1010", "record:1010", "commit",
         "write", "sql:1011", "record:1011", "commit", "write", "sql:1012", "record:1012", "commit", "write", "sql:1013", "record:1013", "commit", "write", "sql:1014", "record:1014", "commit", "write", "sql:1015", "record:1015", "commit", "write", "sql:1016", "record:1016", "commit",
-        "write", "sql:1017", "record:1017", "commit", "write", "sql:1018", "record:1018", "commit", "unlock"]));
+        "write", "sql:1017", "record:1017", "commit", "write", "sql:1018", "record:1018", "commit", "write", "sql:1019", "record:1019", "commit", "write", "sql:1020", "record:1020", "commit", "write", "sql:1021", "record:1021", "commit", "write", "sql:1022", "record:1022", "commit", "write", "sql:1023", "record:1023", "commit", "write", "sql:1024", "record:1024", "commit", "write", "sql:1025", "record:1025", "commit", "write", "sql:1026", "record:1026", "commit", "write", "sql:1027", "record:1027", "commit", "write", "sql:1028", "record:1028", "commit", "write", "sql:1029", "record:1029", "commit", "write", "sql:1030", "record:1030", "commit", "write", "sql:1031", "record:1031", "commit", "write", "sql:1032", "record:1032", "commit", "write", "sql:1033", "record:1033", "commit", "write", "sql:1034", "record:1034", "commit", "write", "sql:1035", "record:1035", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

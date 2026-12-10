@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type ConsoleMessage, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const W = '00000000-0000-0000-0000-000000000001';
@@ -33,24 +33,66 @@ async function a11y(page: Page) {
 }
 const errors = new WeakMap<Page,string[]>();
 const expectedRefusals = new WeakMap<Page,Set<string>>();
-test.beforeEach(async ({ page, request }) => {
+const blockedRedirectConsole = new WeakMap<Page,{ path: string; observed: boolean }>();
+const browserGuessedIcon = new WeakMap<Page, { notices: number; requests: number }>();
+function firefoxGuessedIcon(message: ConsoleMessage, iconURL: string) {
+  const loader = 'resource:///modules/FaviconLoader.sys.mjs';
+  const { url, lineNumber, columnNumber } = message.location();
+  return message.type() === 'error' && url === loader && lineNumber === 232 && columnNumber === 20 &&
+    message.text() === `[JavaScript Error: "Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at ${iconURL} because it violates the following directive: “default-src 'none'”" {file: "${loader}" line: 232}]`;
+}
+test.beforeEach(async ({ page, context, request, browserName, baseURL }) => {
   await fixture(request,{reset:true});
   const problems: string[] = [];
   errors.set(page,problems);
   expectedRefusals.set(page,new Set());
   page.on('pageerror',error => problems.push(error.message));
-  page.on('console',message => {
+  const iconURL = browserName === 'firefox' && baseURL ? new URL('/favicon.ico',baseURL) : undefined;
+  const iconEvidence = iconURL ? { notices:0, requests:0 } : undefined;
+  if (iconEvidence && iconURL) {
+    browserGuessedIcon.set(page,iconEvidence);
+    context.on('request', request => {
+      const requested = new URL(request.url());
+      if (requested.origin === iconURL.origin && requested.pathname === iconURL.pathname)
+        iconEvidence.requests++;
+    });
+  }
+  const recordConsole = (message: ConsoleMessage) => {
+    if (message.type() !== 'error') return;
+    // The pinned Firefox browser can report its own guessed favicon, including on the sign-in popup.
+    if (iconEvidence && iconURL && firefoxGuessedIcon(message,iconURL.href)) {
+      iconEvidence.notices++;
+      return;
+    }
     const location = message.location().url;
-    if (message.type() === 'error' && !/status of (400|401|403|404|409|422|429|503)/.test(message.text()) &&
-      !(location && expectedRefusals.get(page)?.has(new URL(location).pathname))) problems.push(message.text());
-  });
+    const samePage = !iconEvidence || message.page() === page;
+    const redirect = samePage ? blockedRedirectConsole.get(page) : undefined;
+    // Chromium reports the deliberately refused redirect at the attempted Location rather than at the original fetch.
+    if (redirect && !redirect.observed && message.text() === 'Failed to load resource: net::ERR_FAILED' &&
+        location === new URL(redirect.path, page.url()).href) {
+      redirect.observed = true;
+      return;
+    }
+    if (!/status of (400|401|403|404|409|422|429|503)/.test(message.text()) &&
+      !(samePage && location && expectedRefusals.get(page)?.has(new URL(location).pathname))) problems.push(message.text());
+  };
+  if (iconEvidence) context.on('console',recordConsole);
+  else page.on('console',recordConsole);
   page.on('requestfailed',request => {
     const path = new URL(request.url()).pathname;
     if (!/ERR_ABORTED|Cancelled|NS_BINDING_ABORTED|interrupted|Load request cancelled|redirect/i.test(request.failure()?.errorText ?? '') &&
       !expectedRefusals.get(page)?.has(path) && path !== '/issuer/authorize') problems.push('Unexpected request failure: ' + path);
   });
 });
-test.afterEach(async ({ page }) => expect(errors.get(page)).toEqual([]));
+test.afterEach(async ({ page,request }, info) => {
+  const icon = browserGuessedIcon.get(page);
+  if (icon) {
+    expect((await state(request)).faviconRequests).toBe(0);
+    expect(icon.requests).toBe(0);
+    if (icon.notices) info.annotations.push({type:'firefox-browser-guessed-favicon',description:String(icon.notices)});
+  }
+  expect(errors.get(page)).toEqual([]);
+});
 
 test('@critical @responsive engineer sign-in, search, literal evidence and sign-out', async ({ page,request }) => {
   await signIn(page, engineer + 'tasks', request);
@@ -120,7 +162,9 @@ async function review(page: Page) {
 test('@critical approval binds exact evidence, publication is separate and reconciliation finds one effect', async ({ page,request }) => {
   await signIn(page,engineer+'runs/'+T+'/'+RUN,request);
   await review(page);
-  await expect(page.getByText(MANIFEST,{exact:true})).toBeVisible();
+  const reviewPanel = page.getByRole('region',{name:'Candidate review and draft publication',exact:true});
+  const manifest = reviewPanel.locator('details').filter({has:page.getByText('Exact publication manifest',{exact:true})});
+  await expect(manifest.getByRole('code').filter({hasText:new RegExp('^' + MANIFEST + '$')})).toBeVisible();
   await expect(page.getByRole('button',{name:'Approve exact manifest'})).toBeDisabled();
   await page.getByRole('checkbox',{name:/I reviewed this exact manifest/}).check();
   await page.getByRole('button',{name:'Approve exact manifest'}).click();
@@ -290,21 +334,40 @@ test('expired session clears project state', async ({ page,request }) => {
 test('late results cannot restore a previous workspace after switch or sign-out', async ({ page,request }) => {
   await signIn(page,engineer+'overview',request);
   await expect(page.getByText('ENG-38 · Restore scheduled build',{exact:true})).toBeVisible();
-  let release = () => {};
-  const deferred = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/workspaces/'+W+'/backlog?*',async route => {
-    await deferred;
-    await route.fulfill({ json:[{id:T,issue:{title:'Stale source data'}}] }).catch(() => undefined);
-  });
-  const attempted = page.waitForRequest(url => url.url().includes('/'+W+'/backlog?'));
-  await page.getByRole('link',{name:'My work',exact:true}).click();
-  await attempted;
+  async function holdRefresh(workspace: string) {
+    await page.getByRole('link',{name:'My work',exact:true}).click();
+    await expect(page.getByRole('table',{name:'Assigned tasks'})).toBeVisible();
+    let hold!: (route: Route) => void;
+    const intercepted = new Promise<Route>(resolve => { hold = resolve; });
+    await page.route('**/workspaces/'+workspace+'/backlog?*',hold,{times:1});
+    await page.getByRole('button',{name:'Refresh',exact:true}).click();
+    return intercepted;
+  }
+  async function releaseAndSettle(route: Route) {
+    const request = route.request();
+    try {
+      await route.fulfill({json:[{id:T,issue:{title:'Stale source data'}}]});
+    } catch (error) {
+      if (!request.failure()) throw error;
+    }
+    const response = await request.response();
+    if (response) await response.finished();
+    else expect(request.failure()).not.toBeNull();
+    // Let React process the settled query before inspecting the active identity's screen.
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  }
+  const firstRefresh = await holdRefresh(W);
   await page.getByRole('link',{name:'Switch workspace'}).click();
   await page.getByLabel('Workspace ID').fill(B);
   await page.getByRole('button',{name:'Open workspace'}).click();
   await expect(page.getByText('ENG-38 · Secondary workspace task')).toBeVisible();
+  await releaseAndSettle(firstRefresh);
+  await expect(page.getByText('ENG-38 · Secondary workspace task')).toBeVisible();
+  await expect(page.getByText('Stale source data')).toHaveCount(0);
+
+  const secondRefresh = await holdRefresh(B);
   await page.getByRole('button',{name:'Sign out'}).click();
-  release();
+  await releaseAndSettle(secondRefresh);
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
   await expect(page.getByText('Stale source data')).toHaveCount(0);
 });
@@ -410,12 +473,16 @@ test('service interruption shows unavailable values and refresh recovers', async
 });
 test('untrusted response redirect is refused without restoring stale content',async ({page,request}) => {
   await fixture(request,{mode:'redirect'});
-  expectedRefusals.get(page)?.add('/api/v1/workspaces/'+W+'/backlog');
-  const redirected: string[] = [];
-  page.on('request',event => { if (event.redirectedFrom()) redirected.push(new URL(event.url()).pathname); });
+  const backlog = '/api/v1/workspaces/'+W+'/backlog';
+  expectedRefusals.get(page)?.add(backlog);
+  blockedRedirectConsole.set(page,{path:'/__fixture/state',observed:false});
+  const refused = page.waitForEvent('requestfailed',event => new URL(event.url()).pathname === backlog);
+  const requested: string[] = [];
+  page.on('request',event => requested.push(new URL(event.url()).pathname));
   await signIn(page,engineer+'tasks',request);
+  await refused;
   await expect(page.getByRole('alert')).toContainText('request could not be completed');
-  expect(redirected).not.toContain('/__fixture/state');
+  expect(requested).not.toContain('/__fixture/state');
   await expect(page.getByText('Restore scheduled build',{exact:true})).toHaveCount(0);
 });
 
@@ -497,8 +564,8 @@ test('workspace UTC filters and team assignment preserve exact source revision',
   await page.getByRole('link',{name:'Team backlog',exact:true}).first().click();
   await page.getByRole('searchbox').fill('scheduled');
   await page.getByRole('link',{name:'Open ENG-38'}).click();
-  await page.getByLabel('Owner',{exact:true}).selectOption(USER);
-  await page.getByLabel('Delegate',{exact:true}).selectOption(ADMIN);
+  await page.getByRole('combobox',{name:'Owner',exact:true}).selectOption(USER);
+  await page.getByRole('combobox',{name:'Delegate',exact:true}).selectOption(ADMIN);
   await confirm(page,'Apply assignment');
   await expect(page.getByText('Assignment recorded.')).toBeVisible();
   expect((await state(request)).assignment).toEqual({owner:USER,delegate:ADMIN});
@@ -732,7 +799,7 @@ test('@critical @responsive installation runtime history preserves measurement s
 
 test('@critical @responsive delegated workspace eligibility requires exact admin authority and survives refresh',async({page,request})=>{
   await fixture(request,{delegateProviders:true});await signIn(page,admin+'overview',request,'admin');
-  const panel=page.getByRole('region',{name:'Delegated provider eligibility'});
+  const panel=page.getByRole('region',{name:'Delegated provider eligibility',exact:true});
   await panel.getByRole('button',{name:'View provider policy'}).click();
   await expect(panel).toContainText('inherits the eligible installation providers');
   await panel.getByLabel('synthetic-registration').uncheck();await confirm(page,'Save provider restriction');

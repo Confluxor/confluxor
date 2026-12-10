@@ -14,7 +14,7 @@ class GuardrailLifecycle(retention.GovernanceRetention):
         project = retention.ROOT / "tests/independent/persistence/V06Guardrail"
         cls.command("dotnet", "build", str(project / "V06Guardrail.csproj"),
                     "--disable-build-servers", "-m:1")
-        cls.driver = project / "bin/Debug/net10.0/V06Guardrail.dll"
+        cls.driver = project / "bin/Debug/net10.0/Orchestrix.Workflows.Tests.dll"
 
     def test_privileged_exception_lifecycle(self):
         def run(stage):

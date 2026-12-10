@@ -12,7 +12,9 @@ const history = await readFile(new URL('MigrationHistorySql.cs', directory), 'ut
 const literal = (source, marker) => source.slice(source.indexOf(marker)).match(/"""\s*([\s\S]*?)\s*"""/)[1];
 const append = literal(adapter, 'await RequireOneAsync(db,');
 const columns = adapter.match(/const string ProviderPolicyColumns =\s*"([^"]+)"/)[1];
-const latest = literal(adapter, 'using var command = db.Command($"""').replace('{ProviderPolicyColumns}', columns);
+const tables = adapter.match(/const string ProviderPolicyTables = "([^"]+)"\s*\+\s*"([^"]+)";/).slice(1).join('');
+const latest = literal(adapter, 'private static async Task<ImmutableArray<WorkspaceProviderPolicy>> ReadProviderPoliciesAsync')
+    .replace('{ProviderPolicyColumns}', columns).replace('{ProviderPolicyTables}', tables);
 const metadata = 'orchestrix:portable-v1:migration-metadata', table = 'orchestrix:portable-v1:schema-migrations';
 const boundary = literal(await readFile(new URL('PortableBoundarySql.cs', directory), 'utf8'), 'static string Schema')
     .replaceAll('{{MigrationHistorySql.PortableMarker}}', metadata)
@@ -73,12 +75,12 @@ for (const portable of [false, true]) {
         check(await query(latest, [[workspace]]), []);
         await insert(workspace, 1, first, ['primary']);
         await insert(foreign, 1, first, ['alternate']);
-        check(await query(latest, [[workspace]]), [[workspace, 1, first, ['primary'], hash]]);
+        check(await query(latest, [[workspace]]), [[workspace, 1, first, ['primary'], hash, null, null, null]]);
         await assert.rejects(insert(workspace, 2, first, []), error => error.code === '23505'); checks++;
         await assert.rejects(insert(workspace, 1, second, []), error => error.code === '23505'); checks++;
         await insert(workspace, 2, second, []);
-        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash]]);
-        check(await query(latest, [[foreign]]), [[foreign, 1, first, ['alternate'], hash]]);
+        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null]]);
+        check(await query(latest, [[foreign]]), [[foreign, 1, first, ['alternate'], hash, null, null, null]]);
         for (const statement of ['UPDATE orchestration.workspace_provider_policy_events SET revision=105',
             'DELETE FROM orchestration.workspace_provider_policy_events', 'TRUNCATE orchestration.workspace_provider_policy_events']) {
             await assert.rejects(db.exec(statement), error => error.code === '42501'); checks++;
@@ -86,7 +88,7 @@ for (const portable of [false, true]) {
         const snapshot = await db.dumpDataDir();
         await db.close();
         db = new PGlite({loadDataDir: snapshot, database});
-        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash]]);
+        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null]]);
         console.log(`${fixture} provider policy SQL and physical snapshot: ${checks} checks passed.`);
     } finally {
         await db.close();

@@ -372,7 +372,7 @@ sealed class FixtureEstimate : IEngineeringWorkflowEstimate
     public MemberUsageQuote? Find(ScheduledWork work) => Quote;
 }
 
-sealed class FixtureStore : IAtomicSchedulingStorage
+sealed class FixtureStore : IAtomicSchedulingStorage, IDispatchHandoffStorage
 {
     private readonly object transactionGate = new();
     public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -388,6 +388,18 @@ sealed class FixtureStore : IAtomicSchedulingStorage
             return Task.FromResult(result);
         }
     }
+    public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (transactionGate)
+        {
+            token.ThrowIfCancellationRequested();
+            var authority = new SchedulingTransaction(Snapshot, Now);
+            return Task.FromResult(authority.MayBeginProviderHandoff(lease, dispatch) ? begin(token) : null);
+        }
+    }
+
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default)
     {
         lock (transactionGate) return Task.FromResult(Snapshot);

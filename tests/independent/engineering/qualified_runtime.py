@@ -203,7 +203,7 @@ def exercise_profiles(case, revision, run_profile, check_peer=None, verify_feedb
                                   ("fixture-local", "review-v2", later["review"]["dispatch"])], seen)
 
 
-def installed_run(case, catalog, env, run):
+def installed_run(case, catalog, env, run, *, phase="provider-profile"):
     env = {**env, "ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE":str(
         fixture_profile(case))}
     case.start_worker(engineering_env=env)
@@ -220,17 +220,33 @@ def installed_run(case, catalog, env, run):
         day = datetime.now(timezone.utc).date()
         financial = f"{root}/observability/financial?from={day-timedelta(days=1)}&until={day+timedelta(days=1)}"
         status, prior = case.api("GET", financial, subject="admin")
-        case.assertEqual(200, status)
+        if status != 200:
+            raise case.http_failure("workspace-financial", 200, status)
         prior_usd = prior["data"]["knownSettledUsd"]
         case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
         q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
         case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
             dict(version=q["version"], scope=q["scope"], values=dict(acceptance="regression")))[0])
-        for _ in range(100):
+        last_state = "unknown"
+        for poll in range(1, 101):
             status, job = case.api("GET", path)
+            if status == 409:
+                case.assertIsNone(job)
+                time.sleep(.1)
+                continue
+            if status != 200:
+                print(f"installed-seed-poll phase={phase} poll={poll} status={status} last-state={last_state}")
             case.assertEqual(200, status)
-            if job["state"] in ("Completed","Failed","Interrupted","Cancelled"): break
+            state = job["state"]
+            last_state = state if state in ("Queued", "Deferred", "Leased", "Dispatching", "ReconciliationRequired",
+                "Completed", "Cancelled", "Rejected", "AwaitingClarification", "Failed", "Interrupted") else "unknown"
+            if state in ("Completed","Failed","Interrupted","Cancelled"): break
             time.sleep(.1)
+        if job is None:
+            print(f"installed-seed-poll phase={phase} poll={poll} status={status} last-state={last_state}")
+        case.assertIsNotNone(job, "Run did not provide a stable, authorized terminal observation")
+        if job["state"] != "Completed":
+            print(f"installed-seed-poll phase={phase} poll={poll} status={status} last-state={last_state}")
         case.assertEqual("Completed", job["state"], job["reason"])
         graph = case.cli("run","graph",case.source_task,run)
         case.assertEqual(graph, case.api("GET", path+"/graph")[1])
@@ -262,7 +278,9 @@ def installed_run(case, catalog, env, run):
             case.assertIn("2 delivery attempts, 1 stable notification identity, retry acknowledged", probe.stdout)
             case.start_worker(engineering_env=env)
             incidents.after_restart(case, root, policy)
-            case.assertEqual(graph, case.cli("run", "graph", case.source_task, run))
+            restarted_graph = case.cli("run", "graph", case.source_task, run)
+            if graph != restarted_graph:
+                raise case.graph_comparison_failure(graph, restarted_graph)
             case.assertEqual(graph, case.api("GET", path + "/graph")[1])
             case.assertEqual(charged, verify_installed_ledger(case, run, grants, stages))
             verify_operational_views(case, root, run, financial, prior_usd, charged, stages)
@@ -282,7 +300,8 @@ def uncertain_charge(case, env, run):
     case.start_worker(engineering_env=env)
     try:
         status, opening = case.api("GET", financial, subject="admin")
-        case.assertEqual(200, status)
+        if status != 200:
+            raise case.http_failure("workspace-financial", 200, status)
         case.assertEqual(202, case.api("POST", path+"?mode=Build")[0])
         q = next(q for q in case.api("GET", root+"/questions")[1] if q["run"] == run)
         case.assertEqual(204, case.api("POST", f"/api/v1/runs/{run}/clarification/answer",
@@ -480,7 +499,7 @@ def installed_author_feedback(case, catalog, env, source_run):
     gateway["reviewedAuthorFixtures"] = [dict(sourceTask=case.source_task, sourceRevision=prepared["manifest"]["taskRevision"],
                                              approvals={"fixture-local": seal})]
     catalog.write_text(json.dumps(cfg))
-    stages = installed_run(case, catalog, env, target_run)
+    stages = installed_run(case, catalog, env, target_run, phase="reviewed-author-feedback")
     assessment, = stages["author"]["routingEvidence"]["assessments"]
     case.assertEqual([seal], assessment["reviewVersions"])
     case.assertEqual(1, assessment["reviewedFixtures"])

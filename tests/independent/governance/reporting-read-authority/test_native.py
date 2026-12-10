@@ -24,7 +24,8 @@ class NativeReportingReads(DisposablePostgreSqlFixture, unittest.TestCase):
         run = subprocess.run([self.tools["dotnet"], "run", "--no-build", "--project", str(self.project),
                               "--", "native", lineage, str(self.port)], input=self.password + "\n", env=self.env,
                              capture_output=True, text=True, timeout=120)
-        self.assertEqual(0, run.returncode, f"{lineage} failed after {run.stdout.count('PASS ')} checks")
+        if run.returncode != 0:
+            raise self.native_driver_failure(run, lineage)
         self.assertIn(f"Reporting native {lineage}: 12 passed.", run.stdout)
         audit = self.sql(database, """SELECT count(*) FROM observability.governance_archive
             WHERE governance->>'actor'=governance->>'recipient'

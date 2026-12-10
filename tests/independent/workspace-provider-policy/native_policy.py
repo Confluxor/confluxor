@@ -25,7 +25,7 @@ class NativeWorkspaceProviderPolicy(DisposablePostgreSqlFixture, unittest.TestCa
                               "--", "native", lineage, str(self.port)], input=self.password+"\n",
                              env=self.env, capture_output=True, text=True, timeout=600)
         self.assertEqual(run.returncode, 0, f"{lineage} failed after {run.stdout.count('PASS ')} completed checks")
-        self.assertIn("Native workspace provider checks: 9 passed, 0 failed, 0 skipped.", run.stdout)
+        self.assertIn("Native workspace provider checks: 12 passed, 0 failed, 0 skipped.", run.stdout)
 
     def test_legacy(self):
         self.run_lineage("legacy")

@@ -33,6 +33,28 @@ class VerificationRunner(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.verify_capabilities([valid,valid], expectation)
 
+        qualification = {"children":["one"], "scope":"Approved scope", "boundary":"Operator custody",
+                         "missingFixtures":["Installed acceptance still needs a fixture"]}
+        parent = {"id":"parent","status":"qualification-pending","qualification":qualification}
+        mapped = verify.verify_capabilities([parent, valid], expectation)
+        self.assertEqual({"parent": {"unpassedCases":{"unit":{"one":1}},
+                                     "missingFixtures":qualification["missingFixtures"]}},
+                         verify.qualification_holds(mapped, expectation, {}))
+        passed = {"unit":verify.Counter({"one":1})}
+        self.assertIn("parent", verify.qualification_holds(mapped, expectation, passed))
+        covered = {**parent,"qualification":{**qualification,"missingFixtures":[]}}
+        mapped = verify.verify_capabilities([covered, valid], expectation)
+        self.assertEqual({}, verify.qualification_holds(mapped, expectation, passed))
+        self.assertIn("parent", verify.qualification_holds(mapped, {"unit":{"one":2}}, passed))
+        for changed in ({"children":[]}, {"children":["missing"]}, {"children":["parent"]},
+                        {"children":["one","one"]}, {"missingFixtures":None}, {"missingFixtures":[""]}, {"scope":""}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                verify.verify_capabilities([{**parent, "qualification":{**qualification, **changed}},valid], expectation)
+        with self.assertRaises(ValueError):
+            verify.verify_capabilities([{**parent, "status":"api-only"},valid], expectation)
+        with self.assertRaises(ValueError):
+            verify.verify_capabilities([{"id":"unknown","status":"not-registered"}], expectation)
+
     def test_case_inventory_rejects_substitution_and_lost_parameterized_cases(self):
         expected = ["one", "two", "two"]
         verify.require_exact(expected, verify.Counter(expected))
@@ -47,6 +69,10 @@ class VerificationRunner(unittest.TestCase):
         verify.require_exact(verify.browser_list(case), verify.browser_junit(path))
         with self.assertRaises(ValueError):
             verify.require_exact(verify.browser_list(case.replace("firefox", "webkit")), verify.browser_junit(path))
+
+        with self.assertRaises(ValueError):
+            exact = verify.browser_junit(path)
+            verify.require_exact(verify.browser_list(case), exact + exact)
 
     def list_browser(self, name, command, *_args, **_kwargs):
         self.assertIn("--list", command)
@@ -80,6 +106,10 @@ class VerificationRunner(unittest.TestCase):
         backend.assert_called_once_with("headless")
         static.assert_called_once()
         self.assertEqual(4, verify.counts["baseline"]["blocked"])
+
+        required = json.loads((verify.MANIFEST.parent / "mandatory-cases.json").read_text())
+        for lane in ("baseline","headless"):
+            self.assertEqual(sum(required[lane].values()), verify.backend_case_count(lane, "integrated"))
 
     def test_native_preflight_failure_does_not_enable_an_engine_that_started_earlier(self):
         partial = [{"browser":"chromium", "status":"available"}, {"browser":"webkit", "status":"blocked"}]

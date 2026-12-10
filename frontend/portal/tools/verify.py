@@ -23,7 +23,9 @@ ROOT = PORTAL.parents[1]
 EVIDENCE = PORTAL / "evidence"
 sys.path.insert(0, str(PORTAL / "tools"))
 from candidate_identity import matches_integration
-from case_inventory import browser_junit, browser_list, python_passes, require_exact, unit_identities, verify_capabilities
+from registered_native_cases import affected_native_passes, registered_native_passes
+from case_inventory import (browser_junit, browser_list, python_passes, qualification_holds, require_exact,
+                            unit_identities, verify_capabilities)
 
 BASE = "dcf70bbb828b9ea9cdd0004fffb6576071ab81de"
 PRODUCT_CHECKPOINT = "2e747525b7b4f45e4e1a2d73ad8a4699477485c3"
@@ -191,9 +193,16 @@ def blocked_cases(name, selected, reason):
     counts[name] = dict(selected=selected, entered=0, passed=0, failed=0, skipped=0, blocked=selected)
 
 
+def backend_case_count(lane, integrated_revision):
+    if integrated_revision:
+        required = json.loads((MANIFEST.parent / "mandatory-cases.json").read_text())
+        return sum(required[lane].values())
+    return 4 if lane == "baseline" else 1
+
+
 def disposable_backend(lane, env=None, *, integrated_revision=None):
     name = "baseline" if lane == "browser" else "headless"
-    selected = (11 if integrated_revision else 4) if lane == "browser" else 1
+    selected = backend_case_count(name, integrated_revision)
     if not all(shutil.which(program) for program in ("dotnet", "openssl", "initdb", "postgres", "pg_ctl", "psql")):
         blocked_cases(name, selected, "Missing .NET, OpenSSL or PostgreSQL 17 fixture executables.")
         return
@@ -398,7 +407,7 @@ def run_native(env, install_browsers, integrated_revision=None):
     postgres = step("postgres-prerequisites", ["python3", "-I", "-B", "-c", postgres_code, str(ROOT / "scripts")], browser_env)
     if postgres:
         if unavailable:
-            blocked_cases("baseline", 11 if integrated_revision else 4, unavailable)
+            blocked_cases("baseline", backend_case_count("baseline", integrated_revision), unavailable)
         else:
             if integrated_revision:
                 disposable_backend("browser", browser_env, integrated_revision=integrated_revision)
@@ -409,8 +418,8 @@ def run_native(env, install_browsers, integrated_revision=None):
         else:
             disposable_backend("headless")
     else:
-        blocked_cases("baseline", 11 if integrated_revision else 4, "PostgreSQL prerequisite unavailable.")
-        blocked_cases("headless", 1, "PostgreSQL prerequisite unavailable.")
+        blocked_cases("baseline", backend_case_count("baseline", integrated_revision), "PostgreSQL prerequisite unavailable.")
+        blocked_cases("headless", backend_case_count("headless", integrated_revision), "PostgreSQL prerequisite unavailable.")
     if integrated_revision:
         with tempfile.TemporaryDirectory(prefix="orchestrix-integrated-worker-") as directory:
             if matches_integration(ROOT, integrated_revision) and step("integrated-worker-build",
@@ -456,15 +465,38 @@ def report(profile, revision, backend):
     if profile == "integrated":
         try:
             expected = json.loads((MANIFEST.parent / "mandatory-cases.json").read_text())
-            verify_capabilities(inventory["capabilities"], expected)
-            require_exact(expected["unit"], unit_identities(EVIDENCE / "unit.xml"))
-            require_exact(expected["verificationRunner"], python_passes((EVIDENCE / "verification-runner.log").read_text()))
+            parents = verify_capabilities(inventory["capabilities"], expected)
+            passed = {}
+
+            def check_cases(lane, identities, step_name=None, count_lanes=None):
+                require_exact(expected[lane], identities)
+                receipts = [counts.get(name, {}) for name in (count_lanes or (lane,))]
+                if (steps.get(step_name or lane, {}).get("status") == "passed" and
+                        all(item.get("selected", 0) > 0 and item["selected"] == item.get("entered") == item.get("passed")
+                            for item in receipts)):
+                    passed[lane] = identities
+
+            check_cases("unit", unit_identities(EVIDENCE / "unit.xml"))
+            check_cases("verificationRunner", python_passes((EVIDENCE / "verification-runner.log").read_text()), "verification-runner")
             require_exact(expected["browser"], browser_list((EVIDENCE / "all-browser-cases.log").read_text()))
             if all(steps.get(lane, {}).get("status") == "passed" for lane in ("browser", "visual")):
-                require_exact(expected["browser"], browser_junit(EVIDENCE / "browser.xml") | browser_junit(EVIDENCE / "visual.xml"))
+                check_cases("browser", browser_junit(EVIDENCE / "browser.xml") + browser_junit(EVIDENCE / "visual.xml"),
+                            count_lanes=("browser", "visual"))
             for lane in ("baseline", "headless"):
                 if steps.get(lane, {}).get("status") == "passed":
-                    require_exact(expected[lane], python_passes((EVIDENCE / (lane + ".log")).read_text()))
+                    check_cases(lane, python_passes((EVIDENCE / (lane + ".log")).read_text()))
+            native_expected = expected.get("registeredNative", {})
+            registered = registered_native_passes(ROOT, revision, native_expected)
+            affected = affected_native_passes(ROOT, revision, native_expected,
+                os.environ.get("ORCHESTRIX_V061_AFFECTED_EVIDENCE"),
+                os.environ.get("ORCHESTRIX_V061_AFFECTED_EVIDENCE_SHA256"))
+            passed["registeredNative"] = Counter(registered) | Counter(affected)
+            results["registeredNativeCases"] = dict(registered)
+            results["affectedNativeCases"] = dict(affected)
+            holds = qualification_holds(parents, expected, passed)
+            results["qualificationHolds"] = holds
+            if holds:
+                blocked("capability-qualification", "Required cases not yet verified: " + ", ".join(holds))
         except (OSError, ValueError, KeyError, etree.ParseError) as error:
             steps["case-identities"] = {"status": "failed", "diagnostic": str(error)}
         missing = [entry["id"] for entry in inventory["capabilities"]

@@ -1,5 +1,7 @@
 # V06 development dispositions
 
+For the final V06/V06.1 private integration disposition, see the [reference-Mac acceptance reconciliation](../verification/v06-v061-private-integration.md). The development rows below describe their recorded revisions.
+
 The 9 December 2026 [owner platform disposition](../verification/platform-acceptance.md#v1-owner-disposition-9-december-2026) supersedes platform reruns identified below. Earlier results and gaps retain their original meaning for their tested revisions. Other acceptance obligations remain in force.
 
 The canonical matrix contains 248 unique requirements, including 39 assigned to V06. Reconciliation baseline `a1011df5ab8f5e060c67e7a5fa84947a64234319` is on `milestone/v06` and contains the ARM64 launchd documentation commit `c16835d`. See the [canonical sources and acceptance contracts](v1-qualification-contracts.md). Evidence applies to individual development revisions. Where a row records a scoped result without a revision, the linked evidence ledger governs and the row receives no exact-candidate credit. Historical V04.1 and V05 exceptions retain their original scope.

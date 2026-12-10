@@ -17,17 +17,33 @@ PostgreSqlConnectionSource Connect(PostgreSqlConnectionPurpose purpose) => new(n
     purpose, PostgreSqlTlsMode.DisableOnLoopback, identity, PostgreSqlMigrationLineage.PortableV1)
 {
     Host = "127.0.0.1", Port = port, Database = identity.Test.Database,
-    Username = purpose == PostgreSqlConnectionPurpose.TestRuntime ? identity.Test.Runtime : identity.Test.Migrator
+    Username = purpose == PostgreSqlConnectionPurpose.TestRuntime ? identity.Test.Runtime : identity.Test.Migrator,
+    ApplicationName = args[0] == "allocation-reserve" ? "V061FixtureAllocationReserve" : "EngineeringOrchestrator"
 }, password);
 if (args[0] == "initial")
 {
     await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    if (result.Error != MigrationError.None || result.Committed.Length != 18) throw new Exception("Migration failed");
+    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 35).Select(id => (long)id))) throw new Exception("Migration failed");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
+if (args[0] == "allocation-prepare")
+{
+    await FundingAllocationFixture.PrepareAsync(store, owner, Guid.Parse(args[6]), Guid.Parse(args[7]), Guid.Parse(args[8]));
+    return;
+}
+if (args[0] == "allocation-reserve")
+{
+    await FundingAllocationFixture.ReserveAsync(store, Guid.Parse(args[6]), args.Length == 8 && args[7] == "contend");
+    return;
+}
+if (args[0] == "installation-evaluation")
+{
+    await InstalledEvaluationSource.RunAsync(store, workspace, owner, admin, args[6..]);
+    return;
+}
 if (args[0] == "query-budget")
 {
     foreach (var (rows, bytes) in new[] { (1, 16_777_216), (100_000, 1) })

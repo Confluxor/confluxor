@@ -23,10 +23,12 @@ class WorkspaceClientContracts(unittest.TestCase):
             (folder / "Program.cs").write_text((pathlib.Path(__file__).with_name(source)).read_text())
             worker = escape(str(ROOT / "src/Orchestrix.Worker/Orchestrix.Worker.csproj"))
             cli = escape(str(ROOT / "tools/OrchestrixCli/OrchestrixCli.csproj"))
+            projection = escape(str(pathlib.Path(__file__).with_name("T06WorkspaceProjection.cs")))
+            helpers = f'<Compile Include="{projection}" />' if source == "T06ServerChecks.cs" else ""
             (folder / "Server.csproj").write_text(f'''<Project Sdk="Microsoft.NET.Sdk.Web">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-<ItemGroup><ProjectReference Include="{worker}" /><ProjectReference Include="{cli}" /></ItemGroup></Project>''')
+<ItemGroup><ProjectReference Include="{worker}" /><ProjectReference Include="{cli}" />{helpers}</ItemGroup></Project>''')
             result = subprocess.run(["dotnet", "run", "--project", str(folder / "Server.csproj")],
                                     cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
             print(result.stdout, end="")
