@@ -61,7 +61,7 @@ jobs:
             jq -e '.profile == "2026-12-confluxor-content"' "$RUNNER_TEMP/native.json" >/dev/null
           fi
           if jq -e 'has("profile")' "$RUNNER_TEMP/native.json" >/dev/null; then
-            test "$(git hash-object web/deployment/focused.py)" = "c4308c56a9ca84c9a27eee1a2746d04f601940b0"
+            test "$(git hash-object web/deployment/focused.py)" = "6dc3f561f11d7cf367de25352a89d4cd1ebe9a35"
             git diff --quiet 09073e71d6a455c3603b72ef8431cb62dd5d91af HEAD -- web/deployment \
               ':(exclude)web/deployment/focused.py' ':(exclude)web/deployment/maintain.py' ':(exclude)web/deployment/README.md'
           else

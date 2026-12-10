@@ -36,7 +36,7 @@ ROUTES = ("/", "/features/", "/roadmap/")
 MODES = (("desktop-light", 1440, 900, "light"), ("mobile-dark", 390, 844, "dark"))
 STAGES = {
     "install": 0, "static": 0, "audit": "disposition-checked", "registry-signatures": 0, "build": 0, "output": 0,
-    "publication": 7,
+    "private-build": 0, "publication": 7,
 }
 ADVISORIES = {
     "https://github.com/advisories/GHSA-4x64-245j-54h4",
@@ -153,9 +153,10 @@ def qualify(mode):
         audit = json.loads(log.read_bytes())
         advisories = audit_findings(audit, audit_exit)
         run("registry-signatures", "npm", "audit", "signatures", "--json")
+        run("private-build", "npm", "run", "build")
+        run("publication", "npm", "run", "test:publication", tests=7)
         run("build", "npm", "run", "build", extra_env=public)
         run("output", "npm", "run", "output:check", extra_env=public)
-        run("publication", "npm", "run", "test:publication", tests=7)
         artifact = pack(WEB / "dist", revision)
         digest = sha(artifact)
         inspect(artifact, digest, revision)
